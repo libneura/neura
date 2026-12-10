@@ -71,14 +71,14 @@ export let Csr = module (
         export last attributes: Attribute[list];
         /// @brief The extensions of the extensionRequest attribute (empty without one).
         export last extensions: Extension[list];
-        export last challenge_password: Optional<string>;
+        export last challenge_password: string?;
         export last signature_algorithm: AlgorithmIdentifier;
         export last signature: uint8[list];
 
         /// @brief Takes the parts a successful `parse` read.
         .Internal
         export let init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo,
-            attrs: Attribute[list], requested: Extension[list], password: Optional<string>,
+            attrs: Attribute[list], requested: Extension[list], password: string?,
             algorithm: AlgorithmIdentifier, signature_bytes: uint8[list]) {
             der_bytes = encoded;
             info_bytes = info;
@@ -108,14 +108,14 @@ export let Csr = module (
 
         /// @brief The requested subjectAltName entries, if the extensionRequest has them.
         .NoDiscard
-        export let subject_alt_names = func -> Result<Optional<GeneralName[list]>> {
+        export let subject_alt_names = func -> Result<GeneralName[list]?> {
             for (let e in extensions) {
                 if (e.oid.matches(oids.SubjectAltName)) {
-                    return Result<Optional<GeneralName[list]>>.Ok(Optional<GeneralName[list]>.Some(
+                    return Result<GeneralName[list]?>.Ok(Optional<GeneralName[list]>.Some(
                         extensions_module_names(e.value)?));
                 }
             }
-            return Result<Optional<GeneralName[list]>>.Ok(Optional<GeneralName[list]>.None);
+            return Result<GeneralName[list]?>.Ok(Optional<GeneralName[list]>.None);
         };
 
         export override let equals = func(other: class) -> bool => other is CertificationRequest

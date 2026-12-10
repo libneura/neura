@@ -463,8 +463,8 @@ export let Formatting = module (
     };
 
     /// @brief Returns an object's text representation, or `nil` for a nil reference.
-    let object_text = func(value: class) -> string {
-        return if (value == nil) "nil" else value.to_string();
+    let object_text = func(value: class?) -> string {
+        return if (value == nil) "nil" else (value as class).to_string();
     };
 
     /// @brief Returns the UTF-8 boundary after at most count scalars.

@@ -21,10 +21,10 @@ export let Extensions = module (
         /// @brief The parameter name.
         export last name: string;
         /// @brief The value, unquoted, or `None` for a parameter without one.
-        export last value: Optional<string>;
+        export last value: string?;
 
         /// @brief Stores the name and value.
-        export let init = func(param_name: string, param_value: Optional<string>) {
+        export let init = func(param_name: string, param_value: string?) {
             name = param_name;
             value = param_value;
         };

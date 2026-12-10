@@ -35,7 +35,7 @@ let WireTests = module (
             last one: uint8[list] = new;
             one.append(b);
             decoder.push(one);
-            match (test.assert_ok<optional.Optional<framing.Frame>>(decoder.next())) {
+            match (test.assert_ok<framing.Frame?>(decoder.next())) {
                 optional.Optional.Some(frame) => {
                     got.append(frame);
                 },
@@ -54,17 +54,17 @@ let WireTests = module (
         // Oversize: rejected from the header alone, RESOURCE_EXHAUSTED (8).
         last small = new framing.MessageDecoder(4, false);
         small.push(bytes_of("0000000005"));
-        test.assert_equal<int>(8, code_of(test.assert_err<optional.Optional<framing.Frame>>(small.next())));
+        test.assert_equal<int>(8, code_of(test.assert_err<framing.Frame?>(small.next())));
         // Stays failed.
-        test.assert_err<optional.Optional<framing.Frame>>(small.next());
+        test.assert_err<framing.Frame?>(small.next());
         // A length that does not fit int is still just too large.
         last huge = new framing.MessageDecoder(4, false);
         huge.push(bytes_of("00ffffffff"));
-        test.assert_equal<int>(8, code_of(test.assert_err<optional.Optional<framing.Frame>>(huge.next())));
+        test.assert_equal<int>(8, code_of(test.assert_err<framing.Frame?>(huge.next())));
         // Flags 2 and 0x80 on native gRPC: INTERNAL (13).
         last bad = new framing.MessageDecoder(100, false);
         bad.push(bytes_of("0200000000"));
-        test.assert_equal<int>(13, code_of(test.assert_err<optional.Optional<framing.Frame>>(bad.next())));
+        test.assert_equal<int>(13, code_of(test.assert_err<framing.Frame?>(bad.next())));
         test.assert_err<framing.Frame[list]>(framing.decode_all(bytes_of("8000000000"), 100, false));
         test.assert_ok<framing.Frame[list]>(framing.decode_all(bytes_of("8000000000"), 100, true));
         // Truncated body at end of stream.
@@ -81,18 +81,18 @@ let WireTests = module (
         test.assert_equal_string("03616263", hex.encode(framing.encode_delimited(strings.to_bytes("abc"))));
         last decoder = new framing.DelimitedDecoder(1000);
         decoder.push(bytes_of("0361"));
-        test.assert_none<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(decoder.next()));
+        test.assert_none<uint8[list]>(test.assert_ok<uint8[list]?>(decoder.next()));
         decoder.push(bytes_of("6263" + "00"));
         test.assert_equal_string("616263", hex.encode(test.assert_some<uint8[list]>(
-            test.assert_ok<optional.Optional<uint8[list]>>(decoder.next()))));
+            test.assert_ok<uint8[list]?>(decoder.next()))));
         test.assert_equal<int>(0, test.assert_some<uint8[list]>(
-            test.assert_ok<optional.Optional<uint8[list]>>(decoder.next())).length);
+            test.assert_ok<uint8[list]?>(decoder.next())).length);
         last limited = new framing.DelimitedDecoder(299);
         limited.push(bytes_of("ac02"));
-        test.assert_equal<int>(8, code_of(test.assert_err<optional.Optional<uint8[list]>>(limited.next())));
+        test.assert_equal<int>(8, code_of(test.assert_err<uint8[list]?>(limited.next())));
         last long = new framing.DelimitedDecoder(10);
         long.push(bytes_of("ffffffffffffffffffff01"));
-        test.assert_err<optional.Optional<uint8[list]>>(long.next());
+        test.assert_err<uint8[list]?>(long.next());
     };
 
     export let test_compression_names = func {

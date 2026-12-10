@@ -73,17 +73,17 @@ The following public declarations are taken from the module source; each links t
   Returns false at the first element rejected by `test`, or true at exhaustion.
 - **Sequence.Sequence** · [`export let none = func(test: func(T) -> bool) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L462)
   Returns false at the first element accepted by `test`, or true at exhaustion.
-- **Sequence.Sequence** · [`export let reduce = func(f: func(T, T) -> T) -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L474)
+- **Sequence.Sequence** · [`export let reduce = func(f: func(T, T) -> T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L474)
   Combines elements from left to right, starting with the first. Returns `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export let first = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L486)
+- **Sequence.Sequence** · [`export let first = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L486)
   Returns the first element as `Some`, or `None` when empty. Pulls at most one element. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export let last = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L494)
+- **Sequence.Sequence** · [`export let last = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L494)
   Consumes all elements and returns the last as `Some`, or `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export let find = func(test: func(T) -> bool) -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L506)
+- **Sequence.Sequence** · [`export let find = func(test: func(T) -> bool) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L506)
   Returns the first element accepted by `test` as `Some`, or `None` at exhaustion. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export let min = func(c: func(T, T) -> ordering.Ordering) -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L519)
+- **Sequence.Sequence** · [`export let min = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L519)
   Returns the first of the least elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
-- **Sequence.Sequence** · [`export let max = func(c: func(T, T) -> ordering.Ordering) -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L524)
+- **Sequence.Sequence** · [`export let max = func(c: func(T, T) -> ordering.Ordering) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L524)
   Returns the first of the greatest elements according to `c`, or `None` when empty. Tagged `.NoDiscard`.
 - **Sequence.Sequence** · [`export let to_set = func -> hash_set.HashSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L529)
   A HashSet of the elements in first-occurrence order, by equals and hash_code.

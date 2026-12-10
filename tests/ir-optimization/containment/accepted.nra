@@ -3,7 +3,7 @@
 // "Finite aggregates").
 let Accepted = module (
     let Node = class (
-        export let next: Shape;
+        export let next: Shape = Shape.Empty;
     );
 
     let Shape = enum (

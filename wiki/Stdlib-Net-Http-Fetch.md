@@ -36,7 +36,7 @@ The following public declarations are taken from the module source; each links t
   Whether the status is 200 to 299. Tagged `.Pure`.
 - **Fetch.Response** · [`export let headers = func -> (string, string)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L80)
   The header pairs in the host's order. Tagged `.Pure`.
-- **Fetch.Response** · [`export let header = func(name: string) -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L90)
+- **Fetch.Response** · [`export let header = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L90)
   The value of the first header with this name, compared without regard to ASCII case. Tagged `.Pure`.
 - **Fetch.Response** · [`export let text = func -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L101)
   The body as UTF-8 text, or an Encoding error. Tagged `.NoDiscard`.

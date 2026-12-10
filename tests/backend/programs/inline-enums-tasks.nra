@@ -10,7 +10,7 @@ import Std.Concurrent.Parallel as parallel;
 import Std.Core.Error as error;
 import Std.Core.Optional as optional;
 
-let Reading = enum (Missing, Value(int), Labelled(string, int), Real(float64), Nested(optional.Optional<int>));
+let Reading = enum (Missing, Value(int), Labelled(string, int), Real(float64), Nested(int?));
 
 let describe = func(reading: Reading) -> string => match (reading) {
     Reading.Missing => "missing",

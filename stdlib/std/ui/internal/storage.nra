@@ -5,7 +5,7 @@ export let Storage = module (
     export let Slot = class (
         export last index: uint32;
         /// The slot evaluated before this one; the builder sets it when it links the slot.
-        export let next: Slot = nil;
+        export let next: Slot? = nil;
 
         export let init = func(index: uint32) => set;
 

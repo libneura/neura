@@ -42,7 +42,7 @@ export let Nitro = module (
         return hash;
     };
 
-    let copy_optional = func(bytes: Optional<uint8[list]>) -> Optional<uint8[list]> => match (bytes) {
+    let copy_optional = func(bytes: uint8[list]?) -> uint8[list]? => match (bytes) {
         Optional.None => Optional<uint8[list]>.None,
         Optional.Some(value) => Optional<uint8[list]>.Some(words.copy(value)),
     };
@@ -107,9 +107,9 @@ export let Nitro = module (
         .Since("0.3.0")
         export last timestamp_millis: uint64;
         last registers: Measurement[list];
-        last request_nonce: Optional<uint8[list]>;
-        last enclave_data: Optional<uint8[list]>;
-        last enclave_key: Optional<uint8[list]>;
+        last request_nonce: uint8[list]?;
+        last enclave_data: uint8[list]?;
+        last enclave_key: uint8[list]?;
         last signing_certificate: uint8[list];
         last encoded: uint8[list];
 
@@ -117,7 +117,7 @@ export let Nitro = module (
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .Since("0.3.0")
         export let init = func(module_name: string, timestamp: uint64, pcrs: Measurement[list],
-            nonce_bytes, user_bytes, key_bytes: Optional<uint8[list]>, cert, report: uint8[list]) {
+            nonce_bytes, user_bytes, key_bytes: uint8[list]?, cert, report: uint8[list]) {
             module_id = module_name;
             timestamp_millis = timestamp;
             let copy: Measurement[list] = new;
@@ -135,7 +135,7 @@ export let Nitro = module (
         /// @brief A PCR by index when the report includes it.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let pcr = func(index: int) -> Optional<Measurement> {
+        export let pcr = func(index: int) -> Measurement? {
             for (let measurement in registers) {
                 if (measurement.index == index) {
                     return Optional<Measurement>.Some(measurement);
@@ -158,17 +158,17 @@ export let Nitro = module (
         /// @brief A copy of the optional challenge nonce.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let nonce = func -> Optional<uint8[list]> => copy_optional(request_nonce);
+        export let nonce = func -> uint8[list]? => copy_optional(request_nonce);
 
         /// @brief A copy of optional signed application data.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let user_data = func -> Optional<uint8[list]> => copy_optional(enclave_data);
+        export let user_data = func -> uint8[list]? => copy_optional(enclave_data);
 
         /// @brief A copy of the optional application public key.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
         .[NoDiscard, Since("0.3.0")]
-        export let public_key = func -> Optional<uint8[list]> => copy_optional(enclave_key);
+        export let public_key = func -> uint8[list]? => copy_optional(enclave_key);
 
         /// @brief A copy of the infrastructure signing certificate in DER.
         /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
@@ -275,13 +275,13 @@ export let Nitro = module (
             };
         };
 
-        export let optional_bytes = func -> Result<Optional<uint8[list]>> {
+        export let optional_bytes = func -> Result<uint8[list]?> {
             if (peek() == 246) {
                 position++;
-                return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
             }
             last bytes = blob(2, MaxFieldBytes)?;
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(bytes));
+            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(bytes));
         };
 
         export let finish = func -> Result<Unit> => if (position == data.length) Result<Unit>.Ok(Unit.Value)
@@ -315,9 +315,9 @@ export let Nitro = module (
         export let pcrs: Measurement[list] = new;
         export let cert: uint8[list] = new;
         export let bundle: uint8[list][list] = new;
-        export let nonce: Optional<uint8[list]> = Optional<uint8[list]>.None;
-        export let user_data: Optional<uint8[list]> = Optional<uint8[list]>.None;
-        export let key: Optional<uint8[list]> = Optional<uint8[list]>.None;
+        export let nonce: uint8[list]? = Optional<uint8[list]>.None;
+        export let user_data: uint8[list]? = Optional<uint8[list]>.None;
+        export let key: uint8[list]? = Optional<uint8[list]>.None;
 
         export override let to_string = func -> string => "Nitro.Payload";
     );

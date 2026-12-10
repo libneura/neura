@@ -17,33 +17,33 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Optional** · [`export let Optional = enum<T> (None, Some(T))`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L12)
+- **Optional** · [`export let Optional = enum<T> (None, Some(T))`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L11)
   Represents an absent value (None) or a present payload (Some). Since 0.1.0.
-- **Optional** · [`export let is_some = func<T>(o: Optional<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L15)
+- **Optional** · [`export let is_some = func<T>(o: T?) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L14)
   Reports whether the optional contains a payload.
-- **Optional** · [`export let is_none = func<T>(o: Optional<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L21)
+- **Optional** · [`export let is_none = func<T>(o: T?) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L20)
   Reports whether the optional is None.
-- **Optional** · [`export let value_or = func<T>(o: Optional<T>, fallback: T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L27)
+- **Optional** · [`export let value_or = func<T>(o: T?, fallback: T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L26)
   Returns the payload or the already-evaluated fallback.
-- **Optional** · [`export let expect = func<T>(o: Optional<T>, detail: string) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L33)
+- **Optional** · [`export let expect = func<T>(o: T?, detail: string) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L32)
   The value, or a trap with "no such element: " and the detail.
-- **Optional** · [`export let to_result = func<T>(o: Optional<T>, failure: Error) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L46)
+- **Optional** · [`export let to_result = func<T>(o: T?, failure: Error) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L45)
   Wraps a present payload in Ok or uses the supplied error for None. Tagged `.NoDiscard`.
-- **Optional** · [`export let map = func<T, U>(o: Optional<T>, f: func(T) -> U) -> Optional<U>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L53)
+- **Optional** · [`export let map = func<T, U>(o: T?, f: func(T) -> U) -> U?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L52)
   Applies the function only to a present payload and wraps its output in Some. Tagged `.NoDiscard`.
-- **Optional** · [`export let and_then = func<T, U>(o: Optional<T>, f: func(T) -> Optional<U>) -> Optional<U>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L60)
+- **Optional** · [`export let and_then = func<T, U>(o: T?, f: func(T) -> U?) -> U?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L59)
   Applies the function only to a present payload and returns its optional result. Tagged `.NoDiscard`.
-- **Optional** · [`export let filter = func<T>(o: Optional<T>, keep: func(T) -> bool) -> Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L67)
+- **Optional** · [`export let filter = func<T>(o: T?, keep: func(T) -> bool) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L66)
   Keeps the present payload only when it passes the predicate. Tagged `.NoDiscard`.
-- **Optional** · [`export let value_or_else = func<T>(o: Optional<T>, make: func() -> T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L79)
+- **Optional** · [`export let value_or_else = func<T>(o: T?, make: func() -> T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L78)
   Calls `make` only for None.
-- **Optional** · [`export let or_else = func<T>(o: Optional<T>, other: func() -> Optional<T>) -> Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L86)
+- **Optional** · [`export let or_else = func<T>(o: T?, other: func() -> T?) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L85)
   Calls the fallback only for None and returns its optional result. Tagged `.NoDiscard`.
-- **Optional** · [`export let equals = func<T>(a: Optional<T>, b: Optional<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L92)
+- **Optional** · [`export let equals = func<T>(a: T?, b: T?) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L91)
   Both None, or both Some with equal values.
-- **Optional** · [`export let hash = func<T>(o: Optional<T>) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L107)
-  0 for None, otherwise Hash.combine(1, the value's hash).
-- **Optional** · [`export let to_string = func<T>(o: Optional<T>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L115)
+- **Optional** · [`export let hash = func<T>(o: T?) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L106)
+  0 for None, otherwise the value's hash_code(), as every optional hashes.
+- **Optional** · [`export let to_string = func<T>(o: T?) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L114)
   Formats an optional as every optional prints: nil when absent, the payload's text when present, and Some(nil) when present with an absent optional payload.
 <!-- END SOURCE API -->
 

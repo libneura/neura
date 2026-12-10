@@ -132,8 +132,8 @@ let Tier3Inline = module:program.Entry (
     let overflow_middle = func(value: int32) -> int32 => overflow_inner(value) + 1;
     let index_inner = func(values: int64[list], at: int32) -> int64 => values[at];
     let index_middle = func(values: int64[list], at: int32) -> int64 => index_inner(values, at) + 1;
-    let nil_inner = func(shape: Shape, scale: int64) -> int64 => shape.weight(scale);
-    let nil_middle = func(shape: Shape, scale: int64) -> int64 => nil_inner(shape, scale) + 1;
+    let nil_inner = func(shape: Shape?, scale: int64) -> int64 => (shape as Shape).weight(scale);
+    let nil_middle = func(shape: Shape?, scale: int64) -> int64 => nil_inner(shape, scale) + 1;
 
     let trap = func(kind: string, size: int32) -> int64 {
         let total: int64 = 0;
@@ -151,7 +151,7 @@ let Tier3Inline = module:program.Entry (
             } else if (kind == "index") {
                 total = total + index_middle(values, at);
             } else {
-                let shape = square;
+                let shape: Shape? = square;
                 if (i == size) {
                     shape = nil;
                 }

@@ -174,7 +174,7 @@ export let Edwards448 = module (
 
         /// @brief The point of a 57-byte encoding (RFC 8032, section 5.2.3), or None when y is not below p, x
         /// has no square root, or x is zero with its sign bit set.
-        export let decode = func(bytes: uint8[list]) -> Optional<Point> {
+        export let decode = func(bytes: uint8[list]) -> Point? {
             if (bytes.length != 57 || (bytes[56] & 127) != 0) {
                 return Optional<Point>.None;
             }
@@ -214,7 +214,7 @@ export let Edwards448 = module (
             order.add(order.mul(order.reduce(a), order.to_mont(b)), c);
 
         /// @brief The scalar of 57 little-endian bytes when it is below L, else None.
-        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export let scalar_canonical = func(bytes: uint8[list]) -> uint32[list]? {
             if (bytes.length != 57 || bytes[56] != 0) {
                 return Optional<uint32[list]>.None;
             }

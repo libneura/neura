@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
   One member of a C struct: a scalar or a nested struct, repeated `count` times (a C array). Since 0.3.0.
 - **Abi.CMember** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L31)
 - **Abi.CMember** · [`export last scalar: CType`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L32)
-- **Abi.CMember** · [`export last nested: CStruct`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L34)
+- **Abi.CMember** · [`export last nested: CStruct?`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L34)
   The nested struct, or nil for a scalar member.
 - **Abi.CMember** · [`export last count: int`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L35)
 - **Abi.CMember** · [`export let init = func(label: string, type: CType, inner: CStruct, repeat: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L38)
@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
 - **Abi.AbiLayout** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L151)
 - **Abi** · [`export let ArgumentClass = enum (Integer, Sse, FloatRegisters, GeneralRegisters, Memory, Indirect)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L158)
   How an aggregate argument is passed: per eightbyte in integer or SSE registers (System V), in floating-point registers (an AAPCS64 homogeneous floating-point aggregate), in general registers, or in memory (on the stack, or by a hidden reference on AAPCS64 and Windows x64). Since 0.3.0.
-- **Abi** · [`export let target = func(triple: string) -> Optional<Target>`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L164)
+- **Abi** · [`export let target = func(triple: string) -> Target?`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L164)
   The target a triple names: `x86_64-...-linux-gnu`, `x86_64-apple-darwin`, `aarch64-...`, `arm64-apple-darwin`, `x86_64-windows-msvc` (any triple naming `windows` on x86-64), `wasm32-...`. Another triple, Windows on AArch64 among them, returns None. Since 0.3.0.
 - **Abi** · [`export let size_of = func(type: CType, on: Target) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L184)
   The size of a scalar in bytes on the target. Since 0.3.0.

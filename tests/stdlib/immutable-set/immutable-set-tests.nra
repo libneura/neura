@@ -61,7 +61,6 @@ let ImmutableSetTests = module (
         test.assert(!a.equals(immutable_set.of<int>(new([1, 2, 4]))));
         let other: class = hash_set.create<int>();
         test.assert(!a.equals(other));
-        test.assert(!a.equals(nil));
     };
 
     // Sets.same_elements compares sets of different classes through the

@@ -100,7 +100,7 @@ import Std.Core.Optional as optional;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
 
-let maybe: Optional<int> = Optional<int>.Some(2);
+let maybe: int? = 2;
 let fallback = value_or<int>(maybe, 0);
 ```
 

@@ -44,11 +44,11 @@ The following public declarations are taken from the module source; each links t
   The part's body; the list is shared, not copied.
 - **Multipart.Part** · [`export let init = func(fields: http_headers.Headers, content: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L102)
   A part of the given fields and body.
-- **Multipart.Part** · [`export let disposition = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L110)
+- **Multipart.Part** · [`export let disposition = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L110)
   The disposition type of Content-Disposition in lowercase ("form-data" in a form, RFC 7578 section 4.2), or None when the field is absent. Tagged `.NoDiscard`.
-- **Multipart.Part** · [`export let name = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L125)
+- **Multipart.Part** · [`export let name = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L125)
   The "name" parameter of Content-Disposition, quoted-pairs undone (RFC 7578 section 4.2); None when the field or parameter is absent or the field is malformed. Tagged `.NoDiscard`.
-- **Multipart.Part** · [`export let filename = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L130)
+- **Multipart.Part** · [`export let filename = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L130)
   The "filename" parameter of Content-Disposition, as `name` reads it. It is not percent-decoded and not checked as a path (RFC 7578 section 4.2 leaves both to the application). Tagged `.NoDiscard`.
 - **Multipart.Part** · [`export let content_type = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L134)
   The Content-Type field, or "text/plain" when absent (RFC 7578 section 4.4, RFC 2046 section 5.1.1).
@@ -74,7 +74,7 @@ The following public declarations are taken from the module source; each links t
   The boundary parameter of a multipart Content-Type value such as `multipart/form-data; boundary=AaB03x`, quoted or not (RFC 2046 section 5.1.1, RFC 7578 section 4.1). 415 when the media type is not multipart/<subtype>; 400 when the parameters are malformed (RFC 9110 section 5.6.6: an unquoted value must be a token), the boundary is missing or given twice, or it is not 1 to 70 bchars without a final space (`is_boundary`). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Multipart** · [`export let is_boundary = func(text: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L439)
   Whether `text` is a boundary: 1 to 70 bchars (digits, letters, space and '()+_,-./:=?) not ending in a space (RFC 2046 section 5.1.1). Tagged `.Pure`, `.ThreadSafe`.
-- **Multipart** · [`export let parameter = func(value: string, name: string) -> Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L459)
+- **Multipart** · [`export let parameter = func(value: string, name: string) -> Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L459)
   The value of parameter `name` (compared without case) of a field value of the form `type *( ";" name "=" value )` (RFC 9110 section 5.6.6), where type is a token or token "/" token, quoted-pairs undone. Ok(None) when absent; 400 when the parameters are malformed. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Multipart** · [`export let parse_all = func(body: uint8[list], boundary: string, limits: MultipartLimits) -> Result<Part[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L476)
   The parts of a complete multipart body with `boundary`. 400 for an invalid boundary or a missing close delimiter; other errors as `MultipartParser.feed`. A part's body is held in memory; use `MultipartParser` for large parts. Tagged `.NoDiscard`.

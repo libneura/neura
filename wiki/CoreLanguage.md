@@ -373,7 +373,7 @@ let Node = class (
 
 let length = func(first: Node?) -> int32 {
     let count = 0;
-    let node = first;
+    let node: Node? = first;
     while (node) {
         count += 1;
         node = node.next;

@@ -140,7 +140,7 @@ let EntropyAllowedTests = module (
         test.assert((encoded[1] & 128) != 0);
         last decoder = new frames.FrameDecoder(frames.Role.Server, 1048576, 0);
         decoder.push(encoded);
-        last frame = test.assert_some<frames.Frame>(test.assert_ok<optional.Optional<frames.Frame>>(decoder.next()));
+        last frame = test.assert_some<frames.Frame>(test.assert_ok<frames.Frame?>(decoder.next()));
         test.assert_equal_string("masked by the DRBG", strings.from_bytes_lossy(frame.payload));
         last first = handshake.generate_key(r);
         last second = handshake.generate_key(r);

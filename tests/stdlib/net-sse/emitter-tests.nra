@@ -10,9 +10,9 @@ import Std.Core.Unit as unit;
 
 // The event-stream emitter, the writers, and round trips through the parser.
 let EmitterTests = module (
-    let none_id = func -> optional.Optional<string> => optional.Optional<string>.None;
+    let none_id = func -> string? => optional.Optional<string>.None;
 
-    let none_retry = func -> optional.Optional<int64> => optional.Optional<int64>.None;
+    let none_retry = func -> int64? => optional.Optional<int64>.None;
 
     export let test_format_shapes = func {
         test.assert_equal_string("data: hi\n\n", test.assert_ok<string>(emitter.format(sse_event.message("hi"))));

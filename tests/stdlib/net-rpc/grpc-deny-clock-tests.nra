@@ -57,7 +57,7 @@ let GrpcDenyClockTests = module (
             last call = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Cancel"),
                 meta.empty(), optional.Optional<duration.Duration>.Some(duration.of_seconds(5))));
             test.assert_ok<unit.Unit>(call.close_send());
-            last ended = test.assert_err<optional.Optional<uint8[list]>>(call.receive());
+            last ended = test.assert_err<uint8[list]?>(call.receive());
             test.assert_equal<int>(1, statuses.number(statuses.of_error(ended).code));
             let _ = client.close();
             let _ = server_task.join();

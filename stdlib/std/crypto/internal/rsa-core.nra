@@ -57,8 +57,8 @@ export let RsaCore = module (
     export let PrivateCore = class (
         /// @brief The public part.
         export last public_core: PublicCore;
-        let p: mp.Modulus;
-        let q: mp.Modulus;
+        let p: mp.Modulus?;
+        let q: mp.Modulus?;
         let wiped: bool = false;
         last d_p: uint32[list];
         last d_q: uint32[list];
@@ -66,7 +66,7 @@ export let RsaCore = module (
         last q_inv: uint32[list];
         /// @brief After `release`, the serialized key (d, p, q, dP, dQ, qInv) that each operation reads its numbers
         /// from; nil while this core holds them.
-        let source: SecretBytes = nil;
+        let source: SecretBytes? = nil;
 
         /// @brief The key from n, e and p, q, dP, dQ, qInv as limbs (each of its natural size).
         export let init = func(public_part: PublicCore, prime_p: uint32[list], prime_q: uint32[list],
@@ -76,7 +76,7 @@ export let RsaCore = module (
             q = new(prime_q);
             d_p = mp.copy(exponent_p);
             d_q = mp.copy(exponent_q);
-            q_inv = p.to_mont(mp.resize(coefficient, p.n));
+            q_inv = (p as mp.Modulus).to_mont(mp.resize(coefficient, (p as mp.Modulus).n));
         };
 
         /// @brief Traps before a private operation when the owning key was wiped.
@@ -116,10 +116,10 @@ export let RsaCore = module (
             clear_limbs(d_p);
             clear_limbs(d_q);
             clear_limbs(q_inv);
-            clear_limbs(p.m);
-            clear_limbs(q.m);
-            clear_limbs(p.one);
-            clear_limbs(q.one);
+            clear_limbs((p as mp.Modulus).m);
+            clear_limbs((q as mp.Modulus).m);
+            clear_limbs((p as mp.Modulus).one);
+            clear_limbs((q as mp.Modulus).one);
             // Each prime's Montgomery context is owned by this core. Release its other scratch buffers.
             p = nil;
             q = nil;
@@ -157,13 +157,13 @@ export let RsaCore = module (
             return y;
         };
 
-        let crt = func(x: uint32[list], first: mp.Modulus, second: mp.Modulus, exponent_p: uint32[list],
+        let crt = func(x: uint32[list], first: mp.Modulus?, second: mp.Modulus?, exponent_p: uint32[list],
             exponent_q: uint32[list], coefficient: uint32[list]) -> uint32[list] {
-            last m1 = first.from_mont(first.pow(first.to_mont(first.reduce(x)), exponent_p));
-            last m2 = second.from_mont(second.pow(second.to_mont(second.reduce(x)), exponent_q));
+            last m1 = (first as mp.Modulus).from_mont((first as mp.Modulus).pow((first as mp.Modulus).to_mont((first as mp.Modulus).reduce(x)), exponent_p));
+            last m2 = (second as mp.Modulus).from_mont((second as mp.Modulus).pow((second as mp.Modulus).to_mont((second as mp.Modulus).reduce(x)), exponent_q));
             // h = qInv (m1 - m2) mod p; y = m2 + q h.
-            last h = first.mul(coefficient, first.sub(m1, first.reduce(m2)));
-            last qh = mp.mul_full(second.m, h);
+            last h = (first as mp.Modulus).mul(coefficient, (first as mp.Modulus).sub(m1, (first as mp.Modulus).reduce(m2)));
+            last qh = mp.mul_full((second as mp.Modulus).m, h);
             last limbs = public_core.n.length;
             let y = mp.resize(trim_to(qh, limbs), limbs);
             let _ = mp.add_into(y, y, mp.resize(m2, limbs));

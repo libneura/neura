@@ -151,7 +151,7 @@ export let Ed25519MlDsa65 = module (
     .[Final, Since("0.3.0")]
     export let CompositeSigner = class implements Signer<CompositePrivateKey, uint8[list]> (
         last key: CompositePrivateKey;
-        last random: drbg.ChaCha20Drbg;
+        last random: drbg.ChaCha20Drbg?;
 
         /// @brief Uses OS entropy or the caller's DRBG for ML-DSA randomness.
         /// @see [Std.Crypto.Pqc.Ed25519MlDsa65](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-Ed25519MlDsa65)
@@ -210,7 +210,7 @@ export let Ed25519MlDsa65 = module (
             if (context.length > 255) {
                 trap_with_message("invalid argument: composite signature context must be at most 255 bytes");
             }
-            let rnd = (if (random == nil) entropy.os_bytes(32)? else random.fill(32));
+            let rnd = (if (random == nil) entropy.os_bytes(32)? else (random as drbg.ChaCha20Drbg).fill(32));
             last signature = sign_with(message, context, rnd);
             words.wipe(rnd);
             return Result<uint8[list]>.Ok(signature);

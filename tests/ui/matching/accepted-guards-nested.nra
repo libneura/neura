@@ -1,6 +1,6 @@
 // Edge cases 24, 26, 27, 28 and 33: guards, nested variants, the field shorthand, tuple subjects.
 import * from Std.Core.Optional;
-let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
+let Shape = enum (Dot, Line(int), Box { size: (int, int), label: string? });
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let Light = enum (Red, Yellow, Green);
 let length = func(shape: Shape) -> int => match (shape) {
@@ -19,7 +19,7 @@ let pair = func(a: Light, b: Light) -> int => match ((a, b)) {
     (_, Light.Red) => 2,
     _ => 3,
 };
-let inner = func(value: Optional<Optional<int>>) -> int => match (value) {
+let inner = func(value: int??) -> int => match (value) {
     Optional.Some(Optional.Some(found)) => found,
     Optional.Some(Optional.None) => -1,
     Optional.None => -2,

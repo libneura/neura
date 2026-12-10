@@ -17,7 +17,7 @@ The following public declarations are taken from the module source; each links t
 
 - **MethodHandle** · [`export let MethodHandle = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L24)
   A native function address bound to a descriptor. Tagged `.Final`, `.NotThreadSafe`.
-- **MethodHandle.MethodHandle** · [`export let init = func(symbol: MemorySegment, descriptor: FunctionDescriptor, variadic_index: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L35)
+- **MethodHandle.MethodHandle** · [`export let init = func(symbol: MemorySegment?, descriptor: FunctionDescriptor, variadic_index: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L35)
   Use Linker.downcall_handle.
 - **MethodHandle.MethodHandle** · [`export let descriptor = func -> FunctionDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L47)
   The C signature. Tagged `.Pure`.

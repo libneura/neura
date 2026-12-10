@@ -32,11 +32,11 @@ The following public declarations are taken from the module source; each links t
   Every code in number order. Tagged `.NoDiscard`.
 - **Status** · [`export let number = func(code: Code) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L60)
   The code's number, 0 to 16. Tagged `.NoDiscard`.
-- **Status** · [`export let of_number = func(value: int) -> Optional<Code>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L82)
+- **Status** · [`export let of_number = func(value: int) -> Code?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L82)
   The code with that number, or `None` outside 0 to 16. Tagged `.NoDiscard`.
 - **Status** · [`export let name = func(code: Code) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L89)
   The canonical name, such as `DEADLINE_EXCEEDED`. Tagged `.NoDiscard`.
-- **Status** · [`export let of_name = func(text: string) -> Optional<Code>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L93)
+- **Status** · [`export let of_name = func(text: string) -> Code?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L93)
   The code with the canonical name, or `None`. Tagged `.NoDiscard`.
 - **Status** · [`export let from_http = func(http_status: int) -> Code`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/status.nra#L107)
   The gRPC code a client synthesizes for an HTTP response without `grpc-status` (http-grpc-status-mapping.md): 400 INTERNAL, 401 UNAUTHENTICATED, 403 PERMISSION_DENIED, 404 UNIMPLEMENTED, 429/502/503/504 UNAVAILABLE, every other status (200 included) UNKNOWN. Tagged `.NoDiscard`.

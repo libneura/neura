@@ -44,9 +44,9 @@ export let TcpSocket = module (
         /// @brief The stream that reads, writes and closes.
         last stream: TcpStream;
         /// @brief The dialed peer, when known.
-        last peer: Optional<SocketAddr>;
+        last peer: SocketAddr?;
         /// @brief The local address, when known without asking the host.
-        last known_local: Optional<SocketAddr>;
+        last known_local: SocketAddr?;
         /// @brief True when the socket was created with Multipath TCP.
         export last multipath: bool;
         /// @brief Tracks whether the socket may still use the host ID.
@@ -54,7 +54,7 @@ export let TcpSocket = module (
 
         /// @brief Use `connect`, `TcpConnector` or `TcpServer`; the handle comes from the library.
         .Internal
-        export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, local: Optional<SocketAddr>,
+        export let init = func(opened: socket.Handle, dialed: SocketAddr?, local: SocketAddr?,
             uses_multipath: bool) {
             id = opened.id;
             label = opened.address;
@@ -74,10 +74,10 @@ export let TcpSocket = module (
 
         /// @brief The next bytes the peer sent (at most `ReceiveChunk`), or `None` at the end of its data.
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             last chunk = stream.read(ReceiveChunk)?;
-            return if (chunk.length == 0) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
+            return if (chunk.length == 0) Result<uint8[list]?>.Ok(Optional<uint8[list]>.None)
+                else Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunk));
         };
 
         /// @brief Sends every byte; the `Std.Net.Transport` form of `write`.
@@ -98,7 +98,7 @@ export let TcpSocket = module (
         export let host_id = func -> int64 => id;
 
         /// @brief The peer this socket dialed or was accepted from, or `None` when the host reported none.
-        export let peer_address = func -> Optional<SocketAddr> => peer;
+        export let peer_address = func -> SocketAddr? => peer;
 
         /// @brief The local port, from the host. Works today.
         .NoDiscard

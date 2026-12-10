@@ -27,9 +27,9 @@ import Std.Core.Unit as unit;
 let GrpcStreamTests = module (
     let path = func(name: string) -> calls.MethodPath => new calls.MethodPath("test.v1.Stream", name);
 
-    let none = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
+    let none = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
 
-    let within = func(millis: int64) -> optional.Optional<duration.Duration> =>
+    let within = func(millis: int64) -> duration.Duration? =>
         optional.Optional<duration.Duration>.Some(duration.of_millis(millis));
 
     let code_of = func(e: errors.Error) -> int => statuses.number(statuses.of_error(e).code);
@@ -208,12 +208,12 @@ let GrpcStreamTests = module (
             test.assert_ok<unit.Unit>(call.send(request_of(3, 0, 10)));
             test.assert_ok<unit.Unit>(call.close_send());
             for (let i = 0; i < 3; i++) {
-                last message = optional.expect<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive()),
+                last message = optional.expect<uint8[list]>(test.assert_ok<uint8[list]?>(call.receive()),
                     "a message");
                 test.assert_equal<int>(10, message.length);
                 test.assert_equal<int>(i, message[0] as int);
             }
-            test.assert(!optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
+            test.assert(!optional.is_some<uint8[list]>(test.assert_ok<uint8[list]?>(call.receive())));
             test.assert(optional.expect<statuses.RpcStatus>(call.status(), "the status").is_ok());
         });
     };
@@ -225,7 +225,7 @@ let GrpcStreamTests = module (
                 test.assert_ok<unit.Unit>(call.send(filled(i * 100, 7)));
             }
             test.assert_ok<unit.Unit>(call.close_send());
-            last reply = optional.expect<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive()),
+            last reply = optional.expect<uint8[list]>(test.assert_ok<uint8[list]?>(call.receive()),
                 "the sum");
             test.assert_equal_string("5 1000", strings.from_bytes_lossy(reply));
             test.assert(test.assert_ok<statuses.RpcStatus>(call.finish()).is_ok());
@@ -238,12 +238,12 @@ let GrpcStreamTests = module (
             last call = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Echo"), meta.empty(), none()));
             for (let word in ["ping", "pong", "again"]) {
                 test.assert_ok<unit.Unit>(call.send(strings.to_bytes(word)));
-                last answer = optional.expect<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive()),
+                last answer = optional.expect<uint8[list]>(test.assert_ok<uint8[list]?>(call.receive()),
                     "an answer");
                 test.assert_equal_string(strings.to_ascii_upper(word), strings.from_bytes_lossy(answer));
             }
             test.assert_ok<unit.Unit>(call.close_send());
-            test.assert(!optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
+            test.assert(!optional.is_some<uint8[list]>(test.assert_ok<uint8[list]?>(call.receive())));
         });
     };
 
@@ -258,7 +258,7 @@ let GrpcStreamTests = module (
                 test.assert_ok<unit.Unit>(up.send(piece));
             }
             test.assert_ok<unit.Unit>(up.close_send());
-            last total = optional.expect<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(up.receive()), "sum");
+            last total = optional.expect<uint8[list]>(test.assert_ok<uint8[list]?>(up.receive()), "sum");
             test.assert_equal_string("256 262144", strings.from_bytes_lossy(total));
             test.assert(test.assert_ok<statuses.RpcStatus>(up.finish()).is_ok());
             last down = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Count"), meta.empty(), none()));
@@ -267,7 +267,7 @@ let GrpcStreamTests = module (
             let octets = 0;
             let messages = 0;
             while (true) {
-                match (test.assert_ok<optional.Optional<uint8[list]>>(down.receive())) {
+                match (test.assert_ok<uint8[list]?>(down.receive())) {
                     optional.Optional.Some(message) => {
                         messages++;
                         octets += message.length;
@@ -289,22 +289,22 @@ let GrpcStreamTests = module (
             test.assert_ok<unit.Unit>(call.send(strings.to_bytes("go")));
             test.assert_ok<unit.Unit>(call.close_send());
             test.assert_equal_string("one", strings.from_bytes_lossy(optional.expect<uint8[list]>(
-                test.assert_ok<optional.Optional<uint8[list]>>(call.receive()), "one")));
+                test.assert_ok<uint8[list]?>(call.receive()), "one")));
             test.assert_equal_string("two", strings.from_bytes_lossy(optional.expect<uint8[list]>(
-                test.assert_ok<optional.Optional<uint8[list]>>(call.receive()), "two")));
-            last ended = test.assert_err<optional.Optional<uint8[list]>>(call.receive());
+                test.assert_ok<uint8[list]?>(call.receive()), "two")));
+            last ended = test.assert_err<uint8[list]?>(call.receive());
             test.assert_equal<int>(15, code_of(ended));
             test.assert_equal_string("broken", statuses.of_error(ended).message);
             test.assert_equal_string("early", optional.value_or<string>(call.headers().get("x-head"), ""));
             test.assert_equal_string("after two", optional.value_or<string>(call.trailers().get("x-detail"), ""));
             // An unknown method is answered Trailers-Only, before any request is read.
             last unknown = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Nope"), meta.empty(), none()));
-            test.assert_equal<int>(12, code_of(test.assert_err<optional.Optional<uint8[list]>>(unknown.receive())));
+            test.assert_equal<int>(12, code_of(test.assert_err<uint8[list]?>(unknown.receive())));
             // A message past the server's 64 KiB limit is RESOURCE_EXHAUSTED.
             last large = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Sum"), meta.empty(), none()));
             test.assert_ok<unit.Unit>(large.send(filled(65537, 2)));
             test.assert_ok<unit.Unit>(large.close_send());
-            test.assert_equal<int>(8, code_of(test.assert_err<optional.Optional<uint8[list]>>(large.receive())));
+            test.assert_equal<int>(8, code_of(test.assert_err<uint8[list]?>(large.receive())));
         });
     };
 
@@ -313,14 +313,14 @@ let GrpcStreamTests = module (
         with_server(func(channel: grpc.GrpcChannel, client: h2.H2Client) {
             last call = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Echo"), meta.empty(), none()));
             test.assert_ok<unit.Unit>(call.send(strings.to_bytes("first")));
-            test.assert(optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
+            test.assert(optional.is_some<uint8[list]>(test.assert_ok<uint8[list]?>(call.receive())));
             call.cancel();
-            test.assert_equal<int>(1, code_of(test.assert_err<optional.Optional<uint8[list]>>(call.receive())));
+            test.assert_equal<int>(1, code_of(test.assert_err<uint8[list]?>(call.receive())));
             last next = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Echo"), meta.empty(), none()));
             test.assert_ok<unit.Unit>(next.send(strings.to_bytes("second")));
             test.assert_ok<unit.Unit>(next.close_send());
             test.assert_equal_string("SECOND", strings.from_bytes_lossy(optional.expect<uint8[list]>(
-                test.assert_ok<optional.Optional<uint8[list]>>(next.receive()), "second")));
+                test.assert_ok<uint8[list]?>(next.receive()), "second")));
             test.assert(test.assert_ok<statuses.RpcStatus>(next.finish()).is_ok());
         });
     };
@@ -335,7 +335,7 @@ let GrpcStreamTests = module (
             last call = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Slow"), meta.empty(), within(100)));
             test.assert_ok<unit.Unit>(call.send(strings.to_bytes("late")));
             test.assert_ok<unit.Unit>(call.close_send());
-            test.assert_equal<int>(4, code_of(test.assert_err<optional.Optional<uint8[list]>>(call.receive())));
+            test.assert_equal<int>(4, code_of(test.assert_err<uint8[list]?>(call.receive())));
             last reply = test.assert_ok<uint8[list]>(channel.unary(path("Slow"), strings.to_bytes("on time"), meta.empty(),
                 within(5000)));
             test.assert_equal_string("on time", strings.from_bytes_lossy(reply));
@@ -395,11 +395,11 @@ let GrpcStreamTests = module (
             test.assert_ok<unit.Unit>(quick.send(strings.to_bytes("second")));
             test.assert_ok<unit.Unit>(quick.close_send());
             test.assert_equal_string("SECOND", strings.from_bytes_lossy(optional.expect<uint8[list]>(
-                test.assert_ok<optional.Optional<uint8[list]>>(quick.receive()), "second")));
+                test.assert_ok<uint8[list]?>(quick.receive()), "second")));
             // A lower bound only: Echo waited for Slow's 400 ms, however fast this machine is.
             test.assert(now_millis() - start >= 400);
             test.assert_equal_string("first", strings.from_bytes_lossy(optional.expect<uint8[list]>(
-                test.assert_ok<optional.Optional<uint8[list]>>(slow.receive()), "first")));
+                test.assert_ok<uint8[list]?>(slow.receive()), "first")));
         });
     };
 
@@ -511,7 +511,7 @@ let GrpcStreamTests = module (
         let code = 0;
         let outcome = "";
         scope {
-            let pending: optional.Optional<accepted.AcceptedConnection> = optional.Optional<accepted.AcceptedConnection>.None;
+            let pending: accepted.AcceptedConnection? = optional.Optional<accepted.AcceptedConnection>.None;
             scope (bounded) {
                 test.assert_ok<unit.Unit>(bounded.cancel_after(duration.of_millis(100)));
                 last caller = spawn call_slowly(listener.local_port);
@@ -537,11 +537,11 @@ let GrpcStreamTests = module (
             inner = wire;
         };
 
-        export let receive = func -> result.Result<optional.Optional<uint8[list]>> {
+        export let receive = func -> result.Result<uint8[list]?> {
             last got = inner.receive();
             return match (got) {
                 result.Result.Ok(chunk) => if (optional.is_some<uint8[list]>(chunk)) got
-                    else result.Result<optional.Optional<uint8[list]>>.Err(errors.Error.Io {
+                    else result.Result<uint8[list]?>.Err(errors.Error.Io {
                         kind: errors.IoErrorKind.ConnectionReset, message: "stream read failed", path: "" }),
                 result.Result.Err(_) => got,
             };
@@ -623,7 +623,7 @@ let GrpcStreamTests = module (
                 stream.cancel();
             }
             test.assert_equal_string("2 2000", strings.from_bytes_lossy(optional.expect<uint8[list]>(
-                test.assert_ok<optional.Optional<uint8[list]>>(reply), "the sum")));
+                test.assert_ok<uint8[list]?>(reply), "the sum")));
             let _ = client.close();
             outcome = server_task.join();
         }
@@ -717,7 +717,7 @@ let GrpcStreamTests = module (
             last call = test.assert_ok<grpc.ClientCall>(channel.open_call(path("Echo"), meta.empty(), longest));
             test.assert_ok<unit.Unit>(call.send(strings.to_bytes("far")));
             test.assert_equal_string("FAR", strings.from_bytes_lossy(optional.expect<uint8[list]>(
-                test.assert_ok<optional.Optional<uint8[list]>>(call.receive()), "far")));
+                test.assert_ok<uint8[list]?>(call.receive()), "far")));
             test.assert(test.assert_ok<statuses.RpcStatus>(call.finish()).is_ok());
             // The largest value the header can hold, 99,999,999 hours, past the int64 range.
             last fields: (string, string)[list] = new;
@@ -818,30 +818,30 @@ let GrpcStreamTests = module (
             last bounded = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Cancel"),
                 meta.empty(), within(5000)));
             test.assert_ok<unit.Unit>(bounded.close_send());
-            test.assert_equal<int>(1, code_of(test.assert_err<optional.Optional<uint8[list]>>(bounded.receive())));
+            test.assert_equal<int>(1, code_of(test.assert_err<uint8[list]?>(bounded.receive())));
             last late = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Late"),
                 meta.empty(), within(500)));
             test.assert_ok<unit.Unit>(late.close_send());
-            test.assert(optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(late.receive())));
+            test.assert(optional.is_some<uint8[list]>(test.assert_ok<uint8[list]?>(late.receive())));
             // The next call waits behind Late's handler, so its reads take Late's CANCEL off the connection after
             // Late's deadline passed, without a wait of Late's own: Late then ends with DEADLINE_EXCEEDED.
             last unbounded = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Cancel"),
                 meta.empty(), none()));
             test.assert_ok<unit.Unit>(unbounded.close_send());
-            test.assert_equal<int>(1, code_of(test.assert_err<optional.Optional<uint8[list]>>(unbounded.receive())));
+            test.assert_equal<int>(1, code_of(test.assert_err<uint8[list]?>(unbounded.receive())));
             // The CANCEL's mapping, not the deadline's own check: the message says the server cancelled.
-            last late_status = statuses.of_error(test.assert_err<optional.Optional<uint8[list]>>(late.receive()));
+            last late_status = statuses.of_error(test.assert_err<uint8[list]?>(late.receive()));
             test.assert_equal<int>(4, statuses.number(late_status.code));
             test.assert_equal_string("deadline exceeded: the server cancelled the call after its deadline",
                 late_status.message);
             last zipped = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Gzip"),
                 meta.empty(), none()));
             test.assert_ok<unit.Unit>(zipped.close_send());
-            test.assert_equal<int>(900, optional.expect<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(
+            test.assert_equal<int>(900, optional.expect<uint8[list]>(test.assert_ok<uint8[list]?>(
                 zipped.receive()), "the gzip message").length);
             test.assert_equal_string("plain", strings.from_bytes_lossy(optional.expect<uint8[list]>(
-                test.assert_ok<optional.Optional<uint8[list]>>(zipped.receive()), "the plain message")));
-            test.assert(!optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(zipped.receive())));
+                test.assert_ok<uint8[list]?>(zipped.receive()), "the plain message")));
+            test.assert(!optional.is_some<uint8[list]>(test.assert_ok<uint8[list]?>(zipped.receive())));
             let _ = client.close();
             outcome = server_task.join();
         }
@@ -857,7 +857,7 @@ let GrpcStreamTests = module (
         test.assert_ok<unit.Unit>(call.send(filled(3, 1)));
         test.assert_ok<unit.Unit>(call.send(filled(4, 1)));
         test.assert_equal_string("2 7", strings.from_bytes_lossy(optional.expect<uint8[list]>(
-            test.assert_ok<optional.Optional<uint8[list]>>(call.receive()), "the sum")));
+            test.assert_ok<uint8[list]?>(call.receive()), "the sum")));
         test.assert(test.assert_ok<statuses.RpcStatus>(call.finish()).is_ok());
     };
 );

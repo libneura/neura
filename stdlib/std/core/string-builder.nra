@@ -22,10 +22,10 @@ export let StringBuilder = module (
         /// @brief Stores the current UTF-8 bytes.
         let bytes: uint8[list] = new;
         /// @brief Tracks the builder through a shared cell for bound operations that need its identity.
-        last link: Cell<StringBuilder>;
+        last link: Cell<StringBuilder?>;
 
         /// @brief Initializes a builder with the supplied backing bytes and construction token.
-        export let init = func(seal: Seal, owner: Cell<StringBuilder>) {
+        export let init = func(seal: Seal, owner: Cell<StringBuilder?>) {
             link = owner;
         };
 
@@ -35,7 +35,7 @@ export let StringBuilder = module (
             for (let i = 0; i < count; i++) {
                 bytes.append(s.byte_at(i));
             }
-            return link.value;
+            return link.value as StringBuilder;
         };
 
         /// @brief Appends the UTF-8 encoding of a Unicode scalar value. Traps for a surrogate or a value above
@@ -62,14 +62,14 @@ export let StringBuilder = module (
                 bytes.append((128 | ((scalar >> 6) & 63)) as uint8);
                 bytes.append((128 | (scalar & 63)) as uint8);
             }
-            return link.value;
+            return link.value as StringBuilder;
         };
 
         /// @brief Appends `s` and one LF.
         export let append_line = func(s: string) -> StringBuilder {
             append(s);
             bytes.append(10);
-            return link.value;
+            return link.value as StringBuilder;
         };
 
         /// @brief Appends `count` copies of `s`. A negative count traps.
@@ -80,7 +80,7 @@ export let StringBuilder = module (
             for (let i = 0; i < count; i++) {
                 append(s);
             }
-            return link.value;
+            return link.value as StringBuilder;
         };
 
         /// @brief The scalar appends use the built-in decimal and float text (Stdlib.md sections 5.2 and 7.5).
@@ -173,7 +173,7 @@ export let StringBuilder = module (
     /// @brief A new, empty builder.
     .[NoDiscard, Since("0.1.0"), Pure, ThreadSafe]
     export let create = func -> StringBuilder {
-        last owner = cell.of<StringBuilder>(nil);
+        last owner = cell.of<StringBuilder?>(nil);
         last builder: StringBuilder = new(Seal.Token, owner);
         owner.value = builder;
         return builder;

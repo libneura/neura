@@ -155,7 +155,7 @@ export let JweJson = module (
                 if (items.length > MaxRecipients || index >= items.length) {
                     return jose.fail<Recipient>(InvalidJwe, "JWE recipient count or index is out of range");
                 }
-                let selected: Optional<Recipient> = Optional<Recipient>.None;
+                let selected: Recipient? = Optional<Recipient>.None;
                 for (let i = 0; i < items.length; i++) {
                     match (items[i]) {
                         json.JsonValue.Object(members) => {

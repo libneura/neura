@@ -194,7 +194,7 @@ export let Forms = module (
     .[Final, NotThreadSafe]
     export let Form = class (
         let fields: Validated[list] = new;
-        let owner: ui.Component = nil;
+        let owner: ui.Component? = nil;
         /// @brief What the form has done.
         export last state: ui.State<FormState> = new ui.State<FormState>(new FormState(0, 0, ""));
 

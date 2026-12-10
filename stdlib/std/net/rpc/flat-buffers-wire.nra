@@ -531,40 +531,40 @@ export let FlatBuffersWire = module (
 
         /// @brief A string field, or `None` when absent.
         .NoDiscard
-        export let string_at = func(slot: int) -> Result<Optional<string>> {
+        export let string_at = func(slot: int) -> Result<string?> {
             return match (reference_at(slot)?) {
-                Optional.Some(target) => Result<Optional<string>>.Ok(Optional<string>.Some(read_string(buffer, target,
+                Optional.Some(target) => Result<string?>.Ok(Optional<string>.Some(read_string(buffer, target,
                     budget)?)),
-                Optional.None => Result<Optional<string>>.Ok(Optional<string>.None),
+                Optional.None => Result<string?>.Ok(Optional<string>.None),
             };
         };
 
         /// @brief A `[ubyte]` field, or `None` when absent.
         .NoDiscard
-        export let bytes_at = func(slot: int) -> Result<Optional<uint8[list]>> {
+        export let bytes_at = func(slot: int) -> Result<uint8[list]?> {
             return match (vector_at(slot)?) {
-                Optional.Some(vector) => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(vector.to_bytes()?)),
-                Optional.None => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None),
+                Optional.Some(vector) => Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(vector.to_bytes()?)),
+                Optional.None => Result<uint8[list]?>.Ok(Optional<uint8[list]>.None),
             };
         };
 
         /// @brief A table field, or `None` when absent.
         .NoDiscard
-        export let table_at = func(slot: int) -> Result<Optional<FlatTable>> {
+        export let table_at = func(slot: int) -> Result<FlatTable?> {
             return match (reference_at(slot)?) {
-                Optional.Some(target) => Result<Optional<FlatTable>>.Ok(
+                Optional.Some(target) => Result<FlatTable?>.Ok(
                     Optional<FlatTable>.Some(table_at_position(buffer, target, budget, depth + 1)?)),
-                Optional.None => Result<Optional<FlatTable>>.Ok(Optional<FlatTable>.None),
+                Optional.None => Result<FlatTable?>.Ok(Optional<FlatTable>.None),
             };
         };
 
         /// @brief A vector field, or `None` when absent.
         .NoDiscard
-        export let vector_at = func(slot: int) -> Result<Optional<FlatVector>> {
+        export let vector_at = func(slot: int) -> Result<FlatVector?> {
             return match (reference_at(slot)?) {
-                Optional.Some(target) => Result<Optional<FlatVector>>.Ok(
+                Optional.Some(target) => Result<FlatVector?>.Ok(
                     Optional<FlatVector>.Some(vector_at_position(buffer, target, budget, depth)?)),
-                Optional.None => Result<Optional<FlatVector>>.Ok(Optional<FlatVector>.None),
+                Optional.None => Result<FlatVector?>.Ok(Optional<FlatVector>.None),
             };
         };
 
@@ -589,28 +589,28 @@ export let FlatBuffersWire = module (
         };
 
         /// @brief The bits of a scalar field of `width` bytes, or `None` when absent.
-        let bits_at = func(slot: int, width: int) -> Result<Optional<uint64>> {
+        let bits_at = func(slot: int, width: int) -> Result<uint64?> {
             last offset = field_offset(slot)?;
             if (offset == 0) {
-                return Result<Optional<uint64>>.Ok(Optional<uint64>.None);
+                return Result<uint64?>.Ok(Optional<uint64>.None);
             }
             if (offset + width > table_size) {
-                return Result<Optional<uint64>>.Err(failure(position + offset, "field outside its table"));
+                return Result<uint64?>.Err(failure(position + offset, "field outside its table"));
             }
-            return Result<Optional<uint64>>.Ok(Optional<uint64>.Some(uint_at(buffer, position + offset, width)));
+            return Result<uint64?>.Ok(Optional<uint64>.Some(uint_at(buffer, position + offset, width)));
         };
 
         /// @brief The position a reference field points at, or `None` when absent.
-        let reference_at = func(slot: int) -> Result<Optional<int64>> {
+        let reference_at = func(slot: int) -> Result<int64?> {
             last offset = field_offset(slot)?;
             if (offset == 0) {
-                return Result<Optional<int64>>.Ok(Optional<int64>.None);
+                return Result<int64?>.Ok(Optional<int64>.None);
             }
             if (offset + 4 > table_size) {
-                return Result<Optional<int64>>.Err(failure(position + offset, "reference outside its table"));
+                return Result<int64?>.Err(failure(position + offset, "reference outside its table"));
             }
             last at = position + offset;
-            return Result<Optional<int64>>.Ok(Optional<int64>.Some((at as int64) + (uint_at(buffer, at, 4) as int64)));
+            return Result<int64?>.Ok(Optional<int64>.Some((at as int64) + (uint_at(buffer, at, 4) as int64)));
         };
     );
 

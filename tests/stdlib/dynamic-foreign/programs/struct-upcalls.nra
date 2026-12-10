@@ -10,22 +10,23 @@ import Std.DynamicForeign.MemoryLayout as memory;
 import Std.Program as program;
 import Std.Core.Result as result;
 import Std.DynamicForeign.ForeignValue as values;
+import Std.DynamicForeign.MemorySegment as segments;
 
 // A 24-byte struct travels by reference in the Win64 ABI.
 export let Main = module:program.Entry (
     let weigh = func(arguments: values.ForeignValue[list]) -> values.ForeignValue {
         let input = values.as_segment(arguments[0]);
-        let tag = input.get_int8(0) as float64;
-        let count = input.get_int16(16) as float64;
-        return values.ForeignValue.Float64(input.get_float64(8) * count + tag);
+        let tag = (input as segments.MemorySegment).get_int8(0) as float64;
+        let count = (input as segments.MemorySegment).get_int16(16) as float64;
+        return values.ForeignValue.Float64((input as segments.MemorySegment).get_float64(8) * count + tag);
     };
 
     let grow = func(arguments: values.ForeignValue[list]) -> values.ForeignValue {
         let input = values.as_segment(arguments[0]);
         let output = arenas.global().allocate(size: 24, alignment: 8);
-        output.set_int8(0, (input.get_int8(0) + 1) as int8);
-        output.set_float64(8, input.get_float64(8) * 2.0);
-        output.set_int16(16, (input.get_int16(16) * 3) as int16);
+        output.set_int8(0, ((input as segments.MemorySegment).get_int8(0) + 1) as int8);
+        output.set_float64(8, (input as segments.MemorySegment).get_float64(8) * 2.0);
+        output.set_int16(16, ((input as segments.MemorySegment).get_int16(16) * 3) as int16);
         return values.ForeignValue.Struct(output);
     };
 
@@ -41,20 +42,20 @@ export let Main = module:program.Entry (
         let c_weight = linker.downcall_handle(library.find_or_trap("mixed_weight"),
             descriptors.of(layouts.Float64, mixed));
         let input = values.as_segment(make_mixed.invoke_with(arena, 65, 0.25, 8));
-        console.print_line("c weight " + values.describe(c_weight.invoke(input)));
+        console.print_line("c weight " + values.describe(c_weight.invoke(input as segments.MemorySegment)));
 
         let weigh_signature = descriptors.of(layouts.Float64, mixed);
         let weigh_stub = linker.upcall_stub(weigh, weigh_signature, arena);
         let weigh_call = linker.downcall_handle(weigh_stub, weigh_signature);
-        console.print_line("upcall weight " + values.describe(weigh_call.invoke(input)));
+        console.print_line("upcall weight " + values.describe(weigh_call.invoke(input as segments.MemorySegment)));
 
         let grow_signature = descriptors.of(mixed, mixed);
         let grow_stub = linker.upcall_stub(grow, grow_signature, arena);
         let grow_call = linker.downcall_handle(grow_stub, grow_signature);
-        let grown = values.as_segment(grow_call.invoke_with(arena, input));
-        console.println("grown {} {} {}", grown.get_int8(0), grown.get_float64(8), grown.get_int16(16));
-        console.print_line("c weight of grown " + values.describe(c_weight.invoke(grown)));
-        console.println("input unchanged {} {} {}", input.get_int8(0), input.get_float64(8), input.get_int16(16));
+        let grown = values.as_segment(grow_call.invoke_with(arena, input as segments.MemorySegment));
+        console.println("grown {} {} {}", (grown as segments.MemorySegment).get_int8(0), (grown as segments.MemorySegment).get_float64(8), (grown as segments.MemorySegment).get_int16(16));
+        console.print_line("c weight of grown " + values.describe(c_weight.invoke(grown as segments.MemorySegment)));
+        console.println("input unchanged {} {} {}", (input as segments.MemorySegment).get_int8(0), (input as segments.MemorySegment).get_float64(8), (input as segments.MemorySegment).get_int16(16));
         arena.close();
         return program.ExitCode.Ok;
     };

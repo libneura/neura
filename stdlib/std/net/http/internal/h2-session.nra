@@ -242,7 +242,7 @@ export let H2Session = module (
         /// @brief Whether the received response has no content: a HEAD response, 204 or 304 (RFC 9110 section 6.4.1).
         export let no_content: bool = false;
         /// @brief Why the stream failed, or `None`.
-        export let failure: Optional<Error> = Optional<Error>.None;
+        export let failure: Error? = Optional<Error>.None;
 
         /// @brief A new open stream.
         export let init = func(stream_id: int, send: int64, receive: int64, body: int) {
@@ -318,7 +318,7 @@ export let H2Session = module (
         /// the transport reported the connection reset after the client's GOAWAY.
         export let peer_ended: bool = false;
         /// @brief The failed write that closed the connection, if one did.
-        export let write_failure: Optional<Error> = Optional<Error>.None;
+        export let write_failure: Error? = Optional<Error>.None;
         /// @brief Control frames since the last stream-opening HEADERS or DATA with content.
         let control_run: int = 0;
         /// @brief PINGs asking for an answer since then.
@@ -356,7 +356,7 @@ export let H2Session = module (
         /// `stream_window` × `max_streams` ≤ `connection_buffer` bounds, and never crowd out a live stream.
         export let hold_queued: bool = false;
         /// @brief Asked before each read of the transport, when set.
-        export let guard: Optional<TransportGuard> = Optional<TransportGuard>.None;
+        export let guard: TransportGuard? = Optional<TransportGuard>.None;
         /// @brief Whether the peer acknowledged this end's SETTINGS: until then a stream window this end lowered
         /// still allows the initial 65,535 octets (section 6.5.3).
         let settings_acked: bool = false;
@@ -445,7 +445,7 @@ export let H2Session = module (
         };
 
         /// @brief The stream `id`, or `None` once it is closed and dropped.
-        export let find = func(id: int) -> Optional<Stream> {
+        export let find = func(id: int) -> Stream? {
             for (let stream in streams) {
                 if (stream.id == id) {
                     return Optional<Stream>.Some(stream);
@@ -817,7 +817,7 @@ export let H2Session = module (
                 input = bytes.copy_range(input, input_at, input.length);
                 input_at = 0;
             }
-            let received: Optional<uint8[list]> = Optional<uint8[list]>.None;
+            let received: uint8[list]? = Optional<uint8[list]>.None;
             match (guard) {
                 Optional.Some(asked) => {
                     asked.before_read(streams.length)?;
@@ -895,19 +895,19 @@ export let H2Session = module (
 
         /// @brief A no-op frame: a read reset a stalled stream, and the operation that waited looks at its streams
         /// again.
-        let stall_marker = func -> Result<Optional<Frame>> {
+        let stall_marker = func -> Result<Frame?> {
             stalled_now = false;
-            return Result<Optional<Frame>>.Ok(Optional<Frame>.Some(new Frame(StallMarker, 0, 0, new)));
+            return Result<Frame?>.Ok(Optional<Frame>.Some(new Frame(StallMarker, 0, 0, new)));
         };
 
         /// @brief The next frame, or `None` at the end of the peer's data between frames.
-        let read_frame = func -> Result<Optional<Frame>> {
+        let read_frame = func -> Result<Frame?> {
             while (input.length - input_at < 9) {
                 if (!fill()?) {
                     if (input.length == input_at) {
-                        return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                        return Result<Frame?>.Ok(Optional<Frame>.None);
                     }
-                    return Result<Optional<Frame>>.Err(
+                    return Result<Frame?>.Err(
                         abort(ProtocolError, custom(ClosedCode, "the peer closed inside a frame")));
                 }
                 return unless (!stalled_now) stall_marker();
@@ -915,12 +915,12 @@ export let H2Session = module (
             last length = ((input[input_at] as int) << 16) | ((input[input_at + 1] as int) << 8)
                 | (input[input_at + 2] as int);
             if (length > MaxFrameSize) {
-                return Result<Optional<Frame>>.Err(fail_connection(FrameSizeError,
+                return Result<Frame?>.Err(fail_connection(FrameSizeError,
                     "a frame of " + length.to_string() + " octets is larger than 16,384"));
             }
             while (input.length - input_at < 9 + length) {
                 if (!fill()?) {
-                    return Result<Optional<Frame>>.Err(
+                    return Result<Frame?>.Err(
                         abort(ProtocolError, custom(ClosedCode, "the peer closed inside a frame")));
                 }
                 return unless (!stalled_now) stall_marker();
@@ -931,7 +931,7 @@ export let H2Session = module (
                 | ((input[input_at + 7] as int) << 8) | (input[input_at + 8] as int);
             last payload = bytes.copy_range(input, input_at + 9, input_at + 9 + length);
             input_at += 9 + length;
-            return Result<Optional<Frame>>.Ok(Optional<Frame>.Some(new Frame(kind, flags, stream, payload)));
+            return Result<Frame?>.Ok(Optional<Frame>.Some(new Frame(kind, flags, stream, payload)));
         };
 
         /// @brief Applies one frame (section 6).

@@ -76,8 +76,8 @@ export let QuicStream = module (
         /// @brief Up to `maximum` (1 or more) bytes, or `None` once the peer finished the stream. Uses the
         /// connection's default timeout, or `timeout` (zero: none).
         .NoDiscard
-        export let read = func(maximum: int) -> Result<Optional<uint8[list]>> => read_within(maximum, timeout_nanos)
-            or func(maximum: int, timeout: Duration) -> Result<Optional<uint8[list]>> =>
+        export let read = func(maximum: int) -> Result<uint8[list]?> => read_within(maximum, timeout_nanos)
+            or func(maximum: int, timeout: Duration) -> Result<uint8[list]?> =>
                 read_within(maximum, support.timeout_nanos(timeout));
 
         /// @brief Sends all of `data`; complete once the provider has accepted every byte for sending. Uses the
@@ -109,13 +109,13 @@ export let QuicStream = module (
         /// @brief Text such as "QuicStream(4, 127.0.0.1:4433)".
         export override let to_string = func -> string => "QuicStream(" + id.to_string() + ", " + label + ")";
 
-        let read_within = func(maximum: int, nanos: int64) -> Result<Optional<uint8[list]>> {
+        let read_within = func(maximum: int, nanos: int64) -> Result<uint8[list]?> {
             if (maximum < 1) {
                 trap_with_message("invalid argument: maximum count below 1");
             }
             return match (host.stream_read(connection, id, maximum, nanos)) {
                 host.ReadOutcome.Ok(read) => read_result(read, maximum),
-                host.ReadOutcome.Error(code) => Result<Optional<uint8[list]>>.Err(
+                host.ReadOutcome.Error(code) => Result<uint8[list]?>.Err(
                     host.error_of(code, "QUIC stream read failed", label)),
             };
         };
@@ -144,18 +144,18 @@ export let QuicStream = module (
             return Result<bool>.Ok(acknowledged);
         };
 
-        let read_result = func(read: (uint8[list], int, int64), maximum: int) -> Result<Optional<uint8[list]>> {
+        let read_result = func(read: (uint8[list], int, int64), maximum: int) -> Result<uint8[list]?> {
             let (data, ending, code) = read;
             // An answer longer than the read allowed is an error, never trusted.
             if (data.length > maximum) {
-                return Result<Optional<uint8[list]>>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other,
+                return Result<uint8[list]?>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other,
                     message: "QUIC stream read answered " + data.length.to_string() + " bytes for at most "
                     + maximum.to_string(), path: label });
             }
             if (ending != 0) {
-                return Result<Optional<uint8[list]>>.Err(ended(ending, code));
+                return Result<uint8[list]?>.Err(ended(ending, code));
             }
-            return Result<Optional<uint8[list]>>.Ok(if (data.length == 0) Optional<uint8[list]>.None
+            return Result<uint8[list]?>.Ok(if (data.length == 0) Optional<uint8[list]>.None
                 else Optional<uint8[list]>.Some(data));
         };
 
@@ -189,12 +189,12 @@ export let QuicStream = module (
         /// `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
         export let read_answered = func(answer: (uint8[list], int, int64), maximum: int)
-            -> Result<Optional<uint8[list]>> => read_result(answer, maximum);
+            -> Result<uint8[list]?> => read_result(answer, maximum);
 
         /// @brief The error of a failed read, as `read` returns it; for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
-        export let read_failed = func(code: uint32) -> Result<Optional<uint8[list]>> =>
-            Result<Optional<uint8[list]>>.Err(host.error_of(code, "QUIC stream read failed", label));
+        export let read_failed = func(code: uint32) -> Result<uint8[list]?> =>
+            Result<uint8[list]?>.Err(host.error_of(code, "QUIC stream read failed", label));
 
         /// @brief What a write of `expected` bytes answered, as `write` returns it; for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]

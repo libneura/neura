@@ -126,7 +126,7 @@ export let PriorityQueue = module (
 
         /// @brief A least element, or None when empty.
         .NoDiscard
-        export let peek = func -> optional.Optional<T> {
+        export let peek = func -> T? {
             if (heap.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -134,7 +134,7 @@ export let PriorityQueue = module (
         };
 
         /// @brief Removes a least element and returns it as `Some`, or returns `None` when empty.
-        export let try_dequeue = func -> optional.Optional<T> {
+        export let try_dequeue = func -> T? {
             if (heap.length == 0) {
                 return optional.Optional<T>.None;
             }

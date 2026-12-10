@@ -37,4 +37,4 @@ let view = rows(frozen.of<string>("bolt", "nut"));
 // A generic enum of immutable arguments.
 import Std.Core.Optional as optional;
 
-let maybe = new ui.State<optional.Optional<string>>(optional.Optional<string>.None);
+let maybe = new ui.State<string?>(optional.Optional<string>.None);

@@ -4,7 +4,7 @@ import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;
-    export let next: Point = nil;
+    export let next: Point? = nil;
 
     export let bump = func() -> int64 {
         x = x + 1;

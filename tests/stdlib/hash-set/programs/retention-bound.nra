@@ -29,7 +29,7 @@ export let Main = module:program.Entry (
             i = i + 1;
         }
         let total: int64 = 0;
-        let previous: Blob = nil;
+        let previous: Blob? = nil;
         let round = 0;
         while (round < 300) {
             let current = new Blob(round, 2000);

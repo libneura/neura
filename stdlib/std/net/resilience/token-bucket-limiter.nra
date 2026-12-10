@@ -104,7 +104,7 @@ export let TokenBucketLimiter = module (
 
         /// @brief Takes `permits` tokens from the key's bucket. Err only when the clock fails.
         export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision> {
-            let slot: Slot = nil;
+            let slot: Slot? = nil;
             match (slots.get(key)) {
                 optional.Optional.Some(found) => {
                     slot = found;
@@ -117,13 +117,13 @@ export let TokenBucketLimiter = module (
                 make_room(reading.to_nanos());
                 made++;
                 slot = new Slot(new buckets.TokenBucket(capacity, tokens, period, clock), made);
-                slots.set(key, slot);
+                slots.set(key, slot as Slot);
             } else {
                 by_refill.delete(slot.order);
             }
-            last decision = slot.bucket.try_acquire(permits);
-            slot.order = (slot.bucket.full_at(), slot.made);
-            by_refill.set(slot.order, key);
+            last decision = (slot as Slot).bucket.try_acquire(permits);
+            (slot as Slot).order = ((slot as Slot).bucket.full_at(), (slot as Slot).made);
+            by_refill.set((slot as Slot).order, key);
             return decision;
         };
 

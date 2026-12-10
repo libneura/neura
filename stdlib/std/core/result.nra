@@ -44,7 +44,7 @@ export let Result = module (
 
     /// @brief Returns Some for success and discards an error by returning None.
     .NoDiscard
-    export let to_optional = func<T>(r: Result<T>) -> Optional<T> => match (r) {
+    export let to_optional = func<T>(r: Result<T>) -> T? => match (r) {
         Result.Ok(value) => Optional<T>.Some(value),
         Result.Err(_) => Optional<T>.None,
     };

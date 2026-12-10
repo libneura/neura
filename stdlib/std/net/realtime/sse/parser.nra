@@ -45,7 +45,7 @@ export let Parser = module (
             | get: last_event_id;
 
         /// @brief The reconnection time in milliseconds that the latest valid `retry` field set, if any.
-        export let reconnection_time: Optional<int64> = Optional<int64>.None;
+        export let reconnection_time: int64? = Optional<int64>.None;
             | get: reconnection_time;
 
         /// @brief The bytes of the current, unfinished line.
@@ -65,7 +65,7 @@ export let Parser = module (
         /// @brief The last event ID buffer.
         let id_buffer: string;
         /// @brief The reconnection time a `retry` field of the current block set.
-        let block_retry: Optional<int64> = Optional<int64>.None;
+        let block_retry: int64? = Optional<int64>.None;
         /// @brief Events dispatched during the current `feed`.
         let ready: SseEvent[list] = new;
         /// @brief The first limit failure of the current `feed`, if any.
@@ -261,7 +261,7 @@ export let Parser = module (
     /// @brief The value of a `retry` field: one or more ASCII digits read in base ten, saturating at
     /// `MaxRetryMillis`; `None` for anything else, including the empty value.
     .[NoDiscard, Pure]
-    export let parse_retry = func(value: string) -> Optional<int64> {
+    export let parse_retry = func(value: string) -> int64? {
         last length = value.byte_length;
         if (length == 0) {
             return Optional<int64>.None;

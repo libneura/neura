@@ -32,7 +32,7 @@ let EngineTests = module (
 
     let code_of = func(e: errors.Error) -> int => statuses.number(statuses.of_error(e).code);
 
-    let no_timeout = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
+    let no_timeout = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
 
     let echo_path = func -> calls.MethodPath => new calls.MethodPath("test.v1.Echo", "Say");
 
@@ -353,7 +353,7 @@ let EngineTests = module (
         test.assert_equal<int>(4, code_of(test.assert_err<calls.RpcResponse>(overrun.call(request))));
         // A server reads the deadline of an incoming request.
         last incoming = request.with_timeout(optional.Optional<duration.Duration>.Some(duration.of_seconds(2)));
-        last server_deadline = test.assert_some<deadlines.Deadline>(test.assert_ok<optional.Optional<deadlines.Deadline>>(
+        last server_deadline = test.assert_some<deadlines.Deadline>(test.assert_ok<deadlines.Deadline?>(
             deadlines.of_request(clock, incoming)));
         test.assert_equal_int64(2000, test.assert_ok<duration.Duration>(server_deadline.remaining(clock)).to_millis());
     };
@@ -366,7 +366,7 @@ let EngineTests = module (
         for (let text in ["99999999H", "2562047H", "99999999M"]) {
             last span = test.assert_ok<duration.Duration>(timeouts.parse(text));
             last incoming = calls.unary_request(echo_path(), new, meta.empty(), optional.Optional<duration.Duration>.Some(span));
-            last deadline = test.assert_some<deadlines.Deadline>(test.assert_ok<optional.Optional<deadlines.Deadline>>(
+            last deadline = test.assert_some<deadlines.Deadline>(test.assert_ok<deadlines.Deadline?>(
                 deadlines.of_request(clock, incoming)));
             test.assert(!test.assert_ok<bool>(deadline.is_expired(clock)));
             test.assert(test.assert_ok<duration.Duration>(deadline.remaining(clock)).to_nanos() > 0);
@@ -471,7 +471,7 @@ let EngineTests = module (
     };
 
     // The grpc-status of a response, from the trailers or, for Trailers-Only, the headers.
-    let status_header = func(wire: calls.WireResponse) -> optional.Optional<string> {
+    let status_header = func(wire: calls.WireResponse) -> string? {
         for (let pair in wire.trailers) {
             if (pair[0] == "grpc-status") {
                 return optional.Optional<string>.Some(pair[1]);

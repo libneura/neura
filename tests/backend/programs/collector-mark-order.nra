@@ -7,8 +7,8 @@ import Std.Program as program;
 
 let CollectorMarkOrder = module:program.Entry (
     let Node = class (
-        export let left: Node = nil;
-        export let right: Node = nil;
+        export let left: Node? = nil;
+        export let right: Node? = nil;
         export let weight: int = 0;
     );
 

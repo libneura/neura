@@ -22,9 +22,9 @@ The following public declarations are taken from the module source; each links t
   One extension parameter: a name and an optional value. Tagged `.Final`, `.Immutable`.
 - **Extensions.ExtensionParam** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L22)
   The parameter name.
-- **Extensions.ExtensionParam** · [`export last value: Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L24)
+- **Extensions.ExtensionParam** · [`export last value: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L24)
   The value, unquoted, or `None` for a parameter without one.
-- **Extensions.ExtensionParam** · [`export let init = func(param_name: string, param_value: Optional<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L27)
+- **Extensions.ExtensionParam** · [`export let init = func(param_name: string, param_value: string?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L27)
   Stores the name and value.
 - **Extensions.ExtensionParam** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L33)
   Equal when the name and value are.

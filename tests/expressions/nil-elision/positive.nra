@@ -5,7 +5,7 @@ let Node = class (
     export last value: int = 17;
 );
 
-let guarded = func(item: Node = nil) -> int {
+let guarded = func(item: Node? = nil) -> int {
     if (!item) {
         return 0;
     }

@@ -228,7 +228,7 @@ let make_server = func() -> grpc.GrpcServer {
 let check = func(ok: bool, what: string) -> result.Result<unit.Unit> => if (ok) result.Result<unit.Unit>.Ok(unit.Unit.Value)
     else result.Result<unit.Unit>.Err(errors.custom("interop.check", what));
 
-let none = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
+let none = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
 
 let simple_request = func(response_size: int, payload_size: int, code: int, message: string) -> uint8[list] {
     last w = proto.writer();

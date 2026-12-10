@@ -25,9 +25,9 @@ The following public declarations are taken from the module source; each links t
   The classification reported by the filesystem provider.
 - **Fs.FileMetadata** · [`export last size: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L28)
   The reported size in bytes.
-- **Fs.FileMetadata** · [`export last modified: instant.Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L30)
+- **Fs.FileMetadata** · [`export last modified: instant.Instant?`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L30)
   The last modification instant, or nil when unavailable.
-- **Fs.FileMetadata** · [`export let init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant = nil)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L33)
+- **Fs.FileMetadata** · [`export let init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant? = nil)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L33)
   Stores the entry's kind, size, and modification time.
 - **Fs.FileMetadata** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L41)
   Tests equality of the kind, size, and modification time. Reading the argument can run its class hook.

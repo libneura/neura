@@ -43,26 +43,26 @@ export let Uri = module (
     .[Final, Immutable, ThreadSafe, Since("0.3.0")]
     export let Uri = class (
         /// @brief The scheme as written, without `:`; None for a relative reference.
-        export last scheme: optional.Optional<string>;
+        export last scheme: string?;
         /// @brief The userinfo as written, without `@`.
-        export last userinfo: optional.Optional<string>;
+        export last userinfo: string?;
         /// @brief The host as written; an IP literal keeps its brackets. Some (possibly empty) exactly when the
         /// URI has an authority.
-        export last host: optional.Optional<string>;
+        export last host: string?;
         /// @brief The port number, 0 to 65535.
-        export last port: optional.Optional<int>;
+        export last port: int?;
         /// @brief The path as written; possibly empty.
         export last path: string;
         /// @brief The query as written, without `?`.
-        export last query: optional.Optional<string>;
+        export last query: string?;
         /// @brief The fragment as written, without `#`.
-        export last fragment: optional.Optional<string>;
+        export last fragment: string?;
 
         /// @brief Builds a URI from checked components; only this module can name the seal.
-        export let init = func(seal: Seal, scheme_part: optional.Optional<string>,
-            userinfo_part: optional.Optional<string>, host_part: optional.Optional<string>,
-            port_part: optional.Optional<int>, path_part: string, query_part: optional.Optional<string>,
-            fragment_part: optional.Optional<string>) {
+        export let init = func(seal: Seal, scheme_part: string?,
+            userinfo_part: string?, host_part: string?,
+            port_part: int?, path_part: string, query_part: string?,
+            fragment_part: string?) {
             scheme = scheme_part;
             userinfo = userinfo_part;
             host = host_part;
@@ -82,21 +82,21 @@ export let Uri = module (
 
         /// @brief The authority as written (`userinfo@host:port`), if any.
         .Pure
-        export let authority = func -> optional.Optional<string> {
+        export let authority = func -> string? {
             return unless (has_authority()) optional.Optional<string>.None;
             return optional.Optional<string>.Some(authority_text(userinfo, host, port));
         };
 
         /// @brief The kind of host, if any.
         .Pure
-        export let host_kind = func -> optional.Optional<HostKind> => match (host) {
+        export let host_kind = func -> HostKind? => match (host) {
             optional.Optional.Some(h) => optional.Optional<HostKind>.Some(kind_of_host(h)),
             optional.Optional.None => optional.Optional<HostKind>.None,
         };
 
         /// @brief The host without the brackets of an IP literal, as written; None without an authority.
         .Pure
-        export let host_name = func -> optional.Optional<string> => match (host) {
+        export let host_name = func -> string? => match (host) {
             optional.Optional.Some(h) => optional.Optional<string>.Some(unbracket(h)),
             optional.Optional.None => optional.Optional<string>.None,
         };
@@ -341,7 +341,7 @@ export let Uri = module (
 
     /// @brief The default port of http (80) and https (443), compared without case; None for other schemes.
     .[Pure, ThreadSafe, Since("0.3.0")]
-    export let default_port = func(scheme: string) -> optional.Optional<int> {
+    export let default_port = func(scheme: string) -> int? {
         last lowered = strings.to_ascii_lower(scheme);
         if (lowered == "http") {
             return optional.Optional<int>.Some(80);
@@ -549,7 +549,7 @@ export let Uri = module (
     // Internal helpers.
 
     /// @brief Tests whether two optional texts are both absent or equal.
-    let same = func(a: optional.Optional<string>, b: optional.Optional<string>) -> bool =>
+    let same = func(a: string?, b: string?) -> bool =>
         optional.equals<string>(a, b);
 
     /// @brief A parse failure.
@@ -747,14 +747,14 @@ export let Uri = module (
     };
 
     /// @brief Decodes an optional component; an absent one decodes to the empty text.
-    let decode_optional = func(part: optional.Optional<string>) -> Result<string> => match (part) {
+    let decode_optional = func(part: string?) -> Result<string> => match (part) {
         optional.Optional.Some(text) => percent.decode(text),
         optional.Optional.None => Result<string>.Ok(""),
     };
 
     /// @brief `[userinfo "@"] host [":" port]`.
-    let authority_text = func(userinfo: optional.Optional<string>, host: optional.Optional<string>,
-        port: optional.Optional<int>) -> string {
+    let authority_text = func(userinfo: string?, host: string?,
+        port: int?) -> string {
         let text = "";
         match (userinfo) {
             optional.Optional.Some(u) => {
@@ -775,9 +775,9 @@ export let Uri = module (
     };
 
     /// @brief Component recomposition (RFC 3986 section 5.3).
-    let compose = func(scheme: optional.Optional<string>, userinfo: optional.Optional<string>,
-        host: optional.Optional<string>, port: optional.Optional<int>, path: string,
-        query: optional.Optional<string>, fragment: optional.Optional<string>) -> string {
+    let compose = func(scheme: string?, userinfo: string?,
+        host: string?, port: int?, path: string,
+        query: string?, fragment: string?) -> string {
         let text = "";
         match (scheme) {
             optional.Optional.Some(s) => {
@@ -823,7 +823,7 @@ export let Uri = module (
     };
 
     /// @brief Keeps a path without authority from starting with `//`.
-    let guard_path = func(host: optional.Optional<string>, path: string) -> string {
+    let guard_path = func(host: string?, path: string) -> string {
         return if (optional.is_none<string>(host) && strings.starts_with(path, "//")) "/." + path
             else path;
     };
@@ -883,7 +883,7 @@ export let Uri = module (
     };
 
     /// @brief Normalizes the percent-encoding of an optional component.
-    let normalize_optional = func(part: optional.Optional<string>) -> optional.Optional<string> => match (part) {
+    let normalize_optional = func(part: string?) -> string? => match (part) {
         optional.Optional.Some(text) => optional.Optional<string>.Some(percent.normalize(text)),
         optional.Optional.None => optional.Optional<string>.None,
     };

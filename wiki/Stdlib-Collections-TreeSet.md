@@ -57,13 +57,13 @@ The following public declarations are taken from the module source; each links t
   Returns a new list in ascending order from `from` inclusive to `to` exclusive. Returns an empty list when `to` is at or below `from`.
 - **TreeSet.TreeSet** · [`export let descending = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L133)
   Copies the elements into a new list in descending order.
-- **TreeSet.TreeSet** · [`export let floor = func(value: T) -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L137)
+- **TreeSet.TreeSet** · [`export let floor = func(value: T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L137)
   Returns the greatest element at most `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeSet.TreeSet** · [`export let ceiling = func(value: T) -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L141)
+- **TreeSet.TreeSet** · [`export let ceiling = func(value: T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L141)
   Returns the least element at least `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeSet.TreeSet** · [`export let lower = func(value: T) -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L145)
+- **TreeSet.TreeSet** · [`export let lower = func(value: T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L145)
   Returns the greatest element strictly below `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeSet.TreeSet** · [`export let higher = func(value: T) -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L149)
+- **TreeSet.TreeSet** · [`export let higher = func(value: T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L149)
   Returns the least element strictly above `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeSet.TreeSet** · [`export let is_subset_of = func(other: TreeSet<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L153)
   Whether every element of this set is in `other`, by the other set's comparator.

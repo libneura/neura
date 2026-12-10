@@ -9,7 +9,7 @@ let MerlinTests = module (
     let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
 
     export let test_transcript_operations_against_rust_merlin = func {
-        let current: merlin.Transcript = nil;
+        let current: merlin.Transcript? = nil;
         last rows = vectors.operations;
         for (let i = 0; i < rows.length; i += 5) {
             last operation = rows[i + 1];

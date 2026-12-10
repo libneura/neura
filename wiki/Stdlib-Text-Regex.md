@@ -47,11 +47,11 @@ The following public declarations are taken from the module source; each links t
   Combines the hashes of the input, capture offsets, and group names. Tagged `.Pure`.
 - **Regex.RegexMatch** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L112)
   Returns the whole matched substring. Tagged `.Pure`.
-- **Regex.RegexMatch** · [`export let group = func(index: int) -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L117)
+- **Regex.RegexMatch** · [`export let group = func(index: int) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L117)
   The group's text, or None when the group did not participate. An index outside 0 through the Regex's group_count traps with "invalid argument: no such group". Tagged `.NoDiscard`, `.Pure`.
 - **Regex.RegexMatch** · [`export let group_start = func(index: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L128)
   The group's start offset, or -1 when it did not participate. Tagged `.Pure`.
-- **Regex.RegexMatch** · [`export let named_group = func(name: string) -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L136)
+- **Regex.RegexMatch** · [`export let named_group = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L136)
   The named group's text, or None when it did not participate. A name the pattern does not define traps with "invalid argument: no such group". Tagged `.NoDiscard`, `.Pure`.
 - **Regex** · [`export let Regex = class`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L149)
   Stores a compiled pattern and provides matching, replacement, and splitting. Tagged `.Final`, `.NotThreadSafe`. Since 0.1.0.
@@ -65,9 +65,9 @@ The following public declarations are taken from the module source; each links t
   Tests whether the pattern matches anywhere in the input.
 - **Regex.Regex** · [`export let matches_fully = func(input: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L178)
   Whether the pattern matches the whole input.
-- **Regex.Regex** · [`export let find = func(input: string) -> RegexMatch`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L182)
+- **Regex.Regex** · [`export let find = func(input: string) -> RegexMatch?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L182)
   Returns the first match or nil when none exists.
-- **Regex.Regex** · [`export let find_from = func(input: string, offset: int) -> RegexMatch`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L189)
+- **Regex.Regex** · [`export let find_from = func(input: string, offset: int) -> RegexMatch?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L189)
   The first match starting at or after the offset, or nil. The offset must be a character boundary from 0 through the byte length; otherwise the call traps with "invalid argument: offset out of range" or "invalid argument: offset is not a character boundary". ^ and \b still see the text before the offset.
 - **Regex.Regex** · [`export let find_all = func(input: string) -> RegexMatch[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/regex.nra#L196)
   Successive non-overlapping matches. After an empty match the search resumes one scalar value later.

@@ -317,7 +317,7 @@ let ArrayListTests = module (
         test.assert_equal_int32(-1, floats.index_of(-0.0));
 
         let marker: class = new Tagged(1, 0);
-        let objects = array_list.of<class>(new([nil, marker]));
+        let objects = array_list.of<class?>(new([nil, marker]));
         test.assert_equal_int32(0, objects.index_of(nil));
         test.assert_equal_int32(1, objects.index_of(marker));
         test.assert(!objects.contains(new Tagged(1, 0)));
@@ -333,7 +333,6 @@ let ArrayListTests = module (
         test.assert(!a.equals(array_list.of<int>(new([1, 2, 3]))));
         test.assert(!a.equals(array_list.of<int>(new([2, 1]))));
         test.assert(!a.equals(array_list.of<int64>(new([1, 2]))));
-        test.assert(!a.equals(nil));
         test.assert(!a.equals(new Tagged(1, 0)));
         test.assert_equal_int32(1, array_list.create<int>().hash_code() as int);
         test.assert_equal_string("[]", array_list.create<int>().to_string());
@@ -345,13 +344,13 @@ let ArrayListTests = module (
     };
 
     export let test_self_containment_text = func() -> void {
-        let outer = array_list.create<class>();
+        let outer = array_list.create<class?>();
         let inner = array_list.of<int>(new([1]));
         outer.add(outer);
         outer.add(inner);
         outer.add(nil);
         test.assert_equal_string("[(this collection), [1], nil]", outer.to_string());
-        let holder = array_list.create<class>();
+        let holder = array_list.create<class?>();
         holder.add(outer);
         test.assert_equal_string("[[(this collection), [1], nil]]", holder.to_string());
         test.assert_equal_string("[(this collection), [1], nil]", outer.to_string());

@@ -220,7 +220,7 @@ The following public declarations are taken from the module source; each links t
   The stream.
 - **H2.TcpTransport** · [`export let init = func(connection: tcp.TcpStream)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L946)
   Wraps `connection`; closing the transport closes it.
-- **H2.TcpTransport** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L951)
+- **H2.TcpTransport** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L951)
   Up to 16,384 bytes, or `None` once the peer closed its side.
 - **H2.TcpTransport** · [`export let send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L959)
   Writes every byte.
@@ -260,7 +260,7 @@ The following public declarations are taken from the module source; each links t
   The stream.
 - **H2.H2StreamTransport** · [`export let init = func(opened: H2Stream)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L1116)
   Wraps `opened`.
-- **H2.H2StreamTransport** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L1127)
+- **H2.H2StreamTransport** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L1127)
   The next received DATA, or `None` once the peer ended the stream; fields and trailers are skipped.
 - **H2.H2StreamTransport** · [`export let send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L1142)
   Sends `data` as DATA.
@@ -326,7 +326,7 @@ The following public declarations are taken from the module source; each links t
   As `H2Stream.set_deadline`, for `receive`, `send`, `send_headers` and `send_trailers`: once the deadline has passed each fails at once with an Io error of kind TimedOut. Since 0.3.1.
 - **H2.H2ServerStream** · [`export let clear_deadline = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L2286)
   Removes the deadline and the read timeout, so that the answer to a call whose deadline passed (its status) can still be sent. Since 0.3.1.
-- **H2.H2ServerStream** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L2296)
+- **H2.H2ServerStream** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L2296)
   The next piece of the request body, or `None` once the request ended; trailers are skipped. Reading pumps the connection, so frames of its other streams are buffered within their windows. A stream the client reset fails with `http.h2_reset`. Tagged `.NoDiscard`.
 - **H2.H2ServerStream** · [`export let request_ended = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h2.nra#L2321)
   Whether the client ended the request.

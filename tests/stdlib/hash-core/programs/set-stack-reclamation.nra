@@ -21,7 +21,7 @@ export let Main = module:program.Entry (
     );
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let set = hash_set.with_capacity<Blob>(1000);
+        let set = hash_set.with_capacity<Blob?>(1000);
         let i = 0;
         while (i < 7) {
             set.add(new Blob(i, 1));
@@ -30,14 +30,14 @@ export let Main = module:program.Entry (
         let total: int64 = 0;
         let round = 0;
         while (round < 300) {
-            let current = new Blob(round, 2000);
+            let current: Blob? = new Blob(round, 2000);
             set.add(current);
-            total = total + (current.data[3] as int64);
+            total = total + ((current as Blob).data[3] as int64);
             if (round % 2 == 0) {
                 set.remove(current);
             } else {
-                set.retain_if(func(item: Blob) -> bool {
-                    return item.data.length == 1;
+                set.retain_if(func(item: Blob?) -> bool {
+                    return (item as Blob).data.length == 1;
                 });
             }
             current = nil;

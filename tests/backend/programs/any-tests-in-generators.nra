@@ -16,8 +16,8 @@ let Shape = class (
 
 let Main = module : program.Entry (
     // Every scalar type and string, by `match.is` with a binding in each arm.
-    let described = iterator(items: any[list]) -> string {
-        for (let item: any in items) {
+    let described = iterator(items: any?[list]) -> string {
+        for (let item: any? in items) {
             yield "next";
             match.is (item) {
                 value: bool => {
@@ -126,9 +126,9 @@ let Main = module : program.Entry (
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let items: any[list] = new([true as any, -8 as int8 as any, -16 as int16 as any, 32 as any, -64 as int64 as any,
+        let items: any?[list] = new([true as any, -8 as int8 as any, -16 as int16 as any, 32 as any, -64 as int64 as any,
                                     8 as uint8 as any, 16 as uint16 as any, 32 as uint32 as any, 64 as uint64 as any,
-                                    1.5 as float32 as any, 2.25 as any, "word" as any, nil as any,
+                                    1.5 as float32 as any, 2.25 as any, "word" as any, nil as any?,
                                     new Shape(4) as any]);
         for (let line: string in described(items)) { console.print_line(line); }
         let mixed: any[list] = new([3 as any, "ab" as any, "c" as any, false as any]);

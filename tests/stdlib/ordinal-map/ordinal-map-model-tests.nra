@@ -64,7 +64,7 @@ let OrdinalMapModelTests = module (
         test.assert_equal_bool(count == 0, actual.is_empty());
     };
 
-    let some_or = func(o: optional.Optional<int>, fallback: int) -> int {
+    let some_or = func(o: int?, fallback: int) -> int {
         return optional.value_or<int>(o, fallback);
     };
 
@@ -140,7 +140,7 @@ let OrdinalMapModelTests = module (
                 test.assert_equal_int32(model.values[key], merged);
             } else if (choice < 74) {
                 let drop = value % 3 == 0;
-                let result = actual.compute(key, func(k: int, current: optional.Optional<int>) -> optional.Optional<int> {
+                let result = actual.compute(key, func(k: int, current: int?) -> int? {
                     if (drop) {
                         return optional.Optional<int>.None;
                     }

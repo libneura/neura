@@ -49,7 +49,7 @@ let StringsKernelOracle = module (
         return out;
     };
 
-    let show_optional = func(value: optional.Optional<string>) -> string => match (value) {
+    let show_optional = func(value: string?) -> string => match (value) {
         optional.Optional.Some(text) => "Some(" + text + ")",
         optional.Optional.None => "None",
     };

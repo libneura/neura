@@ -41,9 +41,9 @@ The following public declarations are taken from the module source; each links t
   Checks equality with the type's equals operation.
 - **Test** · [`export let assert_not_equal = func<T>(unexpected: T, actual: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L106)
   Fails when the type's equals operation reports equality.
-- **Test** · [`export let assert_some = func<T>(o: optional.Optional<T>) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L113)
+- **Test** · [`export let assert_some = func<T>(o: T?) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L113)
   Returns the payload of Some or fails the test on None.
-- **Test** · [`export let assert_none = func<T>(o: optional.Optional<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L125)
+- **Test** · [`export let assert_none = func<T>(o: T?)`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L125)
   Fails the test if the optional contains a payload.
 - **Test** · [`export let assert_ok = func<T>(r: Result<T>) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/test.nra#L132)
   Returns a successful payload or fails the test with the error.

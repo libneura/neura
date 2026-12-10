@@ -70,7 +70,7 @@ The following public declarations are taken from the module source; each links t
   The location `path` resolves to with the current routes: the route that matches it, a literal segment winning over a parameter, and its parameters.
 - **Routing.Router** · [`export let route_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L273)
   The number of routes.
-- **Routing.Router** · [`export let current_page = func -> ui.Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L276)
+- **Routing.Router** · [`export let current_page = func -> ui.Component?`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L276)
   The component of the current route as last rendered, or nil before the first render.
 - **Routing.Router** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L339)
   `Router(` the number of routes `, at ` the location `)`.

@@ -33,7 +33,7 @@ export let ImmutableMap = module (
 
         /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
         .NoDiscard
-        export let get = func(key: K) -> optional.Optional<V> => associations.get(key);
+        export let get = func(key: K) -> V? => associations.get(key);
 
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         export let get_or = func(key: K, fallback: V) -> V => associations.get_or(key, fallback);

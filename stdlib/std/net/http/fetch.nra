@@ -87,7 +87,7 @@ export let Fetch = module (
 
         /// @brief The value of the first header with this name, compared without regard to ASCII case.
         .Pure
-        export let header = func(name: string) -> optional.Optional<string> {
+        export let header = func(name: string) -> string? {
             for (let pair in pairs) {
                 if (strings.equals_ignore_ascii_case(pair[0], name)) {
                     return optional.Optional<string>.Some(pair[1]);

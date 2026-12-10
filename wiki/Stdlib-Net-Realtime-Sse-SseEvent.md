@@ -28,9 +28,9 @@ The following public declarations are taken from the module source; each links t
   The data: the `data` lines joined with LF.
 - **SseEvent.SseEvent** · [`export last id: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L25)
   The last event ID at dispatch; empty when none.
-- **SseEvent.SseEvent** · [`export last retry: Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L27)
+- **SseEvent.SseEvent** · [`export last retry: int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L27)
   The reconnection time in milliseconds set by this event's block, if any.
-- **SseEvent.SseEvent** · [`export let init = func(kind: string, payload: string, identifier: string, retry_millis: Optional<int64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L30)
+- **SseEvent.SseEvent** · [`export let init = func(kind: string, payload: string, identifier: string, retry_millis: int64?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L30)
   Stores the fields.
 - **SseEvent.SseEvent** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L38)
   Equal when the type, data, identifier and reconnection time are equal.

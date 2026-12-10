@@ -82,7 +82,7 @@ export let ProxyProtocol = module (
     export let Addresses = enum (
         Unspecified,
         Inet { source: sockets.SocketAddr, destination: sockets.SocketAddr },
-        Unix { source: Optional<unixes.UnixAddr>, destination: Optional<unixes.UnixAddr> }
+        Unix { source: unixes.UnixAddr?, destination: unixes.UnixAddr? }
     );
 
     /// @brief What the first bytes of a connection are: too few to tell, a version 1 or 2 header, or not a PROXY
@@ -164,7 +164,7 @@ export let ProxyProtocol = module (
 
         /// @brief The text of the first sub-TLV of type `code`, if present and UTF-8.
         .NoDiscard
-        export let text = func(code: int) -> Optional<string> {
+        export let text = func(code: int) -> string? {
             for (let t in subs) {
                 if (t.type_code == code) {
                     return text_of(t.value);
@@ -175,23 +175,23 @@ export let ProxyProtocol = module (
 
         /// @brief The TLS version (`PP2_SUBTYPE_SSL_VERSION`).
         .NoDiscard
-        export let version = func -> Optional<string> => text(SubtypeSslVersion);
+        export let version = func -> string? => text(SubtypeSslVersion);
 
         /// @brief The client certificate's Common Name (`PP2_SUBTYPE_SSL_CN`).
         .NoDiscard
-        export let common_name = func -> Optional<string> => text(SubtypeSslCn);
+        export let common_name = func -> string? => text(SubtypeSslCn);
 
         /// @brief The cipher (`PP2_SUBTYPE_SSL_CIPHER`).
         .NoDiscard
-        export let cipher = func -> Optional<string> => text(SubtypeSslCipher);
+        export let cipher = func -> string? => text(SubtypeSslCipher);
 
         /// @brief The certificate signature algorithm (`PP2_SUBTYPE_SSL_SIG_ALG`).
         .NoDiscard
-        export let signature_algorithm = func -> Optional<string> => text(SubtypeSslSigAlg);
+        export let signature_algorithm = func -> string? => text(SubtypeSslSigAlg);
 
         /// @brief The certificate key algorithm (`PP2_SUBTYPE_SSL_KEY_ALG`).
         .NoDiscard
-        export let key_algorithm = func -> Optional<string> => text(SubtypeSslKeyAlg);
+        export let key_algorithm = func -> string? => text(SubtypeSslKeyAlg);
 
         /// @brief The TLV this record encodes to.
         .NoDiscard
@@ -255,7 +255,7 @@ export let ProxyProtocol = module (
 
         /// @brief The original client address, when the header carries IP addresses.
         .NoDiscard
-        export let source = func -> Optional<sockets.SocketAddr> => match (addresses) {
+        export let source = func -> sockets.SocketAddr? => match (addresses) {
             Addresses.Inet { source, destination } => Optional<sockets.SocketAddr>.Some(source),
             Addresses.Unspecified => Optional<sockets.SocketAddr>.None,
             Addresses.Unix { source, destination } => Optional<sockets.SocketAddr>.None,
@@ -263,7 +263,7 @@ export let ProxyProtocol = module (
 
         /// @brief The original destination address, when the header carries IP addresses.
         .NoDiscard
-        export let destination = func -> Optional<sockets.SocketAddr> => match (addresses) {
+        export let destination = func -> sockets.SocketAddr? => match (addresses) {
             Addresses.Inet { source, destination } => Optional<sockets.SocketAddr>.Some(destination),
             Addresses.Unspecified => Optional<sockets.SocketAddr>.None,
             Addresses.Unix { source, destination } => Optional<sockets.SocketAddr>.None,
@@ -274,7 +274,7 @@ export let ProxyProtocol = module (
 
         /// @brief The value of the first TLV of type `code`.
         .NoDiscard
-        export let tlv = func(code: int) -> Optional<uint8[list]> {
+        export let tlv = func(code: int) -> uint8[list]? {
             for (let t in tlvs) {
                 if (t.type_code == code) {
                     return Optional<uint8[list]>.Some(copy_bytes(t.value));
@@ -285,23 +285,23 @@ export let ProxyProtocol = module (
 
         /// @brief The ALPN protocol bytes (`PP2_TYPE_ALPN`).
         .NoDiscard
-        export let alpn = func -> Optional<uint8[list]> => tlv(TypeAlpn);
+        export let alpn = func -> uint8[list]? => tlv(TypeAlpn);
 
         /// @brief The authority (`PP2_TYPE_AUTHORITY`), when present and UTF-8.
         .NoDiscard
-        export let authority = func -> Optional<string> => text_tlv(TypeAuthority);
+        export let authority = func -> string? => text_tlv(TypeAuthority);
 
         /// @brief The unique connection id (`PP2_TYPE_UNIQUE_ID`).
         .NoDiscard
-        export let unique_id = func -> Optional<uint8[list]> => tlv(TypeUniqueId);
+        export let unique_id = func -> uint8[list]? => tlv(TypeUniqueId);
 
         /// @brief The network namespace (`PP2_TYPE_NETNS`), when present and UTF-8.
         .NoDiscard
-        export let netns = func -> Optional<string> => text_tlv(TypeNetns);
+        export let netns = func -> string? => text_tlv(TypeNetns);
 
         /// @brief The checksum carried in a `PP2_TYPE_CRC32C` TLV (already verified by the decoder).
         .NoDiscard
-        export let crc32c = func -> Optional<uint32> => match (tlv(TypeCrc32c)) {
+        export let crc32c = func -> uint32? => match (tlv(TypeCrc32c)) {
             Optional.Some(bytes) => if (bytes.length == 4) Optional<uint32>.Some(get_u32(bytes, 0))
                 else Optional<uint32>.None,
             Optional.None => Optional<uint32>.None,
@@ -309,7 +309,7 @@ export let ProxyProtocol = module (
 
         /// @brief The decoded `PP2_TYPE_SSL` TLV.
         .NoDiscard
-        export let ssl = func -> Optional<SslInfo> {
+        export let ssl = func -> SslInfo? {
             for (let t in tlvs) {
                 if (t.type_code == TypeSsl) {
                     return match (decode_ssl(t.value, 0)) {
@@ -344,7 +344,7 @@ export let ProxyProtocol = module (
             + addresses_text(addresses) + ", " + tlvs.length.to_string() + " TLVs)";
 
         /// @brief The first TLV of type `code` as UTF-8 text.
-        let text_tlv = func(code: int) -> Optional<string> => match (tlv(code)) {
+        let text_tlv = func(code: int) -> string? => match (tlv(code)) {
             Optional.Some(bytes) => text_of(bytes),
             Optional.None => Optional<string>.None,
         };
@@ -510,12 +510,12 @@ export let ProxyProtocol = module (
 
         /// @brief The header, `None` while more bytes are needed, or the failure.
         .NoDiscard
-        export let next = func -> Result<Optional<ProxyHeader>> {
+        export let next = func -> Result<ProxyHeader?> {
             if (failure.length > 0) {
-                return Result<Optional<ProxyHeader>>.Err(failure[0]);
+                return Result<ProxyHeader?>.Err(failure[0]);
             }
             if (found.length > 0) {
-                return Result<Optional<ProxyHeader>>.Ok(Optional<ProxyHeader>.Some(found[0]));
+                return Result<ProxyHeader?>.Ok(Optional<ProxyHeader>.Some(found[0]));
             }
             match (decode_at(buffer, 0)) {
                 Result.Ok(step) => {
@@ -523,16 +523,16 @@ export let ProxyProtocol = module (
                         Optional.Some(decoded) => {
                             found.append(decoded.header);
                             consumed = decoded.length;
-                            return Result<Optional<ProxyHeader>>.Ok(Optional<ProxyHeader>.Some(decoded.header));
+                            return Result<ProxyHeader?>.Ok(Optional<ProxyHeader>.Some(decoded.header));
                         },
                         Optional.None => {
-                            return Result<Optional<ProxyHeader>>.Ok(Optional<ProxyHeader>.None);
+                            return Result<ProxyHeader?>.Ok(Optional<ProxyHeader>.None);
                         },
                     }
                 },
                 Result.Err(e) => {
                     failure.append(e);
-                    return Result<Optional<ProxyHeader>>.Err(e);
+                    return Result<ProxyHeader?>.Err(e);
                 },
             }
         };
@@ -638,16 +638,16 @@ export let ProxyProtocol = module (
     };
 
     /// @brief The header starting at `start`, None when more bytes are needed, or the failure.
-    let decode_at = func(bytes: uint8[list], start: int) -> Result<Optional<Decoded>> => match (detect_at(bytes, start)) {
-        Detection.NeedMore => Result<Optional<Decoded>>.Ok(Optional<Decoded>.None),
-        Detection.NotProxy => Result<Optional<Decoded>>.Err(parse_failure(ParseErrorKind.Syntax, 0,
+    let decode_at = func(bytes: uint8[list], start: int) -> Result<Decoded?> => match (detect_at(bytes, start)) {
+        Detection.NeedMore => Result<Decoded?>.Ok(Optional<Decoded>.None),
+        Detection.NotProxy => Result<Decoded?>.Err(parse_failure(ParseErrorKind.Syntax, 0,
             "not a PROXY protocol header")),
         Detection.V1 => decode_v1(bytes, start),
         Detection.V2 => decode_v2(bytes, start),
     };
 
     /// @brief A version 1 line from `start`.
-    let decode_v1 = func(bytes: uint8[list], start: int) -> Result<Optional<Decoded>> {
+    let decode_v1 = func(bytes: uint8[list], start: int) -> Result<Decoded?> {
         last n = bytes.length - start;
         let end = -1;
         for (let i = 0; i < n && i < MaxV1Length; i++) {
@@ -657,7 +657,7 @@ export let ProxyProtocol = module (
             }
             if (b == 13) {
                 if (i + 1 >= n) {
-                    return Result<Optional<Decoded>>.Ok(Optional<Decoded>.None);
+                    return Result<Decoded?>.Ok(Optional<Decoded>.None);
                 }
                 if (bytes[start + i + 1] != 10) {
                     return v1_failure(i, "a carriage return without a line feed");
@@ -674,7 +674,7 @@ export let ProxyProtocol = module (
         }
         if (end < 0) {
             return if (n >= MaxV1Length) v1_failure(MaxV1Length, "no CRLF in the first 107 bytes")
-                else Result<Optional<Decoded>>.Ok(Optional<Decoded>.None);
+                else Result<Decoded?>.Ok(Optional<Decoded>.None);
         }
         last line_bytes: uint8[list] = new;
         for (let i = 0; i < end; i++) {
@@ -716,10 +716,10 @@ export let ProxyProtocol = module (
     };
 
     /// @brief A version 2 header from `start`.
-    let decode_v2 = func(bytes: uint8[list], start: int) -> Result<Optional<Decoded>> {
+    let decode_v2 = func(bytes: uint8[list], start: int) -> Result<Decoded?> {
         last n = bytes.length - start;
         if (n < V2FixedLength) {
-            return Result<Optional<Decoded>>.Ok(Optional<Decoded>.None);
+            return Result<Decoded?>.Ok(Optional<Decoded>.None);
         }
         last ver_cmd = bytes[start + 12] as int;
         last code = ver_cmd % 16;
@@ -737,7 +737,7 @@ export let ProxyProtocol = module (
         last length = get_u16(bytes, start + 14);
         last total = V2FixedLength + length;
         if (n < total) {
-            return Result<Optional<Decoded>>.Ok(Optional<Decoded>.None);
+            return Result<Decoded?>.Ok(Optional<Decoded>.None);
         }
         last block = if (fam == 1) 12 else (if (fam == 2) 36 else (if (fam == 3) 216 else 0));
         if (length < block) {
@@ -833,7 +833,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief A 108-byte Unix address at `at`: None for an unnamed socket, or the reason it is invalid.
-    let read_unix = func(bytes: uint8[list], at: int, offset: int) -> Result<Optional<unixes.UnixAddr>> {
+    let read_unix = func(bytes: uint8[list], at: int, offset: int) -> Result<unixes.UnixAddr?> {
         last abstract_namespace = bytes[at] == 0;
         last first = if (abstract_namespace) at + 1 else at;
         last name: uint8[list] = new;
@@ -846,22 +846,22 @@ export let ProxyProtocol = module (
             name.append(bytes[i]);
         }
         if (name.length == 0) {
-            return Result<Optional<unixes.UnixAddr>>.Ok(Optional<unixes.UnixAddr>.None);
+            return Result<unixes.UnixAddr?>.Ok(Optional<unixes.UnixAddr>.None);
         }
         if (!abstract_namespace && !terminated) {
-            return Result<Optional<unixes.UnixAddr>>.Err(parse_failure(ParseErrorKind.Syntax, offset,
+            return Result<unixes.UnixAddr?>.Err(parse_failure(ParseErrorKind.Syntax, offset,
                 "PROXY v2: Unix path has no NUL in its 108 bytes"));
         }
         return match (strings.from_bytes(name)) {
-            Result.Ok(text) => Result<Optional<unixes.UnixAddr>>.Ok(Optional<unixes.UnixAddr>.Some(
+            Result.Ok(text) => Result<unixes.UnixAddr?>.Ok(Optional<unixes.UnixAddr>.Some(
                 new unixes.UnixAddr(text, abstract_namespace))),
-            Result.Err(e) => Result<Optional<unixes.UnixAddr>>.Err(parse_failure(ParseErrorKind.Syntax, offset,
+            Result.Err(e) => Result<unixes.UnixAddr?>.Err(parse_failure(ParseErrorKind.Syntax, offset,
                 "PROXY v2: Unix address is not UTF-8")),
         };
     };
 
     /// @brief Writes a 108-byte Unix address; an unnamed socket is all zeros.
-    let put_unix = func(out: uint8[list], address: Optional<unixes.UnixAddr>) {
+    let put_unix = func(out: uint8[list], address: unixes.UnixAddr?) {
         let written = 0;
         match (address) {
             Optional.Some(a) => {
@@ -963,7 +963,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief An IPv6 address in version 1 form: hexadecimal groups only, no zone, no dotted tail.
-    let parse_v6_text = func(text: string) -> Optional<v6.Ipv6Addr> {
+    let parse_v6_text = func(text: string) -> v6.Ipv6Addr? {
         if (strings.contains(text, "%") || strings.contains(text, ".")) {
             return Optional<v6.Ipv6Addr>.None;
         }
@@ -974,7 +974,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief The address `text` of a version 1 `protocol` (TCP4 or TCP6), or None.
-    let parse_ip = func(protocol: string, text: string) -> Optional<ips.IpAddr> {
+    let parse_ip = func(protocol: string, text: string) -> ips.IpAddr? {
         if (protocol == "TCP4") {
             return match (v4.parse(text)) {
                 Result.Ok(a) => Optional<ips.IpAddr>.Some(ips.IpAddr.V4(a)),
@@ -988,13 +988,13 @@ export let ProxyProtocol = module (
     };
 
     /// @brief Whether an optional address is present.
-    let has_ip = func(ip: Optional<ips.IpAddr>) -> bool => match (ip) {
+    let has_ip = func(ip: ips.IpAddr?) -> bool => match (ip) {
         Optional.Some(a) => true,
         Optional.None => false,
     };
 
     /// @brief The address in a present optional (callers check `has_ip` first).
-    let the_ip = func(ip: Optional<ips.IpAddr>) -> ips.IpAddr => match (ip) {
+    let the_ip = func(ip: ips.IpAddr?) -> ips.IpAddr => match (ip) {
         Optional.Some(a) => a,
         Optional.None => ips.IpAddr.V4(v4.unspecified()),
     };
@@ -1016,16 +1016,16 @@ export let ProxyProtocol = module (
     };
 
     /// @brief A successful decode.
-    let found = func(header: ProxyHeader, length: int) -> Result<Optional<Decoded>> =>
-        Result<Optional<Decoded>>.Ok(Optional<Decoded>.Some(new Decoded(header, length)));
+    let found = func(header: ProxyHeader, length: int) -> Result<Decoded?> =>
+        Result<Decoded?>.Ok(Optional<Decoded>.Some(new Decoded(header, length)));
 
     /// @brief A version 1 syntax failure at `offset`.
-    let v1_failure = func(offset: int, message: string) -> Result<Optional<Decoded>> =>
-        Result<Optional<Decoded>>.Err(parse_failure(ParseErrorKind.Syntax, offset, "PROXY v1: " + message));
+    let v1_failure = func(offset: int, message: string) -> Result<Decoded?> =>
+        Result<Decoded?>.Err(parse_failure(ParseErrorKind.Syntax, offset, "PROXY v1: " + message));
 
     /// @brief A version 2 syntax failure at `offset`.
-    let v2_failure = func(offset: int, message: string) -> Result<Optional<Decoded>> =>
-        Result<Optional<Decoded>>.Err(parse_failure(ParseErrorKind.Syntax, offset, "PROXY v2: " + message));
+    let v2_failure = func(offset: int, message: string) -> Result<Decoded?> =>
+        Result<Decoded?>.Err(parse_failure(ParseErrorKind.Syntax, offset, "PROXY v2: " + message));
 
     /// @brief A parse error.
     let parse_failure = func(kind: ParseErrorKind, offset: int, message: string) -> Error =>
@@ -1053,7 +1053,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief A Unix address or "unnamed".
-    let unix_text = func(a: Optional<unixes.UnixAddr>) -> string => match (a) {
+    let unix_text = func(a: unixes.UnixAddr?) -> string => match (a) {
         Optional.Some(x) => x.to_string(),
         Optional.None => "unnamed",
     };
@@ -1079,7 +1079,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief Whether two optional Unix addresses are equal.
-    let same_unix = func(a: Optional<unixes.UnixAddr>, b: Optional<unixes.UnixAddr>) -> bool => match (a) {
+    let same_unix = func(a: unixes.UnixAddr?, b: unixes.UnixAddr?) -> bool => match (a) {
         Optional.Some(x) => match (b) {
             Optional.Some(y) => x.equals(y),
             Optional.None => false,
@@ -1091,7 +1091,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief UTF-8 text of `bytes`, or None.
-    let text_of = func(bytes: uint8[list]) -> Optional<string> => match (strings.from_bytes(bytes)) {
+    let text_of = func(bytes: uint8[list]) -> string? => match (strings.from_bytes(bytes)) {
         Result.Ok(text) => Optional<string>.Some(text),
         Result.Err(e) => Optional<string>.None,
     };

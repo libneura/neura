@@ -22,7 +22,7 @@ let Lists = module (
 let use = func(log: Log, span: Span) -> int {
     log.record(span.last);
     let wider = new Span(first: span.first, last: span.last + 1);
-    let maybe: Log = nil;
+    let maybe: Log? = nil;
     maybe?.record(1);
     return Lists.select(wider.last) + log.last;
 };

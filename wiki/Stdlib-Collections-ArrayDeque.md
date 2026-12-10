@@ -41,9 +41,9 @@ The following public declarations are taken from the module source; each links t
   Returns the first element. Traps with `no such element` when empty.
 - **ArrayDeque.ArrayDeque** · [`export let last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L143)
   Returns the last element. Traps with `no such element` when empty.
-- **ArrayDeque.ArrayDeque** · [`export let peek = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L155)
+- **ArrayDeque.ArrayDeque** · [`export let peek = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L155)
   The first element, or None when empty. Tagged `.NoDiscard`.
-- **ArrayDeque.ArrayDeque** · [`export let try_dequeue = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L166)
+- **ArrayDeque.ArrayDeque** · [`export let try_dequeue = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L166)
   Removes the first element and returns it as `Some`, or returns `None` when empty.
 - **ArrayDeque.ArrayDeque** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L174)
   Removes all elements from both halves of the deque.

@@ -366,7 +366,7 @@ export let Message = module (
         /// @brief The additional section without the OPT record.
         export last additionals: ResourceRecord[list] = new;
         /// @brief The EDNS(0) parameters, from or for the OPT record.
-        export let edns: Optional<Edns> = Optional<Edns>.None;
+        export let edns: Edns? = Optional<Edns>.None;
 
         /// @brief An empty message (ID 0, a query).
         export let init = func {

@@ -178,7 +178,6 @@ let BigIntegerTests = module (
         test.assert(of("4294967296").compare_to(of("4294967295")) == ordering.Ordering.Greater);
         test.assert(of("10").equals(big.Ten));
         test.assert(!of("10").equals(of("-10")));
-        test.assert(!big.Ten.equals(nil));
         let other: class = big.Ten;
         test.assert(of("10").equals(other));
         test.assert_equal_uint64(0, big.Zero.hash_code() as uint64);

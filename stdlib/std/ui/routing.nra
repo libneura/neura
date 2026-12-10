@@ -123,14 +123,14 @@ export let Routing = module (
         let has_fallback: bool = false;
         /// @brief The current location; the router's component renders it.
         export last location: ui.State<Location>;
-        let outlet: ui.Component = nil;
-        let page: ui.Component = nil;
+        let outlet: ui.Component? = nil;
+        let page: ui.Component? = nil;
         let page_key: string = "";
         let page_made: bool = false;
-        let history: ui.HistoryHost = nil;
+        let history: ui.HistoryHost? = nil;
         // Set when `href` answered in the hash form before the router knew its host.
         let early_links: bool = false;
-        let listening: ui.Subscription = nil;
+        let listening: ui.Subscription? = nil;
 
         /// @brief A router with no routes, at `/`.
         export let init = func {
@@ -168,7 +168,7 @@ export let Routing = module (
                 return cached;
             }
             last self = instance;
-            last created = ui.component<Location>(location, new func(at: Location) -> ui.View =>
+            last created: ui.Component? = ui.component<Location>(location, new func(at: Location) -> ui.View =>
                 outlet_view(ui.slot(self.page_for(at))));
             if (!created) {
                 trap_with_message("the router did not create an outlet component");
@@ -245,7 +245,7 @@ export let Routing = module (
                 target = target.slice(0, question);
             }
             last parts = path_segments(target);
-            let best: Route = nil;
+            let best: Route? = nil;
             let best_values: string[list] = new;
             for (let i = 0; i < routes.length; i++) {
                 last route = routes[i];
@@ -273,7 +273,7 @@ export let Routing = module (
         export let route_count = func -> int => routes.length;
 
         /// @brief The component of the current route as last rendered, or nil before the first render.
-        export let current_page = func -> ui.Component => page;
+        export let current_page = func -> ui.Component? => page;
 
         .Internal
         export let page_for = func(at: Location) -> ui.Component {
@@ -285,7 +285,7 @@ export let Routing = module (
                 }
                 return cached;
             }
-            let next: ui.Component = nil;
+            let next: ui.Component? = nil;
             if (at.matched()) {
                 for (let i = 0; i < routes.length; i++) {
                     if (routes[i].pattern == at.route) {

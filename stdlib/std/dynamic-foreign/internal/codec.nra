@@ -175,7 +175,7 @@ export let Codec = module (
         let carrier = layout.carrier();
         if (carrier == Carrier.Address) {
             return match (arg) {
-                Argument.Object(object) => if (object == nil) ForeignValue.Address(null_segment())
+                Argument.Object(object) => if (object == nil) ForeignValue.Address(nil)
                     else if (object is MemorySegment) ForeignValue.Address(object as MemorySegment) else unfit(layout),
                 _ => unfit(layout),
             };
@@ -330,10 +330,10 @@ export let Codec = module (
                 if (carrier != Carrier.Address) {
                     wrong(value, layout);
                 }
-                if (!segment.is_null()) {
-                    segment.scope().check_alive();
+                if (!(segment == nil)) {
+                    (segment as MemorySegment).scope().check_alive();
                 }
-                native.put(bytes, native.signed_bits(segment.address()), size);
+                native.put(bytes, native.signed_bits(segment?.address() ?? 0), size);
             },
             _ => {
                 wrong(value, layout);

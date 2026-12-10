@@ -17,7 +17,7 @@ import Std.Test as test;
 
 let Address = record (city: string, zip: int32);
 let User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32), home: Address,
-                   nickname: Optional<string>);
+                   nickname: string?);
 let Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 
 let Account = class (
@@ -39,9 +39,9 @@ let Status = enum (Open, Closed);
 let Order = class (
     export let id: int64 = 0;
     export let items: string[list] = new;
-    export let discount: Optional<float64> = Optional<float64>.None;
+    export let discount: float64? = Optional<float64>.None;
     .SerialName("ship_to")
-    export let address: Address = nil;
+    export let address: Address? = nil;
     export let status: Status = Status.Open;
     export let small: uint8 = 0;
     .Skip
@@ -50,7 +50,7 @@ let Order = class (
 
 let Row = class (
     export let count: int64 = 0;
-    export let note: Optional<string> = Optional<string>.None;
+    export let note: string? = Optional<string>.None;
     export let tiny: int8 = 0;
 );
 
@@ -105,7 +105,7 @@ let Sealed = class (
 
 let Node = class (
     export let name: string = "";
-    export let next: Node = nil;
+    export let next: Node? = nil;
     export let init = func { };
 );
 

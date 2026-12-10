@@ -114,7 +114,7 @@ export let UnicodeScript = module (
     /// @brief The UnicodeScript with this name, compared with UAX #44 loose matching: ASCII case, spaces,
     /// underscores, and hyphens are ignored. None for any other name.
     .[Pure, ThreadSafe]
-    export let for_name = func(text: string) -> Optional<UnicodeScript> {
+    export let for_name = func(text: string) -> UnicodeScript? {
         last index = lookup.find_loose(LooseNames, LooseOffsets, text);
         return if (index < 0) Optional<UnicodeScript>.None
             else Optional<UnicodeScript>.Some(variant(lookup.word(LooseVariants, index * 2, 2) as int));

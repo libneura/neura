@@ -388,7 +388,7 @@ let ProxyProtocolTests = module (
             last one: uint8[list] = new;
             one.append(stream[i]);
             decoder.push(one);
-            last step = test.assert_ok<optional.Optional<pp.ProxyHeader>>(decoder.next());
+            last step = test.assert_ok<pp.ProxyHeader?>(decoder.next());
             match (step) {
                 optional.Optional.Some(h) => {
                     if (!got) {
@@ -414,17 +414,17 @@ let ProxyProtocolTests = module (
         // A version 1 line in two chunks: the line ends inside the second.
         last v1 = new pp.ProxyDecoder();
         v1.push(ascii("PROXY TCP4 192.168.0.1 19"));
-        test.assert_none<pp.ProxyHeader>(test.assert_ok<optional.Optional<pp.ProxyHeader>>(v1.next()));
+        test.assert_none<pp.ProxyHeader>(test.assert_ok<pp.ProxyHeader?>(v1.next()));
         test.assert_equal<int>(1, v1.needed());
         v1.push(ascii("2.168.0.11 56324 443\r\nGET"));
-        test.assert_some<pp.ProxyHeader>(test.assert_ok<optional.Optional<pp.ProxyHeader>>(v1.next()));
+        test.assert_some<pp.ProxyHeader>(test.assert_ok<pp.ProxyHeader?>(v1.next()));
         test.assert_equal_string("GET", strings.from_bytes_lossy(v1.remaining()));
         // A failure is sticky.
         last bad = new pp.ProxyDecoder();
         bad.push(ascii("SSH-2.0"));
-        test.assert_err<optional.Optional<pp.ProxyHeader>>(bad.next());
+        test.assert_err<pp.ProxyHeader?>(bad.next());
         bad.push(ascii("PROXY UNKNOWN\r\n"));
-        test.assert_err<optional.Optional<pp.ProxyHeader>>(bad.next());
+        test.assert_err<pp.ProxyHeader?>(bad.next());
         test.assert_equal<int>(0, bad.needed());
         test.assert_equal_string("ProxyDecoder(22 bytes buffered)", bad.to_string());
     };

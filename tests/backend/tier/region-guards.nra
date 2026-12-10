@@ -21,7 +21,7 @@ let RegionGuards = module:program.Entry (
 
     let accumulate = func(mode: int32, k: int32) -> int32 {
         let values: int32[list] = new;
-        let cells: Cell[list] = new;
+        let cells: Cell?[list] = new;
         for (let i = 0; i < 12; i = i + 1) {
             if (mode != 1 || i < k) {
                 values.append(i);
@@ -46,7 +46,7 @@ let RegionGuards = module:program.Entry (
                 total = total - step;
             }
             let cell = cells[i];
-            total = total + cell.value;
+            total = total + (cell as Cell).value;
             if (mode == 1) {
                 total = total + values[i + 1];
             }
@@ -57,8 +57,8 @@ let RegionGuards = module:program.Entry (
                 total = total + 100 / (k - i);
             }
             if (mode == 5) {
-                let special = cell as Special;
-                total = total + special.value;
+                let special = cell as Special?;
+                total = total + (special as Special).value;
             }
             if (mode == 6) {
                 total = total + (1 << (i + 31 - k));

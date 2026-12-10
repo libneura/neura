@@ -20,7 +20,7 @@ let LoopbackTests = module (
     let Pump = class (
         last client: tcp_stream.TcpStream;
         last server_stream: tcp_stream.TcpStream;
-        export let server: optional.Optional<ws.WebSocket> = optional.Optional<ws.WebSocket>.None;
+        export let server: ws.WebSocket? = optional.Optional<ws.WebSocket>.None;
 
         export let init = func(client_side: tcp_stream.TcpStream, server_side: tcp_stream.TcpStream) {
             client = client_side;
@@ -41,7 +41,7 @@ let LoopbackTests = module (
 
     let text_of = func(socket: ws.WebSocket) -> string {
         last message = test.assert_some<messages.Message>(
-            test.assert_ok<optional.Optional<messages.Message>>(socket.receive()));
+            test.assert_ok<messages.Message?>(socket.receive()));
         return match (message) {
             messages.Message.Text(text) => text,
             messages.Message.Binary(_) => "<binary>",
@@ -70,7 +70,7 @@ let LoopbackTests = module (
         test.assert_ok<unit.Unit>(client.send(messages.Message.Binary(big)));
         test.assert_equal_string("hello over tcp", text_of(server));
         last received = test.assert_some<messages.Message>(
-            test.assert_ok<optional.Optional<messages.Message>>(server.receive()));
+            test.assert_ok<messages.Message?>(server.receive()));
         last bytes = messages.bytes_of(received);
         test.assert_equal<int>(70000, bytes.length);
         test.assert_equal<uint8>(big[69999], bytes[69999]);
@@ -80,9 +80,9 @@ let LoopbackTests = module (
         test.assert_ok<unit.Unit>(server.ping(new));
         test.assert_ok<unit.Unit>(client.send_close(1000, "done"));
         test.assert(client.state == ws.ReadyState.Closing);
-        test.assert_none<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(server.receive()));
+        test.assert_none<messages.Message>(test.assert_ok<messages.Message?>(server.receive()));
         test.assert_equal_string("1000 done", test.assert_some<close_status.CloseReason>(server.peer_close).to_string());
-        test.assert_none<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(client.receive()));
+        test.assert_none<messages.Message>(test.assert_ok<messages.Message?>(client.receive()));
         test.assert(client.state == ws.ReadyState.Closed);
         test.assert_equal<int>(1000, test.assert_some<close_status.CloseReason>(client.peer_close).code);
         test.assert_ok<unit.Unit>(listener.close());

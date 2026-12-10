@@ -336,7 +336,7 @@ export let Http = module (
 
         /// @brief The first value of `name`.
         .NoDiscard
-        export let get = func(name: string) -> Optional<string> {
+        export let get = func(name: string) -> string? {
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == name) {
                     return Optional<string>.Some(values[i]);
@@ -492,7 +492,7 @@ export let Http = module (
 
         /// @brief The first value of header `name`.
         .NoDiscard
-        export let header = func(name: string) -> Optional<string> => fields.get(name);
+        export let header = func(name: string) -> string? => fields.get(name);
 
         /// @brief The host the request is for: the Host header's host, lowercase, without a port; "" when absent.
         export let host = func -> string => match (fields.get("Host")) {
@@ -506,7 +506,7 @@ export let Http = module (
 
         /// @brief The authenticated principal, set by `require`.
         .NoDiscard
-        export let principal = func -> Optional<Principal> {
+        export let principal = func -> Principal? {
             return if (identity.length == 0) Optional<Principal>.None
                 else Optional<Principal>.Some(identity[0]);
         };
@@ -1347,7 +1347,7 @@ export let Http = module (
     /// when the check itself failed (Backend030, "HTTP").
     export let Authenticator = interface (
         /// @brief Authenticates `request`.
-        let authenticate = func(request: Request) -> Result<Optional<Principal>>;
+        let authenticate = func(request: Request) -> Result<Principal?>;
     );
 
     /// @brief Bearer tokens (RFC 6750 section 2.1) checked by a function the application supplies. The library
@@ -1355,19 +1355,19 @@ export let Http = module (
     .[Final, NotThreadSafe]
     export let BearerAuthenticator = class implements Authenticator (
         /// @brief The application's check.
-        last verify: func(string) -> Result<Optional<Principal>>;
+        last verify: func(string) -> Result<Principal?>;
 
         /// @brief Checks tokens with `check`.
-        export let init = func(check: func(string) -> Result<Optional<Principal>>) {
+        export let init = func(check: func(string) -> Result<Principal?>) {
             verify = check;
         };
 
         /// @brief None without an `Authorization: Bearer` field or with a malformed token; otherwise the check's
         /// answer.
-        export let authenticate = func(request: Request) -> Result<Optional<Principal>> {
+        export let authenticate = func(request: Request) -> Result<Principal?> {
             last run = verify;
             return match (bearer_token(request)) {
-                Optional.None => Result<Optional<Principal>>.Ok(Optional<Principal>.None),
+                Optional.None => Result<Principal?>.Ok(Optional<Principal>.None),
                 Optional.Some(t) => run(t),
             };
         };
@@ -1378,13 +1378,13 @@ export let Http = module (
 
     /// @brief A bearer authenticator over `check`.
     .NoDiscard
-    export let bearer = func(check: func(string) -> Result<Optional<Principal>>) -> Authenticator =>
+    export let bearer = func(check: func(string) -> Result<Principal?>) -> Authenticator =>
         new BearerAuthenticator(check);
 
     /// @brief The token of an `Authorization: Bearer <token>` field (scheme case-insensitive, token of
     /// b64token characters, RFC 6750 section 2.1), or None.
     .NoDiscard
-    export let bearer_token = func(request: Request) -> Optional<string> {
+    export let bearer_token = func(request: Request) -> string? {
         last field = request.header("Authorization");
         last value = match (field) {
             Optional.Some(v) => v,
@@ -2083,13 +2083,13 @@ export let Http = module (
         (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126 || b == 43 || b == 47;
 
     /// @brief Whether an optional text is present.
-    let optional_is_some = func(o: Optional<string>) -> bool => match (o) {
+    let optional_is_some = func(o: string?) -> bool => match (o) {
         Optional.Some(_) => true,
         Optional.None => false,
     };
 
     /// @brief An optional text, or "".
-    let optional_text = func(o: Optional<string>) -> string => match (o) {
+    let optional_text = func(o: string?) -> string => match (o) {
         Optional.Some(t) => t,
         Optional.None => "",
     };

@@ -773,7 +773,7 @@ class LanguageServerTests(unittest.TestCase):
               '    export let Point = record (x: int, y: int);\n'
               '    export let Colour = enum (Red, Green, Blue);\n'
               '    export let Box = class<T> (\n'
-              '        export let value: T;\n'
+              '        export let value: T?;\n'
               '    );\n'
               '    export let Thing = class (\n'
               '        export let size: int = 0;\n'
@@ -796,7 +796,7 @@ class LanguageServerTests(unittest.TestCase):
                    'let mk = func() -> int {\n'
                    '    let p = new Point(1, 2);\n'
                    '    let i = new Item();\n'
-                   '    let q: Box<Hue> = nil;\n'
+                   '    let q: Box<Hue>? = nil;\n'
                    '    return write("a") + write("b", 2) + p.x + i.size;\n'
                    '};\n')
 
@@ -2050,7 +2050,7 @@ class LanguageServerTests(unittest.TestCase):
     }
     WORD_VALUES = {
         'if': 'if (true) 1 else 2', 'match': 'match (E.A) { E.A => 1, E.B => 2 }', 'new': 'new P(1)',
-        'with': 'with (new P(1)) { x: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(work)', 'nil': 'nil',
+        'with': 'with (new P(1)) { x: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(work)', 'nil': 'nil as P?',
         'true': 'true', 'false': 'false', 'func': 'func() -> int => 1', 'iterator': 'iterator() -> int { yield 1; }',
         'spawn': 'spawn make()', 'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )',
         'enum': 'enum (A)', 'record': 'record (x: int)', 'singleton': 'singleton ( )',

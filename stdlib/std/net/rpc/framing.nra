@@ -48,7 +48,7 @@ export let Framing = module (
     /// @brief The compression named by a `grpc-encoding` token, or `None` for an unknown one (a server answers
     /// UNIMPLEMENTED).
     .NoDiscard
-    export let compression_of = func(token: string) -> Optional<Compression> {
+    export let compression_of = func(token: string) -> Compression? {
         if (token == "identity") {
             return Optional<Compression>.Some(Compression.Identity);
         }
@@ -231,12 +231,12 @@ export let Framing = module (
 
         /// @brief The next whole frame, `None` when more bytes are needed, or the failure of a bad frame.
         .NoDiscard
-        export let next = func -> Result<Optional<Frame>> {
+        export let next = func -> Result<Frame?> {
             if (failed) {
                 return fail(status.Code.Internal, "the decoder already failed");
             }
             if (buffer.length - offset < PrefixSize) {
-                return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                return Result<Frame?>.Ok(Optional<Frame>.None);
             }
             last flags = buffer[offset] as int;
             last valid = flags == 0 || flags == 1 || (web && (flags == 128 || flags == 129));
@@ -252,7 +252,7 @@ export let Framing = module (
             last size = length as int;
             last start = offset + PrefixSize;
             if (buffer.length - start < size) {
-                return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                return Result<Frame?>.Ok(Optional<Frame>.None);
             }
             last payload: uint8[list] = new;
             for (let i = 0; i < size; i++) {
@@ -260,7 +260,7 @@ export let Framing = module (
             }
             offset = start + size;
             compact();
-            return Result<Optional<Frame>>.Ok(Optional<Frame>.Some(new Frame(flags, payload)));
+            return Result<Frame?>.Ok(Optional<Frame>.Some(new Frame(flags, payload)));
         };
 
         /// @brief Checks the stream ended on a frame boundary: leftover bytes fail with INTERNAL.
@@ -291,9 +291,9 @@ export let Framing = module (
         };
 
         /// @brief Marks the decoder failed.
-        let fail = func(code: status.Code, message: string) -> Result<Optional<Frame>> {
+        let fail = func(code: status.Code, message: string) -> Result<Frame?> {
             failed = true;
-            return Result<Optional<Frame>>.Err(status.error(code, message));
+            return Result<Frame?>.Err(status.error(code, message));
         };
     );
 
@@ -360,7 +360,7 @@ export let Framing = module (
         /// @brief The next whole message, `None` when more bytes are needed, or a failure: a varint over 10 bytes
         /// or 64 bits (INTERNAL) or a length above the maximum (RESOURCE_EXHAUSTED).
         .NoDiscard
-        export let next = func -> Result<Optional<uint8[list]>> {
+        export let next = func -> Result<uint8[list]?> {
             if (failed) {
                 return fail(status.Code.Internal, "the decoder already failed");
             }
@@ -372,7 +372,7 @@ export let Framing = module (
                     return fail(status.Code.Internal, "length varint longer than 10 bytes");
                 }
                 if (offset + i >= buffer.length) {
-                    return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                    return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
                 }
                 last b = buffer[offset + i] as uint64;
                 if (i == 9 && b > 1) {
@@ -389,7 +389,7 @@ export let Framing = module (
             last size = length as int;
             last start = offset + i;
             if (buffer.length - start < size) {
-                return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
             }
             last payload: uint8[list] = new;
             for (let k = 0; k < size; k++) {
@@ -404,7 +404,7 @@ export let Framing = module (
                 buffer = rest;
                 offset = 0;
             }
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(payload));
+            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(payload));
         };
 
         /// @brief The buffered byte count.
@@ -412,9 +412,9 @@ export let Framing = module (
             "DelimitedDecoder(" + (buffer.length - offset).to_string() + " bytes buffered)";
 
         /// @brief Marks the decoder failed.
-        let fail = func(code: status.Code, message: string) -> Result<Optional<uint8[list]>> {
+        let fail = func(code: status.Code, message: string) -> Result<uint8[list]?> {
             failed = true;
-            return Result<Optional<uint8[list]>>.Err(status.error(code, message));
+            return Result<uint8[list]?>.Err(status.error(code, message));
         };
     );
 

@@ -101,10 +101,10 @@ export let Client = module (
         /// @brief The Content-Type header value.
         export last content_type: string;
         /// @brief Reads the next chunk of the body.
-        export last body: func() -> Result<Optional<uint8[list]>>;
+        export last body: func() -> Result<uint8[list]?>;
 
         /// @brief Stores the fields.
-        export let init = func(code: int, media_type: string, reader: func() -> Result<Optional<uint8[list]>>) {
+        export let init = func(code: int, media_type: string, reader: func() -> Result<uint8[list]?>) {
             status = code;
             content_type = media_type;
             body = reader;
@@ -156,7 +156,7 @@ export let Client = module (
         /// @brief Waits between attempts.
         last clock: Clock;
         /// @brief Reads the open response's body.
-        let body: func() -> Result<Optional<uint8[list]>> = no_body;
+        let body: func() -> Result<uint8[list]?> = no_body;
         /// @brief Whether a response body is open.
         let has_body: bool = false;
         /// @brief Whether the next attempt waits first (every attempt but the first).
@@ -183,33 +183,33 @@ export let Client = module (
         /// @brief The next event, `None` once the stream has ended (status 204 or `close`), or an error that
         /// failed the connection.
         .NoDiscard
-        export let next = func -> Result<Optional<SseEvent>> {
+        export let next = func -> Result<SseEvent?> {
             while (true) {
                 if (queue_index < queue.length) {
                     last event = queue[queue_index];
                     queue_index = queue_index + 1;
-                    return Result<Optional<SseEvent>>.Ok(Optional<SseEvent>.Some(event));
+                    return Result<SseEvent?>.Ok(Optional<SseEvent>.Some(event));
                 }
                 if (state == ReadyState.Closed) {
-                    return Result<Optional<SseEvent>>.Ok(Optional<SseEvent>.None);
+                    return Result<SseEvent?>.Ok(Optional<SseEvent>.None);
                 }
                 if (!has_body) {
                     match (open()) {
                         Result.Ok(_) => {},
                         Result.Err(e) => {
-                            return Result<Optional<SseEvent>>.Err(e);
+                            return Result<SseEvent?>.Err(e);
                         },
                     }
                 } else {
                     match (read()) {
                         Result.Ok(_) => {},
                         Result.Err(e) => {
-                            return Result<Optional<SseEvent>>.Err(e);
+                            return Result<SseEvent?>.Err(e);
                         },
                     }
                 }
             }
-            return Result<Optional<SseEvent>>.Ok(Optional<SseEvent>.None);
+            return Result<SseEvent?>.Ok(Optional<SseEvent>.None);
         };
 
         /// @brief Closes the client: no further fetch is made and `next` returns `None`.
@@ -378,14 +378,14 @@ export let Client = module (
         /// @brief The next decoded value, `None` at the end, or the client's or decoder's error. After a decoder
         /// error the client stays open and the next call reads the following event.
         .NoDiscard
-        export let next = func -> Result<Optional<T>> {
+        export let next = func -> Result<T?> {
             return match (source.next()) {
-                Result.Err(e) => Result<Optional<T>>.Err(e),
+                Result.Err(e) => Result<T?>.Err(e),
                 Result.Ok(item) => match (item) {
-                    Optional.None => Result<Optional<T>>.Ok(Optional<T>.None),
+                    Optional.None => Result<T?>.Ok(Optional<T>.None),
                     Optional.Some(event) => match (decode(event)) {
-                        Result.Ok(value) => Result<Optional<T>>.Ok(Optional<T>.Some(value)),
-                        Result.Err(e) => Result<Optional<T>>.Err(e),
+                        Result.Ok(value) => Result<T?>.Ok(Optional<T>.Some(value)),
+                        Result.Err(e) => Result<T?>.Err(e),
                     },
                 },
             };
@@ -413,5 +413,5 @@ export let Client = module (
     };
 
     /// @brief The body of no response: always at its end.
-    let no_body = func -> Result<Optional<uint8[list]>> => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+    let no_body = func -> Result<uint8[list]?> => Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
 );

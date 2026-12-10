@@ -23,15 +23,15 @@ export let MixedLifetime = module:program.Entry (
     let Entry = class (
         export last key: int;
         export let page: Snapshot;
-        export let previous: Entry;
-        export let next: Entry;
+        export let previous: Entry?;
+        export let next: Entry?;
 
         export let init = func(key: int, page: Snapshot) => set;
     );
 
-    let unlink = func(entry: Entry) {
-        entry.previous.next = entry.next;
-        entry.next.previous = entry.previous;
+    let unlink = func(entry: Entry?) {
+        ((entry as Entry).previous as Entry).next = (entry as Entry).next;
+        ((entry as Entry).next as Entry).previous = (entry as Entry).previous;
     };
 
     let fold = func(checksum: int64, sample: Snapshot) -> int64 =>
@@ -67,7 +67,7 @@ export let MixedLifetime = module:program.Entry (
                 if (resident == capacity) {
                     last victim = root.previous;
                     unlink(victim);
-                    directory[victim.key] = root;
+                    directory[(victim as Entry).key] = root;
                     evictions++;
                 } else {
                     resident++;
@@ -80,7 +80,7 @@ export let MixedLifetime = module:program.Entry (
             }
             entry.next = root.next;
             entry.previous = root;
-            root.next.previous = entry;
+            (root.next as Entry).previous = entry;
             root.next = entry;
 
             last changed = missed || i % 5 == 0;
@@ -99,8 +99,8 @@ export let MixedLifetime = module:program.Entry (
         }
         let cursor = root.next;
         while (cursor != root) {
-            checksum = fold(checksum, cursor.page);
-            cursor = cursor.next;
+            checksum = fold(checksum, (cursor as Entry).page);
+            cursor = (cursor as Entry).next;
         }
         console.println("mixed-lifetime {} {} {} {} {}", requests, resident, hits, evictions, checksum);
         return program.ExitCode.Ok;

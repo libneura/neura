@@ -533,22 +533,22 @@ export let Der = module (
 
         /// @brief The next element if it has the context tag [number], else None.
         .NoDiscard
-        export let optional_context = func(number: int) -> Result<Optional<Element>> {
+        export let optional_context = func(number: int) -> Result<Element?> {
             if (!peek_is(ContextSpecific, number)) {
-                return Result<Optional<Element>>.Ok(Optional<Element>.None);
+                return Result<Element?>.Ok(Optional<Element>.None);
             }
             last e = next()?;
-            return Result<Optional<Element>>.Ok(Optional<Element>.Some(e));
+            return Result<Element?>.Ok(Optional<Element>.Some(e));
         };
 
         /// @brief The next element if it has the universal tag, else None.
         .NoDiscard
-        export let optional_universal = func(number: int) -> Result<Optional<Element>> {
+        export let optional_universal = func(number: int) -> Result<Element?> {
             if (!peek_is(Universal, number)) {
-                return Result<Optional<Element>>.Ok(Optional<Element>.None);
+                return Result<Element?>.Ok(Optional<Element>.None);
             }
             last e = next()?;
-            return Result<Optional<Element>>.Ok(Optional<Element>.Some(e));
+            return Result<Element?>.Ok(Optional<Element>.Some(e));
         };
 
         /// @brief Fails when bytes remain.

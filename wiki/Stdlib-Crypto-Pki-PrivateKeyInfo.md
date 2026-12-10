@@ -18,9 +18,9 @@ The following public declarations are taken from the module source; each links t
   The contents of the privateKey OCTET STRING (for Ed25519, itself an encoded OCTET STRING).
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export last attributes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L40)
   The DER of the [0] attributes, or empty.
-- **PrivateKeyInfo.PrivateKeyInfo** · [`export last public_key: Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L42)
+- **PrivateKeyInfo.PrivateKeyInfo** · [`export last public_key: uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L42)
   The [1] publicKey bytes (v2 only).
-- **PrivateKeyInfo.PrivateKeyInfo** · [`export let init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes, attribute_der: uint8[list], public_bytes: Optional<uint8[list]>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L44)
+- **PrivateKeyInfo.PrivateKeyInfo** · [`export let init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes, attribute_der: uint8[list], public_bytes: uint8[list]?)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L44)
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export let encode = func -> secret_bytes.SecretBytes`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L54)
   The DER encoding, held as a secret.
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export let wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L74)

@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps. Tagged `.NoDiscard`.
 - **TcpSocket.TcpSocket** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L73)
   Writes every byte, as `TcpStream.write`. Tagged `.NoDiscard`.
-- **TcpSocket.TcpSocket** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L77)
+- **TcpSocket.TcpSocket** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L77)
   The next bytes the peer sent (at most `ReceiveChunk`), or `None` at the end of its data. Tagged `.NoDiscard`.
 - **TcpSocket.TcpSocket** · [`export let send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L85)
   Sends every byte; the `Std.Net.Transport` form of `write`. Tagged `.NoDiscard`.
@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   The longest a read waits; zero waits without limit.
 - **TcpSocket.TcpSocket** · [`export let set_read_timeout = func(timeout: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L91)
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-- **TcpSocket.TcpSocket** · [`export let peer_address = func -> Optional<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L101)
+- **TcpSocket.TcpSocket** · [`export let peer_address = func -> SocketAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L101)
   The peer this socket dialed or was accepted from, or `None` when the host reported none.
 - **TcpSocket.TcpSocket** · [`export let local_port = func -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-socket.nra#L105)
   The local port, from the host. Works today. Tagged `.NoDiscard`.

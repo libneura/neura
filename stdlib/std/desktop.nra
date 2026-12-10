@@ -767,7 +767,7 @@ export let Desktop = module (
         export let request = func -> uint8[list] => unpack(packed);
 
         /// @brief The request as text, when it is UTF-8.
-        export let text = func -> Optional<string> {
+        export let text = func -> string? {
             if (strings.starts_with(packed, "t")) {
                 return Optional<string>.Some(packed.slice(1, packed.byte_length));
             }
@@ -845,7 +845,7 @@ export let Desktop = module (
 
         /// @brief The implementation of `operation`, if one was added. Used by `Context.run`.
         .[Hidden, Internal]
-        export let handler = func(operation: string) -> Optional<func(Call) -> Result<uint8[list]>> {
+        export let handler = func(operation: string) -> (func(Call) -> Result<uint8[list]>)? {
             last index = find(operation);
             if (index < 0) {
                 return Optional<func(Call) -> Result<uint8[list]>>.None;

@@ -65,7 +65,7 @@ export let Scope = module (
     );
 
     /// @brief The single global scope of the run.
-    let shared: Scope = nil;
+    let shared: Scope? = nil;
 
     /// @brief The global scope, whose memory lives until the end of the run.
     export let global = func -> Scope {

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Exercise inherited literal nil defaults through source and NeuraIR."""
+"""Exercise nil defaults that overrides restate, through source and NeuraIR (step 1 retired the inherited
+nil default: an override that drops it is E0561), and equals(nil), now E0425."""
 
 import json
 import pathlib
@@ -45,16 +46,15 @@ def main():
 );
 let probe = func(value: Item) -> bool => value.equals(nil);
 """, encoding="utf-8")
-        warnings = diagnostics(invoke("check", "--error-format=json", unguarded))
-        assert [item["code"] for item in warnings] == ["W0006"], warnings
-        assert warnings[0]["args"]["cause"] == "nil-default", warnings
-        primary = next(span for span in warnings[0]["spans"] if span["primary"])
-        assert primary["line"] == 5, warnings
+        found = diagnostics(invoke("check", "--error-format=json", unguarded, status=1))
+        assert [item["code"] for item in found] == ["E0425"], found
+        primary = next(span for span in found[0]["spans"] if span["primary"])
+        assert primary["line"] == 8, found
 
         errors = diagnostics(invoke("check", "--error-format=json", reject, status=1))
         assert [item["code"] for item in errors] == ["E0561"], errors
 
-    print("inherited defaults run from source and NeuraIR, equals and E0561 checked")
+    print("restated nil defaults run from source and NeuraIR, equals(nil) E0425 and E0561 checked")
 
 
 if __name__ == "__main__":

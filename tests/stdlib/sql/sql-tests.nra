@@ -85,11 +85,11 @@ let SqlTests = module (
         test.assert_float_near(1.5, test.assert_ok<float64>(bolt.float64("weight")), 0.0);
         test.assert(test.assert_ok<bool>(bolt.bool("active")));
         test.assert_equal<int>(3, test.assert_ok<uint8[list]>(bolt.bytes("photo")).length);
-        test.assert_none<string>(test.assert_ok<Optional<string>>(bolt.optional_text("note")));
+        test.assert_none<string>(test.assert_ok<string?>(bolt.optional_text("note")));
         last nut = rows[1];
         test.assert_float_near(2.0, test.assert_ok<float64>(nut.float64("weight")), 0.0);
         test.assert(!test.assert_ok<bool>(nut.bool("active")));
-        last note = test.assert_ok<Optional<string>>(nut.optional_text("note"));
+        last note = test.assert_ok<string?>(nut.optional_text("note"));
         test.assert_equal_string("small", test.assert_some<string>(note));
         test.assert_equal_string("Row(id=2, code='nut', weight=2.0, active=0, photo=NULL, note='small')",
                                  nut.to_string());

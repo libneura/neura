@@ -166,13 +166,13 @@ The following public declarations are taken from the module source; each links t
   The `Float32` at `offset` in 32-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export let float64_at = func(offset: int, default_value: float64) -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L607)
   The `Float64` at `offset` in 64-bit units. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpStruct** · [`export let text_at = func(index: int) -> Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L612)
+- **CapnProtoWire.CapnpStruct** · [`export let text_at = func(index: int) -> Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L612)
   The `Text` in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpStruct** · [`export let data_at = func(index: int) -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L621)
+- **CapnProtoWire.CapnpStruct** · [`export let data_at = func(index: int) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L621)
   The `Data` in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpStruct** · [`export let struct_at = func(index: int) -> Result<Optional<CapnpStruct>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L630)
+- **CapnProtoWire.CapnpStruct** · [`export let struct_at = func(index: int) -> Result<CapnpStruct?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L630)
   The struct in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpStruct** · [`export let list_at = func(index: int) -> Result<Optional<CapnpList>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L637)
+- **CapnProtoWire.CapnpStruct** · [`export let list_at = func(index: int) -> Result<CapnpList?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L637)
   The list in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L643)
   `CapnpStruct(B data bytes, P pointers)`.
@@ -206,9 +206,9 @@ The following public declarations are taken from the module source; each links t
   Element `index` of a `List(Float32)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let float64_at = func(index: int) -> Result<float64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L736)
   Element `index` of a `List(Float64)`. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpList** · [`export let text_at = func(index: int) -> Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L741)
+- **CapnProtoWire.CapnpList** · [`export let text_at = func(index: int) -> Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L741)
   Element `index` of a `List(Text)`, or `None` when null. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpList** · [`export let data_at = func(index: int) -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L751)
+- **CapnProtoWire.CapnpList** · [`export let data_at = func(index: int) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L751)
   Element `index` of a `List(Data)`, or `None` when null. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export let struct_at = func(index: int) -> Result<CapnpStruct>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L761)
   Element `index` of a list of structs. Tagged `.NoDiscard`.

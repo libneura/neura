@@ -19,7 +19,7 @@ export let Logger = module (
         /// @brief The callback that receives each formatted record.
         last sink: func(string) -> void;
         /// @brief nil for a logger without timestamps.
-        last source: Clock;
+        last source: Clock?;
 
         /// @brief The minimum level enabled for this logger. Assigning it changes the level of future records;
         /// Off disables the logger.
@@ -27,7 +27,7 @@ export let Logger = module (
         export let level: LogLevel;
 
         /// @brief Configures the logger's name, destination, threshold, and optional time source.
-        export let init = func(name: string, target: func(string) -> void, level: LogLevel, time_source: Clock = nil) {
+        export let init = func(name: string, target: func(string) -> void, level: LogLevel, time_source: Clock? = nil) {
             logger_name = name;
             sink = target;
             instance.level = level;

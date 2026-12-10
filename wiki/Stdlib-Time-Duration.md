@@ -25,11 +25,11 @@ The following public declarations are taken from the module source; each links t
   Adds two durations with checked nanosecond arithmetic. Tagged `.Pure`.
 - **Duration.Duration** · [`export let minus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L34)
   Subtracts another duration with checked nanosecond arithmetic. Tagged `.Pure`.
-- **Duration.Duration** · [`export let checked_plus = func(other: Duration) -> Optional<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L38)
+- **Duration.Duration** · [`export let checked_plus = func(other: Duration) -> Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L38)
   The sum, or `None` when it falls outside int64 nanoseconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
-- **Duration.Duration** · [`export let checked_minus = func(other: Duration) -> Optional<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L42)
+- **Duration.Duration** · [`export let checked_minus = func(other: Duration) -> Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L42)
   The difference, or `None` when it falls outside int64 nanoseconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
-- **Duration.Duration** · [`export let checked_multiplied_by = func(factor: int64) -> Optional<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L47)
+- **Duration.Duration** · [`export let checked_multiplied_by = func(factor: int64) -> Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L47)
   The product, or `None` when it falls outside int64 nanoseconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
 - **Duration.Duration** · [`export let saturating_plus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L52)
   The sum, clamped to `Min` or `Max`. Tagged `.Pure`. Since 0.3.1.

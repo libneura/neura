@@ -25,13 +25,13 @@ The following public declarations are taken from the module source; each links t
   Normalizes `raw`; Path.of is the usual spelling.
 - **Path.Path** · [`export let join = func(other: string) -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L39)
   This path followed by the components of `other`; an absolute `other` (starting with `/` or a drive root) replaces it. Tagged `.Pure`.
-- **Path.Path** · [`export let parent = func -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L52)
+- **Path.Path** · [`export let parent = func -> Path?`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L52)
   The path without its last component, or nil for a root, `.`, and a single relative component. Tagged `.Pure`.
-- **Path.Path** · [`export let file_name = func -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L66)
+- **Path.Path** · [`export let file_name = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L66)
   The last component; None for a root, `.`, and a path ending in `..`. Tagged `.Pure`.
-- **Path.Path** · [`export let stem = func -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L76)
+- **Path.Path** · [`export let stem = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L76)
   The file name without its extension. Tagged `.Pure`.
-- **Path.Path** · [`export let extension = func -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L86)
+- **Path.Path** · [`export let extension = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L86)
   The text after the last `.` of the file name, when that dot is not the name's first character. Tagged `.Pure`.
 - **Path.Path** · [`export let components = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L104)
   The components in order, starting with the root ("/", or a drive root such as "C:/") for an absolute path. The path `.` has none. Tagged `.Pure`.
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
   Removes each `..` together with the component before it, without consulting the file system. `..` directly below a root is removed; leading `..` of a relative path are kept. Tagged `.Pure`.
 - **Path.Path** · [`export let starts_with = func(other: Path) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L136)
   True when both paths have the same root, or both are relative, and every component of `other` begins this path. Tagged `.Pure`.
-- **Path.Path** · [`export let relative_to = func(base: Path) -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L160)
+- **Path.Path** · [`export let relative_to = func(base: Path) -> Path?`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L160)
   A relative path that joined to `base` names this path, or nil when the two do not have the same root (one is absolute and the other relative, or their roots differ, as `C:/` and `D:/` or `/` do) or when `base` has a `..` component after the common part. Tagged `.Pure`.
 - **Path.Path** · [`export let compare_to = func(other: Path) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L190)
   Orders paths lexicographically by their normalized UTF-8 bytes. Tagged `.Pure`.

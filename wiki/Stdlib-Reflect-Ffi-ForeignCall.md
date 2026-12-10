@@ -33,9 +33,9 @@ The following public declarations are taken from the module source; each links t
 - **ForeignCall.CallFrame** · [`export let invoke = func -> model.Variant`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L75)
   Makes the call; the result is a Variant of the result's Neura type, nil for `void`. A wrong argument count or type traps before the call.
 - **ForeignCall.CallFrame** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L90)
-- **ForeignCall** · [`export let lookup = func(name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> Optional<ForeignSymbol>`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L96)
+- **ForeignCall** · [`export let lookup = func(name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> ForeignSymbol?`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L96)
   The native function `name` in the default lookup of the running program (the C library and the program's own native code), or None. Since 0.3.0.
-- **ForeignCall** · [`export let lookup_in = func(library: lookups.SymbolLookup, name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> Optional<ForeignSymbol>`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L102)
+- **ForeignCall** · [`export let lookup_in = func(library: lookups.SymbolLookup, name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> ForeignSymbol?`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L102)
   The native function `name` in `library`, or None. Since 0.3.0.
 - **ForeignCall** · [`export let value_layout = func(type: abi.CType, on: abi.Target) -> memory_layouts.MemoryLayout`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/foreign-call.nra#L116)
   The `Std.DynamicForeign` layout of a C scalar on the target. Since 0.3.0.

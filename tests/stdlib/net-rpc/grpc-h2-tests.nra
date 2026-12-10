@@ -26,7 +26,7 @@ import Std.Core.Unit as unit;
 let GrpcH2Tests = module (
     let echo_path = func -> calls.MethodPath => new calls.MethodPath("test.v1.Echo", "Say");
 
-    let no_timeout = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
+    let no_timeout = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
 
     let code_of = func(e: errors.Error) -> int => statuses.number(statuses.of_error(e).code);
 

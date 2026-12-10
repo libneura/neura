@@ -463,7 +463,7 @@ export let Jwe = module (
         .Since("0.3.0")
         export last encryption: ContentEncryption;
         last key: rsa.RsaPrivateKey;
-        let generator: drbg.ChaCha20Drbg;
+        let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
         /// @brief Retains the private key, with blinding factors from `Entropy.os_bytes`, or (since 0.3.1) from
@@ -518,7 +518,7 @@ export let Jwe = module (
         let open_fields = func(fields: OpenFields) -> Result<uint8[list]> {
             // Without a generator, one is seeded before the ciphertext is read, so an entropy failure is returned
             // as it is and every decryption failure stays the one authentication error.
-            last oaep = if (has_generator) new rsa_oaep.RsaOaep(Algorithm.Sha256, generator)
+            last oaep = if (has_generator) new rsa_oaep.RsaOaep(Algorithm.Sha256, generator as drbg.ChaCha20Drbg)
                 else new rsa_oaep.RsaOaep(Algorithm.Sha256, seeded()?);
             last size = cek_length(encryption);
             let seed_input = words.utf8("Neura JWE RSA-OAEP-256 substitute key");

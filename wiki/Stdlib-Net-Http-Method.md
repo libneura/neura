@@ -20,9 +20,9 @@ The following public declarations are taken from the module source; each links t
 
 - **Method** · [`export let HttpMethod = enum (Get, Head, Post, Put, Delete, Connect, Options, Trace, Patch, Extension(string))`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/method.nra#L12)
   A request method.
-- **Method** · [`export let parse = func(text: string) -> Optional<HttpMethod>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/method.nra#L16)
+- **Method** · [`export let parse = func(text: string) -> HttpMethod?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/method.nra#L16)
   The method named by `text` (exact case), or None when `text` is not a token. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Method** · [`export let standard = func(text: string) -> Optional<HttpMethod>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/method.nra#L27)
+- **Method** · [`export let standard = func(text: string) -> HttpMethod?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/method.nra#L27)
   One of the nine standard methods named by `text`, or None. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Method** · [`export let name = func(m: HttpMethod) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/method.nra#L58)
   The method's token. Tagged `.Pure`, `.ThreadSafe`.

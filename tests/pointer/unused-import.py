@@ -33,7 +33,7 @@ let forward = func<T>(handle: methods.MethodHandle, value: T) {
 let App = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let handle: methods.MethodHandle = new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
-        let erased: class = segments.of_address(2);
+        let erased: class = segments.of_address(2) as segments.MemorySegment;
         forward<class>(handle, erased);
         return program.ExitCode.Ok;
     };

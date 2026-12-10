@@ -106,7 +106,7 @@ The following public declarations are taken from the module source; each links t
   An empty list.
 - **Http.Params** · [`export let add = func(name: string, value: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L332)
   Appends a pair.
-- **Http.Params** · [`export let get = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L339)
+- **Http.Params** · [`export let get = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L339)
   The first value of `name`. Tagged `.NoDiscard`.
 - **Http.Params** · [`export let get_all = func(name: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L350)
   Every value of `name` in order. Tagged `.NoDiscard`.
@@ -146,13 +146,13 @@ The following public declarations are taken from the module source; each links t
   A request with an in-memory body (for tests and conversions): client "", scheme "http", request id "", the default body limit. The second form gives every field. An invalid method traps with "invalid argument: method".
 - **Http.Request** · [`export let headers: Headers { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L490)
   A copy of the header fields.
-- **Http.Request** · [`export let header = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L495)
+- **Http.Request** · [`export let header = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L495)
   The first value of header `name`. Tagged `.NoDiscard`.
 - **Http.Request** · [`export let host = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L498)
   The host the request is for: the Host header's host, lowercase, without a port; "" when absent.
 - **Http.Request** · [`export let query_params = func -> Params`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L505)
   The query's pairs, decoded as `application/x-www-form-urlencoded`. Tagged `.NoDiscard`.
-- **Http.Request** · [`export let principal = func -> Optional<Principal>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L509)
+- **Http.Request** · [`export let principal = func -> Principal?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L509)
   The authenticated principal, set by `require`. Tagged `.NoDiscard`.
 - **Http.Request** · [`export let body = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L517)
   The whole body within `body_limit`, read once and kept. Fails with "http.body_too_large" past the limit, and with InvalidInput after `open_body()` streamed it. Tagged `.NoDiscard`.
@@ -326,15 +326,15 @@ The following public declarations are taken from the module source; each links t
   Establishes who sent a request: Ok(Some) for an authenticated principal, Ok(None) for none, Err when the check itself failed (Backend030, "HTTP").
 - **Http** · [`export let BearerAuthenticator = class implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1356)
   Bearer tokens (RFC 6750 section 2.1) checked by a function the application supplies. The library defines no token format. Tagged `.Final`, `.NotThreadSafe`.
-- **Http.BearerAuthenticator** · [`export let init = func(check: func(string) -> Result<Optional<Principal>>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1361)
+- **Http.BearerAuthenticator** · [`export let init = func(check: func(string) -> Result<Principal?>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1361)
   Checks tokens with `check`.
-- **Http.BearerAuthenticator** · [`export let authenticate = func(request: Request) -> Result<Optional<Principal>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1367)
+- **Http.BearerAuthenticator** · [`export let authenticate = func(request: Request) -> Result<Principal?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1367)
   None without an `Authorization: Bearer` field or with a malformed token; otherwise the check's answer.
 - **Http.BearerAuthenticator** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1376)
   The fixed text "BearerAuthenticator" (it holds no token).
-- **Http** · [`export let bearer = func(check: func(string) -> Result<Optional<Principal>>) -> Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1381)
+- **Http** · [`export let bearer = func(check: func(string) -> Result<Principal?>) -> Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1381)
   A bearer authenticator over `check`. Tagged `.NoDiscard`.
-- **Http** · [`export let bearer_token = func(request: Request) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1387)
+- **Http** · [`export let bearer_token = func(request: Request) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1387)
   The token of an `Authorization: Bearer <token>` field (scheme case-insensitive, token of b64token characters, RFC 6750 section 2.1), or None. Tagged `.NoDiscard`.
 - **Http** · [`export let require = func(authenticator: Authenticator) -> func(Request, Next) -> Result<Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1419)
   A middleware that requires a principal: 401 with the envelope (and `WWW-Authenticate: Bearer` for a bearer authenticator) when there is none; otherwise the rest of the chain sees the request carrying it (`request.principal()`). An `Err` from the authenticator is returned (500). Tagged `.NoDiscard`.

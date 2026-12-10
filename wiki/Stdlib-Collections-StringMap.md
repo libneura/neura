@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   Removes all entries, resets the table to its original size, and invalidates iterators.
 - **StringMap.StringMap** · [`export let contains_key = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L52)
   Reports whether an entry exists for `key`.
-- **StringMap.StringMap** · [`export let get = func(key: string) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L56)
+- **StringMap.StringMap** · [`export let get = func(key: string) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L56)
   Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **StringMap.StringMap** · [`export let get_or = func(key: string, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L65)
   Returns the associated value, or `fallback` when the key is absent.
@@ -37,11 +37,11 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value. Traps with `no such element` when the key is absent.
 - **StringMap.StringMap** · [`export let set = func(key: string, value: V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L80)
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
-- **StringMap.StringMap** · [`export let put = func(key: string, value: V) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L91)
+- **StringMap.StringMap** · [`export let put = func(key: string, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L91)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
 - **StringMap.StringMap** · [`export let delete = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L105)
   Removes the entry for `key`. Returns true if an entry was present.
-- **StringMap.StringMap** · [`export let remove = func(key: string) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L115)
+- **StringMap.StringMap** · [`export let remove = func(key: string) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L115)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
 - **StringMap.StringMap** · [`export let keys = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L126)
   Copies the keys to a new built-in list in insertion order.
@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
 - **StringMap.StringMap** · [`export let merge = func(key: string, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L255)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **StringMap.StringMap** · [`export let compute = func(key: string, f: func(string, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L275)
+- **StringMap.StringMap** · [`export let compute = func(key: string, f: func(string, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L275)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
 - **StringMap.StringMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L305)
   Tests whether `value.equals(held_value)` is true for any entry.

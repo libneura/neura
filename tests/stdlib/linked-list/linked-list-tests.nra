@@ -248,7 +248,7 @@ let LinkedListTests = module (
         test.assert_equal_int32(-1, items.index_of(9));
         test.assert_equal_int32(-1, items.last_index_of(9));
         test.assert(items.contains_all(new([1, 5])));
-        let objects = linked_list.of<class>(new([nil, new Tagged(0, 0)]));
+        let objects = linked_list.of<class?>(new([nil, new Tagged(0, 0)]));
         test.assert_equal_int32(0, objects.index_of(nil));
         test.assert(!objects.contains(new Tagged(0, 0)));
     };
@@ -260,7 +260,6 @@ let LinkedListTests = module (
         test.assert(!a.equals(linked_list.of<int>(new([1, 2, 3]))));
         test.assert(!a.equals(linked_list.of<int>(new([2, 1]))));
         test.assert(!a.equals(linked_list.of<int64>(new([1, 2]))));
-        test.assert(!a.equals(nil));
         let other = array_list.of<int>(new([1, 2]));
         test.assert(!a.equals(other));
         test.assert(lists.same_elements<int>(a, other));
@@ -271,14 +270,14 @@ let LinkedListTests = module (
         let strings = linked_list.of<string>(new(["a", "b"]));
         test.assert_equal_string("[a, b]", strings.to_string());
         test.assert_equal_int64(["a", "b"].hash_code() as int64, strings.hash_code() as int64);
-        let objects = linked_list.create<class>();
+        let objects = linked_list.create<class?>();
         objects.add(objects);
         objects.add(a);
         test.assert_equal_string("[(this collection), [1, 2]]", objects.to_string());
         // A cycle through another collection ends where the text reaches the
         // outer list again, and the flag is clear afterwards.
-        let outer = linked_list.create<class>();
-        let inner = linked_list.create<class>();
+        let outer = linked_list.create<class?>();
+        let inner = linked_list.create<class?>();
         outer.add(inner);
         inner.add(outer);
         test.assert_equal_string("[[(this collection)]]", outer.to_string());

@@ -404,7 +404,7 @@ export let Rsa = module (
     /// @brief A source of random bytes: a generator, or the operating system.
     .Final
     let ByteSource = class (
-        let generator: drbg.ChaCha20Drbg;
+        let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
         export let init = func {
@@ -415,7 +415,7 @@ export let Rsa = module (
 
         export let take = func(count: int) -> Result<uint8[list]> {
             if (has_generator) {
-                return Result<uint8[list]>.Ok(generator.fill(count));
+                return Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(count));
             }
             return entropy.os_bytes(count);
         };

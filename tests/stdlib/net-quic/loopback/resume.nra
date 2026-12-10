@@ -145,7 +145,7 @@ let exchange = func(connection: connections.QuicConnection) -> string {
 };
 
 let report = func(label: string, opened: result.Result<connections.QuicConnection>, port: int,
-    lines: channels.Receiver<string>) -> optional.Optional<connections.QuicConnection> {
+    lines: channels.Receiver<string>) -> connections.QuicConnection? {
     match (opened) {
         result.Result.Ok(connection) => {
             last peer = connection.peer_address();
@@ -170,7 +170,7 @@ let report = func(label: string, opened: result.Result<connections.QuicConnectio
 };
 
 // The client's ticket once the server's NewSessionTicket has been processed.
-let ticket_of = func(connection: connections.QuicConnection) -> optional.Optional<tickets.SessionTicket> {
+let ticket_of = func(connection: connections.QuicConnection) -> tickets.SessionTicket? {
     let attempts = 0;
     while (attempts < 200) {
         match (connection.session_ticket()) {
@@ -195,7 +195,7 @@ let ticket_of = func(connection: connections.QuicConnection) -> optional.Optiona
     return optional.Optional<tickets.SessionTicket>.None;
 };
 
-let close = func(held: optional.Optional<connections.QuicConnection>) {
+let close = func(held: connections.QuicConnection?) {
     match (held) {
         optional.Optional.Some(connection) => {
             let _ = connection.close();

@@ -25,7 +25,7 @@ export let Model = module (
         };
 
         /// @brief The text of the named argument, or of the positional argument at `name` when it is a number.
-        export let argument = func(key: string) -> Optional<string> {
+        export let argument = func(key: string) -> string? {
             for (let entry in arguments) {
                 if (entry[0] == key) {
                     return Optional<string>.Some(entry[1]);
@@ -355,10 +355,10 @@ export let Model = module (
         export let info = func -> type_info.TypeInfo => new type_info.TypeInfo(kind, name, qualified_name);
 
         /// @brief The base class's descriptor, or nil.
-        export let base = func -> TypeDescriptor => if (base_ordinal == 0) nil else descriptor(base_ordinal);
+        export let base = func -> TypeDescriptor? => if (base_ordinal == 0) nil else descriptor(base_ordinal);
 
         /// @brief The field named `label`, or nil.
-        export let field = func(label: string) -> FieldInfo {
+        export let field = func(label: string) -> FieldInfo? {
             for (let item in fields) {
                 if (item.name == label) {
                     return item;
@@ -368,7 +368,7 @@ export let Model = module (
         };
 
         /// @brief The variant named `label`, or nil.
-        export let variant = func(label: string) -> VariantInfo {
+        export let variant = func(label: string) -> VariantInfo? {
             for (let item in variants) {
                 if (item.name == label) {
                     return item;
@@ -378,7 +378,7 @@ export let Model = module (
         };
 
         /// @brief The first method named `label`, or nil.
-        export let method = func(label: string) -> MethodInfo {
+        export let method = func(label: string) -> MethodInfo? {
             for (let item in methods) {
                 if (item.name == label) {
                     return item;
@@ -388,10 +388,10 @@ export let Model = module (
         };
 
         /// @brief The first attribute named `tag`, or nil.
-        export let attribute = func(tag: string) -> Attribute => find_attribute(attributes, tag);
+        export let attribute = func(tag: string) -> Attribute? => find_attribute(attributes, tag);
 
         /// @brief Whether this type is `other` or derives from it through bases and interfaces.
-        export let derives_from = func(other: TypeDescriptor) -> bool {
+        export let derives_from = func(other: TypeDescriptor?) -> bool {
             if (other == nil) {
                 return false;
             }
@@ -422,11 +422,11 @@ export let Model = module (
     .Since("0.3.0")
     export let Variant = class (
         /// @brief The value as an `any` (a box for arrays, lists, tuples, enums and function values).
-        export last raw: any;
+        export last raw: any?;
         /// @brief The ordinal of the value's type; 0 for nil.
         export last ordinal: int;
 
-        export let init = func(value: any, type_ordinal: int) {
+        export let init = func(value: any?, type_ordinal: int) {
             raw = value;
             ordinal = type_ordinal;
         };
@@ -434,10 +434,19 @@ export let Model = module (
         /// @brief The descriptor of the value's type.
         export let descriptor = func -> TypeDescriptor => descriptor_of(ordinal);
 
-        /// @brief Whether the value is nil (a nil reference or an empty any).
-        export let is_nil = func -> bool => ordinal == 0;
+        /// @brief Whether the value is nil: an empty any, or an absent optional, whose type stays the
+        /// optional's (`Box?`).
+        export let is_nil = func -> bool {
+            if (ordinal == 0) {
+                return true;
+            }
+            last described = descriptor();
+            return described.kind == kinds.TypeKind.Enum && described.generic_origin == "Optional" &&
+                described.variants[variant_index()].name == "None";
+        };
 
-        /// @brief The value as a `T`; a value of another type traps naming both types.
+        /// @brief The value as a `T`; a value of another type traps naming both types, and nil is an absent `T`
+        /// when `T` is optional and traps otherwise.
         export let get = func<T>() -> T => intrinsics.unpack<T>(raw);
 
         /// @brief Whether the value's type is `T` or derives from it.
@@ -562,7 +571,7 @@ export let Model = module (
 
     /// @brief The entry of every proxy method (docs/design/Reflect030.md, Proxies); the compiler calls it.
     .Since("0.3.0")
-    export let proxy_dispatch = func(handler: class, type: int, method: int, arguments: any[list]) -> any {
+    export let proxy_dispatch = func(handler: class, type: int, method: int, arguments: any[list]) -> any? {
         last values: Variant[list] = new;
         for (let item in arguments) {
             values.append(wrap(item));
@@ -578,7 +587,7 @@ export let Model = module (
 
     /// @brief A Variant of a value already held in an any.
     .Since("0.3.0")
-    export let wrap = func(value: any) -> Variant => new Variant(value, intrinsics.ordinal(value));
+    export let wrap = func(value: any?) -> Variant => new Variant(value, intrinsics.ordinal(value));
 
     /// @brief A new value of the type at `ordinal`: constructor `selector` of a class or record, variant
     /// `selector` of an enum, or an array, list or tuple of the arguments (selector 0).
@@ -603,7 +612,7 @@ export let Model = module (
 
     /// @brief The first attribute of `items` named `tag`, or nil.
     .Since("0.3.0")
-    export let find_attribute = func(items: Attribute[list], tag: string) -> Attribute {
+    export let find_attribute = func(items: Attribute[list], tag: string) -> Attribute? {
         for (let item in items) {
             if (item.name == tag) {
                 return item;
@@ -613,7 +622,7 @@ export let Model = module (
     };
 
     let table: string[list] = new;
-    let cache: TypeDescriptor[list] = new;
+    let cache: TypeDescriptor?[list] = new;
     let loaded = false;
 
     let load = func {
@@ -649,15 +658,19 @@ export let Model = module (
         else descriptor(ordinal).name;
     };
 
-    let raws = func(arguments: Variant[list]) -> any[list] {
-        last result: any[list] = new;
+    let raws = func(arguments: Variant[list]) -> any?[list] {
+        last result: any?[list] = new;
         for (let item in arguments) {
             result.append(item.raw);
         }
         return result;
     };
 
-    let same_reference = func(a: any, b: any) -> bool => match.is (a) {
+    let same_reference = func(a: any?, b: any?) -> bool => match.is (a) {
+        nil => match.is (b) {
+            nil => true,
+            _ => false,
+        },
         x: class => match.is (b) {
             y: class => x == y,
             _ => false,

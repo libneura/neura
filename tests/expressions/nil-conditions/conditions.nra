@@ -10,14 +10,14 @@ let Item = class implements Readable (
     export let read = func() -> int => value;
 );
 
-let guard_return = func(item: Item = nil) -> int {
+let guard_return = func(item: Item? = nil) -> int {
     if (!item) {
         return 0;
     }
     return item.value;
 };
 
-let guard_trap = func(item: Item) -> int {
+let guard_trap = func(item: Item?) -> int {
     if (!item) {
         trap_with_message("missing item");
     }
@@ -27,15 +27,15 @@ let guard_trap = func(item: Item) -> int {
 let Entry = module:program.Entry (
     let calls: int = 0;
 
-    let read_once = func(value: Readable = nil) -> Readable {
+    let read_once = func(value: Readable? = nil) -> Readable? {
         calls += 1;
         return value;
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        last live: Item = new Item();
-        let missing: Item = nil;
-        let iface: Readable = live;
+        last live: Item? = new Item();
+        let missing: Item? = nil;
+        let iface: Readable? = live;
         let total = 0;
 
         if (live) {
@@ -49,7 +49,7 @@ let Entry = module:program.Entry (
 
         let both = !missing && !missing;
         let either = !live || !missing;
-        if (both && either && !nil) {
+        if (both && either && !(nil as Item?)) {
             total += guard_return(missing) + guard_return(live) + guard_trap(live);
         }
 

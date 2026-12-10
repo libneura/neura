@@ -29,12 +29,12 @@ The following public declarations are taken from the module source; each links t
 - **Csr.CertificationRequest** · [`export last attributes: Attribute[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L71)
 - **Csr.CertificationRequest** · [`export last extensions: Extension[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L73)
   The extensions of the extensionRequest attribute (empty without one).
-- **Csr.CertificationRequest** · [`export last challenge_password: Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L74)
+- **Csr.CertificationRequest** · [`export last challenge_password: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L74)
 - **Csr.CertificationRequest** · [`export last signature_algorithm: AlgorithmIdentifier`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L75)
 - **Csr.CertificationRequest** · [`export last signature: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L76)
 - **Csr.CertificationRequest** · [`export let verify_signature = func -> SignatureCheck`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L99)
   Checks the request's signature under its public key, with the signed part, the key, the algorithm and the signature read again from `der_bytes`; an encoding that does not parse is Invalid. A supplied verifier overrides the library's AlgorithmVerifier. Tagged `.NoDiscard`. Since 0.3.0.
-- **Csr.CertificationRequest** · [`export let subject_alt_names = func -> Result<Optional<GeneralName[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L111)
+- **Csr.CertificationRequest** · [`export let subject_alt_names = func -> Result<GeneralName[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L111)
   The requested subjectAltName entries, if the extensionRequest has them. Tagged `.NoDiscard`.
 - **Csr.CertificationRequest** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L121)
 - **Csr.CertificationRequest** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/csr.nra#L124)

@@ -77,7 +77,7 @@ The following public declarations are taken from the module source; each links t
   A non-owning reference to a shared object (section 2.6). It does not extend the target's owner claims: once the target expires, `upgrade` returns None. The target expires when its last SharedPointer is released and no SoftPointer keeps it (section 2.7). Before that, the target stays allocated. Tagged `.Final`. Since 0.3.1.
 - **Pointer.WeakPointer** · [`export let init = func(shared: SharedGroup<T>, claim: Claim)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L434)
   A weak reference to a group. Only SharedPointer.downgrade can name its arguments.
-- **Pointer.WeakPointer** · [`export let upgrade = func -> optional.Optional<SharedPointer<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L440)
+- **Pointer.WeakPointer** · [`export let upgrade = func -> SharedPointer<T>?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L440)
   Returns a new owner claim of the target, or None when the target has expired.
 - **Pointer.WeakPointer** · [`export let is_alive = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L471)
   Reports whether the target is still held, by an owner claim or a SoftPointer.
@@ -87,7 +87,7 @@ The following public declarations are taken from the module source; each links t
   A cache reference to a shared object (section 2.7). Each SoftPointer is one soft claim of the target's group: after the last SharedPointer is released, the target stays available to `fetch` until every soft claim is cleared, or until an allocation would otherwise exceed the heap limit. At that point the runtime drops every target that only soft claims hold, collects, and traps only if the allocation still does not fit. Strong owner claims always take precedence. Tasks may share a SoftPointer whose target type is deeply immutable. Tagged `.Final`. Since 0.3.1.
 - **Pointer.SoftPointer** · [`export let init = func(strong: SharedPointer<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L501)
   A soft claim of `strong`'s target. `strong` stays an owner claim.
-- **Pointer.SoftPointer** · [`export let fetch = func -> optional.Optional<SharedPointer<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L524)
+- **Pointer.SoftPointer** · [`export let fetch = func -> SharedPointer<T>?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L524)
   Returns a new owner claim of the target, or None when this SoftPointer is cleared or the target has expired. A program that approaches the heap limit may see different results in optimized and unoptimized builds; each build is exact in every tier.
 - **Pointer.SoftPointer** · [`export let is_available = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L559)
   Reports whether `fetch` would return a target now. Advisory: a later allocation can drop a target that only soft claims hold.

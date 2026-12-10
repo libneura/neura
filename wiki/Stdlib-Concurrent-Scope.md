@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   Cancels the scope once the duration has passed on the monotonic clock. Needs the clock capability. A later call replaces this scope's own deadline; its tasks still observe the earlier of it and any deadline they inherited. Tagged `.NoDiscard(reason: "without the clock capability no deadline is set")`.
 - **Scope.Scope** · [`export let cancel_at = func(moment: instant.Instant) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/scope.nra#L44)
   Cancels the scope at the instant. Needs the clock capability. Tagged `.NoDiscard(reason: "without the clock capability no deadline is set")`.
-- **Scope.Scope** · [`export let deadline = func -> optional.Optional<duration.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/scope.nra#L54)
+- **Scope.Scope** · [`export let deadline = func -> duration.Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/scope.nra#L54)
   The reading of the monotonic clock at which the scope's tasks are cancelled: the earlier of this scope's deadline and the one it inherited, or None.
 - **Scope.Scope** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/scope.nra#L68)
   "Scope(active)" or "Scope(cancelled)".

@@ -32,7 +32,7 @@ export let RsaOaep = module (
     export let RsaOaep = class implements CryptographicPrimitive<RsaOaep> (
         /// @brief The hash of the label and of MGF1.
         export last hash: Algorithm;
-        let generator: drbg.ChaCha20Drbg;
+        let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
         /// @brief SHA-256, or the given SHA-2 or SHA-3 hash (another traps), with seeds from
@@ -78,7 +78,7 @@ export let RsaOaep = module (
         .NoDiscard
         export let encrypt = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list]) -> Result<uint8[list]> {
             last h_len = asym_hash.output_length(hash);
-            last seed: Result<uint8[list]> = if (has_generator) Result<uint8[list]>.Ok(generator.fill(h_len))
+            last seed: Result<uint8[list]> = if (has_generator) Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(h_len))
                 else entropy.os_bytes(h_len);
             match (seed) {
                 Result.Ok(bytes) => {
@@ -126,7 +126,7 @@ export let RsaOaep = module (
 
         /// @brief Bytes from the object's generator, or else from `Entropy.os_bytes`.
         let random_bytes = func(count: int) -> Result<uint8[list]> =>
-            if (has_generator) Result<uint8[list]>.Ok(generator.fill(count)) else entropy.os_bytes(count);
+            if (has_generator) Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(count)) else entropy.os_bytes(count);
 
         export override let to_string = func -> string => "RsaOaep(<redacted>)";
     );

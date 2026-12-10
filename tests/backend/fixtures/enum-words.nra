@@ -7,9 +7,9 @@ import Std.Core.Error as error;
 export let Words = module (
     export let Token = enum (Empty, Count(int), Name(string), Items(int[list]));
 
-    export let some = func(value: int) -> optional.Optional<int> => optional.Optional<int>.Some(value);
+    export let some = func(value: int) -> int? => optional.Optional<int>.Some(value);
 
-    export let unwrap = func(o: optional.Optional<int>) -> int => match (o) {
+    export let unwrap = func(o: int?) -> int => match (o) {
         optional.Optional.Some(value) => value,
         optional.Optional.None => 0,
     };

@@ -162,7 +162,7 @@ export let PathValidation = module (
         export let extended: int = 0;
         /// @brief Whether a budget ran out: the search stops.
         export let exhausted: bool = false;
-        export let first_error: Optional<Error> = Optional<Error>.None;
+        export let first_error: Error? = Optional<Error>.None;
         /// @brief Signature results by (child, issuer) index, to check each edge once.
         export let edge_children: int[list] = new;
         export let edge_issuers: int[list] = new;
@@ -247,7 +247,7 @@ export let PathValidation = module (
     /// @brief Depth-first search: anchors first, then unused intermediates whose subject is the current
     /// certificate's issuer. A candidate issuer passes name chaining, key identifiers and its own checks as an
     /// issuer before any signature is checked under its key.
-    let extend = func(search: Search, path: int[list]) -> Optional<ValidatedPath> {
+    let extend = func(search: Search, path: int[list]) -> ValidatedPath? {
         search.extended++;
         if (search.extended > MaxPartialPaths) {
             search.exhaust("path building budget exhausted");
@@ -921,7 +921,7 @@ export let PathValidation = module (
         || kind == KeyAlgorithm.MlDsa44 || kind == KeyAlgorithm.MlDsa65 || kind == KeyAlgorithm.MlDsa87
         || kind == KeyAlgorithm.SlhDsa;
 
-    let must = func<T>(value: Optional<T>) -> T {
+    let must = func<T>(value: T?) -> T {
         match (value) {
             Optional.Some(v) => {
                 return v;

@@ -66,7 +66,7 @@ The following public declarations are taken from the module source; each links t
   The hash of the field value.
 - **AltSvc** · [`export let parse = func(text: string) -> Result<AltSvc>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L147)
   Parses an `Alt-Svc` field value (section 3); see the module description for the errors. Tagged `.NoDiscard`.
-- **AltSvc** · [`export let preferred = func(value: AltSvc, supported: uint8[list][list]) -> Optional<Alternative>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L167)
+- **AltSvc** · [`export let preferred = func(value: AltSvc, supported: uint8[list][list]) -> Alternative?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L167)
   The first alternative, in the server's preference order, whose protocol is one of `supported`; None for `clear` or when none matches. Tagged `.NoDiscard`.
 - **AltSvc** · [`export let encode_protocol_id = func(name: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L182)
   The protocol-id of an ALPN name (section 3): token characters other than `%` stay, every other byte becomes `%XX` with uppercase hex digits. Tagged `.Pure`, `.ThreadSafe`.

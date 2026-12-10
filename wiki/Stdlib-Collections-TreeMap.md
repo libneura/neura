@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   Removes all entries and invalidates iterators.
 - **TreeMap.TreeMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L79)
   Tests for an existing key that compares equal to the probe.
-- **TreeMap.TreeMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L83)
+- **TreeMap.TreeMap** · [`export let get = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L83)
   Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L89)
   Returns the associated value, or `fallback` when the key is absent.
@@ -37,11 +37,11 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value. Traps with `no such element` when the key is absent.
 - **TreeMap.TreeMap** · [`export let set = func(key: K, value: V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L104)
   Stores the value for `key`. A comparator-equal entry keeps its original key and iterator validity.
-- **TreeMap.TreeMap** · [`export let put = func(key: K, value: V) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L112)
+- **TreeMap.TreeMap** · [`export let put = func(key: K, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L112)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
 - **TreeMap.TreeMap** · [`export let delete = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L123)
   Removes the entry for `key`. Returns true if an entry was present.
-- **TreeMap.TreeMap** · [`export let remove = func(key: K) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L133)
+- **TreeMap.TreeMap** · [`export let remove = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L133)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
 - **TreeMap.TreeMap** · [`export let keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L144)
   Copies the keys to a new built-in list in ascending key order.
@@ -63,7 +63,7 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
 - **TreeMap.TreeMap** · [`export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L259)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **TreeMap.TreeMap** · [`export let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L277)
+- **TreeMap.TreeMap** · [`export let compute = func(key: K, f: func(K, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L277)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
 - **TreeMap.TreeMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L306)
   Tests whether `value.equals(held_value)` is true for any entry.
@@ -83,21 +83,21 @@ The following public declarations are taken from the module source; each links t
   Copies entries into a new list in descending key order.
 - **TreeMap.TreeMap** · [`export let descending_keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L402)
   Copies the keys into a new list in descending order.
-- **TreeMap.TreeMap** · [`export let floor = func(key: K) -> optional.Optional<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L414)
+- **TreeMap.TreeMap** · [`export let floor = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L414)
   Returns the greatest key at most `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeMap.TreeMap** · [`export let ceiling = func(key: K) -> optional.Optional<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L418)
+- **TreeMap.TreeMap** · [`export let ceiling = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L418)
   Returns the least key at least `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeMap.TreeMap** · [`export let lower = func(key: K) -> optional.Optional<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L422)
+- **TreeMap.TreeMap** · [`export let lower = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L422)
   Returns the greatest key strictly below `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeMap.TreeMap** · [`export let higher = func(key: K) -> optional.Optional<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L426)
+- **TreeMap.TreeMap** · [`export let higher = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L426)
   Returns the least key strictly above `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeMap.TreeMap** · [`export let floor_entry = func(key: K) -> optional.Optional<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L430)
+- **TreeMap.TreeMap** · [`export let floor_entry = func(key: K) -> (K, V)?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L430)
   Returns the entry with the greatest key at most `key`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeMap.TreeMap** · [`export let ceiling_entry = func(key: K) -> optional.Optional<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L434)
+- **TreeMap.TreeMap** · [`export let ceiling_entry = func(key: K) -> (K, V)?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L434)
   Returns the entry with the least key at least `key`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeMap.TreeMap** · [`export let lower_entry = func(key: K) -> optional.Optional<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L439)
+- **TreeMap.TreeMap** · [`export let lower_entry = func(key: K) -> (K, V)?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L439)
   Returns the entry with the greatest key strictly below `key`, or `None` when absent. Tagged `.NoDiscard`.
-- **TreeMap.TreeMap** · [`export let higher_entry = func(key: K) -> optional.Optional<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L443)
+- **TreeMap.TreeMap** · [`export let higher_entry = func(key: K) -> (K, V)?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L443)
   Returns the entry with the least key strictly above `key`, or `None` when absent. Tagged `.NoDiscard`.
 - **TreeMap.TreeMap** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L449)
   Traps with "invalid state: tree ..." on a broken invariant: AVL balance, stored heights, ascending key order, reciprocal parent links, a nil parent at the root, and the count.

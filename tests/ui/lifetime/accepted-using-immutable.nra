@@ -39,7 +39,7 @@ let File = class implements closeable.Closeable (
 
 let reads = func(stream: Stream) -> int64 => stream.size();
 let describe = func(stream: Stream) -> string => stream.to_string();
-let kept: Stat = nil;
+let kept: Stat? = nil;
 
 let work = func() -> Result<int64> {
     using (const stream = new Stream(1)) {
@@ -55,7 +55,7 @@ let work = func() -> Result<int64> {
     using (const handle = new Handle("h")) {
         console.print_line(handle.name);
     }
-    using (const resource: closeable.Closeable = new Stream(3)) {
+    using (const resource: closeable.Closeable? = new Stream(3)) {
     }
     using (const file = new File(4)) {
         kept = file.info();

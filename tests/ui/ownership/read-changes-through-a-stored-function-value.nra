@@ -2,6 +2,7 @@
 // stored in its target, which writes the target.
 import * from Std.Core.Pointer;
 
+.Final
 let Point = class (
     export let x: int64 = 0;
     export let bump: func() -> void = func() {};

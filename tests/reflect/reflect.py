@@ -40,7 +40,7 @@ LIBRARY = '''
 export let Accounts = module (
     export let Owner = record (name: string, age: int32);
     export let Account = class (
-        export let owner: Owner = nil;
+        export let owner: Owner? = nil;
         .SerialName("total")
         export let balance: int64 = 0;
         .Sensitive

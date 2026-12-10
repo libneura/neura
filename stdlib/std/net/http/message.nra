@@ -30,7 +30,7 @@ export let Message = module (
     /// @brief The version named by an ALPN protocol id: "http/1.1", "h2", "h3" (RFC 7301, RFC 9113 section 3.1,
     /// RFC 9114 section 3.1); None for any other id.
     .[NoDiscard, Pure, ThreadSafe]
-    export let of_alpn = func(protocol_id: string) -> Optional<Version> {
+    export let of_alpn = func(protocol_id: string) -> Version? {
         if (protocol_id == "http/1.1") {
             return Optional<Version>.Some(Version.Http11);
         }

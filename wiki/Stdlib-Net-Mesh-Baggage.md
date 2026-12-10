@@ -28,9 +28,9 @@ The following public declarations are taken from the module source; each links t
   One property of a list-member: a key with an optional decoded value. Tagged `.Final`, `.Immutable`.
 - **Baggage.Property** · [`export last key: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L36)
   The property key, a token.
-- **Baggage.Property** · [`export last value: Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L38)
+- **Baggage.Property** · [`export last value: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L38)
   The decoded value, absent for a key-only property.
-- **Baggage.Property** · [`export let init = func(name: string, decoded: Optional<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L41)
+- **Baggage.Property** · [`export let init = func(name: string, decoded: string?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L41)
   A property. A key that is not a token traps with "invalid argument: key".
 - **Baggage.Property** · [`export let to_header = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L51)
   The encoded form, `key` or `key=value`. Tagged `.NoDiscard`.
@@ -70,7 +70,7 @@ The following public declarations are taken from the module source; each links t
   Whether there are no list-members. Tagged `.NoDiscard`.
 - **Baggage.Baggage** · [`export let entry_at = func(index: int) -> Entry`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L152)
   The member at `index`. Tagged `.NoDiscard`.
-- **Baggage.Baggage** · [`export let get = func(key: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L156)
+- **Baggage.Baggage** · [`export let get = func(key: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L156)
   The value of the first member named `key`. Tagged `.NoDiscard`.
 - **Baggage.Baggage** · [`export let set = func(key: string, value: string) -> Baggage`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L169)
   A baggage where `key` has `value` and no properties: the first member named `key` is replaced in place and later ones removed, or the member is appended. A key that is not a token traps with "invalid argument: key". Tagged `.NoDiscard`.
@@ -92,7 +92,7 @@ The following public declarations are taken from the module source; each links t
   Whether `b` is a baggage-octet: 0x21, 0x23-0x2B, 0x2D-0x3A, 0x3C-0x5B, 0x5D-0x7E. Tagged `.NoDiscard`.
 - **Baggage** · [`export let encode = func(value: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L314)
   `value` with every byte of its UTF-8 form outside `baggage-octet`, and `%`, percent-encoded. Tagged `.NoDiscard`.
-- **Baggage** · [`export let decode = func(text: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L331)
+- **Baggage** · [`export let decode = func(text: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L331)
   The decoded value, or None when a byte is not a baggage-octet or a `%` is not a full triplet. Decoded bytes that are not UTF-8 become U+FFFD. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

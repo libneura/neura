@@ -75,7 +75,6 @@ let BitSetTests = module (
         test.assert(a.equals(b));
         test.assert(b.equals(a));
         test.assert(!a.equals(bit_set.of(new([1]))));
-        test.assert(!a.equals(nil));
         test.assert(!a.equals(cell.of<int>(1)));
         test.assert_equal_int64(3, a.hash_code() as int64);
         test.assert_equal_int64(3, b.hash_code() as int64);

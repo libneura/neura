@@ -71,9 +71,9 @@ The following public declarations are taken from the module source; each links t
   Removes ASCII space and bytes 9 through 13 from the start. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let trim_end = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L255)
   Removes ASCII space and bytes 9 through 13 from the end. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let strip_prefix = func(s: string, prefix: string) -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L259)
+- **Strings** · [`export let strip_prefix = func(s: string, prefix: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L259)
   The rest of the string when it starts with the prefix. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let strip_suffix = func(s: string, suffix: string) -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L268)
+- **Strings** · [`export let strip_suffix = func(s: string, suffix: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L268)
   The start of the string when it ends with the suffix. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let replace = func(s: string, target: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L278)
   Replaces every non-overlapping occurrence, left to right. An empty target traps with "invalid argument: empty target". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.

@@ -29,9 +29,9 @@ The following public declarations are taken from the module source; each links t
   Adds `value` and sifts it up to restore heap order.
 - **PriorityQueue.PriorityQueue** · [`export let dequeue = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L111)
   Removes and returns a least element. Traps with "no such element" when empty.
-- **PriorityQueue.PriorityQueue** · [`export let peek = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L129)
+- **PriorityQueue.PriorityQueue** · [`export let peek = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L129)
   A least element, or None when empty. Tagged `.NoDiscard`.
-- **PriorityQueue.PriorityQueue** · [`export let try_dequeue = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L137)
+- **PriorityQueue.PriorityQueue** · [`export let try_dequeue = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L137)
   Removes a least element and returns it as `Some`, or returns `None` when empty.
 - **PriorityQueue.PriorityQueue** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/priority-queue.nra#L145)
   Removes all queued elements.

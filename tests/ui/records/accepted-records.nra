@@ -34,7 +34,7 @@ let Tagged = record (.Deprecated("use b") a: int, b: int);
 let Plain = record (x: int);
 
 // Case 21: a record may hold its own type.
-let Node = record (value: int, next: Node);
+let Node = record (value: int, next: Node?);
 let chain = new Node(1, new Node(2, nil));
 
 // Case 22, in part: tuples and fieldless enums of eligible types.

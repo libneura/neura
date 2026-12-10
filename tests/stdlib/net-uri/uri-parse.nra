@@ -9,7 +9,7 @@ import Std.Net.Core.Uri as uris;
 let UriParseTests = module (
     let parse = func(text: string) -> uris.Uri => test.assert_ok<uris.Uri>(uris.parse(text));
 
-    let some = func(o: optional.Optional<string>) -> string => test.assert_some<string>(o);
+    let some = func(o: string?) -> string => test.assert_some<string>(o);
 
     let kind_of = func(e: errors.Error) -> errors.ParseErrorKind => match (e) {
         errors.Error.Parse { kind, offset, message } => kind,

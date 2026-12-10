@@ -72,7 +72,7 @@ export let Instant = module (
 
         /// @brief This instant plus `span`, or `None` when the result is beyond int64 seconds.
         .[Pure, NoDiscard, Since("0.3.1")]
-        export let checked_plus = func(span: duration.Duration) -> Optional<Instant> {
+        export let checked_plus = func(span: duration.Duration) -> Instant? {
             last total = span.to_nanos();
             // Both parts are small: |carry| is below 2^34, so only the last addition can overflow.
             let carry = calendar.floor_div(total, calendar.NanosPerSecond);
@@ -89,7 +89,7 @@ export let Instant = module (
 
         /// @brief This instant minus `span`, or `None` when the result is beyond int64 seconds.
         .[Pure, NoDiscard, Since("0.3.1")]
-        export let checked_minus = func(span: duration.Duration) -> Optional<Instant> {
+        export let checked_minus = func(span: duration.Duration) -> Instant? {
             last total = span.to_nanos();
             let carry = calendar.floor_div(total, calendar.NanosPerSecond);
             let part = (nanos as int64) - calendar.floor_mod(total, calendar.NanosPerSecond);
@@ -120,7 +120,7 @@ export let Instant = module (
         /// @brief This instant minus `other`, or `None` when the difference does not fit a Duration (about 292
         /// years either way).
         .[Pure, NoDiscard, Since("0.3.1")]
-        export let checked_duration_since = func(other: Instant) -> Optional<duration.Duration> {
+        export let checked_duration_since = func(other: Instant) -> duration.Duration? {
             // Seconds that differ by more than 2^34 cannot fit; testing that first keeps the subtraction in range.
             last loose: int64 = 17179869184;
             if ((epoch_seconds >= 0 && other.epoch_seconds < epoch_seconds - loose)

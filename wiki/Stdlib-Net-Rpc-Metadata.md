@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
   Adds an ASCII entry. The name is lower-cased first. Fails with a Parse error for an invalid name, a reserved one (`is_reserved_name`), a `-bin` name (use `add_binary`), or an invalid value. Tagged `.NoDiscard`.
 - **Metadata.Metadata** · [`export let add_binary = func(name: string, value: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L125)
   Adds a binary entry, stored as unpadded base64. The name must end in `-bin` and not be reserved (`is_reserved_name`, such as `grpc-status-details-bin`). Tagged `.NoDiscard`.
-- **Metadata.Metadata** · [`export let get = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L138)
+- **Metadata.Metadata** · [`export let get = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L138)
   The first value of `name` as sent (base64 for a binary name). Tagged `.NoDiscard`.
 - **Metadata.Metadata** · [`export let get_all = func(name: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L150)
   Every value of `name` in order. Tagged `.NoDiscard`.

@@ -65,7 +65,7 @@ export let Grpc = module (
         /// @brief Custom trailing metadata.
         export last trailers: meta.Metadata = meta.empty();
         /// @brief The HTTP/2 stream of a live call.
-        last wire: optional.Optional<h2.H2ServerStream>;
+        last wire: h2.H2ServerStream?;
         /// @brief The request messages' decoder of a live call.
         last decoder: framing.MessageDecoder;
         /// @brief The request messages' compression.
@@ -78,7 +78,7 @@ export let Grpc = module (
         let input_ended: bool = false;
         let sent_count: int = 0;
         /// @brief Why the call already failed, which then is its status.
-        let failure: optional.Optional<statuses.RpcStatus> = optional.Optional<statuses.RpcStatus>.None;
+        let failure: statuses.RpcStatus? = optional.Optional<statuses.RpcStatus>.None;
         /// @brief Whether the client is gone (it reset the call or closed the connection): nothing more is sent.
         let client_gone: bool = false;
 
@@ -104,7 +104,7 @@ export let Grpc = module (
 
         /// @brief The next request message, or `None` after the client's last one (or once the call failed).
         .NoDiscard
-        export let receive = func -> optional.Optional<uint8[list]> {
+        export let receive = func -> uint8[list]? {
             match (wire) {
                 optional.Optional.None => {
                     if (next_index >= request.messages.length) {
@@ -186,7 +186,7 @@ export let Grpc = module (
             + (sent.length + sent_count).to_string() + " sent)";
 
         /// @brief The next message from the wire.
-        let receive_live = func(stream: h2.H2ServerStream) -> optional.Optional<uint8[list]> {
+        let receive_live = func(stream: h2.H2ServerStream) -> uint8[list]? {
             while (!ended_early()) {
                 match (decoder.next()) {
                     Result.Err(problem) => {
@@ -678,7 +678,7 @@ export let Grpc = module (
         /// when the requests end (`ClientCall.close_send`, or the first `receive`).
         .[NoDiscard, Since("0.3.1")]
         export let open_call = func(path: calls.MethodPath, call_metadata: meta.Metadata,
-            timeout: optional.Optional<Duration>) -> Result<ClientCall> {
+            timeout: Duration?) -> Result<ClientCall> {
             if (transport is that: H2Transport) {
                 last head = calls.encode_request(new calls.RpcRequest(path, call_metadata, new, timeout), authority,
                     scheme, subtype);
@@ -715,7 +715,7 @@ export let Grpc = module (
         /// than one message fails with UNIMPLEMENTED before any is decompressed.
         .NoDiscard
         export let unary = func(path: calls.MethodPath, message: uint8[list], call_metadata: meta.Metadata,
-            budget: optional.Optional<Duration>) -> Result<uint8[list]> {
+            budget: Duration?) -> Result<uint8[list]> {
             last response = ok_response(exchange(calls.unary_request(path, message, call_metadata, budget), 1)?)?;
             if (response.messages.length != 1) {
                 return Result<uint8[list]>.Err(statuses.error(statuses.Code.Unimplemented,
@@ -728,7 +728,7 @@ export let Grpc = module (
         /// message on OK, otherwise the status as an error.
         .NoDiscard
         export let stream = func(path: calls.MethodPath, messages: uint8[list][list], call_metadata: meta.Metadata,
-            budget: optional.Optional<Duration>) -> Result<uint8[list][list]> {
+            budget: Duration?) -> Result<uint8[list][list]> {
             last response = ok_response(call(new calls.RpcRequest(path, call_metadata, messages, budget))?)?;
             return Result<uint8[list][list]>.Ok(response.messages);
         };
@@ -755,7 +755,7 @@ export let Grpc = module (
         /// @brief Queued requests.
         last outgoing: uint8[list][list] = new;
         /// @brief The response once closed.
-        let response: optional.Optional<calls.RpcResponse> = optional.Optional<calls.RpcResponse>.None;
+        let response: calls.RpcResponse? = optional.Optional<calls.RpcResponse>.None;
         /// @brief The next response index.
         let next_index: int = 0;
 
@@ -785,7 +785,7 @@ export let Grpc = module (
 
         /// @brief The next response message, or `None` at the end (or before `close_send`).
         .NoDiscard
-        export let receive = func -> optional.Optional<uint8[list]> {
+        export let receive = func -> uint8[list]? {
             match (response) {
                 optional.Optional.Some(answer) => {
                     if (next_index >= answer.messages.length) {
@@ -802,7 +802,7 @@ export let Grpc = module (
 
         /// @brief The final status, `None` before `close_send`.
         .NoDiscard
-        export let status = func -> optional.Optional<statuses.RpcStatus> => match (response) {
+        export let status = func -> statuses.RpcStatus? => match (response) {
             optional.Optional.Some(answer) => optional.Optional<statuses.RpcStatus>.Some(answer.status),
             optional.Optional.None => optional.Optional<statuses.RpcStatus>.None,
         };
@@ -823,15 +823,15 @@ export let Grpc = module (
         /// @brief The method.
         export last path: calls.MethodPath;
         /// @brief The HTTP/2 stream of a live call.
-        last live: optional.Optional<h2.H2Stream>;
+        last live: h2.H2Stream?;
         /// @brief The channel's whole-body call, for a call over another transport.
-        last caller: optional.Optional<func(calls.RpcRequest) -> Result<calls.RpcResponse>>;
+        last caller: (func(calls.RpcRequest) -> Result<calls.RpcResponse>)?;
         /// @brief The request metadata of a whole-body call (a live call has sent it already).
         last call_metadata: meta.Metadata;
         /// @brief The timeout sent as `grpc-timeout`.
-        export last timeout: optional.Optional<Duration>;
+        export last timeout: Duration?;
         /// @brief The clock's monotonic reading when the call started, for a call with a timeout and the clock.
-        last started: optional.Optional<Duration>;
+        last started: Duration?;
         /// @brief The largest response message accepted.
         last max_message_size: int;
         /// @brief Queued requests of a whole-body call.
@@ -846,12 +846,12 @@ export let Grpc = module (
         let response_trailers: (string, string)[list] = new;
         let header_metadata: meta.Metadata = meta.empty();
         let trailer_metadata: meta.Metadata = meta.empty();
-        let outcome: optional.Optional<statuses.RpcStatus> = optional.Optional<statuses.RpcStatus>.None;
+        let outcome: statuses.RpcStatus? = optional.Optional<statuses.RpcStatus>.None;
         let pending: uint8[list][list] = new;
         let next_index: int = 0;
 
         /// @brief A live call on `stream`, whose headers were sent.
-        export let init = func(method_path: calls.MethodPath, stream: h2.H2Stream, budget: optional.Optional<Duration>,
+        export let init = func(method_path: calls.MethodPath, stream: h2.H2Stream, budget: Duration?,
             max_size: int) {
             path = method_path;
             live = optional.Optional<h2.H2Stream>.Some(stream);
@@ -864,7 +864,7 @@ export let Grpc = module (
         }
         /// @brief A whole-body call that `run` performs once the requests end.
         or func(method_path: calls.MethodPath, run: func(calls.RpcRequest) -> Result<calls.RpcResponse>,
-            request_metadata: meta.Metadata, budget: optional.Optional<Duration>, max_size: int) {
+            request_metadata: meta.Metadata, budget: Duration?, max_size: int) {
             path = method_path;
             live = optional.Optional<h2.H2Stream>.None;
             caller = optional.Optional<func(calls.RpcRequest) -> Result<calls.RpcResponse>>.Some(run);
@@ -951,7 +951,7 @@ export let Grpc = module (
         /// @brief The next response message; `None` once the call ended with OK, and the status as an error when
         /// it ended otherwise. Over another transport than HTTP/2 the first `receive` ends the requests.
         .NoDiscard
-        export let receive = func -> Result<optional.Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             match (live) {
                 optional.Optional.None => {
                     if (sending) {
@@ -959,7 +959,7 @@ export let Grpc = module (
                     }
                     if (next_index < pending.length) {
                         next_index++;
-                        return Result<optional.Optional<uint8[list]>>.Ok(
+                        return Result<uint8[list]?>.Ok(
                             optional.Optional<uint8[list]>.Some(pending[next_index - 1]));
                     }
                     return ended_with(optional.expect<statuses.RpcStatus>(outcome, "the status"));
@@ -1009,7 +1009,7 @@ export let Grpc = module (
 
         /// @brief The final status, `None` while the call is still going.
         .NoDiscard
-        export let status = func -> optional.Optional<statuses.RpcStatus> => outcome;
+        export let status = func -> statuses.RpcStatus? => outcome;
 
         /// @brief The response header metadata, once the call ended.
         .NoDiscard
@@ -1024,12 +1024,12 @@ export let Grpc = module (
             + (if (optional.is_some<statuses.RpcStatus>(outcome)) "ended" else "open") + ")";
 
         /// @brief The next message of a live call.
-        let receive_live = func(stream: h2.H2Stream) -> Result<optional.Optional<uint8[list]>> {
+        let receive_live = func(stream: h2.H2Stream) -> Result<uint8[list]?> {
             while (true) {
                 if (grpc_body) {
                     match (decoder.next()) {
                         Result.Err(problem) => {
-                            return Result<optional.Optional<uint8[list]>>.Err(statuses.to_error(abandon(stream,
+                            return Result<uint8[list]?>.Err(statuses.to_error(abandon(stream,
                                 statuses.of_error(problem))));
                         },
                         Result.Ok(found) => {
@@ -1037,11 +1037,11 @@ export let Grpc = module (
                                 optional.Optional.Some(frame) => {
                                     match (framing.message_of(frame, compression, max_message_size)) {
                                         Result.Ok(message) => {
-                                            return Result<optional.Optional<uint8[list]>>.Ok(
+                                            return Result<uint8[list]?>.Ok(
                                                 optional.Optional<uint8[list]>.Some(message));
                                         },
                                         Result.Err(problem) => {
-                                            return Result<optional.Optional<uint8[list]>>.Err(statuses.to_error(
+                                            return Result<uint8[list]?>.Err(statuses.to_error(
                                                 abandon(stream, statuses.of_error(problem))));
                                         },
                                     }
@@ -1084,7 +1084,7 @@ export let Grpc = module (
                     },
                 }
             }
-            return Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.None);
+            return Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.None);
         };
 
         /// @brief Reads the response's header fields: the HTTP status, and the encoding of its messages.
@@ -1160,9 +1160,9 @@ export let Grpc = module (
         };
 
         /// @brief The end of the responses: `None` for OK, otherwise the status as an error.
-        let ended_with = func(status: statuses.RpcStatus) -> Result<optional.Optional<uint8[list]>> =>
-            if (status.is_ok()) Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.None)
-            else Result<optional.Optional<uint8[list]>>.Err(statuses.to_error(status));
+        let ended_with = func(status: statuses.RpcStatus) -> Result<uint8[list]?> =>
+            if (status.is_ok()) Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.None)
+            else Result<uint8[list]?>.Err(statuses.to_error(status));
     );
 
     /// @brief The status of a call whose stream or connection failed: DEADLINE_EXCEEDED for a wait that timed
@@ -1174,8 +1174,8 @@ export let Grpc = module (
     /// PERMISSION_DENIED, the others INTERNAL; but a CANCEL once the call's deadline has passed on the clock is
     /// DEADLINE_EXCEEDED, as a server cancels a call whose `grpc-timeout` passed. Without the clock that is never
     /// known, and a CANCEL is CANCELLED. Otherwise `as_status_error`'s.
-    let failure_status = func(problem: errors.Error, timeout: optional.Optional<Duration>,
-        started: optional.Optional<Duration>) -> statuses.RpcStatus {
+    let failure_status = func(problem: errors.Error, timeout: Duration?,
+        started: Duration?) -> statuses.RpcStatus {
         if (is_wait(problem, errors.IoErrorKind.TimedOut) && optional.is_some<Duration>(timeout)) {
             return statuses.of(statuses.Code.DeadlineExceeded, "deadline exceeded: "
                 + timeouts.format(optional.expect<Duration>(timeout, "the timeout")) + " passed in a wait ("
@@ -1205,7 +1205,7 @@ export let Grpc = module (
     };
 
     /// @brief The clock's monotonic reading for a call with a timeout, or `None` without one or without the clock.
-    let started_at = func(timeout: optional.Optional<Duration>) -> optional.Optional<Duration> {
+    let started_at = func(timeout: Duration?) -> Duration? {
         if (!optional.is_some<Duration>(timeout)) {
             return optional.Optional<Duration>.None;
         }
@@ -1217,7 +1217,7 @@ export let Grpc = module (
 
     /// @brief Whether a call that started at `started` is past its `timeout` now, on the clock; false when either
     /// is unknown or the clock cannot be read.
-    let deadline_passed = func(timeout: optional.Optional<Duration>, started: optional.Optional<Duration>) -> bool {
+    let deadline_passed = func(timeout: Duration?, started: Duration?) -> bool {
         match (timeout) {
             optional.Optional.Some(span) => {
                 match (started) {
@@ -1293,7 +1293,7 @@ export let Grpc = module (
     .NoDiscard
     export let call_unary = func<Req, Resp>(channel: GrpcChannel, path: calls.MethodPath, request: Req,
         request_codec: codecs.RpcCodec<Req>, response_codec: codecs.RpcCodec<Resp>, call_metadata: meta.Metadata,
-        budget: optional.Optional<Duration>) -> Result<Resp> {
+        budget: Duration?) -> Result<Resp> {
         last bytes = channel.unary(path, request_codec.encode(request), call_metadata, budget)?;
         return match (response_codec.decode(bytes)) {
             Result.Ok(value) => Result<Resp>.Ok(value),
@@ -1457,7 +1457,7 @@ export let Grpc = module (
             channel_over(h2.connect_client_with(authority, settings, config)?, subtype, framing.DefaultMaxMessageSize));
 
     /// @brief The compression a `grpc-encoding` value names (identity when absent), or `None` when unsupported.
-    let encoding_of = func(value: optional.Optional<string>) -> optional.Optional<framing.Compression> => match (value) {
+    let encoding_of = func(value: string?) -> framing.Compression? => match (value) {
         optional.Optional.Some(token) => framing.compression_of(strings.trim(token)),
         optional.Optional.None => optional.Optional<framing.Compression>.Some(framing.Compression.Identity),
     };

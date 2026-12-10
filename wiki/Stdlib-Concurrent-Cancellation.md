@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 
 - **Cancellation** · [`export let requested = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/cancellation.nra#L14)
   Whether cancellation was requested for the scope that started this task, or for any scope above it. The root task is never cancelled. Tagged `.ThreadSafe`.
-- **Cancellation** · [`export let remaining = func -> optional.Optional<duration.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/cancellation.nra#L19)
+- **Cancellation** · [`export let remaining = func -> duration.Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/cancellation.nra#L19)
   The time left until the task's deadline, or None when it has none or the clock cannot be read. The duration is negative once the deadline has passed. Tagged `.ThreadSafe`.
 <!-- END SOURCE API -->
 

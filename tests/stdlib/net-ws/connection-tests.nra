@@ -34,18 +34,18 @@ let ConnectionTests = module (
             inbox.append(bytes);
         };
 
-        export let receive = func -> result.Result<optional.Optional<uint8[list]>> {
+        export let receive = func -> result.Result<uint8[list]?> {
             if (next_chunk == timeout_before) {
                 timeout_before = -1;
-                return result.Result<optional.Optional<uint8[list]>>.Err(errors.Error.Io {
+                return result.Result<uint8[list]?>.Err(errors.Error.Io {
                     kind: errors.IoErrorKind.TimedOut, message: "stream read failed", path: "" });
             }
             if (next_chunk >= inbox.length) {
-                return result.Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.None);
+                return result.Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.None);
             }
             last chunk = inbox[next_chunk];
             next_chunk++;
-            return result.Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.Some(chunk));
+            return result.Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.Some(chunk));
         };
 
         export let send = func(data: uint8[list]) -> result.Result<unit.Unit> {
@@ -89,7 +89,7 @@ let ConnectionTests = module (
         decoder.push(tail);
         last list: frames.Frame[list] = new;
         while (true) {
-            match (test.assert_ok<optional.Optional<frames.Frame>>(decoder.next())) {
+            match (test.assert_ok<frames.Frame?>(decoder.next())) {
                 optional.Optional.Some(frame) => {
                     list.append(frame);
                 },
@@ -104,7 +104,7 @@ let ConnectionTests = module (
 
     let receive_text = func(socket: ws.WebSocket) -> string {
         last message = test.assert_some<messages.Message>(
-            test.assert_ok<optional.Optional<messages.Message>>(socket.receive()));
+            test.assert_ok<messages.Message?>(socket.receive()));
         return match (message) {
             messages.Message.Text(text) => text,
             messages.Message.Binary(_) => "<binary>",
@@ -146,11 +146,11 @@ let ConnectionTests = module (
         test.assert_equal_string(req.to_text(), strings.from_bytes_lossy(slice(peer.sent, 0, req.to_text().byte_length)));
         test.assert_equal_string("Hello", receive_text(socket));
         // The binary message spans a ping (answered) and a pong (counted).
-        last binary = test.assert_some<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(socket.receive()));
+        last binary = test.assert_some<messages.Message>(test.assert_ok<messages.Message?>(socket.receive()));
         test.assert_equal_string("010203", hex.encode(messages.bytes_of(binary)));
         test.assert_equal<int>(1, socket.pongs);
         // The close frame ends the stream; the client echoes the status.
-        test.assert_none<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(socket.receive()));
+        test.assert_none<messages.Message>(test.assert_ok<messages.Message?>(socket.receive()));
         test.assert(socket.state == ws.ReadyState.Closed);
         test.assert(test.assert_some<close_status.CloseReason>(socket.peer_close).equals(new close_status.CloseReason(1000, "bye")));
         test.assert(peer.closed);
@@ -161,7 +161,7 @@ let ConnectionTests = module (
         test.assert_equal<int>(frames.Close, written[1].opcode);
         test.assert_equal_string("03e8", hex.encode(written[1].payload));
         // After the close, receive keeps answering None and send fails.
-        test.assert_none<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(socket.receive()));
+        test.assert_none<messages.Message>(test.assert_ok<messages.Message?>(socket.receive()));
         test.assert_err<unit.Unit>(socket.send(messages.Message.Text("late")));
     };
 
@@ -197,7 +197,7 @@ let ConnectionTests = module (
         test.assert_equal_string("Hello", receive_text(socket));
         test.assert_equal_string("abc", receive_text(socket));
         // A close frame without a status is answered without one.
-        test.assert_none<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(socket.receive()));
+        test.assert_none<messages.Message>(test.assert_ok<messages.Message?>(socket.receive()));
         test.assert_equal<int>(1005, test.assert_some<close_status.CloseReason>(socket.peer_close).code);
         last written = frames_in(peer.sent, head_length, frames.Role.Client);
         test.assert_equal<int>(1, written.length);
@@ -261,7 +261,7 @@ let ConnectionTests = module (
     };
 
     let failure_status = func(socket: ws.WebSocket) -> int =>
-        close_status.status_of(test.assert_err<optional.Optional<messages.Message>>(socket.receive()));
+        close_status.status_of(test.assert_err<messages.Message?>(socket.receive()));
 
     let server_over = func(chunk: uint8[list], peer: Scripted) -> ws.WebSocket {
         peer.add(chunk);
@@ -405,8 +405,8 @@ let ConnectionTests = module (
         last transport: framed.FramedTransport<messages.Message> = ws.over_upgraded(peer, frames.Role.Client,
             random.seeded(1), ws.default_options(), optional.Optional<string>.None);
         test.assert_ok<unit.Unit>(transport.send(messages.Message.Text("y")));
-        test.assert(optional.is_some<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(transport.receive())));
-        test.assert_none<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(transport.receive()));
+        test.assert(optional.is_some<messages.Message>(test.assert_ok<messages.Message?>(transport.receive())));
+        test.assert_none<messages.Message>(test.assert_ok<messages.Message?>(transport.receive()));
         test.assert_ok<unit.Unit>(transport.close());
     };
 
@@ -419,7 +419,7 @@ let ConnectionTests = module (
         last socket = ws.over_upgraded(peer, frames.Role.Client, random.seeded(1), ws.default_options(),
             optional.Optional<string>.None);
         socket.supervise(new heartbeat.Heartbeat(seconds(5), seconds(2), seconds(0)), clock);
-        last problem = test.assert_err<optional.Optional<messages.Message>>(socket.receive());
+        last problem = test.assert_err<messages.Message?>(socket.receive());
         test.assert_equal_string("TimedOut: stream read failed", errors.message(problem));
         test.assert(socket.state == ws.ReadyState.Open);
         test.assert(!peer.closed);
@@ -470,7 +470,7 @@ let ConnectionTests = module (
         test.assert_equal<int>(frames.Ping, pinged[0].opcode);
         // The pong arrives at 6 s; the stream then ends (1006) but the pong was noted first.
         clock.advance(seconds(1));
-        test.assert_err<optional.Optional<messages.Message>>(socket.receive());
+        test.assert_err<messages.Message?>(socket.receive());
         test.assert_equal<int>(1, socket.pongs);
         // A second connection whose peer never answers is declared dead and closed.
         last quiet = new Scripted();
@@ -545,7 +545,7 @@ let ConnectionTests = module (
         last big_peer = new Scripted();
         big_peer.add(compressed_hello());
         last big = deflate_server(big_peer, 4);
-        last problem = test.assert_err<optional.Optional<messages.Message>>(big.receive());
+        last problem = test.assert_err<messages.Message?>(big.receive());
         test.assert_equal<int>(1009, close_status.status_of(problem));
         // The same error an uncompressed message over the limit gives.
         test.assert_equal_string(close_status.failure(close_status.MessageTooBig,

@@ -58,7 +58,7 @@ The following public declarations are taken from the module source; each links t
   What the connection is: relayed for a client (PROXY) or opened by the proxy itself (LOCAL, health checks; version 2 only).
 - **ProxyProtocol** · [`export let Transport = enum (Unspec, Stream, Dgram)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L78)
   The relayed transport: unspecified, a stream (TCP, Unix stream) or datagrams (UDP, Unix datagram).
-- **ProxyProtocol** · [`export let Addresses = enum ( Unspecified, Inet { source: sockets.SocketAddr, destination: sockets.SocketAddr }, Unix { source: Optional<unixes.UnixAddr>, destination: Optional<unixes.UnixAddr> } )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L82)
+- **ProxyProtocol** · [`export let Addresses = enum ( Unspecified, Inet { source: sockets.SocketAddr, destination: sockets.SocketAddr }, Unix { source: unixes.UnixAddr?, destination: unixes.UnixAddr? } )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L82)
   The original endpoints: none, an IP pair (both IPv4 or both IPv6), or a Unix pair where `None` is an unnamed socket.
 - **ProxyProtocol** · [`export let Detection = enum (NeedMore, V1, V2, NotProxy)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L90)
   What the first bytes of a connection are: too few to tell, a version 1 or 2 header, or not a PROXY header at all (section 2.2: such a connection must be dropped).
@@ -94,17 +94,17 @@ The following public declarations are taken from the module source; each links t
   Whether the client gave a certificate in this TLS session (`PP2_CLIENT_CERT_SESS`).
 - **ProxyProtocol.SslInfo** · [`export let verified = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L163)
   Whether `verify` is zero.
-- **ProxyProtocol.SslInfo** · [`export let text = func(code: int) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L167)
+- **ProxyProtocol.SslInfo** · [`export let text = func(code: int) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L167)
   The text of the first sub-TLV of type `code`, if present and UTF-8. Tagged `.NoDiscard`.
-- **ProxyProtocol.SslInfo** · [`export let version = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L178)
+- **ProxyProtocol.SslInfo** · [`export let version = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L178)
   The TLS version (`PP2_SUBTYPE_SSL_VERSION`). Tagged `.NoDiscard`.
-- **ProxyProtocol.SslInfo** · [`export let common_name = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L182)
+- **ProxyProtocol.SslInfo** · [`export let common_name = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L182)
   The client certificate's Common Name (`PP2_SUBTYPE_SSL_CN`). Tagged `.NoDiscard`.
-- **ProxyProtocol.SslInfo** · [`export let cipher = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L186)
+- **ProxyProtocol.SslInfo** · [`export let cipher = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L186)
   The cipher (`PP2_SUBTYPE_SSL_CIPHER`). Tagged `.NoDiscard`.
-- **ProxyProtocol.SslInfo** · [`export let signature_algorithm = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L190)
+- **ProxyProtocol.SslInfo** · [`export let signature_algorithm = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L190)
   The certificate signature algorithm (`PP2_SUBTYPE_SSL_SIG_ALG`). Tagged `.NoDiscard`.
-- **ProxyProtocol.SslInfo** · [`export let key_algorithm = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L194)
+- **ProxyProtocol.SslInfo** · [`export let key_algorithm = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L194)
   The certificate key algorithm (`PP2_SUBTYPE_SSL_KEY_ALG`). Tagged `.NoDiscard`.
 - **ProxyProtocol.SslInfo** · [`export let to_tlv = func -> Tlv`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L198)
   The TLV this record encodes to. Tagged `.NoDiscard`.
@@ -128,25 +128,25 @@ The following public declarations are taken from the module source; each links t
   The version 2 TLVs in wire order (empty for version 1).
 - **ProxyProtocol.ProxyHeader** · [`export let init = func(protocol_version: int, cmd: Command, proto: Transport, endpoints: Addresses, extensions: Tlv[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L240)
   A header. Traps with "invalid argument: version" unless the version is 1 or 2.
-- **ProxyProtocol.ProxyHeader** · [`export let source = func -> Optional<sockets.SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L258)
+- **ProxyProtocol.ProxyHeader** · [`export let source = func -> sockets.SocketAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L258)
   The original client address, when the header carries IP addresses. Tagged `.NoDiscard`.
-- **ProxyProtocol.ProxyHeader** · [`export let destination = func -> Optional<sockets.SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L266)
+- **ProxyProtocol.ProxyHeader** · [`export let destination = func -> sockets.SocketAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L266)
   The original destination address, when the header carries IP addresses. Tagged `.NoDiscard`.
 - **ProxyProtocol.ProxyHeader** · [`export let is_local = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L273)
   Whether the proxy opened the connection itself (LOCAL): use the real endpoints.
-- **ProxyProtocol.ProxyHeader** · [`export let tlv = func(code: int) -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L277)
+- **ProxyProtocol.ProxyHeader** · [`export let tlv = func(code: int) -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L277)
   The value of the first TLV of type `code`. Tagged `.NoDiscard`.
-- **ProxyProtocol.ProxyHeader** · [`export let alpn = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L288)
+- **ProxyProtocol.ProxyHeader** · [`export let alpn = func -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L288)
   The ALPN protocol bytes (`PP2_TYPE_ALPN`). Tagged `.NoDiscard`.
-- **ProxyProtocol.ProxyHeader** · [`export let authority = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L292)
+- **ProxyProtocol.ProxyHeader** · [`export let authority = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L292)
   The authority (`PP2_TYPE_AUTHORITY`), when present and UTF-8. Tagged `.NoDiscard`.
-- **ProxyProtocol.ProxyHeader** · [`export let unique_id = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L296)
+- **ProxyProtocol.ProxyHeader** · [`export let unique_id = func -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L296)
   The unique connection id (`PP2_TYPE_UNIQUE_ID`). Tagged `.NoDiscard`.
-- **ProxyProtocol.ProxyHeader** · [`export let netns = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L300)
+- **ProxyProtocol.ProxyHeader** · [`export let netns = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L300)
   The network namespace (`PP2_TYPE_NETNS`), when present and UTF-8. Tagged `.NoDiscard`.
-- **ProxyProtocol.ProxyHeader** · [`export let crc32c = func -> Optional<uint32>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L304)
+- **ProxyProtocol.ProxyHeader** · [`export let crc32c = func -> uint32?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L304)
   The checksum carried in a `PP2_TYPE_CRC32C` TLV (already verified by the decoder). Tagged `.NoDiscard`.
-- **ProxyProtocol.ProxyHeader** · [`export let ssl = func -> Optional<SslInfo>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L312)
+- **ProxyProtocol.ProxyHeader** · [`export let ssl = func -> SslInfo?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L312)
   The decoded `PP2_TYPE_SSL` TLV. Tagged `.NoDiscard`.
 - **ProxyProtocol.ProxyHeader** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L325)
   Equal when every field and TLV are.
@@ -182,7 +182,7 @@ The following public declarations are taken from the module source; each links t
   Adds received bytes.
 - **ProxyProtocol.ProxyDecoder** · [`export let buffered = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L509)
   The number of bytes received.
-- **ProxyProtocol.ProxyDecoder** · [`export let next = func -> Result<Optional<ProxyHeader>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L513)
+- **ProxyProtocol.ProxyDecoder** · [`export let next = func -> Result<ProxyHeader?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L513)
   The header, `None` while more bytes are needed, or the failure. Tagged `.NoDiscard`.
 - **ProxyProtocol.ProxyDecoder** · [`export let needed = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol.nra#L544)
   The fewest further bytes `next` needs to make progress: 8 to tell the version (both forms are at least 15 bytes long), then for version 1 one byte at a time up to the CRLF, and for version 2 the rest of the 16 fixed bytes and then the announced length. Reading exactly this many never reads past the header. Zero once a header or a failure is known. Tagged `.NoDiscard`.

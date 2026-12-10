@@ -62,7 +62,7 @@ export let StubResolver = module (
         /// @brief The first transport tried.
         export last primary: transports.DnsTransport;
         /// @brief The stream transport for truncated answers.
-        export last fallback: Optional<transports.DnsTransport>;
+        export last fallback: transports.DnsTransport?;
 
         /// @brief A server reached through `first` only; or with a stream fallback.
         export let init = func(first: transports.DnsTransport) {
@@ -266,8 +266,8 @@ export let StubResolver = module (
                 },
             }
             last tries = candidates(name)?;
-            let no_data: Optional<Answer> = Optional<Answer>.None;
-            let last_answer: Optional<Answer> = Optional<Answer>.None;
+            let no_data: Answer? = Optional<Answer>.None;
+            let last_answer: Answer? = Optional<Answer>.None;
             for (let candidate in tries) {
                 last answer = lookup_name(candidate, qtype)?;
                 if (answer.records.length > 0) {
@@ -354,7 +354,7 @@ export let StubResolver = module (
             + routes.length.to_string() + " routes)";
 
         /// @brief The hosts-table answer to an A or AAAA question.
-        let from_hosts = func(question: messages.Question) -> Optional<Answer> {
+        let from_hosts = func(question: messages.Question) -> Answer? {
             if (question.qtype != messages.TypeA && question.qtype != messages.TypeAaaa) {
                 return Optional<Answer>.None;
             }

@@ -12,7 +12,7 @@ export let Build = module (
     .NotThreadSafe
     export let Builder = class (
         /// The slot evaluated last; each slot's `next` is the one evaluated before it.
-        export let last_slot: storage.Slot = nil;
+        export let last_slot: storage.Slot? = nil;
 
         /// @brief Names the builder.
         export override let to_string = func -> string => "Builder";
@@ -23,7 +23,7 @@ export let Build = module (
         export last key: string;
         export last view: ui.View;
         /// The item before this one in iteration order; `add_item` sets it.
-        export let next: Item = nil;
+        export let next: Item? = nil;
 
         export let init = func(key: string, view: ui.View) => set;
 
@@ -34,7 +34,7 @@ export let Build = module (
     .NotThreadSafe
     export let Items = class (
         /// The last item in iteration order. Walk the items in order with `items_in_order`.
-        export let last_item: Item = nil;
+        export let last_item: Item? = nil;
 
         /// @brief Names the list.
         export override let to_string = func -> string => "Items";

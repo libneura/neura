@@ -20,15 +20,15 @@ export let Ui = module (
         /// The slot evaluated last; each slot's `next` is the one evaluated before it. Walk the slots in
         /// evaluation order with `Std.Ui.Internal.Build.slots_in_order`. Nil when there are no slots.
         .Internal
-        export last last_slot: storage.Slot;
+        export last last_slot: storage.Slot?;
         /// The reconciler that last placed this view in a tree, and in which pass.
         .Internal
-        export let owner: class = nil;
+        export let owner: class? = nil;
         .Internal
         export let pass: uint64 = 0;
 
         .Internal
-        export let init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot = nil) => set;
+        export let init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot? = nil) => set;
 
         /// @brief "View": the template's fragment number is internal to the library.
         export override let to_string = func -> string => "View";
@@ -804,22 +804,22 @@ export let Ui = module (
         last render_view: func() -> View;
         last attach: func(Component) -> Subscription;
         .Internal
-        export let subscription: Subscription = nil;
+        export let subscription: Subscription? = nil;
         .Internal
         export let children: Component[list] = new;
         .Internal
-        export let owner: Root = nil;
+        export let owner: Root? = nil;
         .Internal
         export let dirty: bool = false;
         .Internal
-        export let view: View = nil;
+        export let view: View? = nil;
         /// What the root's reconciler keeps of the component's mounted nodes, so that a commit in which neither
         /// the component nor a component below it rendered reuses them (`Std.Ui.Internal.Reconcile`).
         .Internal
-        export let reconciled: class = nil;
+        export let reconciled: class? = nil;
         /// The reconciler and pass of the last commit for which the component rendered.
         .Internal
-        export let rendered_by: class = nil;
+        export let rendered_by: class? = nil;
         .Internal
         export let rendered_pass: uint64 = 0;
         let generation_count: uint64 = 0;
@@ -844,7 +844,7 @@ export let Ui = module (
         export let render_count = func -> int64 => render_total;
 
         /// @brief The view of the last render, or nil before the first.
-        export let current_view = func -> View => view;
+        export let current_view = func -> View? => view;
 
         /// @brief Marks the component for rendering at the end of the turn, when it is mounted.
         .Internal
@@ -1012,14 +1012,14 @@ export let Ui = module (
     .[Final, NotThreadSafe]
     let QueuedEvent = class (
         export last listener: uint64;
-        export last target: Component;
+        export last target: Component?;
         export last generation: uint64;
         export last coalesce: bool;
         export let deliver: func() -> void;
         export last overflow: uint32;
 
         export let init = func(listener: uint64, generation: uint64, coalesce: bool, deliver: func() -> void,
-            overflow: uint32, target: Component = nil) => set;
+            overflow: uint32, target: Component? = nil) => set;
 
         /// @brief `QueuedEvent(` the listener, or the overflow count `)`.
         export override let to_string = func -> string {
@@ -1076,7 +1076,7 @@ export let Ui = module (
     let Journal = class (
         export last nodes: Component[list] = new;
         export last old_children: (Component[list])[list] = new;
-        export last old_views: View[list] = new;
+        export last old_views: View?[list] = new;
         export last attached: Component[list] = new;
         export last removed: Component[list] = new;
 
@@ -1242,7 +1242,7 @@ export let Ui = module (
         /// replaces the queued one of the same listener and keeps its place. Over the queue limit an
         /// event that cannot be coalesced is dropped and counted, and false is returned. An event whose
         /// component unmounted before its turn is discarded.
-        export let post = func(listener: uint64, target: Component, coalesce: bool, deliver: func() -> void) -> bool {
+        export let post = func(listener: uint64, target: Component?, coalesce: bool, deliver: func() -> void) -> bool {
             if (closed) {
                 return false;
             }
@@ -1322,7 +1322,7 @@ export let Ui = module (
                 flush();
                 return !closed;
             }
-            if (event.target != nil && (event.target.owner != instance || event.target.generation() != event.generation)) {
+            if (event.target != nil && ((event.target as Component).owner != instance || (event.target as Component).generation() != event.generation)) {
                 discarded_total += 1;
                 return true;
             }
@@ -1358,7 +1358,7 @@ export let Ui = module (
 
         /// The next run to start under `Std.Ui.Commands.run`, taken off the list, or nil.
         .Internal
-        export let next_launch = func -> Ticket {
+        export let next_launch = func -> Ticket? {
             if (launches.length == 0) {
                 return nil;
             }
@@ -1381,7 +1381,7 @@ export let Ui = module (
 
         /// The host as a `TaskHost`, or nil.
         .Internal
-        export let task_host = func -> TaskHost {
+        export let task_host = func -> TaskHost? {
             if (host is TaskHost) {
                 return host as TaskHost;
             }
@@ -1426,7 +1426,7 @@ export let Ui = module (
         export let stale_completions = func -> uint64 => stale_total;
 
         /// @brief The host as a `HistoryHost`, or nil when it keeps no history.
-        export let history = func -> HistoryHost {
+        export let history = func -> HistoryHost? {
             if (host is HistoryHost) {
                 return host as HistoryHost;
             }
@@ -1553,7 +1553,7 @@ export let Ui = module (
             return true;
         };
 
-        let remove_ticket = func(id: uint64) -> Ticket {
+        let remove_ticket = func(id: uint64) -> Ticket? {
             for (let i = 0; i < tickets.length; i++) {
                 if (tickets[i].id == id) {
                     last found = tickets[i];
@@ -1776,7 +1776,7 @@ export let Ui = module (
     };
 
     // The components embedded by slots in `view`, in document order.
-    let children_of = func(view: View, found: Component[list]) {
+    let children_of = func(view: View?, found: Component[list]) {
         if (view == nil) {
             return;
         }

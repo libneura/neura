@@ -218,7 +218,7 @@ let FileTests = module (
         let reader = utf8_reader.create(new bound(buffered_reader.with_capacity(new bound(input.read), 64).read));
         let count = 0;
         while (true) {
-            match (test.assert_ok<optional.Optional<string>>(reader.read_line())) {
+            match (test.assert_ok<string?>(reader.read_line())) {
                 optional.Optional.Some(line) => {
                     test.assert_equal_string("line " + count.to_string(), line);
                     count = count + 1;

@@ -35,10 +35,10 @@ export let Baggage = module (
         /// @brief The property key, a token.
         export last key: string;
         /// @brief The decoded value, absent for a key-only property.
-        export last value: Optional<string>;
+        export last value: string?;
 
         /// @brief A property. A key that is not a token traps with "invalid argument: key".
-        export let init = func(name: string, decoded: Optional<string>) {
+        export let init = func(name: string, decoded: string?) {
             if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: key");
             }
@@ -153,7 +153,7 @@ export let Baggage = module (
 
         /// @brief The value of the first member named `key`.
         .NoDiscard
-        export let get = func(key: string) -> Optional<string> {
+        export let get = func(key: string) -> string? {
             for (let e in members) {
                 if (e.key == key) {
                     return Optional<string>.Some(e.value);
@@ -328,7 +328,7 @@ export let Baggage = module (
     /// @brief The decoded value, or None when a byte is not a baggage-octet or a `%` is not a full triplet.
     /// Decoded bytes that are not UTF-8 become U+FFFD.
     .NoDiscard
-    export let decode = func(text: string) -> Optional<string> {
+    export let decode = func(text: string) -> string? {
         for (let i = 0; i < text.byte_length; i++) {
             return unless (is_baggage_octet(text.byte_at(i))) Optional<string>.None;
         }

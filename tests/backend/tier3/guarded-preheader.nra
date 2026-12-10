@@ -19,11 +19,11 @@ export let GuardedPreheader = module:program.Entry (
     // The destination and input may alias. The replacement cannot change
     // a float64 list's storage width, handle, or length.
     .NoInline
-    let update = func(destination: Buffer, input: Buffer, start: int, stop: int) -> float64 {
+    let update = func(destination: Buffer?, input: Buffer?, start: int, stop: int) -> float64 {
         let sum = 0.0;
         for (let i = start; i < stop; i += 1) {
-            destination.values[i] = destination.values[i] + 0.5;
-            sum = sum + input.values[i];
+            (destination as Buffer).values[i] = (destination as Buffer).values[i] + 0.5;
+            sum = sum + (input as Buffer).values[i];
         }
         return sum;
     };
@@ -103,7 +103,7 @@ export let GuardedPreheader = module:program.Entry (
             console.println("{} {:x} {:x} {:x}", mode, sum.to_bits(),
                 values[0].to_bits(), values[3].to_bits());
         } else if (mode == "zero") {
-            last absent: Buffer = nil;
+            last absent: Buffer? = nil;
             print_bits(mode, update(absent, absent, start, stop));
         } else if (mode == "late") {
             last short_source = new Buffer(new([10.0, 20.0]));

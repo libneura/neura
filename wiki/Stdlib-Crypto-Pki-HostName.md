@@ -17,7 +17,7 @@ The following public declarations are taken from the module source; each links t
   Whether the certificate's subjectAltName has an rfc822Name equal to the address (the local part compared exactly, the domain ignoring ASCII case). The names are read from the certificate's encoding; an encoding that does not parse matches nothing. Tagged `.NoDiscard`. Since 0.3.0.
 - **HostName** · [`export let is_dns_name = func(name: string, allow_wildcard: bool) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/host-name.nra#L178)
   The preferred name syntax: labels of letters, digits and hyphens, not starting or ending with a hyphen, 1 to 63 bytes, the whole at most 253 bytes. With `allow_wildcard`, the first label may be "*". Tagged `.NoDiscard`. Since 0.3.0.
-- **HostName** · [`export let parse_ip = func(text: string) -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/host-name.nra#L212)
+- **HostName** · [`export let parse_ip = func(text: string) -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/host-name.nra#L212)
   The 4 or 16 bytes of an IPv4 address in dotted-decimal (four decimal parts of at most 255, no leading zeros) or an IPv6 address in RFC 4291 text (with "::" and an optional dotted IPv4 tail), or None. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

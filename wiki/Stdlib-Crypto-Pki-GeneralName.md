@@ -16,11 +16,11 @@ The following public declarations are taken from the module source; each links t
 - **GeneralName.GeneralName** · [`export last kind: GeneralNameKind`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L27)
 - **GeneralName.GeneralName** · [`export last text: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L28)
 - **GeneralName.GeneralName** · [`export last bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L29)
-- **GeneralName.GeneralName** · [`export last directory: Optional<names.Name>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L30)
-- **GeneralName.GeneralName** · [`export last oid: Optional<Oid>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L31)
+- **GeneralName.GeneralName** · [`export last directory: names.Name?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L30)
+- **GeneralName.GeneralName** · [`export last oid: Oid?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L31)
 - **GeneralName.GeneralName** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L33)
   The DER encoding of the alternative, with its context tag.
-- **GeneralName.GeneralName** · [`export let init = func(which: GeneralNameKind, value_text: string, value_bytes: uint8[list], dir: Optional<names.Name>, id: Optional<Oid>, encoded: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L37)
+- **GeneralName.GeneralName** · [`export let init = func(which: GeneralNameKind, value_text: string, value_bytes: uint8[list], dir: names.Name?, id: Oid?, encoded: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L37)
   Records a checked name; `parse` and the `dns`, `ip`, `email`, `uri` and `directory_name` functions build names.
 - **GeneralName.GeneralName** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L48)
   Equal when the encodings are equal.

@@ -32,16 +32,16 @@ export let Urn = module (
         /// @brief The namespace-specific string as written (percent-encoded).
         export last nss: string;
         /// @brief The r-component after `?+`, as written.
-        export last r_component: optional.Optional<string>;
+        export last r_component: string?;
         /// @brief The q-component after `?=`, as written.
-        export last q_component: optional.Optional<string>;
+        export last q_component: string?;
         /// @brief The f-component after `#`, as written.
-        export last f_component: optional.Optional<string>;
+        export last f_component: string?;
 
         /// @brief Builds a URN from parsed parts; only this module can name the seal.
         export let init = func(seal: Seal, source: string, scheme_text: string, nid_text: string,
-            nss_text: string, r: optional.Optional<string>, q: optional.Optional<string>,
-            f: optional.Optional<string>) {
+            nss_text: string, r: string?, q: string?,
+            f: string?) {
             text = source;
             scheme = scheme_text;
             nid = nid_text;

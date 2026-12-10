@@ -31,6 +31,7 @@ let Generics = module:program.Entry (
 
     let Box = class<T> (
         export let value: T;
+        export let init = func(value: T) => set;
         export let get = func() -> T {
             return value;
         };
@@ -39,9 +40,7 @@ let Generics = module:program.Entry (
         };
         // A generic method of a generic class.
         export let pair = func<U>(other: U) -> Pair<T, U> {
-            let result = new Pair<T, U>();
-            result.first = value;
-            result.second = other;
+            let result = new Pair<T, U>(value, other);
             return result;
         };
     );
@@ -49,6 +48,7 @@ let Generics = module:program.Entry (
     let Pair = class<A, B> (
         export let first: A;
         export let second: B;
+        export let init = func(first: A, second: B) => set;
     );
 
     // A generic method of a plain class.
@@ -63,8 +63,7 @@ let Generics = module:program.Entry (
     };
 
     let box_of = func<T>(value: T) -> Box<T> {
-        let box = new Box<T>();
-        box.put(value);
+        let box = new Box<T>(value);
         return box;
     };
 

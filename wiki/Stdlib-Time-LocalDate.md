@@ -55,7 +55,7 @@ The following public declarations are taken from the module source; each links t
   YYYY-MM-DD; a year outside 0000 through 9999 has a sign and at least four digits. Tagged `.Pure`.
 - **LocalDate** · [`export let of = func(year: int, month: int, day: int) -> LocalDate`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date.nra#L121)
   Traps with "invalid argument: invalid date" for a year outside -999,999 through 999,999, a month outside 1 through 12, or a day outside the month. Tagged `.Pure`, `.ThreadSafe`.
-- **LocalDate** · [`export let try_of = func(year: int, month: int, day: int) -> LocalDate`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date.nra#L130)
+- **LocalDate** · [`export let try_of = func(year: int, month: int, day: int) -> LocalDate?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date.nra#L130)
   nil for invalid components. Tagged `.Pure`, `.ThreadSafe`.
 - **LocalDate** · [`export let of_epoch_day = func(epoch_day: int64) -> LocalDate`](https://github.com/libneura/neura/blob/main/stdlib/std/time/local-date.nra#L137)
   Traps with "invalid argument: date out of range" outside -999999-01-01 through 999999-12-31. Tagged `.Pure`, `.ThreadSafe`.

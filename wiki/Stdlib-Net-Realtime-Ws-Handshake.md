@@ -78,17 +78,17 @@ The following public declarations are taken from the module source; each links t
   Every header field of the request, in order (cookies and credentials included); empty when the offer was made with the six-value form. Since 0.3.1.
 - **Handshake.ClientOffer** · [`export let init = func(target: string, host_value: string, nonce: string, origin_value: string, offered: string[list], extension_offer: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L159)
   Stores the fields; `validate_client_request` makes one.
-- **Handshake.ClientOffer** · [`export let accept_headers = func(protocol: Optional<string>, extension_response: string) -> Header[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L184)
+- **Handshake.ClientOffer** · [`export let accept_headers = func(protocol: string?, extension_response: string) -> Header[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L184)
   The response headers that accept this offer with the chosen subprotocol and extension response (each `None` or empty to choose none), status 101. Tagged `.NoDiscard`.
 - **Handshake.ClientOffer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L202)
   The path, host and offered protocols.
 - **Handshake** · [`export let ServerAcceptance = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L208)
   What a client learned from a valid server response (RFC 6455 section 4.1). Tagged `.Final`, `.Immutable`.
-- **Handshake.ServerAcceptance** · [`export last protocol: Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L210)
+- **Handshake.ServerAcceptance** · [`export last protocol: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L210)
   The subprotocol the server chose, if any.
 - **Handshake.ServerAcceptance** · [`export last extensions: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L212)
   The Sec-WebSocket-Extensions response, or the empty string.
-- **Handshake.ServerAcceptance** · [`export let init = func(chosen: Optional<string>, extension_response: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L215)
+- **Handshake.ServerAcceptance** · [`export let init = func(chosen: string?, extension_response: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L215)
   Stores the fields.
 - **Handshake.ServerAcceptance** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L221)
   Equal when the chosen protocol and the extension response are.
@@ -132,7 +132,7 @@ The following public declarations are taken from the module source; each links t
   Whether the key is base64 text that decodes to exactly 16 bytes. Tagged `.NoDiscard`, `.Pure`.
 - **Handshake** · [`export let client_request = func(host: string, path: string, random: RandomSource, protocols: string[list], extensions: string) -> ClientRequest`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L316)
   A client request for `path` on `host` with a key from `random`, offering the protocols and the extension offer (empty for none). Tagged `.NoDiscard`.
-- **Handshake** · [`export let header_value = func(headers: Header[list], name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L322)
+- **Handshake** · [`export let header_value = func(headers: Header[list], name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L322)
   The comma-joined value of every header named `name` (ASCII case ignored), or `None` when absent. Tagged `.NoDiscard`.
 - **Handshake** · [`export let split_list = func(value: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L336)
   The trimmed, non-empty elements of a comma-separated header value. Tagged `.NoDiscard`, `.Pure`.
@@ -142,7 +142,7 @@ The following public declarations are taken from the module source; each links t
   Checks a client's opening request as a server must (RFC 6455 section 4.2.1). Requires the GET method, HTTP/1.1 or later, exactly one Host header whose value is a host and port without userinfo, a request-target in origin form or in absolute form (`http`, `https`, `ws` or `wss`) naming the Host value's authority, without a fragment (RFC 9112 section 3.2), an Upgrade list containing `websocket` and a Connection list containing `Upgrade` (ASCII case ignored), a Sec-WebSocket-Key that decodes to 16 bytes, and Sec-WebSocket-Version 13. A wrong version fails with a message naming it; a server should then answer with `version_mismatch_headers` and status 426. Tagged `.NoDiscard`.
 - **Handshake** · [`export let version_mismatch_headers = func -> Header[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L406)
   The headers of a 426 response to a request with an unsupported version (RFC 6455 section 4.4). Tagged `.NoDiscard`.
-- **Handshake** · [`export let choose_protocol = func(offered: string[list], supported: string[list]) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L415)
+- **Handshake** · [`export let choose_protocol = func(offered: string[list], supported: string[list]) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L415)
   The first of the client's protocols that the server supports, in the client's order of preference, or `None`. Tagged `.NoDiscard`.
 - **Handshake** · [`export let validate_server_response = func(request: ClientRequest, head: ResponseHead) -> Result<ServerAcceptance>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L432)
   Checks a server's response as a client must (RFC 6455 section 4.1, "the client MUST validate"). Requires status 101, an Upgrade list containing `websocket`, a Connection list containing `Upgrade`, a Sec-WebSocket-Accept equal to `accept_key(request.key)`, a Sec-WebSocket-Protocol (if any) that the request offered, and Sec-WebSocket-Extensions (if any) naming only extensions the request offered. Tagged `.NoDiscard`.

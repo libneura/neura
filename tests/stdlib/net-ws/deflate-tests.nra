@@ -139,12 +139,12 @@ let DeflateTests = module (
         // 0xc1 0x07 ...: FIN, RSV1, text, unmasked, length 7; decodable once RSV1 is allowed.
         last decoder = new frames.FrameDecoder(frames.Role.Client, 1024, 4);
         decoder.push(test.assert_ok<uint8[list]>(hex.decode("c107f248cdc9c90700" + "4103f248cd" + "8004c9c90700")));
-        last whole = test.assert_some<frames.Frame>(test.assert_ok<optional.Optional<frames.Frame>>(decoder.next()));
+        last whole = test.assert_some<frames.Frame>(test.assert_ok<frames.Frame?>(decoder.next()));
         test.assert(whole.rsv1 && whole.fin);
         test.assert_equal_string("f248cdc9c90700", hex.encode(whole.payload));
-        last head = test.assert_some<frames.Frame>(test.assert_ok<optional.Optional<frames.Frame>>(decoder.next()));
+        last head = test.assert_some<frames.Frame>(test.assert_ok<frames.Frame?>(decoder.next()));
         test.assert(head.rsv1 && !head.fin);
-        last rest = test.assert_some<frames.Frame>(test.assert_ok<optional.Optional<frames.Frame>>(decoder.next()));
+        last rest = test.assert_some<frames.Frame>(test.assert_ok<frames.Frame?>(decoder.next()));
         test.assert(!rest.rsv1 && rest.fin && rest.opcode == frames.Continuation);
         // The encoder writes the same bytes.
         test.assert_equal_string("c107f248cdc9c90700", hex.encode(test.assert_ok<uint8[list]>(frames.encode(

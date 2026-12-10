@@ -283,7 +283,7 @@ export let Health = module (
 
     /// @brief Calls `Check` for `service` over `channel`.
     .NoDiscard
-    export let check_remote = func(channel: grpc.GrpcChannel, service: string, budget: optional.Optional<Duration>)
+    export let check_remote = func(channel: grpc.GrpcChannel, service: string, budget: Duration?)
         -> Result<ServingStatus> =>
             decode_response(channel.unary(check_path(), encode_request(service), meta.empty(), budget)?);
 );

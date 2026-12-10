@@ -19,7 +19,7 @@ export let Main = module:program.Entry (
 
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
-        console.print_line(big.Ten.mod_inverse(big.Zero).to_string());
+        console.print_line((big.Ten.mod_inverse(big.Zero) as big.BigInteger).to_string());
         console.print_line("unreachable");
         return program.ExitCode.Ok;
     };

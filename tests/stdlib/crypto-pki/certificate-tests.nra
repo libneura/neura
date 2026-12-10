@@ -247,7 +247,7 @@ let CertificateTests = module (
     export let test_every_field_matches_cryptography = func {
         last rows = vectors.certificates;
         let current = "";
-        let parsed: Optional<Certificate> = Optional<Certificate>.None;
+        let parsed: Certificate? = Optional<Certificate>.None;
         let checked = 0;
         for (let i = 0; i < rows.length; i += 3) {
             if (rows[i] != current) {

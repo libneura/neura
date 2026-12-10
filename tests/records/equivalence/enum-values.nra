@@ -4,7 +4,7 @@ import * from Std.Core.Optional;
 
 let Mark = enum (A, B);
 let Node = record (value: int);
-let Envelope = record (pair: (int, string), state: Optional<Node>, mode: Mark);
+let Envelope = record (pair: (int, string), state: Node?, mode: Mark);
 let Shape = enum (Empty, Pair(int, int), Named { x: int, y: int }, Weight(float64));
 let Box = enum (Store(Shape));
 let visits = 0;

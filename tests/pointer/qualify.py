@@ -479,7 +479,7 @@ let use = func(pointers: {kind}[]) {{
 """, "E0466" if owner else "E0602", "a type argument" if owner else "given to a parallel item", "parallel.map")
             with self.subTest(worker_global=kind):
                 self.reject(self.KINDS_HEADER + f"""
-const shared: {kind} = nil;
+const shared: {kind}? = nil;
 let read = func(n: int) -> int {{
     if (shared) {{
         return n;
@@ -492,14 +492,14 @@ let use = func {{
 """, "E0601", "uses the binding 'shared'", "parallel.map")
         # A const global read by a spawned call follows the task rule.
         self.accept(self.KINDS_HEADER + """
-const shared: SharedPointer<Fixed> = nil;
+const shared: SharedPointer<Fixed>? = nil;
 let read = func() -> bool => shared == nil;
 let use = func {
     scope { spawn read(); }
 };
 """)
         self.reject(self.KINDS_HEADER + """
-const shared: UniquePointer<Mutable> = nil;
+const shared: UniquePointer<Mutable>? = nil;
 let read = func() -> bool => shared == nil;
 let use = func {
     scope { spawn read(); }
@@ -544,7 +544,7 @@ import * from Std.Core.Unit;
 
 let Node = class (
     export let value: int64 = 0;
-    export let parent: WeakPointer<Node> = nil;
+    export let parent: WeakPointer<Node>? = nil;
     export let init = func(initial: int64) {
         value = initial;
     };
@@ -702,12 +702,13 @@ let probe = func(weak: WeakPointer<Config>) -> bool {
 let Node = class (
     export let value: int64 = 0;
 );
+.Final
 let Registered = class (
     export let init = func {
         keep(instance);
     };
 );
-let kept: Registered = nil;
+let kept: Registered? = nil;
 let keep = func(item: Registered) {
     kept = item;
 };
@@ -1064,7 +1065,7 @@ let pressure = func(rounds: int, size: int64) -> int {
         let strong = make(1000);
         let cache: SoftPointer<Blob> = new(strong);
         strong.release();
-        let head: Pad = nil;
+        let head: Pad? = nil;
         let count = 0;
         let changed = -1;
         for (let round: int = 0; round < 400; round++) {
@@ -1084,7 +1085,7 @@ let Pad = class (
     export let a: int64 = 0;
     export let b: int64 = 0;
     export let c: int64 = 0;
-    export let next: Pad = nil;
+    export let next: Pad? = nil;
 );
 """)
         for flags in ((), ("--no-optimize",)):
@@ -1368,7 +1369,7 @@ let Point = class (
 
 let Keeper = class (
     export let count: int64 = 3;
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 
     export let give = func -> UniquePointer<Point> {
         let made: UniquePointer<Point> = new(new Point());
@@ -1403,8 +1404,8 @@ let reject = func(view: ConstPointer<int64>) {
 ''', "spawn consume"),
             ("nil", "given to a spawned task", '''
 let reject = func {
-    let view: ConstPointer<int64> = nil;
-    scope { spawn consume(view); }
+    let view: ConstPointer<int64>? = nil;
+    scope { spawn consume(view as ConstPointer<int64>); }
 };
 ''', "spawn consume"),
             ("channel", "a channel's element type", '''
@@ -1523,7 +1524,7 @@ let observe = func(view: ConstPointer<int>) {
     def test_pointer_artifact_with_law_and_nil_metadata(self):
         self.build(program('''
         let storage = cell.of<int>(3);
-        let view: Pointer<int> = new(storage);
+        let view: Pointer<int>? = new(storage);
         if (view) {
             console.println("{}", view.read());
         }

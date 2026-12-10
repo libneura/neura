@@ -85,27 +85,27 @@ export let InMemoryRateStore = module (
         };
 
         /// @brief The value of `key`, or None when it is absent or expired.
-        export let get = func(key: string) -> Result<optional.Optional<int64>> {
+        export let get = func(key: string) -> Result<int64?> {
             last now = wall_nanos()?;
             match (slots.get(key)) {
                 optional.Optional.Some(slot) => {
                     if (slot.order[0] > now) {
-                        return Result<optional.Optional<int64>>.Ok(optional.Optional<int64>.Some(slot.value));
+                        return Result<int64?>.Ok(optional.Optional<int64>.Some(slot.value));
                     }
                     drop(key, slot);
                 },
                 optional.Optional.None => {
                 },
             }
-            return Result<optional.Optional<int64>>.Ok(optional.Optional<int64>.None);
+            return Result<int64?>.Ok(optional.Optional<int64>.None);
         };
 
         /// @brief Stores `value` for `ttl` when the key holds `expected`. A key that has expired matches both None
         /// and the value it held, so a caller that read it just before it expired does not see a lost race.
-        export let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64,
+        export let compare_and_set = func(key: string, expected: int64?, value: int64,
             ttl: durations.Duration) -> Result<bool> {
             last now = wall_nanos()?;
-            let current: Slot = nil;
+            let current: Slot? = nil;
             match (slots.get(key)) {
                 optional.Optional.Some(slot) => {
                     current = slot;

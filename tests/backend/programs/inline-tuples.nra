@@ -94,7 +94,7 @@ let Main = module:program.Entry (
         Kind.Nothing => "nothing",
     };
 
-    let first_or = func(items: optional.Optional<(int, string)>, fallback: (int, string)) -> (int, string) => match (items) {
+    let first_or = func(items: (int, string)?, fallback: (int, string)) -> (int, string) => match (items) {
         optional.Optional.Some(value) => value,
         optional.Optional.None => fallback,
     };

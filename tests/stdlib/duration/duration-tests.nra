@@ -209,7 +209,7 @@ let DurationTests = module (
         test.assert(a.equals(b) && b.equals(a) && !a.equals(c));
         test.assert(a != b);
         let marker: class = new Marker();
-        test.assert(!a.equals(marker) && !a.equals(nil));
+        test.assert(!a.equals(marker));
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);
         test.assert(c.compare_to(a) == ordering.Ordering.Less);
         test.assert(a.compare_to(c) == ordering.Ordering.Greater);

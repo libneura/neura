@@ -37,9 +37,9 @@ export let UnixSeqPacketSocket = module (
         /// @brief The address text used in error messages.
         last label: string;
         /// @brief The peer, when known.
-        last peer: Optional<UnixAddr>;
+        last peer: UnixAddr?;
         /// @brief The local address, when known.
-        last known_local: Optional<UnixAddr>;
+        last known_local: UnixAddr?;
         /// @brief Tracks whether the socket may still use the host ID.
         let open_now: bool = true;
         /// @brief The read timeout in nanoseconds; zero waits without limit.
@@ -51,7 +51,7 @@ export let UnixSeqPacketSocket = module (
 
         /// @brief Use `connect` or `UnixSeqPacketListener.accept`; the ID comes from the library.
         .Internal
-        export let init = func(opened: int64, text: string, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
+        export let init = func(opened: int64, text: string, dialed: UnixAddr?, local: UnixAddr?) {
             id = opened;
             label = text;
             peer = dialed;
@@ -60,20 +60,20 @@ export let UnixSeqPacketSocket = module (
 
         /// @brief The next record, at most `MaxRecord` bytes, or `None` at the end of the connection.
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> => receive_record(MaxRecord);
+        export let receive = func -> Result<uint8[list]?> => receive_record(MaxRecord);
 
         /// @brief The next record, cut at `max` bytes when longer (then `truncated` is true), or `None` at the end
         /// of the connection. Fails with TimedOut when no record arrives within the read timeout, and with
         /// Cancelled when the task's scope is cancelled first. A maximum below 1 traps with "invalid argument: max".
         .NoDiscard
-        export let receive_record = func(max: int) -> Result<Optional<uint8[list]>> {
+        export let receive_record = func(max: int) -> Result<uint8[list]?> {
             if (max < 1) {
                 trap_with_message("invalid argument: max");
             }
-            return unless (open_now) Result<Optional<uint8[list]>>.Err(bytes.closed("socket", label));
+            return unless (open_now) Result<uint8[list]?>.Err(bytes.closed("socket", label));
             return match (host.seqpacket_receive(id, max, timeout_nanos)) {
                 host.RecordOutcome.Ok(received) => record_of(received),
-                host.RecordOutcome.Error(code) => Result<Optional<uint8[list]>>.Err(
+                host.RecordOutcome.Error(code) => Result<uint8[list]?>.Err(
                     host_error.io(code, "record receive failed", label)),
             };
         };
@@ -103,7 +103,7 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief The dialed peer; for an accepted socket, the path its peer bound, or `None` for an unnamed peer.
-        export let peer_address = func -> Optional<UnixAddr> => peer;
+        export let peer_address = func -> UnixAddr? => peer;
 
         /// @brief The listener's address for an accepted socket; otherwise the host's report of the bound address.
         .NoDiscard
@@ -136,11 +136,11 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief A received record: `None` for an empty, whole one (the end), and `truncated` recorded.
-        let record_of = func(received: (uint8[list], bool)) -> Result<Optional<uint8[list]>> {
+        let record_of = func(received: (uint8[list], bool)) -> Result<uint8[list]?> {
             let (data, cut) = received;
             truncated = cut;
-            return if (data.length == 0 && !cut) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(data));
+            return if (data.length == 0 && !cut) Result<uint8[list]?>.Ok(Optional<uint8[list]>.None)
+                else Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(data));
         };
     );
 

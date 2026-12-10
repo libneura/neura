@@ -55,7 +55,7 @@ def check_linkage(neura, directory):
     library = directory / "library.nra"
     library.write_text("""export let Library = module (
     export let Entry = class ( export last ready = true; );
-    export let ready = func(entry: Entry) -> bool {
+    export let ready = func(entry: Entry?) -> bool {
         if (entry) {
             return entry.ready;
         }

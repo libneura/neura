@@ -17,7 +17,7 @@ The following public declarations are taken from the module source; each links t
 
 - **SymbolLookup** · [`export let SymbolLookup = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L18)
   A loaded library, the process's default lookup, or the image's embedded library. Tagged `.Final`, `.NotThreadSafe`.
-- **SymbolLookup.SymbolLookup** · [`export let find = func(name: string) -> Optional<MemorySegment>`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L34)
+- **SymbolLookup.SymbolLookup** · [`export let find = func(name: string) -> MemorySegment?`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L34)
   The address of `name` as a segment of size 0, or None when the library has no such symbol.
 - **SymbolLookup.SymbolLookup** · [`export let find_or_trap = func(name: string) -> MemorySegment`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L47)
   The address of `name`. Traps with "invalid argument: no symbol <name>" when it is missing.

@@ -37,13 +37,13 @@ let promised_call = func(e: Entry) -> Entry => identity(e);
 let joined = func(e: Entry, b: bool) -> Entry => if (b) e else new Entry();
 let allocated = func() -> Entry => new Entry();
 let proved_call = func() -> Entry => allocated();
-let guarded = func(e: Entry = nil) -> Entry {
+let guarded = func(e: Entry? = nil) -> Entry {
     if (e == nil) {
         return new Entry();
     }
     return e;
 };
-let absent = func() -> Entry => nil;
+let absent = func() -> Entry? => nil;
 let from_list = func(items: Entry[]) -> Entry => items[0];
 let recursive = func() -> Entry => recursive();
 """, encoding="utf-8")

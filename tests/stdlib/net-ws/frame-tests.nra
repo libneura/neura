@@ -12,18 +12,18 @@ import Std.Test as test;
 let FrameTests = module (
     let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
 
-    let none_mask = func -> optional.Optional<uint8[list]> => optional.Optional<uint8[list]>.None;
+    let none_mask = func -> uint8[list]? => optional.Optional<uint8[list]>.None;
 
-    let mask_of = func(text: string) -> optional.Optional<uint8[list]> =>
+    let mask_of = func(text: string) -> uint8[list]? =>
         optional.Optional<uint8[list]>.Some(bytes_of(text));
 
-    let encode_hex = func(frame: frames.Frame, mask: optional.Optional<uint8[list]>) -> string =>
+    let encode_hex = func(frame: frames.Frame, mask: uint8[list]?) -> string =>
         hex.encode(test.assert_ok<uint8[list]>(frames.encode(frame, mask)));
 
     let decode_one = func(role: frames.Role, wire: uint8[list]) -> frames.Frame {
         last decoder = new frames.FrameDecoder(role, 1048576, 0);
         decoder.push(wire);
-        last frame = test.assert_some<frames.Frame>(test.assert_ok<optional.Optional<frames.Frame>>(decoder.next()));
+        last frame = test.assert_some<frames.Frame>(test.assert_ok<frames.Frame?>(decoder.next()));
         test.assert_equal<int>(0, decoder.buffered());
         return frame;
     };
@@ -120,7 +120,7 @@ let FrameTests = module (
 
     let drain = func(decoder: frames.FrameDecoder, got: frames.Frame[list]) {
         while (true) {
-            last next = test.assert_ok<optional.Optional<frames.Frame>>(decoder.next());
+            last next = test.assert_ok<frames.Frame?>(decoder.next());
             match (next) {
                 optional.Optional.Some(frame) => {
                     got.append(frame);
@@ -135,7 +135,7 @@ let FrameTests = module (
     let decode_status = func(role: frames.Role, max: int, rsv: int, wire: string) -> int {
         last decoder = new frames.FrameDecoder(role, max, rsv);
         decoder.push(bytes_of(wire));
-        return status_of_failure<optional.Optional<frames.Frame>>(decoder.next());
+        return status_of_failure<frames.Frame?>(decoder.next());
     };
 
     export let test_decoder_rejections = func {
@@ -146,7 +146,7 @@ let FrameTests = module (
         test.assert_equal<int>(1002, decode_status(frames.Role.Client, 1024, 0, "c10548656c6c6f"));
         last allowed = new frames.FrameDecoder(frames.Role.Client, 1024, 4);
         allowed.push(bytes_of("c10548656c6c6f"));
-        last compressed = test.assert_some<frames.Frame>(test.assert_ok<optional.Optional<frames.Frame>>(allowed.next()));
+        last compressed = test.assert_some<frames.Frame>(test.assert_ok<frames.Frame?>(allowed.next()));
         test.assert(compressed.rsv1);
         test.assert_equal<int>(1002, decode_status(frames.Role.Client, 1024, 4, "a10548656c6c6f"));
         // RSV1 on a ping, a pong and a close is refused even when permessage-deflate allows it on data frames.
@@ -169,8 +169,8 @@ let FrameTests = module (
         // A failed decoder stays failed.
         last decoder = new frames.FrameDecoder(frames.Role.Client, 1024, 0);
         decoder.push(bytes_of("8300"));
-        test.assert_err<optional.Optional<frames.Frame>>(decoder.next());
-        test.assert_err<optional.Optional<frames.Frame>>(decoder.next());
+        test.assert_err<frames.Frame?>(decoder.next());
+        test.assert_err<frames.Frame?>(decoder.next());
     };
 
     export let test_encoder_rejections = func {
@@ -208,7 +208,7 @@ let FrameTests = module (
         test.assert_ok<uint8[list]>(close_status.encode_body(1000, strings.repeat("x", 123)));
     };
 
-    let add = func(assembler: messages.MessageAssembler, frame: frames.Frame) -> result.Result<optional.Optional<messages.Message>> =>
+    let add = func(assembler: messages.MessageAssembler, frame: frames.Frame) -> result.Result<messages.Message?> =>
         assembler.add(frame);
 
     let frame = func(fin: bool, code: int, text: string) -> frames.Frame =>
@@ -216,10 +216,10 @@ let FrameTests = module (
 
     export let test_reassembly = func {
         last assembler = new messages.MessageAssembler(1024);
-        test.assert_none<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(
+        test.assert_none<messages.Message>(test.assert_ok<messages.Message?>(
             add(assembler, frame(false, frames.Text, "Hel"))));
         test.assert(assembler.in_message());
-        last done = test.assert_some<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(
+        last done = test.assert_some<messages.Message>(test.assert_ok<messages.Message?>(
             add(assembler, frame(true, frames.Continuation, "lo"))));
         match (done) {
             messages.Message.Text(text) => {
@@ -232,23 +232,23 @@ let FrameTests = module (
         // A text message split inside a multi-byte character is valid once whole.
         // U+20AC EURO SIGN, UTF-8 e2 82 ac.
         last euro = bytes_of("e282ac");
-        test.assert_ok<optional.Optional<messages.Message>>(assembler.add(new frames.Frame(false, false, false, false,
+        test.assert_ok<messages.Message?>(assembler.add(new frames.Frame(false, false, false, false,
             frames.Text, slice(euro, 0, 1))));
-        last whole = test.assert_ok<optional.Optional<messages.Message>>(assembler.add(new frames.Frame(true, false,
+        last whole = test.assert_ok<messages.Message?>(assembler.add(new frames.Frame(true, false,
             false, false, frames.Continuation, slice(euro, 1, 3))));
         test.assert(optional.is_some<messages.Message>(whole));
         // Sequence errors.
-        test.assert_equal<int>(1002, status_of_failure<optional.Optional<messages.Message>>(
+        test.assert_equal<int>(1002, status_of_failure<messages.Message?>(
             add(assembler, frame(true, frames.Continuation, "x"))));
-        test.assert_ok<optional.Optional<messages.Message>>(add(assembler, frame(false, frames.Binary, "x")));
-        test.assert_equal<int>(1002, status_of_failure<optional.Optional<messages.Message>>(
+        test.assert_ok<messages.Message?>(add(assembler, frame(false, frames.Binary, "x")));
+        test.assert_equal<int>(1002, status_of_failure<messages.Message?>(
             add(assembler, frame(true, frames.Text, "y"))));
         // Invalid UTF-8 and the size limit.
-        test.assert_equal<int>(1007, status_of_failure<optional.Optional<messages.Message>>(assembler.add(
+        test.assert_equal<int>(1007, status_of_failure<messages.Message?>(assembler.add(
             new frames.Frame(true, false, false, false, frames.Text, bytes_of("c3")))));
         last small = new messages.MessageAssembler(4);
-        test.assert_ok<optional.Optional<messages.Message>>(add(small, frame(false, frames.Binary, "abc")));
-        test.assert_equal<int>(1009, status_of_failure<optional.Optional<messages.Message>>(
+        test.assert_ok<messages.Message?>(add(small, frame(false, frames.Binary, "abc")));
+        test.assert_equal<int>(1009, status_of_failure<messages.Message?>(
             add(small, frame(true, frames.Continuation, "de"))));
         // An empty message is one empty final frame.
         last empty = messages.fragment(messages.Message.Binary(zeros(0)), 10);

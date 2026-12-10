@@ -59,7 +59,7 @@ export let TlsStream = module (
         /// @brief The address text used in error messages.
         last label: string;
         /// @brief The dialed peer, when known.
-        last peer: Optional<SocketAddr>;
+        last peer: SocketAddr?;
         /// @brief The ALPN protocol the handshake selected; empty when none.
         export last alpn: string;
         /// @brief The read timeout in nanoseconds; zero uses the thirty-second provider default.
@@ -81,7 +81,7 @@ export let TlsStream = module (
 
         /// @brief Use `TlsConnector` or `TlsAcceptor`; the handle comes from the library.
         .Internal
-        export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, selected: string) {
+        export let init = func(opened: socket.Handle, dialed: SocketAddr?, selected: string) {
             id = opened.id;
             label = opened.address;
             peer = dialed;
@@ -89,7 +89,7 @@ export let TlsStream = module (
             overlapped = false;
         }
         /// @brief As the other form, choosing the overlapped services.
-        or func(opened: socket.Handle, dialed: Optional<SocketAddr>, selected: string, overlapping: bool) {
+        or func(opened: socket.Handle, dialed: SocketAddr?, selected: string, overlapping: bool) {
             id = opened.id;
             label = opened.address;
             peer = dialed;
@@ -143,10 +143,10 @@ export let TlsStream = module (
 
         /// @brief The next decrypted bytes (at most `ReceiveChunk`), or `None` at the end of the peer's data.
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             last chunk = read(ReceiveChunk)?;
-            return if (chunk.length == 0) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
+            return if (chunk.length == 0) Result<uint8[list]?>.Ok(Optional<uint8[list]>.None)
+                else Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunk));
         };
 
         /// @brief Sends every byte; the `Std.Net.Transport` form of `write`.
@@ -189,7 +189,7 @@ export let TlsStream = module (
 
         /// @brief The dialed peer; for a stream adopted from `TlsAcceptor.accept_handle`, the peer its accept
         /// reported; `None` for a stream from `TlsAcceptor.accept`, whose host service reports no peer.
-        export let peer_address = func -> Optional<SocketAddr> => peer;
+        export let peer_address = func -> SocketAddr? => peer;
 
         /// @brief The underlying socket's local address.
         .NoDiscard

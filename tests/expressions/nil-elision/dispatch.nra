@@ -3,11 +3,11 @@ import Std.Program as program;
 import Library as library;
 
 let Override = class:library.Base (
-    export override let pick = func -> library.Node => nil;
+    export override let pick = func -> library.Node? => nil;
 );
 
 let Implementation = class implements library.Provider (
-    export let pick = func -> library.Node => nil;
+    export let pick = func -> library.Node? => nil;
 );
 
 let run_case = func(mode: string) -> int {

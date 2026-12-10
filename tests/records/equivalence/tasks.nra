@@ -21,7 +21,7 @@ export let Main = module : program.Entry (
         scope {
             last measured = spawn length(path);
             last sent = spawn forward(sender, path);
-            last arrived = match (receiver.receive()) {
+            last arrived: Path? = match (receiver.receive()) {
                 channels.Received.Value(value) => value,
                 _ => nil,
             };

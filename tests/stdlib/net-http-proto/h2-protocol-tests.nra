@@ -26,12 +26,12 @@ let H2ProtocolTests = module (
             script = bytes;
         };
 
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             if (delivered) {
-                return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
             }
             delivered = true;
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(script));
+            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(script));
         };
 
         export let send = func(data: uint8[list]) -> Result<Unit> {

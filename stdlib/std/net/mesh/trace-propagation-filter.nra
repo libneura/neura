@@ -25,7 +25,7 @@ export let TracePropagationFilter = module (
     .[Final, NotThreadSafe]
     export let TracePropagationFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief Reads a header value (several fields combined with commas).
-        last get_header: func(Req, string) -> Optional<string>;
+        last get_header: func(Req, string) -> string?;
         /// @brief Returns the request with a header set, replacing earlier fields of the name; an empty value
         /// removes the field.
         last with_header: func(Req, string, string) -> Req;
@@ -41,7 +41,7 @@ export let TracePropagationFilter = module (
         let started_count: int64 = 0;
 
         /// @brief A filter over the two header functions and a random source.
-        export let init = func(reader: func(Req, string) -> Optional<string>, writer: func(Req, string, string) -> Req,
+        export let init = func(reader: func(Req, string) -> string?, writer: func(Req, string, string) -> Req,
             source: RandomSource, sample: bool) {
             get_header = reader;
             with_header = writer;
@@ -81,7 +81,7 @@ export let TracePropagationFilter = module (
     /// @brief A filter reading headers with `get_header`, writing them with `with_header`, drawing ids from
     /// `random`, and sampling new traces when `sample_new`.
     .NoDiscard
-    export let of = func<Req, Resp>(get_header: func(Req, string) -> Optional<string>,
+    export let of = func<Req, Resp>(get_header: func(Req, string) -> string?,
         with_header: func(Req, string, string) -> Req, random: RandomSource, sample_new: bool)
         -> TracePropagationFilter<Req, Resp> =>
             new TracePropagationFilter<Req, Resp>(get_header, with_header, random, sample_new);

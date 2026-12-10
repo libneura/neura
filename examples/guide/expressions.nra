@@ -16,7 +16,7 @@ let Expressions = module (
     );
 
     /// @brief Whether a shape is present.
-    export let present = func(value: Shape) -> bool => value != nil;
+    export let present = func(value: Shape?) -> bool => value != nil;
 
     /// @brief Describes a shape.
     /// @param value The shape to describe, or nil.

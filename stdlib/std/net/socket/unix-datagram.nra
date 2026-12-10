@@ -28,7 +28,7 @@ export let UnixDatagram = module (
         /// @brief The host's socket ID.
         last id: int64;
         /// @brief The bound address, if any.
-        last bound: Optional<UnixAddr>;
+        last bound: UnixAddr?;
         /// @brief The read timeout in nanoseconds; zero waits without limit.
         let timeout_nanos: int64 = 0;
         /// @brief Tracks whether the socket may still use the host ID.
@@ -36,7 +36,7 @@ export let UnixDatagram = module (
 
         /// @brief Use `bind` or `unbound`; the ID comes from the library.
         .Internal
-        export let init = func(opened: int64, address: Optional<UnixAddr>) {
+        export let init = func(opened: int64, address: UnixAddr?) {
             id = opened;
             bound = address;
         };
@@ -113,7 +113,7 @@ export let UnixDatagram = module (
     export let unbound = func -> Result<UnixDatagram> => open("", Optional<UnixAddr>.None);
 
     /// @brief Opens the host socket.
-    let open = func(path: string, address: Optional<UnixAddr>) -> Result<UnixDatagram> {
+    let open = func(path: string, address: UnixAddr?) -> Result<UnixDatagram> {
         return match (host.unix_datagram(path)) {
             host.IdOutcome.Ok(id) => Result<UnixDatagram>.Ok(new UnixDatagram(id, address)),
             host.IdOutcome.Error(code) => Result<UnixDatagram>.Err(host_error.io(code, "bind failed", path)),

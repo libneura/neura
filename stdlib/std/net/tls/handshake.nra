@@ -74,9 +74,9 @@ export let Handshake = module (
             };
         };
 
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             if (!opened) {
-                return Result<Optional<uint8[list]>>.Err(bytes.closed("TLS stream", ""));
+                return Result<uint8[list]?>.Err(bytes.closed("TLS stream", ""));
             }
             return process(ReadStep, new, duration.of_nanos(0));
         };
@@ -120,7 +120,7 @@ export let Handshake = module (
         };
 
         let process = func(operation: int, message: uint8[list], timeout: duration.Duration)
-            -> Result<Optional<uint8[list]>> {
+            -> Result<uint8[list]?> {
             last limit = timeout.to_nanos();
             last clock = system_clock.create();
             let start: int64 = 0;
@@ -131,7 +131,7 @@ export let Handshake = module (
             while (true) {
                 match (engine_exchange(id, operation, inbound, message)) {
                     StepOutcome.Error(code) => {
-                        return Result<Optional<uint8[list]>>.Err(host_error.io(code, "TLS record processing failed", ""));
+                        return Result<uint8[list]?>.Err(host_error.io(code, "TLS record processing failed", ""));
                     },
                     StepOutcome.Ok(exchange) => {
                         let (status, outgoing, received, failure) = exchange;
@@ -139,30 +139,30 @@ export let Handshake = module (
                             if (outgoing.length != 0) {
                                 let _ = wire.write(outgoing);
                             }
-                            return Result<Optional<uint8[list]>>.Err(host_error.io(failure,
+                            return Result<uint8[list]?>.Err(host_error.io(failure,
                                 "TLS record processing failed", ""));
                         }
                         if (outgoing.length != 0) {
                             wire.write(outgoing)?;
                         }
                         if (status == PeerClosed || operation == CloseStep) {
-                            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
                         }
                         if (status != WantsInput) {
-                            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(received));
+                            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(received));
                         }
                     },
                 }
                 if (limit > 0) {
                     last elapsed = (clock.monotonic()?).to_nanos() - start;
                     if (elapsed >= limit) {
-                        return Result<Optional<uint8[list]>>.Err(host_error.io(12, "TLS handshake timed out", ""));
+                        return Result<uint8[list]?>.Err(host_error.io(12, "TLS handshake timed out", ""));
                     }
                     wire.set_read_timeout(duration.of_nanos(limit - elapsed));
                 }
                 inbound = wire.read(65536)?;
                 if (inbound.length == 0) {
-                    return Result<Optional<uint8[list]>>.Err(host_error.io(11, "TLS peer closed without close_notify", ""));
+                    return Result<uint8[list]?>.Err(host_error.io(11, "TLS peer closed without close_notify", ""));
                 }
             }
         };
@@ -229,7 +229,7 @@ export let Handshake = module (
             return bytes.ok();
         };
 
-        export let receive = func -> Result<Optional<uint8[list]>> => process(ReadStep, new, wire.read_timeout());
+        export let receive = func -> Result<uint8[list]?> => process(ReadStep, new, wire.read_timeout());
 
         export let verified_chain = func -> Result<uint8[list][list]> {
             return unless (opened) Result<uint8[list][list]>.Err(bytes.closed("DTLS transport", peer.to_string()));
@@ -273,9 +273,9 @@ export let Handshake = module (
         };
 
         let process = func(operation: int, message: uint8[list], timeout: duration.Duration)
-            -> Result<Optional<uint8[list]>> {
+            -> Result<uint8[list]?> {
             if (!opened) {
-                return Result<Optional<uint8[list]>>.Err(bytes.closed("DTLS transport", peer.to_string()));
+                return Result<uint8[list]?>.Err(bytes.closed("DTLS transport", peer.to_string()));
             }
             last original = wire.read_timeout();
             last outcome = process_wire(operation, message, timeout);
@@ -292,14 +292,14 @@ export let Handshake = module (
         };
 
         let process_wire = func(operation: int, message: uint8[list], timeout: duration.Duration)
-            -> Result<Optional<uint8[list]>> {
+            -> Result<uint8[list]?> {
             let inbound: uint8[list] = new;
             let sender_host = "";
             let sender_port = 0;
             while (true) {
                 match (datagram_exchange(id, operation, inbound, sender_host, sender_port, message, timeout.to_nanos())) {
                     DatagramStepOutcome.Error(code) => {
-                        return Result<Optional<uint8[list]>>.Err(host_error.io(code, "DTLS processing failed", peer.to_string()));
+                        return Result<uint8[list]?>.Err(host_error.io(code, "DTLS processing failed", peer.to_string()));
                     },
                     DatagramStepOutcome.Ok(exchange) => {
                         let (status, outgoing, received, wait_nanos, failure) = exchange;
@@ -307,17 +307,17 @@ export let Handshake = module (
                             // One host packet remains one UDP datagram, including handshake flights.
                             last sent = wire.send_to(packet, peer)?;
                             if (sent != packet.length) {
-                                return Result<Optional<uint8[list]>>.Err(host_error.io(11, "short DTLS datagram send", peer.to_string()));
+                                return Result<uint8[list]?>.Err(host_error.io(11, "short DTLS datagram send", peer.to_string()));
                             }
                         }
                         if (failure != 0) {
-                            return Result<Optional<uint8[list]>>.Err(host_error.io(failure, "DTLS processing failed", peer.to_string()));
+                            return Result<uint8[list]?>.Err(host_error.io(failure, "DTLS processing failed", peer.to_string()));
                         }
                         if (status == PeerClosed || operation == CloseStep) {
-                            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
                         }
                         if (status != WantsInput) {
-                            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(received));
+                            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(received));
                         }
                         if (wait_nanos == 0) {
                             // The host drained BIO backpressure; retry without
@@ -350,11 +350,11 @@ export let Handshake = module (
                         match (e) {
                             errors.Error.Io { kind, message: text, path } => {
                                 if (kind != errors.IoErrorKind.TimedOut) {
-                                    return Result<Optional<uint8[list]>>.Err(e);
+                                    return Result<uint8[list]?>.Err(e);
                                 }
                             },
                             _ => {
-                                return Result<Optional<uint8[list]>>.Err(e);
+                                return Result<uint8[list]?>.Err(e);
                             },
                         }
                     },

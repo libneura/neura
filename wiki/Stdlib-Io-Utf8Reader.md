@@ -21,9 +21,9 @@ The following public declarations are taken from the module source; each links t
   Decodes UTF-8 from a byte source and retains bytes read ahead. Tagged `.Final`, `.NotThreadSafe`.
 - **Utf8Reader.Utf8Reader** · [`export let init = func(input: func(int) -> result.Result<uint8[list]>)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L21)
   Initializes the reader with a byte source and an empty buffer.
-- **Utf8Reader.Utf8Reader** · [`export let read_scalar = func -> result.Result<Optional<uint32>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L30)
+- **Utf8Reader.Utf8Reader** · [`export let read_scalar = func -> result.Result<uint32?>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L30)
   The next Unicode scalar value; None at the end of the stream. An invalid or truncated sequence fails with InvalidData; the bytes before the offending byte are consumed and that byte is not. Tagged `.NoDiscard`.
-- **Utf8Reader.Utf8Reader** · [`export let read_line = func -> result.Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L88)
+- **Utf8Reader.Utf8Reader** · [`export let read_line = func -> result.Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L88)
   The next line without its LF or a CR before it; None at the end of the stream. A final line without an LF is returned. Invalid UTF-8 fails with InvalidData and consumes the line. Tagged `.NoDiscard`.
 - **Utf8Reader.Utf8Reader** · [`export let read_to_end = func -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L117)
   The rest of the stream as text. Tagged `.NoDiscard`.

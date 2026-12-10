@@ -32,7 +32,7 @@ export let OprfGroup = module (
 
         let mask_candidate = func(bytes: uint8[list]);
 
-        let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]>;
+        let scalar_canonical = func(bytes: uint8[list]) -> uint32[list]?;
 
         let scalar_bytes = func(scalar: uint32[list]) -> uint8[list];
 
@@ -60,7 +60,7 @@ export let OprfGroup = module (
 
         let encode = func(point: class) -> uint8[list];
 
-        let decode = func(bytes: uint8[list]) -> Optional<class>;
+        let decode = func(bytes: uint8[list]) -> class?;
     );
 
     .Final
@@ -85,7 +85,7 @@ export let OprfGroup = module (
             bytes[31] &= 31;
         };
 
-        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> => g.scalar_canonical(bytes);
+        export let scalar_canonical = func(bytes: uint8[list]) -> uint32[list]? => g.scalar_canonical(bytes);
 
         export let scalar_bytes = func(scalar: uint32[list]) -> uint8[list] => g.scalar_bytes(scalar);
 
@@ -113,7 +113,7 @@ export let OprfGroup = module (
 
         export let encode = func(point: class) -> uint8[list] => g.encode(point as edwards.Point);
 
-        export let decode = func(bytes: uint8[list]) -> Optional<class> => match (g.decode(bytes)) {
+        export let decode = func(bytes: uint8[list]) -> class? => match (g.decode(bytes)) {
             Optional.Some(point) => Optional<class>.Some(point),
             Optional.None => Optional<class>.None,
         };
@@ -158,7 +158,7 @@ export let OprfGroup = module (
             bytes[55] &= 63;
         };
 
-        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export let scalar_canonical = func(bytes: uint8[list]) -> uint32[list]? {
             if (bytes.length != 56) {
                 return Optional<uint32[list]>.None;
             }
@@ -198,7 +198,7 @@ export let OprfGroup = module (
 
         export let encode = func(point: class) -> uint8[list] => g.encode(point as ed448.Point);
 
-        export let decode = func(bytes: uint8[list]) -> Optional<class> => match (g.decode(bytes)) {
+        export let decode = func(bytes: uint8[list]) -> class? => match (g.decode(bytes)) {
             Optional.Some(point) => Optional<class>.Some(point),
             Optional.None => Optional<class>.None,
         };
@@ -254,7 +254,7 @@ export let OprfGroup = module (
             }
         };
 
-        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export let scalar_canonical = func(bytes: uint8[list]) -> uint32[list]? {
             if (bytes.length != g.size) {
                 return Optional<uint32[list]>.None;
             }
@@ -291,7 +291,7 @@ export let OprfGroup = module (
 
         export let encode = func(point: class) -> uint8[list] => g.encode(point as weierstrass.Point, true);
 
-        export let decode = func(bytes: uint8[list]) -> Optional<class> {
+        export let decode = func(bytes: uint8[list]) -> class? {
             if (bytes.length != g.size + 1 || (bytes[0] != 2 && bytes[0] != 3)) {
                 return Optional<class>.None;
             }

@@ -88,7 +88,7 @@ let MultipartVectorTests = module (
         test.assert_equal_string("_charset_", test.assert_some<string>(charset[0].name()));
         test.assert_equal_string("iso-8859-1", text(charset[0]));
         // RFC 7578 section 4.2: "form-data; name=\"user\"".
-        test.assert_equal_string("user", test.assert_some<string>(test.assert_ok<Optional<string>>(
+        test.assert_equal_string("user", test.assert_some<string>(test.assert_ok<string?>(
             multipart.parameter("form-data; name=\"user\"", "name"))));
     };
 
@@ -123,13 +123,13 @@ let MultipartVectorTests = module (
 
     export let test_parameters = func {
         last value = "form-data; name=\"files\"; filename=\"a \\\"b\\\".txt\";; x=y";
-        test.assert_equal_string("files", test.assert_some<string>(test.assert_ok<Optional<string>>(multipart.parameter(value, "NAME"))));
-        test.assert_equal_string("a \"b\".txt", test.assert_some<string>(test.assert_ok<Optional<string>>(multipart.parameter(value, "filename"))));
-        test.assert_equal_string("y", test.assert_some<string>(test.assert_ok<Optional<string>>(multipart.parameter(value, "x"))));
-        test.assert_none<string>(test.assert_ok<Optional<string>>(multipart.parameter(value, "size")));
-        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<Optional<string>>(multipart.parameter("form-data; name", "name"))));
-        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<Optional<string>>(multipart.parameter("form-data name=a", "name"))));
-        test.assert_equal_string("é.txt", test.assert_some<string>(test.assert_ok<Optional<string>>(
+        test.assert_equal_string("files", test.assert_some<string>(test.assert_ok<string?>(multipart.parameter(value, "NAME"))));
+        test.assert_equal_string("a \"b\".txt", test.assert_some<string>(test.assert_ok<string?>(multipart.parameter(value, "filename"))));
+        test.assert_equal_string("y", test.assert_some<string>(test.assert_ok<string?>(multipart.parameter(value, "x"))));
+        test.assert_none<string>(test.assert_ok<string?>(multipart.parameter(value, "size")));
+        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<string?>(multipart.parameter("form-data; name", "name"))));
+        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<string?>(multipart.parameter("form-data name=a", "name"))));
+        test.assert_equal_string("é.txt", test.assert_some<string>(test.assert_ok<string?>(
             multipart.parameter("form-data; filename=\"é.txt\"", "filename"))));
     };
 

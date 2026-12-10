@@ -256,7 +256,7 @@ export let Strings = module (
 
     /// @brief The rest of the string when it starts with the prefix.
     .[NoDiscard, Pure, ThreadSafe]
-    export let strip_prefix = func(s: string, prefix: string) -> optional.Optional<string> {
+    export let strip_prefix = func(s: string, prefix: string) -> string? {
         if (text_kernels.starts_with(s, prefix)) {
             return optional.Optional<string>.Some(s.slice(prefix.byte_length, s.byte_length));
         }
@@ -265,7 +265,7 @@ export let Strings = module (
 
     /// @brief The start of the string when it ends with the suffix.
     .[NoDiscard, Pure, ThreadSafe]
-    export let strip_suffix = func(s: string, suffix: string) -> optional.Optional<string> {
+    export let strip_suffix = func(s: string, suffix: string) -> string? {
         if (text_kernels.ends_with(s, suffix)) {
             return optional.Optional<string>.Some(s.slice(0, s.byte_length - suffix.byte_length));
         }

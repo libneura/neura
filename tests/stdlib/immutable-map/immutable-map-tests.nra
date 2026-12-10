@@ -72,7 +72,6 @@ let ImmutableMapTests = module (
         test.assert(!a.equals(immutable_map.of<string, int>(fewer)));
         let other: class = hash_map.create<string, int>();
         test.assert(!a.equals(other));
-        test.assert(!a.equals(nil));
     };
 
     // Maps.same_entries compares maps of different classes through the

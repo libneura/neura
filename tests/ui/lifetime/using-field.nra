@@ -8,7 +8,7 @@ let Resource = class implements closeable.Closeable (
 );
 let open = func() -> Resource => new Resource();
 let Owner = class (
-    export let kept: Resource = nil;
+    export let kept: Resource? = nil;
     export let work = func() -> Result<int> {
         using (const source = open()) {
             instance.kept = source;

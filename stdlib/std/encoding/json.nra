@@ -57,7 +57,7 @@ export let Json = module (
 
     /// @brief The value of the first member with the name.
     .[NoDiscard, Pure, ThreadSafe]
-    export let member = func(members: (string, JsonValue)[list], name: string) -> Optional<JsonValue> {
+    export let member = func(members: (string, JsonValue)[list], name: string) -> JsonValue? {
         for (let entry in members) {
             if (entry[0] == name) {
                 return Optional<JsonValue>.Some(entry[1]);
@@ -69,7 +69,7 @@ export let Json = module (
     /// @brief Some(the value) when the text is a JSON number with no fraction and no exponent whose value fits
     /// in int64; otherwise None, including for text that is not a JSON number.
     .[Pure, ThreadSafe]
-    export let number_to_int64 = func(text: string) -> Optional<int64> {
+    export let number_to_int64 = func(text: string) -> int64? {
         last count = text.byte_length;
         if (scan_number(text, 0) != count) {
             return Optional<int64>.None;
@@ -556,7 +556,7 @@ export let Json = module (
             // positions are ordered by name, so names chosen to share a
             // hash code cost no more than any others.
             last names: string[list] = new;
-            let positions: NameIndex = nil;
+            let positions: NameIndex? = nil;
             let p = skip_whitespace(text, count, start + 1);
             if (p < count && text.byte_at(p) == 125) {
                 value = JsonValue.Object(members);
@@ -606,9 +606,9 @@ export let Json = module (
                     if (existing < 0 && size == 16) {
                         positions = new NameIndex();
                         for (let k = 0; k < size; k++) {
-                            positions.add(names[k], k);
+                            (positions as NameIndex).add(names[k], k);
                         }
-                        positions.add(name, size);
+                            (positions as NameIndex).add(name, size);
                     }
                 } else {
                     existing = positions.find(name);
@@ -1318,7 +1318,7 @@ export let Json = module (
     let OrderedParser = class (
         export let value: JsonValue = JsonValue.Null;
         let string_value: string = "";
-        let escaped_string: Parser = nil;
+        let escaped_string: Parser? = nil;
 
         export let init = func {
         };
@@ -1478,11 +1478,11 @@ export let Json = module (
                 decoder = new Parser();
                 escaped_string = decoder;
             }
-            decoder.document(text.slice(start, p + 1));
-            if (decoder.failed) {
+                (decoder as Parser).document(text.slice(start, p + 1));
+            if ((decoder as Parser).failed) {
                 return -1;
             }
-            match (decoder.value) {
+            match ((decoder as Parser).value) {
                 JsonValue.Text(decoded) => {
                     string_value = decoded;
                 },

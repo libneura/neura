@@ -239,7 +239,7 @@ export let MlDsa = module (
     export let MlDsaSigner = class implements Signer<MlDsaPrivateKey, uint8[list]> (
         last key: MlDsaPrivateKey;
         last engine: core.Engine;
-        let generator: drbg.ChaCha20Drbg;
+        let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
         /// @brief A signer over the key, with `rnd` from `Entropy.os_bytes` or from the given generator.
@@ -260,7 +260,7 @@ export let MlDsa = module (
 
         let random_rnd = func -> Result<uint8[list]> {
             if (has_generator) {
-                return Result<uint8[list]>.Ok(generator.fill(32));
+                return Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(32));
             }
             return entropy.os_bytes(32);
         };

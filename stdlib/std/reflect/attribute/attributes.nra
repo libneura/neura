@@ -26,7 +26,7 @@ export let Attributes = module (
 
     /// @brief The first attribute named `tag` among `items`, or nil.
     .Since("0.3.0")
-    export let find = func(items: Attribute[list], tag: string) -> Attribute => model.find_attribute(items, tag);
+    export let find = func(items: Attribute[list], tag: string) -> Attribute? => model.find_attribute(items, tag);
 
     /// @brief Whether `items` has an attribute named `tag`.
     .Since("0.3.0")

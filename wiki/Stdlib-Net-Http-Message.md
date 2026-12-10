@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
   The protocol a message travels on.
 - **Message** · [`export let version_text = func(v: Version) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L23)
   The version's text: "HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/3". Tagged `.Pure`, `.ThreadSafe`.
-- **Message** · [`export let of_alpn = func(protocol_id: string) -> Optional<Version>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L33)
+- **Message** · [`export let of_alpn = func(protocol_id: string) -> Version?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L33)
   The version named by an ALPN protocol id: "http/1.1", "h2", "h3" (RFC 7301, RFC 9113 section 3.1, RFC 9114 section 3.1); None for any other id. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Message** · [`export let HttpRequest = class<Body>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/message.nra#L46)
   A request: method, request target, header map and body. Tagged `.Final`, `.NotThreadSafe`.

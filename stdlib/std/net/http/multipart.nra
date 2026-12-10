@@ -107,7 +107,7 @@ export let Multipart = module (
         /// @brief The disposition type of Content-Disposition in lowercase ("form-data" in a form, RFC 7578
         /// section 4.2), or None when the field is absent.
         .NoDiscard
-        export let disposition = func -> Optional<string> {
+        export let disposition = func -> string? {
             match (headers.get("Content-Disposition")) {
                 Optional.Some(value) => {
                     last kind = value.slice(0, type_end(value));
@@ -122,12 +122,12 @@ export let Multipart = module (
         /// @brief The "name" parameter of Content-Disposition, quoted-pairs undone (RFC 7578 section 4.2); None when
         /// the field or parameter is absent or the field is malformed.
         .NoDiscard
-        export let name = func -> Optional<string> => disposition_parameter(headers, "name");
+        export let name = func -> string? => disposition_parameter(headers, "name");
 
         /// @brief The "filename" parameter of Content-Disposition, as `name` reads it. It is not percent-decoded and
         /// not checked as a path (RFC 7578 section 4.2 leaves both to the application).
         .NoDiscard
-        export let filename = func -> Optional<string> => disposition_parameter(headers, "filename");
+        export let filename = func -> string? => disposition_parameter(headers, "filename");
 
         /// @brief The Content-Type field, or "text/plain" when absent (RFC 7578 section 4.4, RFC 2046 section
         /// 5.1.1).
@@ -456,17 +456,17 @@ export let Multipart = module (
     /// name "=" value )` (RFC 9110 section 5.6.6), where type is a token or token "/" token, quoted-pairs undone.
     /// Ok(None) when absent; 400 when the parameters are malformed.
     .[NoDiscard, Pure, ThreadSafe]
-    export let parameter = func(value: string, name: string) -> Result<Optional<string>> {
+    export let parameter = func(value: string, name: string) -> Result<string?> {
         last names: string[list] = new;
         last values: string[list] = new;
-        return unless (parse_parameters(value, names, values)) Result<Optional<string>>.Err(wire.rejection(400, "malformed parameters"));
+        return unless (parse_parameters(value, names, values)) Result<string?>.Err(wire.rejection(400, "malformed parameters"));
         last key = strings.to_ascii_lower(name);
         for (let i = 0; i < names.length; i++) {
             if (names[i] == key) {
-                return Result<Optional<string>>.Ok(Optional<string>.Some(values[i]));
+                return Result<string?>.Ok(Optional<string>.Some(values[i]));
             }
         }
-        return Result<Optional<string>>.Ok(Optional<string>.None);
+        return Result<string?>.Ok(Optional<string>.None);
     };
 
     /// @brief The parts of a complete multipart body with `boundary`. 400 for an invalid boundary or a missing close
@@ -521,7 +521,7 @@ export let Multipart = module (
         new wire.Limits(limits.max_header_bytes, limits.max_header_fields, 1, 1, 1, false, ["GET"]);
 
     /// @brief A parameter of Content-Disposition, or None when absent or malformed.
-    let disposition_parameter = func(fields: http_headers.Headers, name: string) -> Optional<string> {
+    let disposition_parameter = func(fields: http_headers.Headers, name: string) -> string? {
         return match (fields.get("Content-Disposition")) {
             Optional.Some(value) => match (parameter(value, name)) {
                 Result.Ok(found) => found,

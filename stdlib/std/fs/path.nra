@@ -49,7 +49,7 @@ export let Path = module (
 
         /// @brief The path without its last component, or nil for a root, `.`, and a single relative component.
         .Pure
-        export let parent = func -> Path {
+        export let parent = func -> Path? {
             last parts = split(text);
             if (parts.length == 0) {
                 return nil;
@@ -63,7 +63,7 @@ export let Path = module (
 
         /// @brief The last component; None for a root, `.`, and a path ending in `..`.
         .Pure
-        export let file_name = func -> optional.Optional<string> {
+        export let file_name = func -> string? {
             last parts = split(text);
             if (parts.length == 0 || parts[parts.length - 1] == "..") {
                 return optional.Optional<string>.None;
@@ -73,7 +73,7 @@ export let Path = module (
 
         /// @brief The file name without its extension.
         .Pure
-        export let stem = func -> optional.Optional<string> {
+        export let stem = func -> string? {
             return match (file_name()) {
                 optional.Optional.Some(name) => optional.Optional<string>.Some(name.slice(0, stem_end(name))),
                 optional.Optional.None => optional.Optional<string>.None,
@@ -83,7 +83,7 @@ export let Path = module (
         /// @brief The text after the last `.` of the file name, when that dot is not the name's first
         /// character.
         .Pure
-        export let extension = func -> optional.Optional<string> {
+        export let extension = func -> string? {
             match (file_name()) {
                 optional.Optional.Some(name) => {
                     last end = stem_end(name);
@@ -157,7 +157,7 @@ export let Path = module (
         /// root (one is absolute and the other relative, or their roots differ, as `C:/` and `D:/` or `/` do) or
         /// when `base` has a `..` component after the common part.
         .Pure
-        export let relative_to = func(base: Path) -> Path {
+        export let relative_to = func(base: Path) -> Path? {
             last base_text = base.to_string();
             if (root_of(text) != root_of(base_text)) {
                 return nil;

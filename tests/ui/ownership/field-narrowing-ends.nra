@@ -9,7 +9,7 @@ let Point = class (
 );
 
 let Holder = class (
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 );
 
 let take = func(p: UniquePointer<Point>) -> int64 => 1;
@@ -19,15 +19,15 @@ let helper = func(holder: Holder) {};
 let run = func(holder: Holder, other: Holder, third: Holder) -> int64 {
     if (holder.owner) {
         holder.owner = nil;
-        return take(holder.owner.move());
+        return take((holder.owner as UniquePointer<Point>).move());
     }
     if (third.owner) {
         helper(third);
-        return take(third.owner.move());
+        return take((third.owner as UniquePointer<Point>).move());
     }
     if (other.owner) {
         other = new Holder();
-        return take(other.owner.move());
+        return take((other.owner as UniquePointer<Point>).move());
     }
     return 0;
 };

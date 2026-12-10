@@ -83,7 +83,7 @@ export let ForeignCall = module (
             }
             last handle = linkers.native_linker().downcall_handle(symbol.address, descriptor_of(symbol));
             last returned = handle.invoke_values(values);
-            return if (symbol.returns_void) model.wrap(nil as class)
+            return if (symbol.returns_void) model.wrap(nil as class?)
             else from_foreign(symbol.result, symbol.target, returned);
         };
 
@@ -94,13 +94,13 @@ export let ForeignCall = module (
     /// program's own native code), or None.
     .Since("0.3.0")
     export let lookup = func(name: string, on: abi.Target, returns_void: bool, result: abi.CType,
-        parameters: abi.CType[list]) -> Optional<ForeignSymbol> =>
+        parameters: abi.CType[list]) -> ForeignSymbol? =>
             lookup_in(lookups.default_lookup(), name, on, returns_void, result, parameters);
 
     /// @brief The native function `name` in `library`, or None.
     .Since("0.3.0")
     export let lookup_in = func(library: lookups.SymbolLookup, name: string, on: abi.Target, returns_void: bool,
-        result: abi.CType, parameters: abi.CType[list]) -> Optional<ForeignSymbol> {
+        result: abi.CType, parameters: abi.CType[list]) -> ForeignSymbol? {
         match (library.find(name)) {
             Optional.Some(address) => {
                 return Optional<ForeignSymbol>.Some(new ForeignSymbol(name, address, on, returns_void, result, parameters));

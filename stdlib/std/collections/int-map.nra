@@ -52,7 +52,7 @@ export let IntMap = module (
 
         /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
         .NoDiscard
-        export let get = func(key: int) -> optional.Optional<V> {
+        export let get = func(key: int) -> V? {
             last slot = find(key, spread(key.hash_code()));
             if (slot < 0) {
                 return optional.Optional<V>.None;
@@ -87,7 +87,7 @@ export let IntMap = module (
         };
 
         /// @brief Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-        export let put = func(key: int, value: V) -> optional.Optional<V> {
+        export let put = func(key: int, value: V) -> V? {
             last hash = spread(key.hash_code());
             last slot = find(key, hash);
             if (slot >= 0) {
@@ -111,7 +111,7 @@ export let IntMap = module (
         };
 
         /// @brief Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-        export let remove = func(key: int) -> optional.Optional<V> {
+        export let remove = func(key: int) -> V? {
             last slot = find(key, spread(key.hash_code()));
             if (slot < 0) {
                 return optional.Optional<V>.None;
@@ -271,7 +271,7 @@ export let IntMap = module (
         /// @brief Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`.
         /// @pre The callback leaves the map structure unchanged.
         /// @return The result of the callback.
-        export let compute = func(key: int, f: func(int, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V> {
+        export let compute = func(key: int, f: func(int, V?) -> V?) -> V? {
             last hash = spread(key.hash_code());
             last slot = find(key, hash);
             let current = optional.Optional<V>.None;

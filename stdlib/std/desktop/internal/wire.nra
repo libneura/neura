@@ -190,7 +190,7 @@ export let Wire = module (
 
         /// @brief The next complete frame, if the bytes received so far hold one. A length of zero, or one
         /// beyond the limit, marks the reader broken and answers None from then on.
-        export let next = func -> Optional<Frame> {
+        export let next = func -> Frame? {
             if (broken || buffer.length - start < 4) {
                 return Optional<Frame>.None;
             }

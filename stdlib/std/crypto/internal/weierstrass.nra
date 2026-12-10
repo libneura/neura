@@ -299,7 +299,7 @@ export let Weierstrass = module (
         /// @brief The point of a SEC1 encoding (SEC 1 v2, section 2.3.4), or None when the form or length is
         /// wrong, a coordinate is not below p, or the point is not on the curve. The identity (0x00) is
         /// refused, so every result is a valid point of the prime-order group.
-        export let decode = func(bytes: uint8[list]) -> Optional<Point> {
+        export let decode = func(bytes: uint8[list]) -> Point? {
             last f = field;
             if (bytes.length == 1 + 2 * size && bytes[0] == 4) {
                 last x = mp.from_bytes_be(words.slice(bytes, 1, 1 + size), f.n);
@@ -341,7 +341,7 @@ export let Weierstrass = module (
         };
 
         /// @brief The scalar of big-endian bytes (at most `size`) when it is from 1 to n - 1, else None.
-        export let scalar_in_range = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export let scalar_in_range = func(bytes: uint8[list]) -> uint32[list]? {
             if (bytes.length > size) {
                 return Optional<uint32[list]>.None;
             }

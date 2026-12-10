@@ -235,7 +235,7 @@ The following public declarations are taken from the module source; each links t
   Reports whether the component is part of a root.
 - **Ui.Component** · [`export let render_count = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L844)
   The number of times the component has rendered.
-- **Ui.Component** · [`export let current_view = func -> View`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L847)
+- **Ui.Component** · [`export let current_view = func -> View?`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L847)
   The view of the last render, or nil before the first.
 - **Ui.Component** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L903)
   `Component(generation N, mounted)` or `Component(generation N)`.
@@ -308,7 +308,7 @@ The following public declarations are taken from the module source; each links t
   Reports whether the root was closed.
 - **Ui.Root** · [`export let is_overloaded = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1239)
   Reports whether events are being dropped because the queue is full.
-- **Ui.Root** · [`export let post = func(listener: uint64, target: Component, coalesce: bool, deliver: func() -> void) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1245)
+- **Ui.Root** · [`export let post = func(listener: uint64, target: Component?, coalesce: bool, deliver: func() -> void) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1245)
   Queues an event for `listener` of `target`, called by a host. A coalesced event replaces the queued one of the same listener and keeps its place. Over the queue limit an event that cannot be coalesced is dropped and counted, and false is returned. An event whose component unmounted before its turn is discarded.
 - **Ui.Root** · [`export let host_stats = func -> HostStats`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1289)
   The host's counts for this root: nodes, listeners, templates and queued events.
@@ -322,7 +322,7 @@ The following public declarations are taken from the module source; each links t
   The number of command runs started and not yet finished, the stopped ones included.
 - **Ui.Root** · [`export let stale_completions = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1426)
   How many command completions were discarded because their generation was old.
-- **Ui.Root** · [`export let history = func -> HistoryHost`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1429)
+- **Ui.Root** · [`export let history = func -> HistoryHost?`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1429)
   The host as a `HistoryHost`, or nil when it keeps no history.
 - **Ui.Root** · [`export let on_navigation = func(listener: func(string) -> void) -> Subscription`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1438)
   Adds a listener for navigations the program did not make (back, forward, an edited address), which the host reports with `post_navigation`.

@@ -360,12 +360,12 @@ export let Character = module (
 
     /// @brief The Character of a Unicode scalar value, or None for a surrogate or a value above 0x10FFFF.
     .[NoDiscard, Pure, ThreadSafe]
-    export let try_of = func(code_point: uint32) -> Optional<Character> =>
+    export let try_of = func(code_point: uint32) -> Character? =>
         if (ucd.is_scalar(code_point)) Optional<Character>.Some(new(code_point)) else Optional<Character>.None;
 
     /// @brief The Character of a string that holds exactly one scalar value, or None.
     .[NoDiscard, Pure, ThreadSafe]
-    export let from_text = func(text: string) -> Optional<Character> {
+    export let from_text = func(text: string) -> Character? {
         if (text.byte_length == 0 || text.byte_length > 4) {
             return Optional<Character>.None;
         }
@@ -604,7 +604,7 @@ export let Character = module (
     /// @brief The exact Unicode Numeric_Value as text, an integer or a fraction such as "1/2" or "-1/2", or
     /// None when there is none. Latin letters have none.
     .[Pure, ThreadSafe]
-    export let numeric_value_text = func(code_point: uint32) -> Optional<string> {
+    export let numeric_value_text = func(code_point: uint32) -> string? {
         last index = ucd.numeric_index(code_point);
         return if (index == 0) Optional<string>.None else Optional<string>.Some(ucd.numeric_text(index));
     };
@@ -623,7 +623,7 @@ export let Character = module (
     /// `CJK UNIFIED IDEOGRAPHS 4E00`, `HANGUL SYLLABLES AC00`, and `LATIN 1 SUPPLEMENT 84`. unicode_name gives
     /// the Unicode Name instead. Unlike Java, which throws, a value above 0x10FFFF gives None.
     .[Pure, ThreadSafe]
-    export let get_name = func(code_point: uint32) -> Optional<string> {
+    export let get_name = func(code_point: uint32) -> string? {
         if (code_point > MaxCodePoint) {
             return Optional<string>.None;
         }
@@ -637,7 +637,7 @@ export let Character = module (
     /// `CJK UNIFIED IDEOGRAPH-4E00`, `TANGUT IDEOGRAPH-17000`, `KHITAN SMALL SCRIPT CHARACTER-18B00`,
     /// `NUSHU CHARACTER-1B170`, `EGYPTIAN HIEROGLYPH-13460`, and `CJK COMPATIBILITY IDEOGRAPH-F900`.
     .[Pure, ThreadSafe]
-    export let unicode_name = func(code_point: uint32) -> Optional<string> {
+    export let unicode_name = func(code_point: uint32) -> string? {
         if (code_point > MaxCodePoint) {
             return Optional<string>.None;
         }
@@ -661,7 +661,7 @@ export let Character = module (
 
     /// @brief code_point_of, with None for a text that is not a name.
     .[Pure, ThreadSafe]
-    export let try_code_point_of = func(name: string) -> Optional<uint32> {
+    export let try_code_point_of = func(name: string) -> uint32? {
         last found = unicode_names.code_point_of(name);
         return if (found < 0) Optional<uint32>.None else Optional<uint32>.Some(found as uint32);
     };

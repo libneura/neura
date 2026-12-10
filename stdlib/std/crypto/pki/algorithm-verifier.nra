@@ -160,7 +160,7 @@ export let AlgorithmVerifier = module (
         };
     };
 
-    let key_curve = func(key: SubjectPublicKeyInfo) -> Optional<ecdsa.Curve> {
+    let key_curve = func(key: SubjectPublicKeyInfo) -> ecdsa.Curve? {
         last name = key.parameter_set;
         if (name == "P-256") {
             return Optional<ecdsa.Curve>.Some(ecdsa.Curve.P256);
@@ -357,7 +357,7 @@ export let AlgorithmVerifier = module (
         return if (dotted == oids.Sha3_512) Algorithm.Sha3_512 else Algorithm.Sha1;
     };
 
-    let ml_set = func(dotted: string) -> Optional<ml_dsa.ParameterSet> {
+    let ml_set = func(dotted: string) -> ml_dsa.ParameterSet? {
         if (dotted == oids.MlDsa44 || dotted == oids.HashMlDsa44WithSha512) {
             return Optional<ml_dsa.ParameterSet>.Some(ml_dsa.ParameterSet.MlDsa44);
         }
@@ -370,7 +370,7 @@ export let AlgorithmVerifier = module (
         return Optional<ml_dsa.ParameterSet>.None;
     };
 
-    let slh_set = func(dotted: string) -> Optional<slh_dsa.ParameterSet> {
+    let slh_set = func(dotted: string) -> slh_dsa.ParameterSet? {
         if (dotted == oids.SlhDsaSha2_128s) {
             return Optional<slh_dsa.ParameterSet>.Some(slh_dsa.ParameterSet.Sha2_128s);
         }

@@ -274,8 +274,8 @@ export let DynamicCertResolver = module (
         for (let i in 0 .. previous.length) {
             last before = previous[i];
             last after = current[i];
-            if (before.size != after.size || before.modified.epoch_seconds != after.modified.epoch_seconds
-                || before.modified.nanos != after.modified.nanos) {
+            if (before.size != after.size || (before.modified as Instant).epoch_seconds != (after.modified as Instant).epoch_seconds
+                || (before.modified as Instant).nanos != (after.modified as Instant).nanos) {
                 return false;
             }
         }
@@ -284,7 +284,7 @@ export let DynamicCertResolver = module (
 
     /// @brief Every check of a bundle, the leaf's validity period at `now` only when a reading is given; the leaf
     /// of a bundle that passes. The cheap checks come before the key derivation and the signature checks.
-    let inspect = func(candidate: CertificateBundle, now: Optional<Instant>) -> Result<certs.Certificate> {
+    let inspect = func(candidate: CertificateBundle, now: Instant?) -> Result<certs.Certificate> {
         last chain = parse_certificates(candidate.chain_pem, "the chain", MaxChainLength)?;
         match (now) {
             Optional.Some(reading) => {
@@ -456,7 +456,7 @@ export let DynamicCertResolver = module (
         last scalar_element = relabel<der.Element>(fields.next_universal(der.TagOctetString, "privateKey"),
             "the EC private key does not parse")?;
         let curve_name = curve_oid;
-        last named = relabel<Optional<der.Element>>(fields.optional_context(0), "the EC private key does not parse")?;
+        last named = relabel<der.Element?>(fields.optional_context(0), "the EC private key does not parse")?;
         match (named) {
             Optional.Some(wrapper) => {
                 last inner = relabel<der.Element>(wrapper.explicit_inner(), "the EC private key does not parse")?;
@@ -574,7 +574,7 @@ export let DynamicCertResolver = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let curve_for = func(dotted: string) -> Optional<ecdsa.Curve> {
+    let curve_for = func(dotted: string) -> ecdsa.Curve? {
         if (dotted == oids.Prime256v1) {
             return Optional<ecdsa.Curve>.Some(ecdsa.Curve.P256);
         }
@@ -591,7 +591,7 @@ export let DynamicCertResolver = module (
     };
 
     /// @brief The curve of an `Optional` that `curve_for` already showed to hold one.
-    let must_curve = func(found: Optional<ecdsa.Curve>) -> ecdsa.Curve => match (found) {
+    let must_curve = func(found: ecdsa.Curve?) -> ecdsa.Curve => match (found) {
         Optional.Some(curve) => curve,
         Optional.None => ecdsa.Curve.P256,
     };

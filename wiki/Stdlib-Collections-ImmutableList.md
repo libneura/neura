@@ -31,9 +31,9 @@ The following public declarations are taken from the module source; each links t
   Returns the first element. Traps with `no such element` when empty.
 - **ImmutableList.ImmutableList** · [`export let last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L48)
   Returns the last element. Traps with `no such element` when empty.
-- **ImmutableList.ImmutableList** · [`export let first_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L57)
+- **ImmutableList.ImmutableList** · [`export let first_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L57)
   Returns the first element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
-- **ImmutableList.ImmutableList** · [`export let last_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L66)
+- **ImmutableList.ImmutableList** · [`export let last_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L66)
   Returns the last element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
 - **ImmutableList.ImmutableList** · [`export let contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L74)
   Tests membership with `value.equals(element)`.

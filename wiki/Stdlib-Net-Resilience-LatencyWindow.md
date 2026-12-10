@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   Adds a sample, replacing the oldest when the window is full. A negative latency counts as zero.
 - **LatencyWindow.LatencyWindow** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L42)
   The number of samples held.
-- **LatencyWindow.LatencyWindow** · [`export let percentile = func(p: int) -> optional.Optional<durations.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L47)
+- **LatencyWindow.LatencyWindow** · [`export let percentile = func(p: int) -> durations.Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L47)
   The nearest-rank `p`-th percentile, or None when the window is empty. `p` must be from 1 through 100, else the call traps with "invalid argument: percentile". Tagged `.NoDiscard`.
 - **LatencyWindow.LatencyWindow** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/latency-window.nra#L72)
   Removes every sample.

@@ -156,7 +156,7 @@ export let X25519MlKem768 = module (
     .[Final, Since("0.3.0")]
     export let X25519MlKem768 = class implements KeyEncapsulation<X25519MlKem768PublicKey, X25519MlKem768PrivateKey,
         SecretBytes, uint8[list]> (
-        let generator: drbg.ChaCha20Drbg;
+        let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
         /// @brief Uses OS entropy or a caller's generator.
@@ -177,7 +177,7 @@ export let X25519MlKem768 = module (
 
         let random_bytes = func(count: int) -> Result<uint8[list]> {
             if (has_generator) {
-                return Result<uint8[list]>.Ok(generator.fill(count));
+                return Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(count));
             }
             return entropy.os_bytes(count);
         };

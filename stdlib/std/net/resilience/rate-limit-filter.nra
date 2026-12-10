@@ -51,7 +51,7 @@ export let RateLimitFilter = module (
 
         /// @brief The decision for the latest request that reached the limiter, or None before the first.
         .NoDiscard
-        export let last_decision = func -> optional.Optional<limiters.RateDecision> {
+        export let last_decision = func -> limiters.RateDecision? {
             return if (latest.length == 0) optional.Optional<limiters.RateDecision>.None
                 else optional.Optional<limiters.RateDecision>.Some(latest[0]);
         };

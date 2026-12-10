@@ -46,7 +46,7 @@ let TcpTests = module (
     };
 
     let received = func(socket: transport.Transport<uint8[list], uint8[list]>) -> string =>
-        text_of(test.assert_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(socket.receive())));
+        text_of(test.assert_some<uint8[list]>(test.assert_ok<uint8[list]?>(socket.receive())));
 
     export let test_server_reports_the_chosen_port = func {
         last server = serve();
@@ -74,7 +74,7 @@ let TcpTests = module (
         test.assert_equal_string("pong", received(client));
         test.assert_ok<unit.Unit>(accepted.close());
         // The peer closed: the end of its data is None, unlike an empty unit.
-        test.assert_none<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(client.receive()));
+        test.assert_none<uint8[list]>(test.assert_ok<uint8[list]?>(client.receive()));
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(server.close());
     };
@@ -126,7 +126,7 @@ let TcpTests = module (
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(client.close());
         test.assert(kind_of(test.assert_err<unit.Unit>(client.send(bytes_of("x")))) == error.IoErrorKind.Closed);
-        test.assert(kind_of(test.assert_err<optional.Optional<uint8[list]>>(client.receive())) == error.IoErrorKind.Closed);
+        test.assert(kind_of(test.assert_err<uint8[list]?>(client.receive())) == error.IoErrorKind.Closed);
         test.assert(kind_of(test.assert_err<int>(client.local_port())) == error.IoErrorKind.Closed);
         test.assert(kind_of(test.assert_err<socket_addr.SocketAddr>(client.local_address())) == error.IoErrorKind.Closed);
         test.assert(kind_of(test.assert_err<unit.Unit>(client.shutdown(stream_socket.Shutdown.Write)))

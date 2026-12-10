@@ -110,7 +110,7 @@ export let ExtendedConnect = module (
     /// @brief The fields of a successful response (`:status 200`) with the chosen subprotocol and extension
     /// response.
     .NoDiscard
-    export let response_headers = func(protocol: Optional<string>, extensions: string) -> handshake.Header[list] {
+    export let response_headers = func(protocol: string?, extensions: string) -> handshake.Header[list] {
         last list: handshake.Header[list] = new;
         list.append(new handshake.Header(":status", "200"));
         match (protocol) {

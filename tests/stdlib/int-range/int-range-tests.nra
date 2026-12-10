@@ -25,17 +25,17 @@ let IntRangeTests = module (
     };
 
     export let test_value_members = func {
-        let a = ranges.stepped(1, 10, 3);
+        let a: ranges.IntRange? = ranges.stepped(1, 10, 3);
         let b = ranges.stepped(1, 10, 3);
         test.assert(a != b);
         test.assert(a === b && b === a);
-        test.assert(a.hash_code() == b.hash_code());
-        test.assert(a.hash_code() == 507721);
+        test.assert((a as ranges.IntRange).hash_code() == b.hash_code());
+        test.assert((a as ranges.IntRange).hash_code() == 507721);
         test.assert(!(a === ranges.stepped(2, 10, 3)));
         test.assert(!(a === ranges.stepped(1, 9, 3)));
         test.assert(!(a === ranges.stepped(1, 10, 2)));
         test.assert(!(a === nil));
-        test.assert_equal_string("1..10:3", a.to_string());
+        test.assert_equal_string("1..10:3", (a as ranges.IntRange).to_string());
         test.assert_equal_string("-4..-11:-3", ranges.stepped(-4, -11, -3).to_string());
         test.assert(ranges.of(1, 10) === ranges.stepped(1, 10, 1));
     };

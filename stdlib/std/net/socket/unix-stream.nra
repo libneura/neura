@@ -34,15 +34,15 @@ export let UnixStream = module (
         /// @brief The stream that reads, writes and closes.
         last stream: TcpStream;
         /// @brief The dialed peer, when known.
-        last peer: Optional<UnixAddr>;
+        last peer: UnixAddr?;
         /// @brief The local address, when known.
-        last known_local: Optional<UnixAddr>;
+        last known_local: UnixAddr?;
         /// @brief Tracks whether the socket may still use the host ID.
         let open_now: bool = true;
 
         /// @brief Use `connect` or `UnixListener.accept`; the handle comes from the library.
         .Internal
-        export let init = func(opened: socket.Handle, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
+        export let init = func(opened: socket.Handle, dialed: UnixAddr?, local: UnixAddr?) {
             id = opened.id;
             label = opened.address;
             stream = new TcpStream(opened);
@@ -60,10 +60,10 @@ export let UnixStream = module (
 
         /// @brief The next bytes the peer sent (at most `ReceiveChunk`), or `None` at the end of its data.
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             last chunk = stream.read(ReceiveChunk)?;
-            return if (chunk.length == 0) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
+            return if (chunk.length == 0) Result<uint8[list]?>.Ok(Optional<uint8[list]>.None)
+                else Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunk));
         };
 
         /// @brief Sends every byte; the `Std.Net.Transport` form of `write`.
@@ -80,7 +80,7 @@ export let UnixStream = module (
 
         /// @brief The dialed peer; for an accepted socket, the path its peer bound, or `None` for an unnamed peer
         /// (the usual case).
-        export let peer_address = func -> Optional<UnixAddr> => peer;
+        export let peer_address = func -> UnixAddr? => peer;
 
         /// @brief The listener's address for an accepted socket; otherwise it asks the host, which traps in
         /// For accepted streams the host reports the bound address.

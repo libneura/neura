@@ -14,7 +14,7 @@ export let Map = module (
         let contains_key = func(key: K) -> bool;
         /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
         .NoDiscard
-        let get = func(key: K) -> optional.Optional<V>;
+        let get = func(key: K) -> V?;
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         let get_or = func(key: K, fallback: V) -> V;
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.

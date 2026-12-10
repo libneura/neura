@@ -27,7 +27,7 @@ let Token = enum (
     Words(string, string, int),
     Bytes(uint8[list]),
     At(Point),
-    Maybe(optional.Optional<int>),
+    Maybe(int?),
     Range { span: (int, int), label: string },
 );
 
@@ -132,7 +132,7 @@ let packed = func(items: ...) -> string {
 let Main = module:program.Entry (
     // An enum in module storage: several globals.
     let current: Token = Token.Flag(false);
-    let previous: optional.Optional<Token> = optional.Optional<Token>.None;
+    let previous: Token? = optional.Optional<Token>.None;
 
     let advance = func(next: Token) {
         previous = optional.Optional<Token>.Some(current);

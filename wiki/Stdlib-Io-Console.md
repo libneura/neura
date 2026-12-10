@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
   Writes the text and one LF to the error stream. A failed write traps with "console write failed".
 - **Console** · [`export let try_error_line = func(s: string) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/console.nra#L149)
   Writes raw text and one LF to stderr, returning any write error. Tagged `.NoDiscard`.
-- **Console** · [`export let read_line = func -> result.Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/console.nra#L156)
+- **Console** · [`export let read_line = func -> result.Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/console.nra#L156)
   The next line of input without its LF or a CR before it; None at the end of input. A final line without an LF is returned. Invalid UTF-8 fails with InvalidData and consumes the line. Tagged `.NoDiscard`.
 - **Console** · [`export let output = func -> func(uint8[list]) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/console.nra#L192)
   The output stream as a byte sink. Tagged `.Pure`, `.ThreadSafe`.

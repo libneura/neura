@@ -44,7 +44,7 @@ export let LatencyWindow = module (
         /// @brief The nearest-rank `p`-th percentile, or None when the window is empty. `p` must be from 1 through
         /// 100, else the call traps with "invalid argument: percentile".
         .NoDiscard
-        export let percentile = func(p: int) -> optional.Optional<durations.Duration> {
+        export let percentile = func(p: int) -> durations.Duration? {
             if (p < 1 || p > 100) {
                 trap_with_message("invalid argument: percentile");
             }

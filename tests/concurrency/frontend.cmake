@@ -485,7 +485,7 @@ let Token = class (
         if (allowed() == 42) {
             return instance;
         }
-        return nil;
+        return instance;
     };
     | set: value;
     export let id = func() -> int => 7;

@@ -51,7 +51,7 @@ export let Scope = module (
 
         /// @brief The reading of the monotonic clock at which the scope's tasks are cancelled: the earlier of
         /// this scope's deadline and the one it inherited, or None.
-        export let deadline = func -> optional.Optional<duration.Duration> {
+        export let deadline = func -> duration.Duration? {
             last at = scope_deadline(id);
             if (at == 9223372036854775807) {
                 return optional.Optional<duration.Duration>.None;

@@ -30,9 +30,9 @@ The following public declarations are taken from the module source; each links t
   Bytes read past the header, which belong to the application stream before any further read.
 - **ProxyProtocolListener.ProxiedConnection** · [`export let init = func(conn: C, received: pp.ProxyHeader, extra: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L40)
   Pairs a connection with its header and the bytes read past it.
-- **ProxyProtocolListener.ProxiedConnection** · [`export let source = func -> Optional<sockets.SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L49)
+- **ProxyProtocolListener.ProxiedConnection** · [`export let source = func -> sockets.SocketAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L49)
   The real client address, or None for LOCAL, UNKNOWN, Unix and UNSPEC headers, where the connection's own peer address applies. Tagged `.NoDiscard`.
-- **ProxyProtocolListener.ProxiedConnection** · [`export let destination = func -> Optional<sockets.SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L53)
+- **ProxyProtocolListener.ProxiedConnection** · [`export let destination = func -> sockets.SocketAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L53)
   The address the client originally connected to, when the header carries one. Tagged `.NoDiscard`.
 - **ProxyProtocolListener.ProxiedConnection** · [`export let client_or = func(peer: sockets.SocketAddr) -> sockets.SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L57)
   The client address if the header gives one, else `peer` (the connection's own peer address). Tagged `.NoDiscard`.

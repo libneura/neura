@@ -35,9 +35,9 @@ The following public declarations are taken from the module source; each links t
   Returns the first element. Traps with `no such element` when empty.
 - **ArrayList.ArrayList** · [`export let last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L52)
   Returns the last element. Traps with `no such element` when empty.
-- **ArrayList.ArrayList** · [`export let first_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L61)
+- **ArrayList.ArrayList** · [`export let first_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L61)
   Returns the first element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
-- **ArrayList.ArrayList** · [`export let last_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L70)
+- **ArrayList.ArrayList** · [`export let last_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L70)
   Returns the last element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
 - **ArrayList.ArrayList** · [`export let add = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L78)
   Appends `value` and returns true.

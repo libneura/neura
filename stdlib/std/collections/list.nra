@@ -15,10 +15,10 @@ export let List = module (
         let last = func -> T;
         /// @brief Returns the first element as `Some`, or `None` when empty.
         .NoDiscard
-        let first_or_none = func -> optional.Optional<T>;
+        let first_or_none = func -> T?;
         /// @brief Returns the last element as `Some`, or `None` when empty.
         .NoDiscard
-        let last_or_none = func -> optional.Optional<T>;
+        let last_or_none = func -> T?;
         /// @brief Returns the lowest index where `value.equals(element)` is true, or -1 when absent.
         let index_of = func(value: T) -> int;
         /// @brief Returns the highest index where `value.equals(element)` is true, or -1 when absent.

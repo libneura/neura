@@ -173,22 +173,22 @@ export let Session = module (
 
         /// @brief The next datagram of the session, or `None` once the connection is closed.
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             while (true) {
                 last next = quic_datagram_receive(connection)?;
                 match (next) {
                     Optional.None => {
-                        return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                        return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
                     },
                     Optional.Some(bytes) => {
                         last datagram = wire.decode_datagram(bytes)?;
                         if (datagram.session == session_id) {
-                            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(datagram.payload));
+                            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(datagram.payload));
                         }
                     },
                 }
             }
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
         };
 
         /// @brief Sends one datagram (unreliable, unordered).
@@ -246,10 +246,10 @@ export let Session = module (
 
         /// @brief The next bytes of a stream (at most 64 KiB), or `None` once the peer finished it.
         .NoDiscard
-        export let receive_on = func(stream: int64) -> Result<Optional<uint8[list]>> {
+        export let receive_on = func(stream: int64) -> Result<uint8[list]?> {
             last bytes = quic_stream_read(connection, stream, 65536)?;
-            return if (bytes.length == 0) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(bytes));
+            return if (bytes.length == 0) Result<uint8[list]?>.Ok(Optional<uint8[list]>.None)
+                else Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(bytes));
         };
 
         /// @brief Finishes the local side of a stream (QUIC FIN).
@@ -309,7 +309,7 @@ export let Session = module (
 
     /// @brief Host call: the next QUIC DATAGRAM payload, `None` once the connection is closed (`neura.net.quic_datagram_receive`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
-    let quic_datagram_receive = func(connection: int64) -> Result<Optional<uint8[list]>> {
+    let quic_datagram_receive = func(connection: int64) -> Result<uint8[list]?> {
         trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_datagram_receive is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 

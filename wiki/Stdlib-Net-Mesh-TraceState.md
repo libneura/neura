@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
   The key at `index` (0 is the leftmost). Tagged `.NoDiscard`.
 - **TraceState.TraceState** · [`export let value_at = func(index: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L65)
   The value at `index`. Tagged `.NoDiscard`.
-- **TraceState.TraceState** · [`export let get = func(key: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L69)
+- **TraceState.TraceState** · [`export let get = func(key: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L69)
   The value of `key`. Tagged `.NoDiscard`.
 - **TraceState.TraceState** · [`export let put = func(key: string, value: string) -> Result<TraceState>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-state.nra#L77)
   A state with `key` set to `value` and moved to the front; the right-most member is dropped when the list would exceed 32. Fails with a Parse error when the key or value is invalid. Tagged `.NoDiscard`.

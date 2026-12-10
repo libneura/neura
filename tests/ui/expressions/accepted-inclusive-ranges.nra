@@ -5,7 +5,7 @@ let digits = func() -> int[] => 0 ..= 9;
 let braced = func() -> int[] => {0 ..= 5};
 let listed = func() -> int[list] => new(0 ..= 5);
 let stepped = func(n: int) -> int[] => n ..= 0 : -2;
-let coalesced = func(limit: Limit) -> int[] => 0 ..= limit?.stop ?? 3;
+let coalesced = func(limit: Limit) -> int[] => 0 ..= (limit as Limit?)?.stop ?? 3;
 let tight = func() -> int[] => 0..=3;
 let total = func(values: ...int) -> int {
     let sum = 0;

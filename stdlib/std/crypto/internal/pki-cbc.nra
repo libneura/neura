@@ -38,7 +38,7 @@ export let PkiCbc = module (
     };
 
     /// @brief The plaintext, or None when the length is not a positive multiple of 16 or the padding is wrong.
-    export let decrypt = func(key: uint8[list], iv: uint8[list], ciphertext: uint8[list]) -> Optional<uint8[list]> {
+    export let decrypt = func(key: uint8[list], iv: uint8[list], ciphertext: uint8[list]) -> uint8[list]? {
         if (iv.length != 16) {
             trap_with_message("invalid argument: AES-CBC IV must be 16 bytes");
         }

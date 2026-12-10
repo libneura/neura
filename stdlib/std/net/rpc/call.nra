@@ -81,11 +81,11 @@ export let Call = module (
         /// @brief The request messages (one for a unary or server-streaming call).
         export last messages: uint8[list][list];
         /// @brief The time the client allows, sent as `grpc-timeout`.
-        export last timeout: Optional<Duration>;
+        export last timeout: Duration?;
 
         /// @brief A request with every part given.
         export let init = func(method_path: MethodPath, request_metadata: meta.Metadata,
-            request_messages: uint8[list][list], budget: Optional<Duration>) {
+            request_messages: uint8[list][list], budget: Duration?) {
             path = method_path;
             metadata = request_metadata;
             messages = request_messages;
@@ -94,7 +94,7 @@ export let Call = module (
 
         /// @brief The same request with another timeout.
         .NoDiscard
-        export let with_timeout = func(budget: Optional<Duration>) -> RpcRequest =>
+        export let with_timeout = func(budget: Duration?) -> RpcRequest =>
             new RpcRequest(path, metadata, messages, budget);
 
         /// @brief The path, message count and timeout.
@@ -109,7 +109,7 @@ export let Call = module (
     /// @brief A unary request with one message.
     .NoDiscard
     export let unary_request = func(method_path: MethodPath, message: uint8[list], request_metadata: meta.Metadata,
-        budget: Optional<Duration>) -> RpcRequest {
+        budget: Duration?) -> RpcRequest {
         last messages: uint8[list][list] = new;
         messages.append(message);
         return new RpcRequest(method_path, request_metadata, messages, budget);
@@ -170,7 +170,7 @@ export let Call = module (
 
         /// @brief The first value of header `name` (case-insensitive).
         .NoDiscard
-        export let header = func(name: string) -> Optional<string> => find(headers, name);
+        export let header = func(name: string) -> string? => find(headers, name);
 
         /// @brief The header count and body size.
         export override let to_string = func -> string => "WireRequest(" + headers.length.to_string() + " headers, "
@@ -200,7 +200,7 @@ export let Call = module (
 
         /// @brief The first value of header `name` (case-insensitive).
         .NoDiscard
-        export let header = func(name: string) -> Optional<string> => find(headers, name);
+        export let header = func(name: string) -> string? => find(headers, name);
 
         /// @brief The status, header count, body size and trailer count.
         export override let to_string = func -> string => "WireResponse(" + http_status.to_string() + ", "
@@ -285,7 +285,7 @@ export let Call = module (
 
     /// @brief The compression named by a received `grpc-encoding` header (identity when absent), or `None` for
     /// one this library does not support.
-    let encoding_of = func(headers_value: Optional<string>) -> Optional<framing.Compression> => match (headers_value) {
+    let encoding_of = func(headers_value: string?) -> framing.Compression? => match (headers_value) {
         Optional.Some(token) => framing.compression_of(strings.trim(token)),
         Optional.None => Optional<framing.Compression>.Some(framing.Compression.Identity),
     };
@@ -317,7 +317,7 @@ export let Call = module (
                 + path_text + "'"));
         }
         last path = parsed_path?;
-        let budget: Optional<Duration> = Optional<Duration>.None;
+        let budget: Duration? = Optional<Duration>.None;
         match (wire.header(timeouts.Header)) {
             Optional.Some(text) => {
                 match (timeouts.parse(text)) {
@@ -513,7 +513,7 @@ export let Call = module (
     };
 
     /// @brief The first value of a header, case-insensitive.
-    let find = func(pairs: (string, string)[list], name: string) -> Optional<string> {
+    let find = func(pairs: (string, string)[list], name: string) -> string? {
         for (let pair in pairs) {
             if (strings.equals_ignore_ascii_case(pair[0], name)) {
                 return Optional<string>.Some(pair[1]);

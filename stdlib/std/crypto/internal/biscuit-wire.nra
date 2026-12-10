@@ -175,10 +175,10 @@ export let BiscuitWire = module (
         export last next_key: keys.PublicKey;
         export last signature: uint8[list];
         export last version: int;
-        export last external: Optional<External>;
+        export last external: External?;
 
         export let init = func(block_data: uint8[list], key: keys.PublicKey, signed: uint8[list], format: int,
-            third_party: Optional<External>) {
+            third_party: External?) {
             data = block_data;
             next_key = key;
             signature = signed;
@@ -690,12 +690,12 @@ export let BiscuitWire = module (
         export last scope_keys: keys.PublicKey[list];
         export last used_keys: keys.PublicKey[list];
         export last final_block: SignatureBlock;
-        export last root_id: Optional<uint64>;
+        export last root_id: uint64?;
         export last proof: Field;
 
         export let init = func(logic: datalog.Block[list], encoded: uint8[list][list], symbols: string[list],
             keys_in_scope: keys.PublicKey[list], past: keys.PublicKey[list], final: SignatureBlock,
-            key_id: Optional<uint64>, end_proof: Field) {
+            key_id: uint64?, end_proof: Field) {
             blocks = logic;
             encoded_blocks = encoded;
             custom_symbols = symbols;
@@ -763,7 +763,7 @@ export let BiscuitWire = module (
         return verified;
     };
 
-    let verify_blocks = func(wire_blocks: uint8[list][list], root: keys.PublicKey, key_id: Optional<uint64>,
+    let verify_blocks = func(wire_blocks: uint8[list][list], root: keys.PublicKey, key_id: uint64?,
         proof: Field, stable_ids: bool) -> Result<Verified> {
         let current = root;
         let previous: uint8[list] = new;
@@ -772,7 +772,7 @@ export let BiscuitWire = module (
         let blocks: datalog.Block[list] = new;
         let used: keys.PublicKey[list] = new([root]);
         let scope_keys: keys.PublicKey[list] = new;
-        let last_block: SignatureBlock = nil;
+        let last_block: SignatureBlock? = nil;
         for (let bytes in wire_blocks) {
             last block = parse_signature_block(bytes)?;
             if (!verify_signature(block, current, previous)) {
@@ -864,27 +864,27 @@ export let BiscuitWire = module (
         }
     };
 
-    let encode_term = func(value: expr.Term, custom: string[list], defaults: string[list], version: uint64[list])
+    let encode_term = func(value: expr.Term?, custom: string[list], defaults: string[list], version: uint64[list])
         -> Result<uint8[list]> {
         let out: uint8[list] = new;
-        match (value.kind) {
+        match ((value as expr.Term).kind) {
             expr.Kind.Variable => {
-                write_scalar(out, 1, intern(value.text, custom, defaults)?);
+                write_scalar(out, 1, intern((value as expr.Term).text, custom, defaults)?);
             },
             expr.Kind.Text => {
-                write_scalar(out, 3, intern(value.text, custom, defaults)?);
+                write_scalar(out, 3, intern((value as expr.Term).text, custom, defaults)?);
             },
             expr.Kind.Integer => {
-                write_scalar(out, 2, int64s.to_unsigned(int64s.parse(value.text)?));
+                write_scalar(out, 2, int64s.to_unsigned(int64s.parse((value as expr.Term).text)?));
             },
             expr.Kind.Date => {
-                write_scalar(out, 4, uint64s.parse(value.text)?);
+                write_scalar(out, 4, uint64s.parse((value as expr.Term).text)?);
             },
             expr.Kind.Boolean => {
-                write_scalar(out, 6, if (value.text == "false") 0 else 1);
+                write_scalar(out, 6, if ((value as expr.Term).text == "false") 0 else 1);
             },
             expr.Kind.Bytes => {
-                write_bytes(out, 5, hex.decode(value.text)?);
+                write_bytes(out, 5, hex.decode((value as expr.Term).text)?);
             },
             expr.Kind.Null => {
                 require_version(version, 6);
@@ -893,8 +893,8 @@ export let BiscuitWire = module (
             expr.Kind.Map => {
                 require_version(version, 6);
                 let content: uint8[list] = new;
-                for (let i = 0; i < value.keys.length; i++) {
-                    last key = value.keys[i];
+                for (let i = 0; i < (value as expr.Term).keys.length; i++) {
+                    last key = (value as expr.Term).keys[i];
                     let encoded_key: uint8[list] = new;
                     if (key.kind == expr.Kind.Integer) {
                         write_scalar(encoded_key, 1, int64s.to_unsigned(int64s.parse(key.text)?));
@@ -903,20 +903,20 @@ export let BiscuitWire = module (
                     }
                     let pair: uint8[list] = new;
                     write_bytes(pair, 1, encoded_key);
-                    write_bytes(pair, 2, encode_term(value.items[i], custom, defaults, version)?);
+                    write_bytes(pair, 2, encode_term((value as expr.Term).items[i], custom, defaults, version)?);
                     write_bytes(content, 1, pair);
                 }
                 write_bytes(out, 10, content);
             },
             _ => {
-                if (value.kind == expr.Kind.Array) {
+                if ((value as expr.Term).kind == expr.Kind.Array) {
                     require_version(version, 6);
                 }
                 let content: uint8[list] = new;
-                for (let child in value.items) {
+                for (let child in (value as expr.Term).items) {
                     write_bytes(content, 1, encode_term(child, custom, defaults, version)?);
                 }
-                write_bytes(out, if (value.kind == expr.Kind.Set) 7 else 9, content);
+                write_bytes(out, if ((value as expr.Term).kind == expr.Kind.Set) 7 else 9, content);
             },
         }
         return Result<uint8[list]>.Ok(out);
@@ -1081,7 +1081,7 @@ export let BiscuitWire = module (
     };
 
     let signed_block = func(data: uint8[list], signer: keys.PrivateKey, next_key: keys.PublicKey,
-        previous: uint8[list], external: Optional<External>) -> uint8[list] {
+        previous: uint8[list], external: External?) -> uint8[list] {
         last block = new SignatureBlock(data, next_key, new, 1, external);
         last signature = signer.sign(tagged_payload(block, previous));
         let out: uint8[list] = new;
@@ -1098,7 +1098,7 @@ export let BiscuitWire = module (
         return out;
     };
 
-    let encode_token = func(blocks: uint8[list][list], key_id: Optional<uint64>, is_sealed: bool, proof: uint8[list])
+    let encode_token = func(blocks: uint8[list][list], key_id: uint64?, is_sealed: bool, proof: uint8[list])
         -> Result<uint8[list]> {
         let out: uint8[list] = new;
         match (key_id) {
@@ -1147,7 +1147,7 @@ export let BiscuitWire = module (
         return Result<bool>.Ok(true);
     };
 
-    let append_payload = func(token: Verified, data: uint8[list], next: keys.PrivateKey, external: Optional<External>)
+    let append_payload = func(token: Verified, data: uint8[list], next: keys.PrivateKey, external: External?)
         -> Result<uint8[list]> {
         last public_key = next.public_key();
         if (contains_key(token.used_keys, public_key)) {

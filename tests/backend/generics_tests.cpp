@@ -66,9 +66,10 @@ NEURA_TEST(generics, limits_stop_unbounded_specialization) {
     const std::string nested = R"(
 let Box = class<T> (
     export let value: T;
+    export let init = func(value: T) => set;
 );
 let use = func() -> int32 {
-    let deep = new Box<Box<Box<Box<int32>>>>();
+    let deep = new Box<Box<Box<Box<int32>>>>(new Box<Box<Box<int32>>>(new Box<Box<int32>>(new Box<int32>(0))));
     return 0;
 };
 )";
@@ -83,7 +84,7 @@ let use = func() -> int32 {
         fail("a nesting limit of 3 should stop Box<Box<Box<Box<int32>>>>");
     } catch (const Diagnostic& error) {
         check(std::string(error.what()).find("nest deeper than 3 levels") != std::string::npos, error.what());
-        check_equal(error.span.line, std::size_t{6}, "the diagnostic points at the instantiating line");
+        check_equal(error.span.line, std::size_t{7}, "the diagnostic points at the instantiating line");
     }
     auto many = lower_files({program_path(environment, "generics")});
     limits = {};

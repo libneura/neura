@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
   The opcode, flags and payload length.
 - **Frame** · [`export let of = func(opcode: int, payload: uint8[list]) -> Frame`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L118)
   A final frame with no reserved bits. Tagged `.NoDiscard`.
-- **Frame** · [`export let encode = func(frame: Frame, mask: Optional<uint8[list]>) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L127)
+- **Frame** · [`export let encode = func(frame: Frame, mask: uint8[list]?) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L127)
   Encodes the frame, masked with `mask` when it is `Some` (it must hold 4 bytes). Fails with status 1002 when the frame breaks a rule a sender must keep: a control frame longer than 125 bytes or not final, or a reserved opcode (3 to 7, 11 to 15). A mask that is not 4 bytes traps with "invalid argument: mask". Tagged `.NoDiscard`.
 - **Frame** · [`export let encode_as = func(role: Role, frame: Frame, random: RandomSource) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L197)
   Encodes a frame as `role` must send it: a client masks with 4 fresh bytes from `random`, a server does not mask. RFC 6455 section 5.3 requires masking keys from a strong source of entropy that an intermediary cannot predict: pass `SecureRandom.create()` in production. A seeded `Random`, or one from `Random.from_entropy`, makes the keys predictable; use it only in tests. Tagged `.NoDiscard`.
@@ -72,7 +72,7 @@ The following public declarations are taken from the module source; each links t
   The number of received bytes not yet decoded. Tagged `.NoDiscard`.
 - **Frame.FrameDecoder** · [`export let push = func(chunk: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L241)
   Adds received bytes.
-- **Frame.FrameDecoder** · [`export let next = func -> Result<Optional<Frame>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L249)
+- **Frame.FrameDecoder** · [`export let next = func -> Result<Frame?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L249)
   The next whole frame, `None` when more bytes are needed, or the failure of a malformed frame. Tagged `.NoDiscard`.
 - **Frame.FrameDecoder** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L347)
   The role and buffered byte count.

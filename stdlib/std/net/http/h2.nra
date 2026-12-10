@@ -948,11 +948,11 @@ export let H2 = module (
         };
 
         /// @brief Up to 16,384 bytes, or `None` once the peer closed its side.
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             last chunk = stream.read(16384)?;
             return if (chunk.length == 0)
-                Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
+                Result<uint8[list]?>.Ok(Optional<uint8[list]>.None)
+                else Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunk));
         };
 
         /// @brief Writes every byte.
@@ -981,8 +981,8 @@ export let H2 = module (
         let fields_given: bool = false;
         let trailers_given: bool = false;
         let finished: bool = false;
-        let wait: Optional<duration.Duration> = Optional<duration.Duration>.None;
-        let deadline: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        let wait: duration.Duration? = Optional<duration.Duration>.None;
+        let deadline: duration.Duration? = Optional<duration.Duration>.None;
 
         /// @brief Created by `H2Client.open_stream`.
         export let init = func(seal: Seal, owner: session.Session, opened: session.Stream) {
@@ -990,7 +990,7 @@ export let H2 = module (
             state = opened;
         }
         /// @brief Created by `H2Client.open_stream` with a deadline, a monotonic clock reading.
-        or func(seal: Seal, owner: session.Session, opened: session.Stream, until: Optional<duration.Duration>) {
+        or func(seal: Seal, owner: session.Session, opened: session.Stream, until: duration.Duration?) {
             connection = owner;
             state = opened;
             deadline = until;
@@ -1110,7 +1110,7 @@ export let H2 = module (
         export last stream: H2Stream;
         let ended_here: bool = false;
         /// @brief The connection to close with the stream, when the stream is all it carries.
-        last owner: Optional<H2Client>;
+        last owner: H2Client?;
 
         /// @brief Wraps `opened`.
         export let init = func(opened: H2Stream) {
@@ -1124,14 +1124,14 @@ export let H2 = module (
         };
 
         /// @brief The next received DATA, or `None` once the peer ended the stream; fields and trailers are skipped.
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             while (true) {
                 match (stream.next()?) {
                     StreamEvent.Data(piece) => {
-                        return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(piece));
+                        return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(piece));
                     },
                     StreamEvent.End => {
-                        return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                        return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
                     },
                     _ => {},
                 }
@@ -1235,7 +1235,7 @@ export let H2 = module (
 
         /// @brief Opens a stream within `until`, when it is set.
         let open_until = func(fields: (string, string)[list], end_stream: bool, max_body: int,
-            until: Optional<duration.Duration>) -> Result<session.Stream> {
+            until: duration.Duration?) -> Result<session.Stream> {
             return unless (!is_past(until)) Result<session.Stream>.Err(deadline_passed());
             last previous = bound_wait(connection, Optional<duration.Duration>.None, until);
             last opened = connection.open(fields, end_stream, max_body);
@@ -1244,7 +1244,7 @@ export let H2 = module (
         };
 
         /// @brief The stream of `opened` with the deadline `until`, or without the clock a per-read `budget`.
-        let bounded_stream = func(opened: session.Stream, until: Optional<duration.Duration>, budget: duration.Duration)
+        let bounded_stream = func(opened: session.Stream, until: duration.Duration?, budget: duration.Duration)
             -> H2Stream {
             last stream = new H2Stream(Seal.Value, connection, opened, until);
             if (!optional.is_some<duration.Duration>(until)) {
@@ -1476,7 +1476,7 @@ export let H2 = module (
     };
 
     /// @brief The value of a port of at most five decimal digits, or `None`.
-    let int32_parse = func(text: string) -> Optional<int> {
+    let int32_parse = func(text: string) -> int? {
         if (text.byte_length == 0 || text.byte_length > 5) {
             return Optional<int>.None;
         }
@@ -1624,30 +1624,30 @@ export let H2 = module (
         /// @brief Whether the guard serves: only a server times request bodies.
         last serving: bool;
         /// @brief The session whose streams the stall timeouts watch, once attached.
-        let owner: Optional<session.Session> = Optional<session.Session>.None;
+        let owner: session.Session? = Optional<session.Session>.None;
         let in_preface: bool;
         let preface_reads: int = 0;
         let idle_reads: int = 0;
-        let started: Optional<duration.Duration> = Optional<duration.Duration>.None;
-        let idle_since: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        let started: duration.Duration? = Optional<duration.Duration>.None;
+        let idle_since: duration.Duration? = Optional<duration.Duration>.None;
         /// @brief The wait of the stream whose operation reads, while it reads.
-        export let stream_wait: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        export let stream_wait: duration.Duration? = Optional<duration.Duration>.None;
         /// @brief The deadline of the stream whose operation reads or writes, a monotonic clock reading; set it
         /// with `set_deadline`.
-        export let stream_deadline: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        export let stream_deadline: duration.Duration? = Optional<duration.Duration>.None;
         /// @brief The transport's own write timeout, read when a stream deadline was set, to put back when it is
         /// lifted; `None` while no deadline is set or the transport is neither a `TcpTransport` nor a `TlsStream`.
         /// Zero is a TCP stream's "no limit".
-        let saved_write: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        let saved_write: duration.Duration? = Optional<duration.Duration>.None;
         /// @brief The transport's own read timeout, read before each read and put back after it.
-        let saved_read: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        let saved_read: duration.Duration? = Optional<duration.Duration>.None;
         /// @brief The header block being timed (the session's count when it was first seen) and since when.
         let block_seen: int = -1;
-        let block_since: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        let block_since: duration.Duration? = Optional<duration.Duration>.None;
         /// @brief The stream waiting for window, the raises seen then, and since when.
         let stall_seen: int = 0;
         let raises_seen: int = -1;
-        let stall_since: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        let stall_since: duration.Duration? = Optional<duration.Duration>.None;
         /// @brief The streams waiting for body, the octets each had received and sent when last seen, and since
         /// when.
         let body_ids: int[list] = new;
@@ -1682,7 +1682,7 @@ export let H2 = module (
         /// @brief Sets the stream deadline, or lifts it with `None`. Setting it remembers the transport's own write
         /// timeout (a `TcpTransport`'s stream or a `TlsStream`), as the caller has it now; lifting it puts that value
         /// back. Without a deadline the transport's write timeout is left alone.
-        export let set_deadline = func(deadline: Optional<duration.Duration>) {
+        export let set_deadline = func(deadline: duration.Duration?) {
             last had = optional.is_some<duration.Duration>(stream_deadline);
             last has = optional.is_some<duration.Duration>(deadline);
             if (has && !had) {
@@ -1706,7 +1706,7 @@ export let H2 = module (
 
         /// @brief Sets the next read's wait, or fails it once a limit has passed.
         export let before_read = func(open_streams: int) -> Result<Unit> {
-            let limit: Optional<duration.Duration> = Optional<duration.Duration>.None;
+            let limit: duration.Duration? = Optional<duration.Duration>.None;
             if (in_preface) {
                 preface_reads++;
                 match (started) {
@@ -1847,7 +1847,7 @@ export let H2 = module (
         };
 
         /// @brief `limit` bounded by the stream's own `bound` too; when that is shorter, a timeout is the stream's.
-        let own_limit = func(limit: Optional<duration.Duration>, bound: duration.Duration) -> Optional<duration.Duration> {
+        let own_limit = func(limit: duration.Duration?, bound: duration.Duration) -> duration.Duration? {
             match (limit) {
                 Optional.Some(other) => {
                     if (other.to_nanos() <= bound.to_nanos()) {
@@ -1862,8 +1862,8 @@ export let H2 = module (
 
         /// @brief The shortest wait the window-stall and body-idle timeouts leave, setting `limit_stream` to its
         /// stream, or `due_stream` to a stream whose limit passed already; `None` when none applies.
-        let stream_stall = func(connection: session.Session) -> Optional<duration.Duration> {
-            let shortest: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        let stream_stall = func(connection: session.Session) -> duration.Duration? {
+            let shortest: duration.Duration? = Optional<duration.Duration>.None;
             last waiting = connection.window_wait_stream();
             if (waiting != 0 && !stall.is_zero()) {
                 if (waiting != stall_seen || connection.window_raises != raises_seen) {
@@ -1956,7 +1956,7 @@ export let H2 = module (
 
     /// @brief The write timeout of a `TcpTransport`'s stream (zero: no limit) or a `TlsStream`; `None` for another
     /// transport, whose writes keep their own bounds.
-    let write_timeout_of = func(transport: Transport<uint8[list], uint8[list]>) -> Optional<duration.Duration> {
+    let write_timeout_of = func(transport: Transport<uint8[list], uint8[list]>) -> duration.Duration? {
         if (transport is tcp_wire: TcpTransport) {
             return Optional<duration.Duration>.Some(tcp_wire.stream.write_timeout());
         }
@@ -1977,7 +1977,7 @@ export let H2 = module (
 
     /// @brief The read timeout of a `TcpTransport`'s stream (zero: no limit) or a `TlsStream`; `None` for another
     /// transport.
-    let read_timeout_of = func(transport: Transport<uint8[list], uint8[list]>) -> Optional<duration.Duration> {
+    let read_timeout_of = func(transport: Transport<uint8[list], uint8[list]>) -> duration.Duration? {
         if (transport is tcp_wire: TcpTransport) {
             return Optional<duration.Duration>.Some(tcp_wire.stream.read_timeout);
         }
@@ -1989,7 +1989,7 @@ export let H2 = module (
 
     /// @brief The read timeout a client's read without a stream wait keeps: a `TcpTransport`'s stream's when it is
     /// not zero (no limit), a `TlsStream`'s, its zero being `TlsDefaultReadTimeout`; `None` otherwise.
-    let client_read_timeout = func(transport: Transport<uint8[list], uint8[list]>) -> Optional<duration.Duration> {
+    let client_read_timeout = func(transport: Transport<uint8[list], uint8[list]>) -> duration.Duration? {
         if (transport is tcp_wire: TcpTransport) {
             last own = tcp_wire.stream.read_timeout;
             return if (own.is_zero()) Optional<duration.Duration>.None else Optional<duration.Duration>.Some(own);
@@ -2015,21 +2015,21 @@ export let H2 = module (
     };
 
     /// @brief `limit`, or `other` when that is shorter or `limit` is `None`.
-    let shorter = func(limit: Optional<duration.Duration>, other: duration.Duration) -> Optional<duration.Duration> =>
+    let shorter = func(limit: duration.Duration?, other: duration.Duration) -> duration.Duration? =>
         match (limit) {
             Optional.Some(own) => if (own.to_nanos() <= other.to_nanos()) limit else Optional<duration.Duration>.Some(other),
             Optional.None => Optional<duration.Duration>.Some(other),
         };
 
     /// @brief What is left of `budget` since the reading `since`; the whole budget without one (no clock).
-    let left_of = func(budget: duration.Duration, since: Optional<duration.Duration>) -> duration.Duration =>
+    let left_of = func(budget: duration.Duration, since: duration.Duration?) -> duration.Duration =>
         match (since) {
             Optional.Some(at) => remaining(budget, at),
             Optional.None => budget,
         };
 
     /// @brief The monotonic clock's reading, or `None` without the clock.
-    let now_reading = func -> Optional<duration.Duration> => match (system_clock.create().monotonic()) {
+    let now_reading = func -> duration.Duration? => match (system_clock.create().monotonic()) {
         Result.Ok(now) => Optional<duration.Duration>.Some(now),
         Result.Err(_) => Optional<duration.Duration>.None,
     };
@@ -2056,7 +2056,7 @@ export let H2 = module (
 
     /// @brief The monotonic reading `budget` from now, at most the largest reading, or `None` without the clock. A
     /// negative budget traps.
-    let deadline_after = func(budget: duration.Duration) -> Optional<duration.Duration> {
+    let deadline_after = func(budget: duration.Duration) -> duration.Duration? {
         last checked = checked_wait(budget);
         return match (system_clock.create().monotonic()) {
             // A budget past the int64 range from now (such as grpc-timeout's largest, 99,999,999 hours) is the
@@ -2068,7 +2068,7 @@ export let H2 = module (
     };
 
     /// @brief Whether the monotonic reading `deadline`, when set, has passed.
-    let is_past = func(deadline: Optional<duration.Duration>) -> bool {
+    let is_past = func(deadline: duration.Duration?) -> bool {
         match (deadline) {
             Optional.Some(at) => {
                 last left = left_until(at);
@@ -2117,7 +2117,7 @@ export let H2 = module (
     };
 
     /// @brief The oldest complete request not yet handled.
-    let ready_stream = func(connection: session.Session) -> Optional<session.Stream> {
+    let ready_stream = func(connection: session.Session) -> session.Stream? {
         for (let stream in connection.streams) {
             if (!stream.handled && stream.complete()) {
                 return Optional<session.Stream>.Some(stream);
@@ -2247,8 +2247,8 @@ export let H2 = module (
     export let H2ServerStream = class (
         last connection: session.Session;
         last state: session.Stream;
-        let wait: Optional<duration.Duration> = Optional<duration.Duration>.None;
-        let deadline: Optional<duration.Duration> = Optional<duration.Duration>.None;
+        let wait: duration.Duration? = Optional<duration.Duration>.None;
+        let deadline: duration.Duration? = Optional<duration.Duration>.None;
 
         /// @brief Created by `serve_streams`.
         export let init = func(seal: Seal, owner: session.Session, opened: session.Stream) {
@@ -2293,25 +2293,25 @@ export let H2 = module (
         /// Reading pumps the connection, so frames of its other streams are buffered within their windows. A stream
         /// the client reset fails with `http.h2_reset`.
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             while (true) {
                 match (state.failure) {
                     Optional.Some(problem) => {
-                        return Result<Optional<uint8[list]>>.Err(problem);
+                        return Result<uint8[list]?>.Err(problem);
                     },
                     Optional.None => {},
                 }
                 if (state.data.length > 0) {
-                    return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(connection.take_data(state)));
+                    return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(connection.take_data(state)));
                 }
                 if (state.ended) {
-                    return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                    return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
                 }
                 if (state.reset_by_peer) {
-                    return Result<Optional<uint8[list]>>.Err(error.custom(session.ResetCode, "the peer reset the stream"));
+                    return Result<uint8[list]?>.Err(error.custom(session.ResetCode, "the peer reset the stream"));
                 }
                 if (!pump_within(connection, wait, deadline)?) {
-                    return Result<Optional<uint8[list]>>.Err(error.custom(session.ClosedCode,
+                    return Result<uint8[list]?>.Err(error.custom(session.ClosedCode,
                         "the client closed the connection"));
                 }
             }
@@ -2411,7 +2411,7 @@ export let H2 = module (
     };
 
     /// @brief The oldest stream whose header fields arrived, or that failed, not yet handled.
-    let opened_stream = func(connection: session.Session) -> Optional<session.Stream> {
+    let opened_stream = func(connection: session.Session) -> session.Stream? {
         for (let stream in connection.streams) {
             if (!stream.handled && (stream.has_fields || stream.optional_failed())) {
                 return Optional<session.Stream>.Some(stream);
@@ -2569,8 +2569,8 @@ export let H2 = module (
     };
 
     /// @brief Pumps once with the transport's reads bounded by `wait` and `deadline`, when they are set.
-    let pump_within = func(connection: session.Session, wait: Optional<duration.Duration>,
-        deadline: Optional<duration.Duration>) -> Result<bool> {
+    let pump_within = func(connection: session.Session, wait: duration.Duration?,
+        deadline: duration.Duration?) -> Result<bool> {
         last previous = bound_wait(connection, wait, deadline);
         last pumped = connection.pump();
         restore_wait(connection, previous);
@@ -2579,12 +2579,12 @@ export let H2 = module (
 
     /// @brief Makes the connection's reads also wait at most `wait`, and its reads and writes (TCP or TLS) end by
     /// `deadline`, when they are set; returns the stream wait and deadline to restore.
-    let bound_wait = func(connection: session.Session, wait: Optional<duration.Duration>,
-        deadline: Optional<duration.Duration>) -> (Optional<duration.Duration>, Optional<duration.Duration>) {
+    let bound_wait = func(connection: session.Session, wait: duration.Duration?,
+        deadline: duration.Duration?) -> (duration.Duration?, duration.Duration?) {
         match (connection.guard) {
             Optional.Some(asked) => {
                 if (asked is guard: WaitGuard) {
-                    last previous: (Optional<duration.Duration>, Optional<duration.Duration>) =
+                    last previous: (duration.Duration?, duration.Duration?) =
                         (guard.stream_wait, guard.stream_deadline);
                     if (optional.is_some<duration.Duration>(wait)) {
                         guard.stream_wait = wait;
@@ -2597,14 +2597,14 @@ export let H2 = module (
             },
             Optional.None => {},
         }
-        last none: (Optional<duration.Duration>, Optional<duration.Duration>) =
+        last none: (duration.Duration?, duration.Duration?) =
             (Optional<duration.Duration>.None, Optional<duration.Duration>.None);
         return none;
     };
 
     /// @brief Puts back the stream wait and deadline that `bound_wait` replaced.
     let restore_wait = func(connection: session.Session,
-        previous: (Optional<duration.Duration>, Optional<duration.Duration>)) {
+        previous: (duration.Duration?, duration.Duration?)) {
         match (connection.guard) {
             Optional.Some(asked) => {
                 if (asked is guard: WaitGuard) {

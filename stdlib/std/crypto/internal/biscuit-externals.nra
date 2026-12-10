@@ -35,11 +35,11 @@ export let BiscuitExternals = module (
         /// @brief The unqualified name referred to by `extern::name` in Datalog.
         .Since("0.3.0")
         export last name: string;
-        last callback: func(ExternalValue, Optional<ExternalValue>) -> Result<ExternalValue>;
+        last callback: func(ExternalValue, ExternalValue?) -> Result<ExternalValue>;
 
         /// @brief Binds an explicit name and a pure callback. A unary call passes no second value.
         .Since("0.3.0")
-        export let init = func(identifier: string, operation: func(ExternalValue, Optional<ExternalValue>)
+        export let init = func(identifier: string, operation: func(ExternalValue, ExternalValue?)
             -> Result<ExternalValue>) {
             name = identifier;
             callback = operation;
@@ -47,7 +47,7 @@ export let BiscuitExternals = module (
 
         /// @brief Calls the registered application function.
         .Since("0.3.0")
-        export let call = func(left: ExternalValue, right: Optional<ExternalValue>) -> Result<ExternalValue> =>
+        export let call = func(left: ExternalValue, right: ExternalValue?) -> Result<ExternalValue> =>
             callback(left, right);
 
         export override let to_string = func -> string => "Biscuit ExternalFunction";
@@ -74,7 +74,7 @@ export let BiscuitExternals = module (
 
         export let init = func {};
 
-        export let add = func(value: ExternalFunction) -> Result<Unit> {
+        export let add = func(value: ExternalFunction?) -> Result<Unit> {
             if (value == nil || !valid_name(value.name) || functions.length == MaxFunctions || has(value.name)) {
                 return fail<Unit>("invalid, repeated, or excessive Biscuit external function registration");
             }
@@ -91,7 +91,7 @@ export let BiscuitExternals = module (
             return false;
         };
 
-        export let call = func(name: string, left: ExternalValue, right: Optional<ExternalValue>) -> Result<ExternalValue> {
+        export let call = func(name: string, left: ExternalValue, right: ExternalValue?) -> Result<ExternalValue> {
             if (calls == MaxCalls) {
                 return Result<ExternalValue>.Err(errors.custom("biscuit.limit", "too many Biscuit external calls"));
             }

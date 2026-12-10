@@ -47,7 +47,7 @@ let utf8_text = func(data: uint8[list]) -> string {
     return if (valid) text else "<invalid>";
 };
 
-let text_of = func(outcome: result.Result<optional.Optional<uint8[list]>>) -> string => match (outcome) {
+let text_of = func(outcome: result.Result<uint8[list]?>) -> string => match (outcome) {
     result.Result.Ok(optional.Optional.Some(data)) => utf8_text(data),
     result.Result.Ok(optional.Optional.None) => "<fin>",
     result.Result.Err(failure) => "<" + describe(failure) + ">",

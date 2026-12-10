@@ -24,9 +24,9 @@ The following public declarations are taken from the module source; each links t
   One decoded key and its optional value. Tagged `.Final`, `.Immutable`. Since 0.3.0.
 - **Query.QueryPair** · [`export last key: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L33)
   The decoded key.
-- **Query.QueryPair** · [`export last value: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L35)
+- **Query.QueryPair** · [`export last value: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L35)
   The decoded value, or None for a flag written without `=`.
-- **Query.QueryPair** · [`export let init = func(pair_key: string, pair_value: optional.Optional<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L38)
+- **Query.QueryPair** · [`export let init = func(pair_key: string, pair_value: string?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L38)
   A pair from a decoded key and an optional decoded value.
 - **Query.QueryPair** · [`export let value_or_empty = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L45)
   The value, or the empty text for a flag. Tagged `.Pure`.
@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
   The number of pairs.
 - **Query.QueryString** · [`export let pair_at = func(index: int) -> QueryPair`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L80)
   The pair at an index from 0; an index out of range traps.
-- **Query.QueryString** · [`export let get = func(key: string) -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L83)
+- **Query.QueryString** · [`export let get = func(key: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L83)
   The first value for the key: Some("") for a flag, None when the key is missing.
 - **Query.QueryString** · [`export let get_all = func(key: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L93)
   Every value for the key in order, flags as empty text.
@@ -78,9 +78,9 @@ The following public declarations are taken from the module source; each links t
   The child nodes in first-seen order.
 - **Query.QueryNode** · [`export let init = func(node_name: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L230)
   A node with no values or children.
-- **Query.QueryNode** · [`export let child = func(child_name: string) -> optional.Optional<QueryNode>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L235)
+- **Query.QueryNode** · [`export let child = func(child_name: string) -> QueryNode?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L235)
   The child with the name, if any.
-- **Query.QueryNode** · [`export let value = func -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L245)
+- **Query.QueryNode** · [`export let value = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L245)
   The first value at this path, if any.
 - **Query.QueryNode** · [`export let child_names = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L251)
   The names of the children in order.

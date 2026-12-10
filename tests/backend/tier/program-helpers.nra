@@ -23,7 +23,7 @@ let ProgramHelpers = module:program.Entry (
 
     let Node = class (
         export let value: int64 = 0;
-        export let next: Node = nil;
+        export let next: Node? = nil;
         export let payload: int64[list] = new;
     );
 
@@ -33,7 +33,7 @@ let ProgramHelpers = module:program.Entry (
 
     // A chain of `depth` nodes built by recursion: each frame allocates a
     // node and a list while the callers' nodes are live only in their slots.
-    let chain = func(depth: int32) -> Node {
+    let chain = func(depth: int32) -> Node? {
         if (depth == 0) {
             return nil;
         }
@@ -45,7 +45,7 @@ let ProgramHelpers = module:program.Entry (
         return node;
     };
 
-    let weigh = func(node: Node = nil) -> int64 {
+    let weigh = func(node: Node? = nil) -> int64 {
         let total: int64 = 0;
         let at = node;
         while (at != nil) {

@@ -41,7 +41,7 @@ let head = func(p: Pair) -> int {
 
 let known = func(value: any) -> bool {
     if (value is sealed_: Shape) {
-        return sealed_ != nil;
+        return sealed_ === sealed_;
     }
     return false;
 };

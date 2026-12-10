@@ -16,7 +16,7 @@ let SequenceTests = module (
         return v % 2 == 0;
     };
 
-    let text = func(o: optional.Optional<int>) -> string {
+    let text = func(o: int?) -> string {
         return optional.to_string<int>(o);
     };
 

@@ -52,9 +52,9 @@ The following public declarations are taken from the module source; each links t
   The HTTP status code.
 - **Client.SseResponse** · [`export last content_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L102)
   The Content-Type header value.
-- **Client.SseResponse** · [`export last body: func() -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L104)
+- **Client.SseResponse** · [`export last body: func() -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L104)
   Reads the next chunk of the body.
-- **Client.SseResponse** · [`export let init = func(code: int, media_type: string, reader: func() -> Result<Optional<uint8[list]>>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L107)
+- **Client.SseResponse** · [`export let init = func(code: int, media_type: string, reader: func() -> Result<uint8[list]?>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L107)
   Stores the fields.
 - **Client.SseResponse** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L114)
   `SseResponse(status, content type)`.
@@ -80,7 +80,7 @@ The following public declarations are taken from the module source; each links t
   The cap of exponential backoff in milliseconds; 0, the default, waits the reconnection time after every failure.
 - **Client.EventSourceClient** · [`export let init = func(target: string, cursor: string, fetcher: func(SseRequest) -> Result<SseResponse>, timer: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L175)
   A client for `target` that resumes after `cursor` (empty for a new stream), fetching with `fetcher` and waiting on `timer`.
-- **Client.EventSourceClient** · [`export let next = func -> Result<Optional<SseEvent>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L186)
+- **Client.EventSourceClient** · [`export let next = func -> Result<SseEvent?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L186)
   The next event, `None` once the stream has ended (status 204 or `close`), or an error that failed the connection. Tagged `.NoDiscard`.
 - **Client.EventSourceClient** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L216)
   Closes the client: no further fetch is made and `next` returns `None`.
@@ -94,7 +94,7 @@ The following public declarations are taken from the module source; each links t
   The client that supplies the events.
 - **Client.TypedEventSource** · [`export let init = func(client: EventSourceClient, decoder: func(SseEvent) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L373)
   Reads `client`, decoding with `decoder`.
-- **Client.TypedEventSource** · [`export let next = func -> Result<Optional<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L381)
+- **Client.TypedEventSource** · [`export let next = func -> Result<T?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L381)
   The next decoded value, `None` at the end, or the client's or decoder's error. After a decoder error the client stays open and the next call reads the following event. Tagged `.NoDiscard`.
 - **Client.TypedEventSource** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L395)
   Closes the client.

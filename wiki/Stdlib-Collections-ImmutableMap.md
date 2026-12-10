@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   Returns true when there are no entries.
 - **ImmutableMap.ImmutableMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L32)
   Reports whether an entry exists for `key`.
-- **ImmutableMap.ImmutableMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L36)
+- **ImmutableMap.ImmutableMap** · [`export let get = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L36)
   Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **ImmutableMap.ImmutableMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L39)
   Returns the associated value, or `fallback` when the key is absent.

@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
   The decision after attempt `attempt` ended with `outcome`; `now` resolves an HTTP-date `Retry-After`. Tagged `.NoDiscard`.
 - **Pool.RetryPolicy** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L256)
   The text "RetryPolicy(N attempts)".
-- **Pool** · [`export let retry_after = func(response: http.Response, now: clocks.Clock) -> Optional<durations.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L263)
+- **Pool** · [`export let retry_after = func(response: http.Response, now: clocks.Clock) -> durations.Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L263)
   The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero when past, and `Duration.Max` for a date further ahead than a Duration holds); None when absent or invalid (RFC 9110 section 10.2.3). Tagged `.NoDiscard`.
 - **Pool** · [`export let PooledClient = class implements services.Service<http.ClientRequest, http.Response>, http.Transport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/pool.nra#L307)
   A client that limits exchanges per origin and retries by a policy, over a transport; a `Std.Net.Service<ClientRequest, Response>` and itself a `Transport`. Tagged `.Final`, `.NotThreadSafe`.

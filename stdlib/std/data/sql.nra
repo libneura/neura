@@ -161,7 +161,7 @@ export let Sql = module (
 
     /// @brief The ErrorKind of an SQL error, looking through Context errors; None for any other error.
     .NoDiscard
-    export let kind_of = func(problem: errors.Error) -> Optional<ErrorKind> {
+    export let kind_of = func(problem: errors.Error) -> ErrorKind? {
         return match (errors.root_cause(problem)) {
             errors.Error.Custom(detail) => if (detail is SqlError)
                 Optional<ErrorKind>.Some((detail as SqlError).kind) else Optional<ErrorKind>.None,
@@ -299,27 +299,27 @@ export let Sql = module (
 
         /// @brief The Bool payload, or None for another kind.
         .NoDiscard
-        export let as_bool = func -> Optional<bool> =>
+        export let as_bool = func -> bool? =>
             if (kind == ValueKind.Bool) Optional<bool>.Some(integer == 1) else Optional<bool>.None;
 
         /// @brief The Int payload, or None for another kind.
         .NoDiscard
-        export let as_int64 = func -> Optional<int64> =>
+        export let as_int64 = func -> int64? =>
             if (kind == ValueKind.Int) Optional<int64>.Some(integer) else Optional<int64>.None;
 
         /// @brief The Float payload, or None for another kind.
         .NoDiscard
-        export let as_float64 = func -> Optional<float64> =>
+        export let as_float64 = func -> float64? =>
             if (kind == ValueKind.Float) Optional<float64>.Some(real) else Optional<float64>.None;
 
         /// @brief The Text payload, or None for another kind.
         .NoDiscard
-        export let as_text = func -> Optional<string> =>
+        export let as_text = func -> string? =>
             if (kind == ValueKind.Text) Optional<string>.Some(characters) else Optional<string>.None;
 
         /// @brief A copy of the Bytes payload, or None for another kind.
         .NoDiscard
-        export let as_bytes = func -> Optional<uint8[list]> {
+        export let as_bytes = func -> uint8[list]? {
             if (kind != ValueKind.Bytes) {
                 return Optional<uint8[list]>.None;
             }
@@ -703,13 +703,13 @@ export let Sql = module (
 
         /// @brief The named column as an int64, None for NULL.
         .NoDiscard
-        export let optional_int64 = func(name: string) -> Result<Optional<int64>> {
+        export let optional_int64 = func(name: string) -> Result<int64?> {
             return match (value(name)) {
-                Result.Err(problem) => Result<Optional<int64>>.Err(problem),
+                Result.Err(problem) => Result<int64?>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
-                    ValueKind.Null => Result<Optional<int64>>.Ok(Optional<int64>.None),
-                    ValueKind.Int => Result<Optional<int64>>.Ok(cell.as_int64()),
-                    _ => Result<Optional<int64>>.Err(mismatch(name, cell, "int64")),
+                    ValueKind.Null => Result<int64?>.Ok(Optional<int64>.None),
+                    ValueKind.Int => Result<int64?>.Ok(cell.as_int64()),
+                    _ => Result<int64?>.Err(mismatch(name, cell, "int64")),
                 },
             };
         };
@@ -720,15 +720,15 @@ export let Sql = module (
 
         /// @brief The named column as an int32, None for NULL.
         .NoDiscard
-        export let optional_int32 = func(name: string) -> Result<Optional<int32>> {
+        export let optional_int32 = func(name: string) -> Result<int32?> {
             return match (optional_int64(name)) {
-                Result.Err(problem) => Result<Optional<int32>>.Err(problem),
+                Result.Err(problem) => Result<int32?>.Err(problem),
                 Result.Ok(found) => match (found) {
-                    Optional.None => Result<Optional<int32>>.Ok(Optional<int32>.None),
+                    Optional.None => Result<int32?>.Ok(Optional<int32>.None),
                     Optional.Some(number) => if (number < -2147483648 || number > 2147483647)
-                        Result<Optional<int32>>.Err(failure(ErrorKind.InvalidInput, "row",
+                        Result<int32?>.Err(failure(ErrorKind.InvalidInput, "row",
                             "column " + name + " holds " + number.to_string() + ", outside the int32 range"))
-                        else Result<Optional<int32>>.Ok(Optional<int32>.Some(number as int32)),
+                        else Result<int32?>.Ok(Optional<int32>.Some(number as int32)),
                 },
             };
         };
@@ -739,16 +739,16 @@ export let Sql = module (
 
         /// @brief The named column as a Boolean, None for NULL.
         .NoDiscard
-        export let optional_bool = func(name: string) -> Result<Optional<bool>> {
+        export let optional_bool = func(name: string) -> Result<bool?> {
             return match (value(name)) {
-                Result.Err(problem) => Result<Optional<bool>>.Err(problem),
+                Result.Err(problem) => Result<bool?>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
-                    ValueKind.Null => Result<Optional<bool>>.Ok(Optional<bool>.None),
-                    ValueKind.Bool => Result<Optional<bool>>.Ok(cell.as_bool()),
+                    ValueKind.Null => Result<bool?>.Ok(Optional<bool>.None),
+                    ValueKind.Bool => Result<bool?>.Ok(cell.as_bool()),
                     ValueKind.Int => if (cell.wire_integer() == 0 || cell.wire_integer() == 1)
-                        Result<Optional<bool>>.Ok(Optional<bool>.Some(cell.wire_integer() == 1))
-                        else Result<Optional<bool>>.Err(mismatch(name, cell, "bool")),
-                    _ => Result<Optional<bool>>.Err(mismatch(name, cell, "bool")),
+                        Result<bool?>.Ok(Optional<bool>.Some(cell.wire_integer() == 1))
+                        else Result<bool?>.Err(mismatch(name, cell, "bool")),
+                    _ => Result<bool?>.Err(mismatch(name, cell, "bool")),
                 },
             };
         };
@@ -760,16 +760,16 @@ export let Sql = module (
 
         /// @brief The named column as a float64, None for NULL.
         .NoDiscard
-        export let optional_float64 = func(name: string) -> Result<Optional<float64>> {
+        export let optional_float64 = func(name: string) -> Result<float64?> {
             return match (value(name)) {
-                Result.Err(problem) => Result<Optional<float64>>.Err(problem),
+                Result.Err(problem) => Result<float64?>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
-                    ValueKind.Null => Result<Optional<float64>>.Ok(Optional<float64>.None),
-                    ValueKind.Float => Result<Optional<float64>>.Ok(cell.as_float64()),
+                    ValueKind.Null => Result<float64?>.Ok(Optional<float64>.None),
+                    ValueKind.Float => Result<float64?>.Ok(cell.as_float64()),
                     ValueKind.Int => if (cell.wire_integer() >= -9007199254740992 && cell.wire_integer() <= 9007199254740992)
-                        Result<Optional<float64>>.Ok(Optional<float64>.Some(cell.wire_integer() as float64))
-                        else Result<Optional<float64>>.Err(mismatch(name, cell, "float64")),
-                    _ => Result<Optional<float64>>.Err(mismatch(name, cell, "float64")),
+                        Result<float64?>.Ok(Optional<float64>.Some(cell.wire_integer() as float64))
+                        else Result<float64?>.Err(mismatch(name, cell, "float64")),
+                    _ => Result<float64?>.Err(mismatch(name, cell, "float64")),
                 },
             };
         };
@@ -780,13 +780,13 @@ export let Sql = module (
 
         /// @brief The named column as text, None for NULL.
         .NoDiscard
-        export let optional_text = func(name: string) -> Result<Optional<string>> {
+        export let optional_text = func(name: string) -> Result<string?> {
             return match (value(name)) {
-                Result.Err(problem) => Result<Optional<string>>.Err(problem),
+                Result.Err(problem) => Result<string?>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
-                    ValueKind.Null => Result<Optional<string>>.Ok(Optional<string>.None),
-                    ValueKind.Text => Result<Optional<string>>.Ok(cell.as_text()),
-                    _ => Result<Optional<string>>.Err(mismatch(name, cell, "text")),
+                    ValueKind.Null => Result<string?>.Ok(Optional<string>.None),
+                    ValueKind.Text => Result<string?>.Ok(cell.as_text()),
+                    _ => Result<string?>.Err(mismatch(name, cell, "text")),
                 },
             };
         };
@@ -798,13 +798,13 @@ export let Sql = module (
 
         /// @brief The named column as bytes, None for NULL.
         .NoDiscard
-        export let optional_bytes = func(name: string) -> Result<Optional<uint8[list]>> {
+        export let optional_bytes = func(name: string) -> Result<uint8[list]?> {
             return match (value(name)) {
-                Result.Err(problem) => Result<Optional<uint8[list]>>.Err(problem),
+                Result.Err(problem) => Result<uint8[list]?>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
-                    ValueKind.Null => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None),
-                    ValueKind.Bytes => Result<Optional<uint8[list]>>.Ok(cell.as_bytes()),
-                    _ => Result<Optional<uint8[list]>>.Err(mismatch(name, cell, "bytes")),
+                    ValueKind.Null => Result<uint8[list]?>.Ok(Optional<uint8[list]>.None),
+                    ValueKind.Bytes => Result<uint8[list]?>.Ok(cell.as_bytes()),
+                    _ => Result<uint8[list]?>.Err(mismatch(name, cell, "bytes")),
                 },
             };
         };
@@ -848,7 +848,7 @@ export let Sql = module (
     );
 
     /// @brief The value of an optional read, or the error of a NULL.
-    let required = func<T>(name: string, outcome: Result<Optional<T>>) -> Result<T> => match (outcome) {
+    let required = func<T>(name: string, outcome: Result<T?>) -> Result<T> => match (outcome) {
         Result.Err(problem) => Result<T>.Err(problem),
         Result.Ok(found) => match (found) {
             Optional.Some(item) => Result<T>.Ok(item),

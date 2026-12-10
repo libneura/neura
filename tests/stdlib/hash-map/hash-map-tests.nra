@@ -189,13 +189,13 @@ let HashMapTests = module (
 
     export let test_compute = func() -> void {
         let map = sample();
-        let double = func(key: string, current: optional.Optional<int>) -> optional.Optional<int> {
+        let double = func(key: string, current: int?) -> int? {
             return match (current) {
                 optional.Optional.None => optional.Optional<int>.Some(key.byte_length),
                 optional.Optional.Some(value) => optional.Optional<int>.Some(value * 2),
             };
         };
-        let erase = func(key: string, current: optional.Optional<int>) -> optional.Optional<int> {
+        let erase = func(key: string, current: int?) -> int? {
             return optional.Optional<int>.None;
         };
         test.assert_equal_int32(4, test.assert_some<int>(map.compute("two", double)));
@@ -255,14 +255,13 @@ let HashMapTests = module (
         test.assert(!a.equals(b));
         let other_class: class = hash_map.create<string, string>();
         test.assert(!a.equals(other_class));
-        test.assert(!a.equals(nil));
         test.assert_equal_uint64(0, hash_map.create<int, int>().hash_code() as uint64);
     };
 
     // Keys with overridden equals and hash_code: distinct objects with equal
     // codes are the same key; the hash places codes 1, 5, and 9 together.
     export let test_class_keys_with_value_equality = func() -> void {
-        let map = hash_map.create<Code, string>();
+        let map = hash_map.create<Code?, string>();
         map.set(new Code(1), "a");
         map.set(new Code(5), "b");
         map.set(new Code(9), "c");
@@ -277,8 +276,8 @@ let HashMapTests = module (
 
     // A nil class key hashes to 0 and equals only nil.
     export let test_nil_key = func() -> void {
-        let map = hash_map.create<Code, int>();
-        let absent: Code = nil;
+        let map = hash_map.create<Code?, int>();
+        let absent: Code? = nil;
         map.set(absent, 1);
         map.set(new Code(0), 2);
         test.assert_equal_int32(2, map.size());
@@ -326,7 +325,7 @@ let HashMapTests = module (
 
     // A map that holds itself as a value prints "(this collection)".
     export let test_self_text = func() -> void {
-        let map = hash_map.create<string, class>();
+        let map = hash_map.create<string, class?>();
         map.set("me", map);
         map.set("none", nil);
         test.assert_equal_string("{me: (this collection), none: nil}", map.to_string());

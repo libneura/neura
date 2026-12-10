@@ -24,9 +24,9 @@ The following public declarations are taken from the module source; each links t
   One cache directive: a lowercase name and an optional argument (quoted-string arguments are stored unquoted). Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
 - **CacheControl.Directive** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L33)
   The directive name in lowercase.
-- **CacheControl.Directive** · [`export last argument: Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L35)
+- **CacheControl.Directive** · [`export last argument: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L35)
   The argument, unquoted, or None when the directive has none.
-- **CacheControl.Directive** · [`export let init = func(directive_name: string, value: Optional<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L38)
+- **CacheControl.Directive** · [`export let init = func(directive_name: string, value: string?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L38)
   Stores a name (lowercased) and an argument.
 - **CacheControl.Directive** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L44)
   The directive as it is written in a field value.
@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
   An ordered list of cache directives with typed accessors for the RFC 9111 directives. Tagged `.Final`, `.NotThreadSafe`.
 - **CacheControl.CacheControl** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L70)
   An empty list of directives.
-- **CacheControl.CacheControl** · [`export let add = func(name: string, argument: Optional<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L76)
+- **CacheControl.CacheControl** · [`export let add = func(name: string, argument: string?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L76)
   Appends a directive. Traps with "invalid argument: directive name" unless `name` is a token, and with "invalid argument: directive argument" when the argument holds CR, LF, NUL or another control byte except tab.
 - **CacheControl.CacheControl** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L92)
   The number of directives.
@@ -48,19 +48,19 @@ The following public declarations are taken from the module source; each links t
   Whether a parsed element did not fit the grammar (the directive was kept or dropped as the module description says).
 - **CacheControl.CacheControl** · [`export let has = func(name: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L102)
   Whether `name` (any case) is present.
-- **CacheControl.CacheControl** · [`export let argument = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L106)
+- **CacheControl.CacheControl** · [`export let argument = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L106)
   The argument of the first `name` directive; None when absent or without an argument. Tagged `.NoDiscard`.
-- **CacheControl.CacheControl** · [`export let max_age = func -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L115)
+- **CacheControl.CacheControl** · [`export let max_age = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L115)
   `max-age` (request, section 5.2.1.1; response, section 5.2.2.1) in seconds; an invalid argument reads as 0. Tagged `.NoDiscard`.
-- **CacheControl.CacheControl** · [`export let s_maxage = func -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L119)
+- **CacheControl.CacheControl** · [`export let s_maxage = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L119)
   `s-maxage` (section 5.2.2.10) in seconds; an invalid argument reads as 0. Tagged `.NoDiscard`.
-- **CacheControl.CacheControl** · [`export let min_fresh = func -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L123)
+- **CacheControl.CacheControl** · [`export let min_fresh = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L123)
   `min-fresh` (section 5.2.1.3) in seconds; None when absent or invalid. Tagged `.NoDiscard`.
-- **CacheControl.CacheControl** · [`export let max_stale = func -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L128)
+- **CacheControl.CacheControl** · [`export let max_stale = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L128)
   `max-stale` (section 5.2.1.2) in seconds: 2147483648 (any staleness) without an argument, None when absent or when the argument is invalid. Tagged `.NoDiscard`.
-- **CacheControl.CacheControl** · [`export let stale_while_revalidate = func -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L142)
+- **CacheControl.CacheControl** · [`export let stale_while_revalidate = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L142)
   `stale-while-revalidate` (RFC 5861, kept as an extension) in seconds; None when absent or invalid. Tagged `.NoDiscard`.
-- **CacheControl.CacheControl** · [`export let stale_if_error = func -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L146)
+- **CacheControl.CacheControl** · [`export let stale_if_error = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L146)
   `stale-if-error` (RFC 5861, kept as an extension) in seconds; None when absent or invalid. Tagged `.NoDiscard`.
 - **CacheControl.CacheControl** · [`export let no_cache = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L149)
   `no-cache`, qualified or not (sections 5.2.1.4, 5.2.2.4).
@@ -102,7 +102,7 @@ The following public declarations are taken from the module source; each links t
   The directives of every `Cache-Control` field line of `fields`, in order. Tagged `.NoDiscard`.
 - **CacheControl** · [`export let parse_strict = func(text: string) -> Result<CacheControl>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L314)
   `parse`, but Err (Syntax, at the start of the offending element) when an element does not fit `token [ "=" ( token / quoted-string ) ]`. Tagged `.NoDiscard`.
-- **CacheControl** · [`export let parse_delta_seconds = func(text: string) -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L327)
+- **CacheControl** · [`export let parse_delta_seconds = func(text: string) -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L327)
   delta-seconds (RFC 9111 section 1.2.2): one or more ASCII digits; values above 2147483648 read as 2147483648. None for an empty text or any other byte. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **CacheControl** · [`export let is_known = func(name: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L349)
   Whether RFC 9111 section 5.2 defines `name` (lowercase), as a request or a response directive. Tagged `.Pure`, `.ThreadSafe`.

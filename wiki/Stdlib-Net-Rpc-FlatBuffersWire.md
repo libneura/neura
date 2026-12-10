@@ -126,13 +126,13 @@ The following public declarations are taken from the module source; each links t
   A `float32` field, or `default_value` when absent. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatTable** · [`export let float64_at = func(slot: int, default_value: float64) -> Result<float64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L525)
   A `float64` field, or `default_value` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let string_at = func(slot: int) -> Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L534)
+- **FlatBuffersWire.FlatTable** · [`export let string_at = func(slot: int) -> Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L534)
   A string field, or `None` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let bytes_at = func(slot: int) -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L544)
+- **FlatBuffersWire.FlatTable** · [`export let bytes_at = func(slot: int) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L544)
   A `[ubyte]` field, or `None` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let table_at = func(slot: int) -> Result<Optional<FlatTable>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L553)
+- **FlatBuffersWire.FlatTable** · [`export let table_at = func(slot: int) -> Result<FlatTable?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L553)
   A table field, or `None` when absent. Tagged `.NoDiscard`.
-- **FlatBuffersWire.FlatTable** · [`export let vector_at = func(slot: int) -> Result<Optional<FlatVector>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L563)
+- **FlatBuffersWire.FlatTable** · [`export let vector_at = func(slot: int) -> Result<FlatVector?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L563)
   A vector field, or `None` when absent. Tagged `.NoDiscard`.
 - **FlatBuffersWire.FlatTable** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/flat-buffers-wire.nra#L572)
   `FlatTable(at N)`.

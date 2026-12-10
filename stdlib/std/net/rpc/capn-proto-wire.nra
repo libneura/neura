@@ -609,33 +609,33 @@ export let CapnProtoWire = module (
 
         /// @brief The `Text` in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
-        export let text_at = func(index: int) -> Result<Optional<string>> {
+        export let text_at = func(index: int) -> Result<string?> {
             return match (list_at(index)?) {
-                Optional.Some(list) => Result<Optional<string>>.Ok(Optional<string>.Some(list.to_text()?)),
-                Optional.None => Result<Optional<string>>.Ok(Optional<string>.None),
+                Optional.Some(list) => Result<string?>.Ok(Optional<string>.Some(list.to_text()?)),
+                Optional.None => Result<string?>.Ok(Optional<string>.None),
             };
         };
 
         /// @brief The `Data` in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
-        export let data_at = func(index: int) -> Result<Optional<uint8[list]>> {
+        export let data_at = func(index: int) -> Result<uint8[list]?> {
             return match (list_at(index)?) {
-                Optional.Some(list) => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(list.to_bytes()?)),
-                Optional.None => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None),
+                Optional.Some(list) => Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(list.to_bytes()?)),
+                Optional.None => Result<uint8[list]?>.Ok(Optional<uint8[list]>.None),
             };
         };
 
         /// @brief The struct in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
-        export let struct_at = func(index: int) -> Result<Optional<CapnpStruct>> {
-            return unless (index >= 0 && index < pointer_count) Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.None);
+        export let struct_at = func(index: int) -> Result<CapnpStruct?> {
+            return unless (index >= 0 && index < pointer_count) Result<CapnpStruct?>.Ok(Optional<CapnpStruct>.None);
             return struct_at_pointer(message, segment, pointer_word + index, depth);
         };
 
         /// @brief The list in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
-        export let list_at = func(index: int) -> Result<Optional<CapnpList>> {
-            return unless (index >= 0 && index < pointer_count) Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.None);
+        export let list_at = func(index: int) -> Result<CapnpList?> {
+            return unless (index >= 0 && index < pointer_count) Result<CapnpList?>.Ok(Optional<CapnpList>.None);
             return list_at_pointer(message, segment, pointer_word + index, depth);
         };
 
@@ -738,21 +738,21 @@ export let CapnProtoWire = module (
 
         /// @brief Element `index` of a `List(Text)`, or `None` when null.
         .NoDiscard
-        export let text_at = func(index: int) -> Result<Optional<string>> {
+        export let text_at = func(index: int) -> Result<string?> {
             check(index, 6)?;
             return match (list_at_pointer(message, segment, start + index, depth)?) {
-                Optional.Some(list) => Result<Optional<string>>.Ok(Optional<string>.Some(list.to_text()?)),
-                Optional.None => Result<Optional<string>>.Ok(Optional<string>.None),
+                Optional.Some(list) => Result<string?>.Ok(Optional<string>.Some(list.to_text()?)),
+                Optional.None => Result<string?>.Ok(Optional<string>.None),
             };
         };
 
         /// @brief Element `index` of a `List(Data)`, or `None` when null.
         .NoDiscard
-        export let data_at = func(index: int) -> Result<Optional<uint8[list]>> {
+        export let data_at = func(index: int) -> Result<uint8[list]?> {
             check(index, 6)?;
             return match (list_at_pointer(message, segment, start + index, depth)?) {
-                Optional.Some(list) => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(list.to_bytes()?)),
-                Optional.None => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None),
+                Optional.Some(list) => Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(list.to_bytes()?)),
+                Optional.None => Result<uint8[list]?>.Ok(Optional<uint8[list]>.None),
             };
         };
 
@@ -819,43 +819,43 @@ export let CapnProtoWire = module (
     // Internal helpers.
 
     /// @brief The struct that the pointer at word `word` of segment `segment` points at, or `None` when null.
-    let struct_at_pointer = func(message: CapnpMessage, segment: int, word: int, depth: int) -> Result<Optional<CapnpStruct>> {
+    let struct_at_pointer = func(message: CapnpMessage, segment: int, word: int, depth: int) -> Result<CapnpStruct?> {
         last found = message.resolve(segment, word)?;
         if (found.length == 0) {
-            return Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.None);
+            return Result<CapnpStruct?>.Ok(Optional<CapnpStruct>.None);
         }
         last place = found[0];
         last target = found[1];
         last tag = proto.int64_bits(found[2]);
         if ((tag & 3) != 0) {
-            return Result<Optional<CapnpStruct>>.Err(failure(message.byte_of(segment, word), "expected a struct pointer"));
+            return Result<CapnpStruct?>.Err(failure(message.byte_of(segment, word), "expected a struct pointer"));
         }
         last words = ((tag >> 32) & 65535) as int;
         last pointers = ((tag >> 48) & 65535) as int;
         message.within(place, target, (words + pointers) as int64, message.byte_of(segment, word))?;
         message.charge((words + pointers) as int64, message.byte_of(segment, word))?;
         if (depth >= MaxDepth) {
-            return Result<Optional<CapnpStruct>>.Err(failure(message.byte_of(segment, word), "nesting deeper than 64"));
+            return Result<CapnpStruct?>.Err(failure(message.byte_of(segment, word), "nesting deeper than 64"));
         }
-        return Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.Some(
+        return Result<CapnpStruct?>.Ok(Optional<CapnpStruct>.Some(
             new CapnpStruct(message, place as int, target as int, words * 8, (target as int) + words, pointers, depth + 1)));
     };
 
     /// @brief The list that the pointer at `word` of `segment` points at, or `None` when null.
-    let list_at_pointer = func(message: CapnpMessage, segment: int, word: int, depth: int) -> Result<Optional<CapnpList>> {
+    let list_at_pointer = func(message: CapnpMessage, segment: int, word: int, depth: int) -> Result<CapnpList?> {
         last found = message.resolve(segment, word)?;
         if (found.length == 0) {
-            return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.None);
+            return Result<CapnpList?>.Ok(Optional<CapnpList>.None);
         }
         last place = found[0];
         last target = found[1];
         last tag = proto.int64_bits(found[2]);
         last at = message.byte_of(segment, word);
         if ((tag & 3) != 1) {
-            return Result<Optional<CapnpList>>.Err(failure(at, "expected a list pointer"));
+            return Result<CapnpList?>.Err(failure(at, "expected a list pointer"));
         }
         if (depth >= MaxDepth) {
-            return Result<Optional<CapnpList>>.Err(failure(at, "nesting deeper than 64"));
+            return Result<CapnpList?>.Err(failure(at, "nesting deeper than 64"));
         }
         last code = ((tag >> 32) & 7) as int;
         last size = (tag >> 35) as int64;
@@ -863,22 +863,22 @@ export let CapnProtoWire = module (
             last words = (size * (element_bits(code) as int64) + 63) / 64;
             message.within(place, target, words, at)?;
             message.charge(if (element_bits(code) == 0) size else words, at)?;
-            return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.Some(
+            return Result<CapnpList?>.Ok(Optional<CapnpList>.Some(
                 new CapnpList(message, place as int, target as int, size as int, code, 0, 0, depth + 1)));
         }
         message.within(place, target, size + 1, at)?;
         last element = message.bits(message.byte_of(place as int, target as int), 8);
         if ((element & 3) != 0) {
-            return Result<Optional<CapnpList>>.Err(failure(message.byte_of(place as int, target as int), "a composite list's tag is not a struct"));
+            return Result<CapnpList?>.Err(failure(message.byte_of(place as int, target as int), "a composite list's tag is not a struct"));
         }
         last count = ((element >> 2) & 1073741823) as int64;
         last words = ((element >> 32) & 65535) as int64;
         last pointers = ((element >> 48) & 65535) as int64;
         if (count > 536870911 || count * (words + pointers) > size) {
-            return Result<Optional<CapnpList>>.Err(failure(message.byte_of(place as int, target as int), "a composite list's elements do not fit"));
+            return Result<CapnpList?>.Err(failure(message.byte_of(place as int, target as int), "a composite list's elements do not fit"));
         }
         message.charge(if (words + pointers == 0) count else size, at)?;
-        return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.Some(
+        return Result<CapnpList?>.Ok(Optional<CapnpList>.Some(
             new CapnpList(message, place as int, (target as int) + 1, count as int, 7, words as int, pointers as int, depth + 1)));
     };
 

@@ -26,9 +26,9 @@ The following public declarations are taken from the module source; each links t
   The most keys kept. Since 0.3.1.
 - **InMemoryRateStore.InMemoryRateStore** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L76)
   An empty store over the host's wall clock keeping at most `DefaultMaxKeys` keys, or over `source` keeping at most `most`; below 1 traps with "invalid argument: max keys".
-- **InMemoryRateStore.InMemoryRateStore** · [`export let get = func(key: string) -> Result<optional.Optional<int64>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L88)
+- **InMemoryRateStore.InMemoryRateStore** · [`export let get = func(key: string) -> Result<int64?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L88)
   The value of `key`, or None when it is absent or expired.
-- **InMemoryRateStore.InMemoryRateStore** · [`export let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64, ttl: durations.Duration) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L105)
+- **InMemoryRateStore.InMemoryRateStore** · [`export let compare_and_set = func(key: string, expected: int64?, value: int64, ttl: durations.Duration) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L105)
   Stores `value` for `ttl` when the key holds `expected`. A key that has expired matches both None and the value it held, so a caller that read it just before it expired does not see a lost race.
 - **InMemoryRateStore.InMemoryRateStore** · [`export let remove_expired = func(epoch_nanos: int64) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L142)
   Removes every key whose value is at or before `epoch_nanos` (for `GcraLimiter` such a key behaves like an absent one) and returns how many it removed. It visits every key.

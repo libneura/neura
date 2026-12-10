@@ -164,7 +164,7 @@ export let AltSvc = module (
     /// @brief The first alternative, in the server's preference order, whose protocol is one of `supported`;
     /// None for `clear` or when none matches.
     .[NoDiscard]
-    export let preferred = func(value: AltSvc, supported: uint8[list][list]) -> Optional<Alternative> {
+    export let preferred = func(value: AltSvc, supported: uint8[list][list]) -> Alternative? {
         for (let i = 0; i < value.size(); i++) {
             last candidate = value.at(i);
             for (let protocol in supported) {
@@ -333,7 +333,7 @@ export let AltSvc = module (
 
     /// @brief The content of a quoted-string that spans all of `text`, with quoted-pairs resolved; None
     /// otherwise.
-    let unquote = func(text: string) -> Optional<string> {
+    let unquote = func(text: string) -> string? {
         if (text.byte_length < 2 || text.byte_at(0) != 34) {
             return Optional<string>.None;
         }

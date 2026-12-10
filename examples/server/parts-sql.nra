@@ -50,11 +50,11 @@ let PartsSql = module:program.Entry (
         /// @brief How many are in stock.
         export last quantity: int64;
         /// @brief A note, or None.
-        export last note: Optional<string>;
+        export last note: string?;
 
         /// @brief Builds a part.
         export let init = func(id_value: int64, code_value: string, quantity_value: int64,
-            note_value: Optional<string>) {
+            note_value: string?) {
             id = id_value;
             code = code_value;
             quantity = quantity_value;
@@ -121,7 +121,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief Stores a new part and returns it with its identifier.
-        export let create = func(code: string, quantity: int64, note: Optional<string>) -> Result<Part> {
+        export let create = func(code: string, quantity: int64, note: string?) -> Result<Part> {
             last row = pool.query_one(
                 "INSERT INTO parts (code, quantity, note) VALUES ($1, $2, $3) RETURNING id, code, quantity, note",
                 code, quantity, note_value(note));
@@ -132,7 +132,7 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief Changes a part's quantity and note in one transaction; NotFound when it does not exist.
-        export let update = func(id: int64, quantity: int64, note: Optional<string>) -> Result<Part> {
+        export let update = func(id: int64, quantity: int64, note: string?) -> Result<Part> {
             return sql.in_transaction<Part>(pool, new func(transaction: sql.Transaction) -> Result<Part> {
                 last changed = transaction.execute("UPDATE parts SET quantity = $2, note = $3 WHERE id = $1",
                     id, quantity, note_value(note));
@@ -166,7 +166,7 @@ let PartsSql = module:program.Entry (
     );
 
     /// @brief The SQL value of an optional note.
-    let note_value = func(note: Optional<string>) -> sql.Value => match (note) {
+    let note_value = func(note: string?) -> sql.Value => match (note) {
         Optional.Some(text) => sql.text_value(text),
         Optional.None => sql.null_value(),
     };
@@ -233,7 +233,7 @@ let PartsSql = module:program.Entry (
     };
 
     /// @brief A positive decimal identifier.
-    let parse_id = func(text: string) -> Optional<int64> {
+    let parse_id = func(text: string) -> int64? {
         if (text.byte_length == 0 || text.byte_length > 18) {
             return Optional<int64>.None;
         }
@@ -265,23 +265,23 @@ let PartsSql = module:program.Entry (
     };
 
     /// @brief The fields of a request body: code, quantity, and an optional note.
-    let body_of = func(request: app.Request) -> Optional<(string, int64, Optional<string>)> {
+    let body_of = func(request: app.Request) -> (string, int64, string?)? {
         last text = match (request.body_text()) {
             Result.Ok(found) => found,
             Result.Err(_) => "",
         };
         return match (json.parse(text)) {
-            Result.Err(_) => Optional<(string, int64, Optional<string>)>.None,
+            Result.Err(_) => Optional<(string, int64, string?)>.None,
             Result.Ok(document) => match (document) {
                 json.JsonValue.Object(members) => fields_of(members),
-                _ => Optional<(string, int64, Optional<string>)>.None,
+                _ => Optional<(string, int64, string?)>.None,
             },
         };
     };
 
     /// @brief The fields of a JSON object: a "code" text, a non-negative integer "quantity", and an optional
     /// "note" text.
-    let fields_of = func(members: (string, json.JsonValue)[list]) -> Optional<(string, int64, Optional<string>)> {
+    let fields_of = func(members: (string, json.JsonValue)[list]) -> (string, int64, string?)? {
         last code = text_member(members, "code");
         last note = text_member(members, "note");
         last quantity = match (json.member(members, "quantity")) {
@@ -292,14 +292,14 @@ let PartsSql = module:program.Entry (
             Optional.None => Optional<int64>.None,
         };
         return match (quantity) {
-            Optional.Some(count) => Optional<(string, int64, Optional<string>)>.Some((optional.value_or<string>(code, ""),
+            Optional.Some(count) => Optional<(string, int64, string?)>.Some((optional.value_or<string>(code, ""),
                 count, note)),
-            Optional.None => Optional<(string, int64, Optional<string>)>.None,
+            Optional.None => Optional<(string, int64, string?)>.None,
         };
     };
 
     /// @brief The text of a member, or None when it is absent or not text.
-    let text_member = func(members: (string, json.JsonValue)[list], name: string) -> Optional<string> {
+    let text_member = func(members: (string, json.JsonValue)[list], name: string) -> string? {
         return match (json.member(members, name)) {
             Optional.Some(value) => match (value) {
                 json.JsonValue.Text(text) => Optional<string>.Some(text),

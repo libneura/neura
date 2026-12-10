@@ -471,7 +471,7 @@ export let Sequence = module (
 
         /// @brief Combines elements from left to right, starting with the first. Returns `None` when empty.
         .NoDiscard
-        export let reduce = func(f: func(T, T) -> T) -> optional.Optional<T> {
+        export let reduce = func(f: func(T, T) -> T) -> T? {
             begin();
             return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             let accumulator = next(Pull.Next);
@@ -483,7 +483,7 @@ export let Sequence = module (
 
         /// @brief Returns the first element as `Some`, or `None` when empty. Pulls at most one element.
         .NoDiscard
-        export let first = func -> optional.Optional<T> {
+        export let first = func -> T? {
             begin();
             return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             return optional.Optional<T>.Some(next(Pull.Next));
@@ -491,7 +491,7 @@ export let Sequence = module (
 
         /// @brief Consumes all elements and returns the last as `Some`, or `None` when empty.
         .NoDiscard
-        export let last = func -> optional.Optional<T> {
+        export let last = func -> T? {
             begin();
             return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             let value = next(Pull.Next);
@@ -503,7 +503,7 @@ export let Sequence = module (
 
         /// @brief Returns the first element accepted by `test` as `Some`, or `None` at exhaustion.
         .NoDiscard
-        export let find = func(test: func(T) -> bool) -> optional.Optional<T> {
+        export let find = func(test: func(T) -> bool) -> T? {
             begin();
             while (has_next(Pull.Next)) {
                 last value = next(Pull.Next);
@@ -516,12 +516,12 @@ export let Sequence = module (
 
         /// @brief Returns the first of the least elements according to `c`, or `None` when empty.
         .NoDiscard
-        export let min = func(c: func(T, T) -> ordering.Ordering) -> optional.Optional<T> =>
+        export let min = func(c: func(T, T) -> ordering.Ordering) -> T? =>
             extreme(c, ordering.Ordering.Less);
 
         /// @brief Returns the first of the greatest elements according to `c`, or `None` when empty.
         .NoDiscard
-        export let max = func(c: func(T, T) -> ordering.Ordering) -> optional.Optional<T> =>
+        export let max = func(c: func(T, T) -> ordering.Ordering) -> T? =>
             extreme(c, ordering.Ordering.Greater);
 
         /// @brief A HashSet of the elements in first-occurrence order, by equals and
@@ -587,7 +587,7 @@ export let Sequence = module (
         };
 
         /// @brief Scans the sequence for the first comparator minimum or maximum, as selected by `wanted`.
-        let extreme = func(c: func(T, T) -> ordering.Ordering, wanted: ordering.Ordering) -> optional.Optional<T> {
+        let extreme = func(c: func(T, T) -> ordering.Ordering, wanted: ordering.Ordering) -> T? {
             begin();
             return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             let best = next(Pull.Next);

@@ -11,6 +11,7 @@ let Invoice = class (
 
 let Box = class<T> (
     export let value: T;
+    export let init = func(value: T) => set;
 );
 
 let Light = enum (Red, Green);

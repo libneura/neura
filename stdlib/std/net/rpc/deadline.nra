@@ -65,11 +65,11 @@ export let Deadline = module (
     /// @brief The deadline of an incoming request: its timeout after now, or `None` without a timeout. The timeout
     /// is the peer's, so any value it can send gives a deadline, at the latest the clock's largest reading.
     .NoDiscard
-    export let of_request = func(clock: Clock, request: calls.RpcRequest) -> Result<optional.Optional<Deadline>> =>
+    export let of_request = func(clock: Clock, request: calls.RpcRequest) -> Result<Deadline?> =>
         match (request.timeout) {
-            optional.Optional.Some(span) => Result<optional.Optional<Deadline>>.Ok(
+            optional.Optional.Some(span) => Result<Deadline?>.Ok(
                 optional.Optional<Deadline>.Some(after(clock, span)?)),
-            optional.Optional.None => Result<optional.Optional<Deadline>>.Ok(optional.Optional<Deadline>.None),
+            optional.Optional.None => Result<Deadline?>.Ok(optional.Optional<Deadline>.None),
         };
 
     /// @brief Propagates a deadline to the calls it filters.

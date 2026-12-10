@@ -25,7 +25,7 @@ export let Main = module : program.Entry (
         console.print_line(box.label());
         console.print_line(box.secret());
         console.print_line("a".concat("b"));
-        let nothing: texts.Box = nil;
+        let nothing: texts.Box? = nil;
         console.print_line(nothing.describe());
         let count = 1;
         count.bump(4);

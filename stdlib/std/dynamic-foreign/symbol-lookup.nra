@@ -21,7 +21,7 @@ export let SymbolLookup = module (
         /// @brief The scope that keeps the library loaded.
         last owner: scopes.Scope;
         /// @brief The lookup tried when this library has no match, or nil.
-        let fallback: SymbolLookup = nil;
+        let fallback: SymbolLookup? = nil;
 
         /// @brief Use library_lookup, Linker.default_lookup, or embedded.
         .Internal
@@ -31,7 +31,7 @@ export let SymbolLookup = module (
         };
 
         /// @brief The address of `name` as a segment of size 0, or None when the library has no such symbol.
-        export let find = func(name: string) -> Optional<MemorySegment> {
+        export let find = func(name: string) -> MemorySegment? {
             owner.check_alive();
             last address = native.find_symbol(library, name);
             if (address == 0) {

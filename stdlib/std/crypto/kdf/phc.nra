@@ -62,7 +62,7 @@ export let Phc = module (
         };
 
         /// @brief The value of the named parameter.
-        export let parameter = func(name: string) -> Optional<string> {
+        export let parameter = func(name: string) -> string? {
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == name) {
                     return Optional<string>.Some(values[i]);

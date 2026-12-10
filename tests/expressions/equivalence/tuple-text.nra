@@ -37,7 +37,7 @@ export let Main = module : program.Entry (
         let small = new Box<(int32,)>((2,));
         console.print_line(typeof(box).name + " " + typeof(small).name);
         let some = Optional<(int32,)>.Some((4,));
-        console.print_line(typeof(some).name + " " + some.to_string());
+        console.print_line(typeof(some).name + " " + (some as (int32,)).to_string());
         console.print_line(Pick.One((5,)).to_string() + " " + Pick.Two((6, "z")).to_string());
         let swapper = swap;
         console.print_line(typeof(swapper).name);

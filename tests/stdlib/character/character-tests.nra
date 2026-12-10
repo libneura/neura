@@ -308,7 +308,7 @@ let CharacterTests = module (
         last also_a = new C(65);
         last b = character.of(66);
         test.assert(a.code_point == 65 && a.to_string() == "A");
-        test.assert(a.equals(also_a) && !a.equals(b) && !a.equals(nil) && !(a == also_a));
+        test.assert(a.equals(also_a) && !a.equals(b) && !(a == also_a));
         test.assert(a.hash_code() == 65 && a.hash_code() == also_a.hash_code());
         test.assert(character.of(128512).hash_code() == 128512 && character.hash(128512) == 128512);
         test.assert(a.compare_to(b) == Ordering.Less && b.compare_to(a) == Ordering.Greater);

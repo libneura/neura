@@ -124,7 +124,7 @@ export let Frame = module (
     /// bytes or not final, or a reserved opcode (3 to 7, 11 to 15). A mask that is not 4 bytes traps with
     /// "invalid argument: mask".
     .NoDiscard
-    export let encode = func(frame: Frame, mask: Optional<uint8[list]>) -> Result<uint8[list]> {
+    export let encode = func(frame: Frame, mask: uint8[list]?) -> Result<uint8[list]> {
         last code = frame.opcode;
         if ((code >= 3 && code <= 7) || code >= 11) {
             return Result<uint8[list]>.Err(close_status.failure(close_status.ProtocolError,
@@ -246,13 +246,13 @@ export let Frame = module (
 
         /// @brief The next whole frame, `None` when more bytes are needed, or the failure of a malformed frame.
         .NoDiscard
-        export let next = func -> Result<Optional<Frame>> {
+        export let next = func -> Result<Frame?> {
             if (failed) {
                 return fail("the decoder already failed", close_status.ProtocolError);
             }
             last available = buffer.length - offset;
             if (available < 2) {
-                return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                return Result<Frame?>.Ok(Optional<Frame>.None);
             }
             last first = buffer[offset] as int;
             last second = buffer[offset + 1] as int;
@@ -289,7 +289,7 @@ export let Frame = module (
             if (short_length == 126) {
                 header = 4;
                 if (available < header) {
-                    return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                    return Result<Frame?>.Ok(Optional<Frame>.None);
                 }
                 length = ((buffer[offset + 2] as uint64) << 8) | (buffer[offset + 3] as uint64);
                 if (length < 126) {
@@ -298,7 +298,7 @@ export let Frame = module (
             } else if (short_length == 127) {
                 header = 10;
                 if (available < header) {
-                    return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                    return Result<Frame?>.Ok(Optional<Frame>.None);
                 }
                 if (buffer[offset + 2] >= 128) {
                     return fail("the most significant bit of a 64-bit length is set", close_status.ProtocolError);
@@ -319,7 +319,7 @@ export let Frame = module (
             last key_start = offset + header;
             last data_start = if (masked) key_start + 4 else key_start;
             if (buffer.length - data_start < size) {
-                return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                return Result<Frame?>.Ok(Optional<Frame>.None);
             }
             last payload: uint8[list] = new;
             if (masked) {
@@ -339,7 +339,7 @@ export let Frame = module (
             }
             offset = data_start + size;
             compact();
-            return Result<Optional<Frame>>.Ok(Optional<Frame>.Some(new Frame(fin, (rsv & 4) != 0, (rsv & 2) != 0,
+            return Result<Frame?>.Ok(Optional<Frame>.Some(new Frame(fin, (rsv & 4) != 0, (rsv & 2) != 0,
                 (rsv & 1) != 0, code, payload)));
         };
 
@@ -361,9 +361,9 @@ export let Frame = module (
         };
 
         /// @brief Marks the decoder failed and returns the failure.
-        let fail = func(message: string, status: int) -> Result<Optional<Frame>> {
+        let fail = func(message: string, status: int) -> Result<Frame?> {
             failed = true;
-            return Result<Optional<Frame>>.Err(close_status.failure(status, message));
+            return Result<Frame?>.Err(close_status.failure(status, message));
         };
     );
 );

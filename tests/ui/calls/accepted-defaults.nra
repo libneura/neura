@@ -13,7 +13,7 @@ let decimal = func(a: int = 16) -> int => a;
 let half = func(a: float32 = 1.5) -> float32 => a;
 let empty = func(a: string = "") -> string => a;
 let light = func(a: Light = Light.Red) -> Light => a;
-let shape = func(a: Shape = nil) -> Shape => a;
+let shape = func(a: Shape? = nil) -> Shape? => a;
 let wide = func(a: uint64 = 18446744073709551615, b: int64 = -9223372036854775808, c: bool = true) -> uint64 => a;
 let later = func(a: int = 1, b: int) -> int => a + b;
 let tagged = func(.Note("x") a: int = 1) -> int => a;

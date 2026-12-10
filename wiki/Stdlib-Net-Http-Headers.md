@@ -28,11 +28,11 @@ The following public declarations are taken from the module source; each links t
   Replaces every value of `name` with `value`, at the position of the first one (or at the end).
 - **Headers.Headers** · [`export let remove = func(name: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L59)
   Removes every value of `name`; returns how many were removed.
-- **Headers.Headers** · [`export let get = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L68)
+- **Headers.Headers** · [`export let get = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L68)
   The first value of `name`. Tagged `.NoDiscard`.
 - **Headers.Headers** · [`export let get_all = func(name: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L76)
   Every value of `name` in order, as a new list. Tagged `.NoDiscard`.
-- **Headers.Headers** · [`export let joined = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L89)
+- **Headers.Headers** · [`export let joined = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L89)
   Every value of `name` joined with ", " (RFC 9110 section 5.3), or None when absent. Tagged `.NoDiscard`.
 - **Headers.Headers** · [`export let list_elements = func(name: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/headers.nra#L98)
   The comma-separated elements of every value of `name` (RFC 9110 section 5.6.1), each trimmed, empty elements dropped. Quoted strings are not split. Tagged `.NoDiscard`.

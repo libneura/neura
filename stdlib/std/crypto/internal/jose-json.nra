@@ -124,18 +124,18 @@ export let JoseJson = module (
     /// @brief The string member: Ok(None) when absent, Ok(Some(text)) when a string, and `Custom` code `code`
     /// when present with another type.
     export let string_member = func(members: (string, json.JsonValue)[list], name: string, code: string)
-        -> Result<Optional<string>> {
+        -> Result<string?> {
         match (json.member(members, name)) {
             Optional.None => {
-                return Result<Optional<string>>.Ok(Optional<string>.None);
+                return Result<string?>.Ok(Optional<string>.None);
             },
             Optional.Some(value) => {
                 match (value) {
                     json.JsonValue.Text(text) => {
-                        return Result<Optional<string>>.Ok(Optional<string>.Some(text));
+                        return Result<string?>.Ok(Optional<string>.Some(text));
                     },
                     _ => {
-                        return fail<Optional<string>>(code, "member \"" + name + "\" must be a string");
+                        return fail<string?>(code, "member \"" + name + "\" must be a string");
                     },
                 }
             },

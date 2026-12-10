@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   Removes all entries, resets the table to its original size, and invalidates iterators.
 - **IntMap.IntMap** · [`export let contains_key = func(key: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L51)
   Reports whether an entry exists for `key`.
-- **IntMap.IntMap** · [`export let get = func(key: int) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L55)
+- **IntMap.IntMap** · [`export let get = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L55)
   Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **IntMap.IntMap** · [`export let get_or = func(key: int, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L64)
   Returns the associated value, or `fallback` when the key is absent.
@@ -37,11 +37,11 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value. Traps with `no such element` when the key is absent.
 - **IntMap.IntMap** · [`export let set = func(key: int, value: V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L79)
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
-- **IntMap.IntMap** · [`export let put = func(key: int, value: V) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L90)
+- **IntMap.IntMap** · [`export let put = func(key: int, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L90)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
 - **IntMap.IntMap** · [`export let delete = func(key: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L104)
   Removes the entry for `key`. Returns true if an entry was present.
-- **IntMap.IntMap** · [`export let remove = func(key: int) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L114)
+- **IntMap.IntMap** · [`export let remove = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L114)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
 - **IntMap.IntMap** · [`export let keys = func -> int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L125)
   Copies the keys to a new built-in list in insertion order.
@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
 - **IntMap.IntMap** · [`export let merge = func(key: int, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L254)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **IntMap.IntMap** · [`export let compute = func(key: int, f: func(int, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L274)
+- **IntMap.IntMap** · [`export let compute = func(key: int, f: func(int, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L274)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
 - **IntMap.IntMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L304)
   Tests whether `value.equals(held_value)` is true for any entry.

@@ -152,8 +152,8 @@ def or_chain(n):
 
 
 def optional_chain(n):
-    return entry("let n: Node = new Node(); let v = n" + "?.next" * n + "; console.print_line(\"ok\");",
-                 "let Node = class ( export let next: Node = nil; );\n")
+    return entry("let n: Node? = new Node(); let v = n" + "?.next" * n + "; console.print_line(\"ok\");",
+                 "let Node = class ( export let next: Node? = nil; );\n")
 
 
 def for_loops(n):
@@ -177,8 +177,9 @@ def while_loops(n):
 
 
 def coalesce_chain(n):
-    return entry("let n: Node = new Node(); let v = n" + " ?? n" * n + "; console.print_line(\"ok\");",
-                 "let Node = class ( export let next: Node = nil; );\n")
+    # The last fallback is a Node: a fallback has the type of the left operand's value (E0495).
+    return entry("let n: Node? = new Node(); let m: Node = new Node(); let v = n" + " ?? n" * (n - 1) + " ?? m;"
+                 " console.print_line(\"ok\");", "let Node = class ( export let next: Node? = nil; );\n")
 
 
 def cast_chain(n):
@@ -270,12 +271,12 @@ BOUNDARIES = {
     "test-module": (4090, (5, 4108)),
     "deep-types": (3, (6, 160)),
     "wide-match": (6141, (4, 102205)),
-    "optional-chain": (3070, "E0810", (6, 43)),
+    "optional-chain": (3069, "E0810", (6, 44)),
     "for-loops": (3069, "E0810", (5, 140974)),
     "for-each-loops": (3070, "E0810", (5, 72634)),
     "matches": (2047, "E0810", (6, 49170)),
     "while-loops": (4090, (5, 65474)),
-    "coalesce-chain": (3070, "E0810", (6, 15393)),
+    "coalesce-chain": (3070, "E0810", (6, 15420)),
     "cast-chain": (4090, (5, 28665)),
     "deferred-blocks": (4090, (6, 53204)),
     "alias-chain": (3071, (3074, 13)),

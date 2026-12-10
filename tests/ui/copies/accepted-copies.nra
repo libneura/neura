@@ -2,7 +2,7 @@
 // 54, 55 and 56).
 let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
-let Node = record (value: int, next: Node);
+let Node = record (value: int, next: Node?);
 let node = new Node(1, nil);
 
 // Cases 41 and 42.

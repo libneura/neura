@@ -17,7 +17,7 @@ let counter = singleton (
 
 let Base = class (
     export static const Max = 100;
-    export static let total: int;
+    export static let total: int = 0;
     export static let selected = func -> int => 1;
     export static let note = func(number: int) {
         total = number;
@@ -50,9 +50,10 @@ let Bounded = class:Base implements Limits (
 let Generic = class<T> (
     export static let value = 3;
     export let item: T;
+    export let init = func(item: T) => set;
 );
 
-let as_nil = func -> Base {
+let as_nil = func -> Base? {
     let _ = record_();
     return nil;
 };
@@ -66,7 +67,7 @@ let BindingTests = module (
     };
 
     export let test_promoted_exports = func {
-        let clock: Clock = nil;
+        let clock: Clock? = nil;
         let span: Duration = Zero;
         assert(clock == nil);
         assert_equal_int64(0, span.to_nanos());
@@ -96,8 +97,8 @@ let BindingTests = module (
         assert_equal_int32(2, Derived.selected());
         assert_equal_int32(4, (new Derived.Nested()).value);
         assert_equal_int32(3, Generic.value);
-        let generic_int = new Generic<int>();
-        let generic_string = new Generic<string>();
+        let generic_int = new Generic<int>(0);
+        let generic_string = new Generic<string>("");
         generic_int.value = 6;
         assert_equal_int32(6, generic_string.value);
         let bounded = new Bounded();

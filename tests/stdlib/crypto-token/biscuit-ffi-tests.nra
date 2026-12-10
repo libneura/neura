@@ -26,7 +26,7 @@ let BiscuitFfiTests = module (
         return "";
     };
 
-    let test_callback = func(receiver: biscuit.ExternalValue, argument: Optional<biscuit.ExternalValue>)
+    let test_callback = func(receiver: biscuit.ExternalValue, argument: biscuit.ExternalValue?)
         -> Result<biscuit.ExternalValue> {
         match (argument) {
             Optional.None => {
@@ -88,7 +88,7 @@ let BiscuitFfiTests = module (
                 new([new biscuit.ExternalFunction("unrelated", test_callback)])))));
     };
 
-    let replace_callback = func(receiver: biscuit.ExternalValue, argument: Optional<biscuit.ExternalValue>)
+    let replace_callback = func(receiver: biscuit.ExternalValue, argument: biscuit.ExternalValue?)
         -> Result<biscuit.ExternalValue> {
         match (receiver) {
             biscuit.ExternalValue.Array(items) => {

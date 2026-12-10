@@ -13,7 +13,7 @@ let make = func -> UniquePointer<Point> {
 };
 
 let Holder = class (
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 );
 
-let run = func(holder: Holder) -> int64 => take(holder.owner);
+let run = func(holder: Holder) -> int64 => take(holder.owner as UniquePointer<Point>);

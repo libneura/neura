@@ -38,7 +38,7 @@ export let RsaPss = module (
         export last hash: Algorithm;
         /// @brief The salt length in bytes.
         export last salt_length: int;
-        let generator: drbg.ChaCha20Drbg;
+        let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
         /// @brief A signer with SHA-256 and a 32-byte salt, or the given hash and salt length (from 0), with salts
@@ -90,7 +90,7 @@ export let RsaPss = module (
             last representative = rsa_core.os2ip_below(core.public_core, em);
             words.wipe(em);
             last signature = blinding.apply_drawn(core, representative, func(count: int) -> Result<uint8[list]> =>
-                if (has_generator) Result<uint8[list]>.Ok(generator.fill(count)) else entropy.os_bytes(count));
+                if (has_generator) Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(count)) else entropy.os_bytes(count));
             blinding.wipe_limbs(representative);
             return signature;
         };
@@ -100,7 +100,7 @@ export let RsaPss = module (
         .NoDiscard
         export let try_sign = func(message: uint8[list]) -> Result<uint8[list]> {
             key.core.require_live();
-            last salt: Result<uint8[list]> = if (has_generator) Result<uint8[list]>.Ok(generator.fill(salt_length))
+            last salt: Result<uint8[list]> = if (has_generator) Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(salt_length))
                 else entropy.os_bytes(salt_length);
             match (salt) {
                 Result.Ok(bytes) => {

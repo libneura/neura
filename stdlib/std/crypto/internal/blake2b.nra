@@ -77,12 +77,16 @@ export let Blake2b = module (
                 while (block.length < 128) {
                     block.append(0);
                 }
-                update(block);
+                absorb(block);
             }
         };
 
         /// @brief Adds the bytes. The last block is held back until `finish`.
         export let update = func(bytes: uint8[list]) {
+            absorb(bytes);
+        };
+
+        let absorb = func(bytes: uint8[list]) {
             for (let b in bytes) {
                 if (pending.length == 128) {
                     total += 128;

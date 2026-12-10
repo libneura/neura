@@ -132,7 +132,7 @@ let ArrayDequeTests = module (
         a.add_last(3);
         test.assert(hash == as_class.hash_code());
         a.remove_last();
-        let objects = array_deque.create<class>();
+        let objects = array_deque.create<class?>();
         objects.add_last(objects);
         objects.add_first(nil);
         objects.add_last(a);

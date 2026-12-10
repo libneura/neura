@@ -108,7 +108,7 @@ def check_summaries(neura, directory):
     library.write_text("""export let Library = module (
     export let Entry = class ( export let ready = true; );
     export let present = func() -> Entry => new;
-    export let absent = func() -> Entry => nil;
+    export let absent = func() -> Entry? => nil;
 );
 """, encoding="utf-8")
     artifact = library.with_suffix(".nir")

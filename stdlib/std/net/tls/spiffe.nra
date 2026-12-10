@@ -123,7 +123,7 @@ export let Spiffe = module (
     /// end-entity certificate. The supplied bundle is authoritative for the requested trust domain.
     .NoDiscard
     export let verify_x509_svid = func(chain_pem: string, bundle_pem: string, trust_domain: string,
-        clock: Clock = nil) -> Result<SpiffeId> {
+        clock: Clock? = nil) -> Result<SpiffeId> {
         check_trust_domain_name(trust_domain)?;
         last chain = certificates.parse_pem(chain_pem)?;
         last anchors = certificates.parse_pem(bundle_pem)?;
@@ -202,7 +202,7 @@ export let Spiffe = module (
     /// without it, the supported signatures are checked against at most 16 bundle keys.
     .NoDiscard
     export let verify_jwt_svid = func(token: string, jwks_json: string, audience: string, trust_domain: string,
-        clock: Clock = nil) -> Result<SpiffeId> {
+        clock: Clock? = nil) -> Result<SpiffeId> {
         check_trust_domain_name(trust_domain)?;
         if (audience.byte_length == 0 || token.byte_length > 1048576 || jwks_json.byte_length > 1048576) {
             return jose.fail<SpiffeId>("spiffe.token", "invalid audience or oversized token or bundle");
@@ -239,7 +239,7 @@ export let Spiffe = module (
         return workload(jose.required_text(claims, "sub", "spiffe.claims")?, trust_domain);
     };
 
-    let source = func(clock: Clock = nil) -> Clock {
+    let source = func(clock: Clock? = nil) -> Clock {
         return unless (clock == nil) clock;
         return system_clock.create();
     };

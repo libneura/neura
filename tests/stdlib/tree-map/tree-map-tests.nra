@@ -17,11 +17,11 @@ let TreeMapTests = module (
         return map;
     };
 
-    let key_text = func(key: optional.Optional<int>) -> string {
+    let key_text = func(key: int?) -> string {
         return optional.to_string<int>(key);
     };
 
-    let entry_text = func(entry: optional.Optional<(int, string)>) -> string {
+    let entry_text = func(entry: (int, string)?) -> string {
         return match (entry) {
             optional.Optional.None => "None",
             optional.Optional.Some(item) => item.to_string(),
@@ -151,7 +151,7 @@ let TreeMapTests = module (
         };
         test.assert_equal_string("fx", map.merge(5, "x", join));
         test.assert_equal_string("y", map.merge(8, "y", join));
-        let bump = func(key: int, current: optional.Optional<string>) -> optional.Optional<string> {
+        let bump = func(key: int, current: string?) -> string? {
             return match (current) {
                 optional.Optional.None => optional.Optional<string>.Some(key.to_string()),
                 optional.Optional.Some(text) => optional.Optional<string>.None,
@@ -195,11 +195,10 @@ let TreeMapTests = module (
         test.assert(!a.equals(b));
         let other: class = tree_map.create<int, int>(int32.compare);
         test.assert(!a.equals(other));
-        test.assert(!a.equals(nil));
     };
 
     export let test_self_text = func() -> void {
-        let map = tree_map.create<int, class>(int32.compare);
+        let map = tree_map.create<int, class?>(int32.compare);
         map.set(1, map);
         map.set(2, nil);
         test.assert_equal_string("{1: (this collection), 2: nil}", map.to_string());

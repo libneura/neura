@@ -54,7 +54,7 @@ export let ImmutableList = module (
 
         /// @brief Returns the first element as `Some`, or `None` when empty.
         .NoDiscard
-        export let first_or_none = func -> optional.Optional<T> {
+        export let first_or_none = func -> T? {
             if (storage.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -63,7 +63,7 @@ export let ImmutableList = module (
 
         /// @brief Returns the last element as `Some`, or `None` when empty.
         .NoDiscard
-        export let last_or_none = func -> optional.Optional<T> {
+        export let last_or_none = func -> T? {
             if (storage.length == 0) {
                 return optional.Optional<T>.None;
             }

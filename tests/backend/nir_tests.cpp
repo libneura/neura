@@ -3795,7 +3795,7 @@ export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(random.seeded(1).next_uint64().to_string());
         last maybe = Optional<int32>.Some(3);
-        console.print_line(maybe.to_string());
+        console.print_line((maybe as int32).to_string());
         console.print_line(string_maps.create<int32>().size().to_string());
         scope (group) {
             let task = spawn work(41);

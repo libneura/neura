@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   Removes all entries, resets the table to its original size, and invalidates iterators.
 - **HashMap.HashMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L57)
   Reports whether an entry exists for `key`.
-- **HashMap.HashMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L61)
+- **HashMap.HashMap** · [`export let get = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L61)
   Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **HashMap.HashMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L70)
   Returns the associated value, or `fallback` when the key is absent.
@@ -37,11 +37,11 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value. Traps with `no such element` when the key is absent.
 - **HashMap.HashMap** · [`export let set = func(key: K, value: V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L85)
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
-- **HashMap.HashMap** · [`export let put = func(key: K, value: V) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L96)
+- **HashMap.HashMap** · [`export let put = func(key: K, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L96)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
 - **HashMap.HashMap** · [`export let delete = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L110)
   Removes the entry for `key`. Returns true if an entry was present.
-- **HashMap.HashMap** · [`export let remove = func(key: K) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L120)
+- **HashMap.HashMap** · [`export let remove = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L120)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
 - **HashMap.HashMap** · [`export let keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L131)
   Copies the keys to a new built-in list in insertion order.
@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
 - **HashMap.HashMap** · [`export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L260)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **HashMap.HashMap** · [`export let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L280)
+- **HashMap.HashMap** · [`export let compute = func(key: K, f: func(K, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L280)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
 - **HashMap.HashMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/hash-map.nra#L310)
   Tests whether `value.equals(held_value)` is true for any entry.

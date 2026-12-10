@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
   The media type of an event stream.
 - **Emitter** · [`export let format = func(event: SseEvent) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L28)
   The text of one event. The identifier is written only when it is not empty; use `format_fields` to send an empty `id` line that resets the client's cursor. Tagged `.NoDiscard`.
-- **Emitter** · [`export let format_fields = func(event_type: string, data: string, id: Optional<string>, retry: Optional<int64>) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L36)
+- **Emitter** · [`export let format_fields = func(event_type: string, data: string, id: string?, retry: int64?) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L36)
   The text of one event from its parts. An empty type or `message` writes no `event:` line; `id` `Some("")` writes a bare `id` line, which resets the last event ID. Tagged `.NoDiscard`.
 - **Emitter** · [`export let comment = func(text: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L71)
   Comment lines, ignored by the parser: each line of the text after `: `. Tagged `.NoDiscard`.

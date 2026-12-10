@@ -73,11 +73,11 @@ let GenericClosures = module:program.Entry (
 
     let Holder = class<T> (
         export let value: T;
+        export let init = func(value: T) => set;
     );
 
     let hold_callback = func<T>(callback: func(T) -> T) -> Holder<func(T) -> T> {
-        let result = new Holder<func(T) -> T>();
-        result.value = callback;
+        let result = new Holder<func(T) -> T>(callback);
         return result;
     };
 

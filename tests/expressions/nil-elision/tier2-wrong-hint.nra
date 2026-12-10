@@ -5,13 +5,13 @@ let Node = class (
 );
 
 let accumulate = func(item: Node, fail_at: int) -> int {
-    let current = item;
+    let current: Node? = item;
     let total = 0;
     for (let i = 0; i < 64; i = i + 1) {
         if (i == fail_at) {
             current = nil;
         }
-        total = total + current.value;  // trap: wrong hint
+        total = total + (current as Node).value;  // trap: wrong hint
     }
     return total;
 };

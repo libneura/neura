@@ -122,10 +122,10 @@ export let Main = module:program.Entry (
         expect(ok_of<float32>(list_of(sub, 13).float32_at(2)) == 1e37, name + ": float32List");
         expect(ok_of<float64>(list_of(sub, 14).float64_at(4)) == 1e-306, name + ": float64List");
         last texts = list_of(sub, 15);
-        expect(texts.length == 3 && optional.value_or<string>(ok_of<optional.Optional<string>>(texts.text_at(2)), "")
+        expect(texts.length == 3 && optional.value_or<string>(ok_of<string?>(texts.text_at(2)), "")
             == "grault", name + ": textList");
         last blobs = list_of(sub, 16);
-        expect(string.from_utf8(optional.value_or<uint8[list]>(ok_of<optional.Optional<uint8[list]>>(blobs.data_at(1)),
+        expect(string.from_utf8(optional.value_or<uint8[list]>(ok_of<uint8[list]?>(blobs.data_at(1)),
             bytes_of("")))[1] == "waldo", name + ": dataList");
         last structs = list_of(sub, 17);
         expect(structs.length == 3 && text_of(ok_of<capnp.CapnpStruct>(structs.struct_at(2)), 0) == "x structlist 3",
@@ -142,7 +142,7 @@ export let Main = module:program.Entry (
             && ok_of<float32>(root_floats.float32_at(3)) != ok_of<float32>(root_floats.float32_at(3)),
             name + ": root float32List");
         expect(ok_of<float64>(list_of(root, 14).float64_at(0)) == 7777.75, name + ": root float64List");
-        expect(optional.value_or<string>(ok_of<optional.Optional<string>>(list_of(root, 15).text_at(1)), "") == "xyzzy",
+        expect(optional.value_or<string>(ok_of<string?>(list_of(root, 15).text_at(1)), "") == "xyzzy",
             name + ": root textList");
         expect(text_of(ok_of<capnp.CapnpStruct>(list_of(root, 17).struct_at(0)), 0) == "structlist 1",
             name + ": root structList");

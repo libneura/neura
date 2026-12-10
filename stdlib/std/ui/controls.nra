@@ -58,7 +58,7 @@ export let Controls = module (
     );
 
     let text_input_view = html(id: string, label: string, kind: string, value: string, invalid: bool,
-        described: optional.Optional<string>, error_id: string, message: string,
+        described: string?, error_id: string, message: string,
         on_input: func(ui.InputEvent) -> void, on_blur: func(ui.FocusEvent) -> void) {
         <div>
             <label for={id}>{label}</label>
@@ -71,7 +71,7 @@ export let Controls = module (
     };
 
     let text_area_view = html(id: string, label: string, value: string, invalid: bool,
-        described: optional.Optional<string>, error_id: string, message: string,
+        described: string?, error_id: string, message: string,
         on_input: func(ui.InputEvent) -> void, on_blur: func(ui.FocusEvent) -> void) {
         <div>
             <label for={id}>{label}</label>
@@ -271,7 +271,7 @@ export let Controls = module (
             dialog_view(id, id + "-title", title, shown, content(), on_close, on_dismiss));
     };
 
-    let described_by = func(id: string, state: forms.FieldState) -> optional.Optional<string> {
+    let described_by = func(id: string, state: forms.FieldState) -> string? {
         if (state.shows_error()) {
             return optional.Optional<string>.Some(id + "-error");
         }

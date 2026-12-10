@@ -148,7 +148,7 @@ export let TcpServer = module (
 
     /// @brief The local address of an accepted socket: the server's, unless it is bound to the unspecified
     /// address (then the host would have to report it).
-    let local_of = func(bound: SocketAddr) -> Optional<SocketAddr> {
+    let local_of = func(bound: SocketAddr) -> SocketAddr? {
         last unspecified = match (bound.ip) {
             ips.IpAddr.V4(v4) => v4.is_unspecified(),
             ips.IpAddr.V6(v6) => v6.is_unspecified(),

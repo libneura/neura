@@ -29,17 +29,17 @@ The following public declarations are taken from the module source; each links t
   The issuing Nitro hypervisor module. Since 0.3.0.
 - **Nitro.Document** · [`export last timestamp_millis: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L108)
   Signed issuance time in milliseconds after the Unix epoch. Since 0.3.0.
-- **Nitro.Document** · [`export let init = func(module_name: string, timestamp: uint64, pcrs: Measurement[list], nonce_bytes, user_bytes, key_bytes: Optional<uint8[list]>, cert, report: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L119)
+- **Nitro.Document** · [`export let init = func(module_name: string, timestamp: uint64, pcrs: Measurement[list], nonce_bytes, user_bytes, key_bytes: uint8[list]?, cert, report: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L119)
   Records parsed evidence. Construction alone establishes no trust in the claims. Since 0.3.0.
-- **Nitro.Document** · [`export let pcr = func(index: int) -> Optional<Measurement>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L138)
+- **Nitro.Document** · [`export let pcr = func(index: int) -> Measurement?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L138)
   A PCR by index when the report includes it. Tagged `.NoDiscard`. Since 0.3.0.
 - **Nitro.Document** · [`export let pcrs = func -> Measurement[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L150)
   A copy of the register list. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export let nonce = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L161)
+- **Nitro.Document** · [`export let nonce = func -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L161)
   A copy of the optional challenge nonce. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export let user_data = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L166)
+- **Nitro.Document** · [`export let user_data = func -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L166)
   A copy of optional signed application data. Tagged `.NoDiscard`. Since 0.3.0.
-- **Nitro.Document** · [`export let public_key = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L171)
+- **Nitro.Document** · [`export let public_key = func -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L171)
   A copy of the optional application public key. Tagged `.NoDiscard`. Since 0.3.0.
 - **Nitro.Document** · [`export let certificate_der = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L176)
   A copy of the infrastructure signing certificate in DER. Tagged `.NoDiscard`. Since 0.3.0.

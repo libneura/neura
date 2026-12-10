@@ -36,7 +36,7 @@ The following public declarations are taken from the module source; each links t
   `Deadline(at ...)`.
 - **Deadline** · [`export let after = func(clock: Clock, budget: Duration) -> Result<Deadline>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L62)
   The deadline `budget` after now on `clock`; a budget that reaches past the clock's largest reading, such as the 99,999,999 hours a `grpc-timeout` may carry, gives the largest reading. Tagged `.NoDiscard`.
-- **Deadline** · [`export let of_request = func(clock: Clock, request: calls.RpcRequest) -> Result<optional.Optional<Deadline>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L68)
+- **Deadline** · [`export let of_request = func(clock: Clock, request: calls.RpcRequest) -> Result<Deadline?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L68)
   The deadline of an incoming request: its timeout after now, or `None` without a timeout. The timeout is the peer's, so any value it can send gives a deadline, at the latest the clock's largest reading. Tagged `.NoDiscard`.
 - **Deadline** · [`export let DeadlineFilter = class implements SimpleFilter<calls.RpcRequest, calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/deadline.nra#L81)
   Propagates a deadline to the calls it filters. Before a call: when the deadline has passed it fails with DEADLINE_EXCEEDED without calling the next service; otherwise the request goes on with timeout `min(request timeout, remaining)`. After a call that returns once the deadline has passed, the result is replaced by DEADLINE_EXCEEDED. Tagged `.Final`.

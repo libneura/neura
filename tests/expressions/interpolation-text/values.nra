@@ -63,7 +63,7 @@ export let Main = module : program.Entry (
         last empty = "";
         last braces = "{x} }{";
         console.print_line($"string [{empty}] [{braces}] [{"é"}]");
-        last absent: Named = nil;
+        last absent: Named? = nil;
         last present = new Named();
         console.print_line($"class {absent} {present}");
         console.print_line($"values {new Point(1, -2)} {Light.Green} {(1, "a")}");

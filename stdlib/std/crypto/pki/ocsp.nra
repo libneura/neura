@@ -128,16 +128,16 @@ export let Ocsp = module (
         export last cert_id: CertId;
         export last status: CertStatus;
         /// @brief The revocationTime of a revoked certificate.
-        export last revocation_time: Optional<instant.Instant>;
+        export last revocation_time: instant.Instant?;
         /// @brief The CRLReason code (RFC 5280, section 5.3.1), or -1 when absent.
         export last revocation_reason: int;
         export last this_update: instant.Instant;
-        export last next_update: Optional<instant.Instant>;
+        export last next_update: instant.Instant?;
         /// @brief The singleExtensions.
         export last extensions: Extension[list];
 
-        export let init = func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int,
-            this_time: instant.Instant, next_time: Optional<instant.Instant>) {
+        export let init = func(id: CertId, cert_status: CertStatus, revoked_at: instant.Instant?, reason: int,
+            this_time: instant.Instant, next_time: instant.Instant?) {
             cert_id = id;
             status = cert_status;
             revocation_time = revoked_at;
@@ -145,8 +145,8 @@ export let Ocsp = module (
             this_update = this_time;
             next_update = next_time;
             extensions = new;
-        } or func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int,
-            this_time: instant.Instant, next_time: Optional<instant.Instant>, single_extensions: Extension[list]) {
+        } or func(id: CertId, cert_status: CertStatus, revoked_at: instant.Instant?, reason: int,
+            this_time: instant.Instant, next_time: instant.Instant?, single_extensions: Extension[list]) {
             cert_id = id;
             status = cert_status;
             revocation_time = revoked_at;
@@ -180,7 +180,7 @@ export let Ocsp = module (
         /// @brief The DER of ResponseData, which the signature covers.
         export last tbs_bytes: uint8[list];
         /// @brief The responder by name, or None when it is named by key hash.
-        export last responder_name: Optional<Name>;
+        export last responder_name: Name?;
         /// @brief The responder's KeyHash (SHA-1 of its public key bits), or empty.
         export last responder_key_hash: uint8[list];
         export last produced_at: instant.Instant;
@@ -192,7 +192,7 @@ export let Ocsp = module (
         /// @brief The certificates sent with the response (such as a delegated responder's).
         export last certificates: Certificate[list];
 
-        export let init = func(tbs: uint8[list], by_name: Optional<Name>, by_key: uint8[list], produced: instant.Instant,
+        export let init = func(tbs: uint8[list], by_name: Name?, by_key: uint8[list], produced: instant.Instant,
             items: SingleResponse[list], exts: Extension[list], algorithm: AlgorithmIdentifier, signature_bytes: uint8[list],
             certs: Certificate[list]) {
             tbs_bytes = tbs;
@@ -237,10 +237,10 @@ export let Ocsp = module (
     .[Final, Since("0.3.0")]
     export let OcspResponse = class (
         export last status: ResponseStatus;
-        export last basic: Optional<BasicResponse>;
+        export last basic: BasicResponse?;
         export last der_bytes: uint8[list];
 
-        export let init = func(response_status: ResponseStatus, body: Optional<BasicResponse>, encoded: uint8[list]) {
+        export let init = func(response_status: ResponseStatus, body: BasicResponse?, encoded: uint8[list]) {
             status = response_status;
             basic = body;
             der_bytes = encoded;
@@ -288,7 +288,7 @@ export let Ocsp = module (
         return true;
     };
 
-    let same_time = func(a: Optional<instant.Instant>, b: Optional<instant.Instant>) -> bool {
+    let same_time = func(a: instant.Instant?, b: instant.Instant?) -> bool {
         match (a) {
             Optional.Some(x) => {
                 match (b) {
@@ -328,7 +328,7 @@ export let Ocsp = module (
 
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
-    let hash_of = func(dotted: string) -> Optional<CertIdHash> {
+    let hash_of = func(dotted: string) -> CertIdHash? {
         if (dotted == oids.Sha1) {
             return Optional<CertIdHash>.Some(CertIdHash.Sha1);
         }
@@ -560,7 +560,7 @@ export let Ocsp = module (
         return Result<OcspResponse>.Ok(new OcspResponse(status, basic, top.encoded()));
     };
 
-    let is_some = func(value: Optional<BasicResponse>) -> bool {
+    let is_some = func(value: BasicResponse?) -> bool {
         match (value) {
             Optional.Some(v) => {
                 return true;
@@ -786,7 +786,7 @@ export let Ocsp = module (
         return Result<SingleResponse>.Ok(single);
     };
 
-    let to_result = func(found: Optional<SingleResponse>) -> Result<SingleResponse> {
+    let to_result = func(found: SingleResponse?) -> Result<SingleResponse> {
         match (found) {
             Optional.Some(s) => {
                 return Result<SingleResponse>.Ok(s);
@@ -798,7 +798,7 @@ export let Ocsp = module (
         return failure<SingleResponse>("ocsp.no_response", "the response has no status for the certificate");
     };
 
-    let must = func(value: Optional<BasicResponse>) -> BasicResponse {
+    let must = func(value: BasicResponse?) -> BasicResponse {
         match (value) {
             Optional.Some(v) => {
                 return v;

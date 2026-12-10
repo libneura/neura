@@ -20,8 +20,8 @@ let Account = class(
         if (premium) {
             limit = 1000;
         } else {
-            return_early_guard();
             limit = 10;
+            return_early_guard();
         }
     };
 

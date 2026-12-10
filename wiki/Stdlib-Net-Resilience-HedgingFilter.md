@@ -22,9 +22,9 @@ The following public declarations are taken from the module source; each links t
   The error code when the next service is not a `SpawnableService`.
 - **HedgingFilter** · [`export let HedgingFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L47)
   Hedges slow requests with a backup request. Tagged `.Final`, `.NotThreadSafe`.
-- **HedgingFilter.HedgingFilter** · [`export let init = func(recent: windows.LatencyWindow, p: int, minimum: int, limit: budgets.RetryBudget, source: Clock, backup: optional.Optional<func(Req) -> Result<Resp>>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L67)
+- **HedgingFilter.HedgingFilter** · [`export let init = func(recent: windows.LatencyWindow, p: int, minimum: int, limit: budgets.RetryBudget, source: Clock, backup: (func(Req) -> Result<Resp>)?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L67)
   A hedging filter. Traps with "invalid argument: <name>" unless 1 <= percentile <= 100 and min_samples >= 1.
-- **HedgingFilter.HedgingFilter** · [`export let hedge_delay = func -> optional.Optional<durations.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L86)
+- **HedgingFilter.HedgingFilter** · [`export let hedge_delay = func -> durations.Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L86)
   The hedge delay now: the window's percentile, or None while it holds fewer than `min_samples` or when the percentile is zero (a zero delay would hedge every request). Tagged `.NoDiscard`.
 - **HedgingFilter.HedgingFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L99)
   Runs the request as described for the module.

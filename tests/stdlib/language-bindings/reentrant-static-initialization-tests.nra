@@ -26,7 +26,7 @@ let Marker = class ();
 
 let Defaults = class (
     export static let seen: bool = inspect_pending();
-    static let reference: Marker = new Marker();
+    static let reference: Marker? = new Marker();
 
     static let inspect_pending = func -> bool => !seen && reference == nil;
 );

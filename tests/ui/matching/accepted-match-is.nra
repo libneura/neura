@@ -30,7 +30,7 @@ let classify = func(value: class) -> int => match.is (value) {
     named: Labelled => 5,
     _ => 7,
 };
-let guarded = func(value: Shape) -> int => match.is (value) {
+let guarded = func(value: Shape?) -> int => match.is (value) {
     Shape if value.sides > 2 => 1,
     Circle => 2,
     named: Named => 3,

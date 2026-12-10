@@ -327,7 +327,7 @@ export let Acme = module (
         /// @brief The RFC 7638 thumbprint of the account key.
         export last account_thumbprint: string;
         last transport: http.Transport;
-        last signer: AccountSigner;
+        last signer: AccountSigner?;
         let account_url: string = "";
         let nonce_url: string = "";
         let register_url: string = "";
@@ -337,8 +337,8 @@ export let Acme = module (
 
         /// @brief A client for `directory`. The network methods need an account signer. Set `account` to
         /// resume a prior account; orders placed by another client object are not known to this one.
-        export let init = func(directory: string, thumbprint: string, https: http.Transport = nil,
-            signing_key: AccountSigner = nil, account: string = "") {
+        export let init = func(directory: string, thumbprint: string, https: http.Transport? = nil,
+            signing_key: AccountSigner? = nil, account: string = "") {
             directory_url = directory;
             account_thumbprint = thumbprint;
             transport = if (https == nil) new HttpsTransport() else https;
@@ -434,7 +434,7 @@ export let Acme = module (
         /// true, one of the order's; otherwise `acme.authorization`.
         .[NoDiscard, Since("0.3.1")]
         export let fetch_authorization = func(authorization_url: string) -> Result<string> {
-            let owner: OrderState = nil;
+            let owner: OrderState? = nil;
             for (let order in orders) {
                 if (contains_text(order.authorizations, authorization_url)) {
                     owner = order;
@@ -607,7 +607,7 @@ export let Acme = module (
             }
             for (let attempt in 0 .. 2) {
                 last protected_fields: (string, json.JsonValue)[list] = new([
-                    ("alg", json.JsonValue.Text(signer.algorithm)), ("nonce", json.JsonValue.Text(take_nonce()?)),
+                    ("alg", json.JsonValue.Text((signer as AccountSigner).algorithm)), ("nonce", json.JsonValue.Text(take_nonce()?)),
                     ("url", json.JsonValue.Text(url))
                 ]);
                 if (use_jwk) {
@@ -617,10 +617,10 @@ export let Acme = module (
                 }
                 last encoded_header = jose.encode(strings.to_bytes(json.write(json.JsonValue.Object(protected_fields))));
                 last encoded_body = jose.encode(strings.to_bytes(payload));
-                last signature = (signer.sign)(strings.to_bytes(encoded_header + "." + encoded_body))?;
+                last signature = ((signer as AccountSigner).sign)(strings.to_bytes(encoded_header + "." + encoded_body))?;
                 if (signature.length != account_key.signature_length) {
                     return fail<http.Response>("acme.signature",
-                        "the account signer returned a signature of the wrong length for " + signer.algorithm);
+                        "the account signer returned a signature of the wrong length for " + (signer as AccountSigner).algorithm);
                 }
                 last envelope = json.write(json.JsonValue.Object(new([
                     ("protected", json.JsonValue.Text(encoded_header)), ("payload", json.JsonValue.Text(encoded_body)),
@@ -656,17 +656,17 @@ export let Acme = module (
         return Result<string>.Ok(url);
     };
 
-    let optional_text = func(value: Optional<string>) -> string => match (value) {
+    let optional_text = func(value: string?) -> string => match (value) {
         Optional.Some(text) => text,
         Optional.None => "",
     };
 
-    let present = func(value: Optional<string>) -> bool => match (value) {
+    let present = func(value: string?) -> bool => match (value) {
         Optional.Some(_) => true,
         Optional.None => false,
     };
 
-    let https_port = func(value: Optional<int>) -> int => match (value) {
+    let https_port = func(value: int?) -> int => match (value) {
         Optional.Some(port) => port,
         Optional.None => 443,
     };
@@ -682,13 +682,13 @@ export let Acme = module (
     /// @brief The signer's public key members, checked against the algorithm and the thumbprint, and the raw
     /// signature length: the modulus length for RSA (RFC 8017 section 8.2.1), twice the coordinate length for
     /// ECDSA (RFC 7518 section 3.4).
-    let public_fields = func(signer: AccountSigner, thumbprint: string) -> Result<AccountKey> {
-        last fields = jose.parse_object(signer.public_jwk, "acme.key")?;
+    let public_fields = func(signer: AccountSigner?, thumbprint: string) -> Result<AccountKey> {
+        last fields = jose.parse_object((signer as AccountSigner).public_jwk, "acme.key")?;
         last kind = jose.required_text(fields, "kty", "acme.key")?;
         let result_fields: (string, json.JsonValue)[list] = new([("kty", json.JsonValue.Text(kind))]);
         let actual = "";
         let length = 0;
-        if (kind == "RSA" && (signer.algorithm == "RS256" || signer.algorithm == "RS384" || signer.algorithm == "RS512")) {
+        if (kind == "RSA" && ((signer as AccountSigner).algorithm == "RS256" || (signer as AccountSigner).algorithm == "RS384" || (signer as AccountSigner).algorithm == "RS512")) {
             last n = jose.required_text(fields, "n", "acme.key")?;
             last e = jose.required_text(fields, "e", "acme.key")?;
             actual = rsa_thumbprint(n, e)?;
@@ -697,8 +697,8 @@ export let Acme = module (
             result_fields.append(("e", json.JsonValue.Text(e)));
         } else if (kind == "EC") {
             last curve = jose.required_text(fields, "crv", "acme.key")?;
-            if (!((curve == "P-256" && signer.algorithm == "ES256") || (curve == "P-384" && signer.algorithm == "ES384")
-                || (curve == "P-521" && signer.algorithm == "ES512"))) {
+            if (!((curve == "P-256" && (signer as AccountSigner).algorithm == "ES256") || (curve == "P-384" && (signer as AccountSigner).algorithm == "ES384")
+                || (curve == "P-521" && (signer as AccountSigner).algorithm == "ES512"))) {
                 return fail<AccountKey>("acme.key", "the account algorithm must match the public key curve");
             }
             last x = jose.required_text(fields, "x", "acme.key")?;

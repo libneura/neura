@@ -12,6 +12,6 @@ let make = func -> UniquePointer<Point> {
     return made;
 };
 
-let shared: UniquePointer<Point> = nil;
+let shared: UniquePointer<Point>? = nil;
 
-let run = func -> int64 => take(shared);
+let run = func -> int64 => take(shared as UniquePointer<Point>);

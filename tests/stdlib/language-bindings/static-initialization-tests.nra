@@ -49,24 +49,25 @@ let Constructed = class (
 let Generic = class<T> (
     static let recorded = record_("G");
     let item: T;
+    export let init = func(item: T) => set;
 );
 
-let call_qualifier = func -> Called {
+let call_qualifier = func -> Called? {
     let _ = record_("q");
     return nil;
 };
 
-let base_qualifier = func -> Base {
+let base_qualifier = func -> Base? {
     let _ = record_("q");
     return nil;
 };
 
-let write_qualifier = func -> Written {
+let write_qualifier = func -> Written? {
     let _ = record_("q");
     return nil;
 };
 
-let update_qualifier = func -> Updated {
+let update_qualifier = func -> Updated? {
     let _ = record_("q");
     return nil;
 };
@@ -123,7 +124,7 @@ let Container = class (
 let StaticInitializationTests = module (
     export let test_passive_references_leave_statics_dormant = func {
         test.assert_equal_string("", events);
-        let missing: Derived = nil;
+        let missing: Derived? = nil;
         test.assert(!(missing is Derived));
         test.assert((missing as Derived) == nil);
         test.assert_equal_int32(5, Derived.Constant);
@@ -197,8 +198,8 @@ let StaticInitializationTests = module (
     };
 
     export let test_generic_applications_share_initialization = func {
-        let _ = new Generic<int>();
-        let _ = new Generic<string>();
+        let _ = new Generic<int>(0);
+        let _ = new Generic<string>("");
         test.assert_equal_string("G", events);
     };
 

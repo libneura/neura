@@ -9,7 +9,7 @@ let Values = module:program.Entry (
         export let sides: int32 = 0;
     );
     let Holder = class (
-        export let value: any = nil;
+        export let value: any? = nil;
     );
     let describe = func(value: any) -> int32 => match.is (value) {
         count: int64 if count > 0 => 1,
@@ -20,10 +20,10 @@ let Values = module:program.Entry (
         _ => 6,
     };
     let test = func(value: any) -> bool => value is Shape || value is float64;
-    let count = func(values: ...any) -> int32 {
+    let count = func(values: ...any?) -> int32 {
         let integers = 0;
-        for (let value: any in values) {
-            if (value is int64) {
+        for (let value: any? in values) {
+            if (value is integer: int64) {
                 integers += 1;
             }
         }
@@ -36,7 +36,7 @@ let Values = module:program.Entry (
     };
     let wrap = func<T>(value: T) -> any => value as any;
     let forms = func(ready: bool) -> int32 {
-        let list = new any[list]([1, "a", nil]);
+        let list = new any?[list]([1, "a", nil]);
         let tuple: (any, int32) = (wrap(3), 2);
         let either: any = if (ready) 1 else "x";
         let maybe = Optional<any>.Some(either);
@@ -46,7 +46,7 @@ let Values = module:program.Entry (
         let holder = new Holder();
         holder.value = 7 as int64;
         let local: any = "seven";
-        let result = describe(holder.value) + describe(local) + forms(true);
+        let result = describe(holder.value as any) + describe(local) + forms(true);
         return if (test(local)) program.ExitCode.Ok else program.ExitCode.Ok;
     };
 );

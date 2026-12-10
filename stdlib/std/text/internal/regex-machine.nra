@@ -459,25 +459,25 @@ export let RegexMachine = module (
 
     /// @brief Runs the program over `input` from the byte offset `start`. Returns the capture slots of the
     /// match, or an empty list when there is none.
-    export let search = func(program: Program, input: string, start: int, mode: int) -> int[list] {
+    export let search = func(program: Program?, input: string, start: int, mode: int) -> int[list] {
         last none: int[list] = new;
-        if (program.anchored && start > 0) {
+        if ((program as Program).anchored && start > 0) {
             return none;
         }
-        if (program.generation > 2000000000) {
+        if ((program as Program).generation > 2000000000) {
             reset_marks(program);
         }
-        last insts = program.insts;
-        last marks = program.marks;
-        last stack_pcs = program.stack_pcs;
-        last stack_caps = program.stack_caps;
-        last anchored = program.anchored;
-        last skip = program.can_skip && mode != Whole;
-        last first = program.first_bytes;
+        last insts = (program as Program).insts;
+        last marks = (program as Program).marks;
+        last stack_pcs = (program as Program).stack_pcs;
+        last stack_caps = (program as Program).stack_caps;
+        last anchored = (program as Program).anchored;
+        last skip = (program as Program).can_skip && mode != Whole;
+        last first = (program as Program).first_bytes;
         last length = input.byte_length;
         last initial: int[list] = new;
         let k = 0;
-        while (k < program.slot_count) {
+        while (k < (program as Program).slot_count) {
             initial.append(-1);
             k += 1;
         }
@@ -486,7 +486,7 @@ export let RegexMachine = module (
         let current_pcs: int[list] = new;
         let current_caps: (int[list])[list] = new;
         let pos = start;
-        let generation = program.generation + 1;
+        let generation = (program as Program).generation + 1;
         loop {
             if (!found && (pos == start || mode != Whole)) {
                 if (current_pcs.length == 0) {
@@ -566,7 +566,7 @@ export let RegexMachine = module (
                             matched = current_caps[i];
                             found = true;
                             if (mode == Earliest) {
-                                program.generation = generation;
+                                (program as Program).generation = generation;
                                 return matched;
                             }
                             break;
@@ -587,7 +587,7 @@ export let RegexMachine = module (
             current_caps = next_caps;
             pos = next;
         }
-        program.generation = generation;
+            (program as Program).generation = generation;
         return matched;
     };
 
@@ -732,12 +732,12 @@ export let RegexMachine = module (
     };
 
     /// @brief Clears visited-instruction marks and resets the generation counter.
-    let reset_marks = func(program: Program) {
+    let reset_marks = func(program: Program?) {
         let k = 0;
-        while (k < program.marks.length) {
-            program.marks[k] = -1;
+        while (k < (program as Program).marks.length) {
+            (program as Program).marks[k] = -1;
             k += 1;
         }
-        program.generation = 0;
+            (program as Program).generation = 0;
     };
 );

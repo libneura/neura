@@ -27,13 +27,13 @@ export let Utf8Reader = module (
         /// An invalid or truncated sequence fails with InvalidData; the bytes before the offending byte are
         /// consumed and that byte is not.
         .NoDiscard
-        export let read_scalar = func -> result.Result<Optional<uint32>> {
+        export let read_scalar = func -> result.Result<uint32?> {
             match (fill()) {
                 result.Result.Ok(available) => {
-                    return unless (available) result.Result<Optional<uint32>>.Ok(Optional<uint32>.None);
+                    return unless (available) result.Result<uint32?>.Ok(Optional<uint32>.None);
                 },
                 result.Result.Err(failure) => {
-                    return result.Result<Optional<uint32>>.Err(failure);
+                    return result.Result<uint32?>.Err(failure);
                 },
             }
             last lead = buffer[start] as uint32;
@@ -65,7 +65,7 @@ export let Utf8Reader = module (
                         return unless (available) invalid_scalar();
                     },
                     result.Result.Err(failure) => {
-                        return result.Result<Optional<uint32>>.Err(failure);
+                        return result.Result<uint32?>.Err(failure);
                     },
                 }
                 last next = buffer[start] as uint32;
@@ -85,20 +85,20 @@ export let Utf8Reader = module (
         /// @brief The next line without its LF or a CR before it; None at the end of the stream. A final line
         /// without an LF is returned. Invalid UTF-8 fails with InvalidData and consumes the line.
         .NoDiscard
-        export let read_line = func -> result.Result<Optional<string>> {
+        export let read_line = func -> result.Result<string?> {
             last line: uint8[list] = new;
             loop {
                 match (fill()) {
                     result.Result.Ok(available) => {
                         if (!available) {
                             if (line.length == 0) {
-                                return result.Result<Optional<string>>.Ok(Optional<string>.None);
+                                return result.Result<string?>.Ok(Optional<string>.None);
                             }
                             return finish_line(line);
                         }
                     },
                     result.Result.Err(failure) => {
-                        return result.Result<Optional<string>>.Err(failure);
+                        return result.Result<string?>.Err(failure);
                     },
                 }
                 last end = bytes.index_of(buffer, start, 10 as uint8);
@@ -153,22 +153,22 @@ export let Utf8Reader = module (
         };
 
         /// @brief Strips a final CR from an LF-terminated line and decodes the line.
-        let finish_line = func(line: uint8[list]) -> result.Result<Optional<string>> {
+        let finish_line = func(line: uint8[list]) -> result.Result<string?> {
             if (line.length > 0 && line[line.length - 1] == 13) {
                 line.remove_at(line.length - 1);
             }
             let (valid, text) = string.from_utf8(line);
-            return unless (valid) result.Result<Optional<string>>.Err(bytes.invalid_utf8(""));
-            return result.Result<Optional<string>>.Ok(Optional<string>.Some(text));
+            return unless (valid) result.Result<string?>.Err(bytes.invalid_utf8(""));
+            return result.Result<string?>.Ok(Optional<string>.Some(text));
         };
 
         /// @brief Wraps a decoded Unicode scalar in a successful present result.
-        let some_scalar = func(value: uint32) -> result.Result<Optional<uint32>> =>
-            result.Result<Optional<uint32>>.Ok(Optional<uint32>.Some(value));
+        let some_scalar = func(value: uint32) -> result.Result<uint32?> =>
+            result.Result<uint32?>.Ok(Optional<uint32>.Some(value));
 
         /// @brief Creates the invalid UTF-8 result for a malformed scalar.
-        let invalid_scalar = func -> result.Result<Optional<uint32>> =>
-            result.Result<Optional<uint32>>.Err(bytes.invalid_utf8(""));
+        let invalid_scalar = func -> result.Result<uint32?> =>
+            result.Result<uint32?>.Err(bytes.invalid_utf8(""));
 
         /// @brief Names the reader.
         export override let to_string = func -> string => "Utf8Reader";

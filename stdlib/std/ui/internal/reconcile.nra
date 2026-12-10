@@ -221,7 +221,7 @@ export let Reconcile = module (
         return new();
     };
 
-    let member = func(members: (string, json.JsonValue)[list], name: string) -> Optional<json.JsonValue> =>
+    let member = func(members: (string, json.JsonValue)[list], name: string) -> json.JsonValue? =>
         json.member(members, name);
 
     let required = func(members: (string, json.JsonValue)[list], name: string) -> json.JsonValue =>
@@ -320,7 +320,7 @@ export let Reconcile = module (
         export last callable: storage.Slot;
         export let id: uint64 = 0;
         // The component whose view holds the listener, or nil outside a component.
-        export let component: ui.Component = nil;
+        export let component: ui.Component? = nil;
 
         export let init = func(event: string, prevent_default: bool, stop_propagation: bool, callable: storage.Slot)
             => set;
@@ -361,7 +361,7 @@ export let Reconcile = module (
         export let id: uint32 = 0;
         // 0 created, 1 kept in place, 2 moved; the matched old node, if any.
         export let state: int = 0;
-        export let old: VNode = nil;
+        export let old: VNode? = nil;
         export let removed: bool = false;
         // False for a node of a component that was not rendered in this commit; its properties are not written.
         export let fresh: bool = true;
@@ -384,13 +384,13 @@ export let Reconcile = module (
         export last nodes: VNode[list];
         export last views: ui.View[list];
         export last count: int;
-        export last nested: Memo[list];
+        export last nested: Memo?[list];
         export let pass: uint64 = 0;
         // The pass in which the component or a component below it rendered.
         export let touched: uint64 = 0;
 
         export let init = func(owner: class, key: string, nodes: VNode[list], views: ui.View[list], count: int,
-            nested: Memo[list], pass: uint64) {
+            nested: Memo?[list], pass: uint64) {
             instance.owner = owner;
             instance.key = key;
             instance.nodes = nodes;
@@ -408,7 +408,7 @@ export let Reconcile = module (
     .[Final, NotThreadSafe]
     export let Plan = class (
         /// @brief Why the view was refused, or nil.
-        export let diagnostic: ui.Diagnostic = nil;
+        export let diagnostic: ui.Diagnostic? = nil;
         export let operations: Operation[list] = new();
         .Internal
         export let tree: VNode[list] = new();
@@ -448,9 +448,9 @@ export let Reconcile = module (
     .NotThreadSafe
     let Expansion = class (
         export let nodes: int = 0;
-        export let refusal: ui.Diagnostic = nil;
+        export let refusal: ui.Diagnostic? = nil;
         // The component being expanded, or nil for a view committed without components.
-        export let component: ui.Component = nil;
+        export let component: ui.Component? = nil;
         // Whether that component rendered for this commit. A component that did not keeps its mounted view, which
         // may then be expanded again (a retained view).
         export let fresh: bool = true;
@@ -462,7 +462,7 @@ export let Reconcile = module (
         export let reuse: bool = false;
         // Every view claimed and every memo made or reused, in order; a memo keeps its slices.
         export let claimed: ui.View[list] = new();
-        export let memos: Memo[list] = new();
+        export let memos: Memo?[list] = new();
         export let reuse_failed: bool = false;
         // The pass of this expansion, which marks the nodes it reused.
         export let claimed_pass: uint64 = 0;
@@ -490,8 +490,8 @@ export let Reconcile = module (
         return out;
     };
 
-    let slice_memos = func(items: Memo[list], from: int) -> Memo[list] {
-        last out: Memo[list] = new();
+    let slice_memos = func(items: Memo?[list], from: int) -> Memo?[list] {
+        last out: Memo?[list] = new();
         for (let i = from; i < items.length; i++) {
             out.append(items[i]);
         }
@@ -504,7 +504,7 @@ export let Reconcile = module (
         let mounted: VNode[list] = new();
         let handlers: StringMap<storage.Slot> = string_maps.create<storage.Slot>();
         // The component of each listener of the mounted tree that belongs to one.
-        let targets: StringMap<ui.Component> = string_maps.create<ui.Component>();
+        let targets: StringMap<ui.Component?> = string_maps.create<ui.Component?>();
         // Every template descriptor parsed, in the order first seen; a host registers them in this order.
         let descriptors: string[list] = new();
         let next_id: uint32 = 1;
@@ -581,8 +581,8 @@ export let Reconcile = module (
                 trap_with_message("a component in a slot has not rendered");
             }
             if (state.reuse && child.reconciled is Memo) {
-                last memo = child.reconciled as Memo;
-                if (memo.owner === instance && memo.pass == mounted_pass && memo.touched != pass && memo.key == key) {
+                last memo = child.reconciled as Memo?;
+                if ((memo as Memo).owner === instance && (memo as Memo).pass == mounted_pass && (memo as Memo).touched != pass && (memo as Memo).key == key) {
                     reuse_memo(memo, pass, state, out);
                     return;
                 }
@@ -608,26 +608,26 @@ export let Reconcile = module (
 
         // A component that did not render, and has no component below it that rendered, keeps the mounted nodes it
         // last expanded to: they join the new tree as they are, with their views claimed for this pass.
-        let reuse_memo = func(memo: Memo, pass: uint64, state: Expansion, out: VNode[list]) {
-            for (let view in memo.views) {
+        let reuse_memo = func(memo: Memo?, pass: uint64, state: Expansion, out: VNode[list]) {
+            for (let view in (memo as Memo).views) {
                 view.pass = pass;
                 state.claimed.append(view);
             }
-            for (let node in memo.nodes) {
+            for (let node in (memo as Memo).nodes) {
                 node.reused = pass;
                 out.append(node);
             }
             last before = state.nodes;
-            state.nodes += memo.count;
+            state.nodes += (memo as Memo).count;
             if (before <= MaxNodes && state.nodes > MaxNodes) {
                 refuse(state, ui.DiagnosticKind.LimitExceeded, "U-5: a root holds at most 100000 nodes", 0, -1, "");
             }
-            memo.pass = pass;
-            for (let inner in memo.nested) {
-                inner.pass = pass;
+                (memo as Memo).pass = pass;
+            for (let inner in (memo as Memo).nested) {
+                (inner as Memo).pass = pass;
             }
             state.memos.append(memo);
-            for (let inner in memo.nested) {
+            for (let inner in (memo as Memo).nested) {
                 state.memos.append(inner);
             }
         };
@@ -657,7 +657,7 @@ export let Reconcile = module (
             }
             last t = template(view.descriptor);
             last fragment = t.fragments[view.fragment as int];
-            let values: storage.Slot[list] = new();
+            let values: storage.Slot?[list] = new();
             let i = 0;
             while (i < fragment.slots.length) {
                 values.append(nil);
@@ -672,7 +672,7 @@ export let Reconcile = module (
             expand_nodes(fragment, values, fragment.nodes, origin, key, pass, state, out);
         };
 
-        let expand_nodes = func(fragment: TFragment, values: storage.Slot[list], nodes: TNode[list], origin: string,
+        let expand_nodes = func(fragment: TFragment, values: storage.Slot?[list], nodes: TNode[list], origin: string,
             key: string, pass: uint64, state: Expansion, out: VNode[list]) {
             let i = 0;
             while (i < nodes.length && state.refusal == nil) {
@@ -707,7 +707,7 @@ export let Reconcile = module (
             }
         };
 
-        let bind = func(slot: TSlot, index: uint32, value: storage.Slot, element: VNode, state: Expansion) {
+        let bind = func(slot: TSlot, index: uint32, value: storage.Slot?, element: VNode, state: Expansion) {
             if (value == nil) {
                 return;
             }
@@ -716,8 +716,8 @@ export let Reconcile = module (
                     last text = (value as storage.Payload<string>).value;
                     value_bytes(state, text, index);
                     element.attributes.append((slot.name, text));
-                } else if (value is storage.Payload<Optional<string>>) {
-                    last chosen = (value as storage.Payload<Optional<string>>).value;
+                } else if (value is storage.Payload<string?>) {
+                    last chosen = (value as storage.Payload<string?>).value;
                     if (optional.is_some<string>(chosen)) {
                         last text = optional.expect<string>(chosen, "attribute");
                         value_bytes(state, text, index);
@@ -751,7 +751,7 @@ export let Reconcile = module (
             }
         };
 
-        let expand_slot = func(slot: TSlot, index: uint32, value: storage.Slot, origin: string, key: string,
+        let expand_slot = func(slot: TSlot, index: uint32, value: storage.Slot?, origin: string, key: string,
             pass: uint64, state: Expansion, out: VNode[list]) {
             if (value == nil) {
                 return;
@@ -1124,7 +1124,7 @@ export let Reconcile = module (
                     }
                 }
                 for (let listener in node.listeners) {
-                    let previous: Listener = nil;
+                    let previous: Listener? = nil;
                     if (old != nil) {
                         for (let candidate in old.listeners) {
                             if (candidate.event == listener.event) {
@@ -1201,7 +1201,7 @@ export let Reconcile = module (
             mounted = plan.tree;
             mounted_pass = plan.pass;
             handlers = string_maps.create<storage.Slot>();
-            targets = string_maps.create<ui.Component>();
+            targets = string_maps.create<ui.Component?>();
             register(mounted);
         };
 
@@ -1209,7 +1209,7 @@ export let Reconcile = module (
         export let reset = func {
             mounted = new();
             handlers = string_maps.create<storage.Slot>();
-            targets = string_maps.create<ui.Component>();
+            targets = string_maps.create<ui.Component?>();
             mounted_pass = 0;
             passes += 1;
         };
@@ -1236,12 +1236,12 @@ export let Reconcile = module (
         export let handler_count = func -> int => handlers.size();
 
         /// @brief The component whose view holds the listener `handler`, or nil.
-        export let target_of = func(handler: uint64) -> ui.Component {
+        export let target_of = func(handler: uint64) -> ui.Component? {
             last found = targets.get(handler.to_string());
-            if (optional.is_none<ui.Component>(found)) {
+            if (optional.is_none<ui.Component?>(found)) {
                 return nil;
             }
-            return optional.expect<ui.Component>(found, "target");
+            return optional.expect<ui.Component?>(found, "target");
         };
 
         /// @brief The number of template descriptors parsed so far.

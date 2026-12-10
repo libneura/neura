@@ -357,15 +357,15 @@ let Session = class (
 );
 let Plain = class ();
 let Box = class (
-    export let item: Session = nil;
-    export let ordinary: Plain = nil;
+    export let item: Session? = nil;
+    export let ordinary: Plain? = nil;
 );
-let global: Session = nil;
+let global: Session? = nil;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let item: Session = nil;
+        let item: Session? = nil;
         let box: Box = new;
-        let items: Session[list] = new([item]);
+        let items: Session?[list] = new([item]);
         console.print_line(log);
         return program.ExitCode.Ok;
     };
@@ -422,7 +422,7 @@ let Session = class (
 );
 let Box = class (
     export let first: int = 3;
-    export let item: any = nil;
+    export let item: any? = nil;
     export let last_value: int = 5;
 );
 let one32 = func -> uint32 => 1;
@@ -432,9 +432,9 @@ let Group = module (
     export let tag: uint32 = one32();
     export let bits: uint64 = one64();
     export let text: string = blank();
-    export let reference: class = nil;
+    export let reference: class? = nil;
 );
-let global: any = nil;
+let global: any? = nil;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let truth: any = true;
@@ -447,15 +447,15 @@ let App = module:program.Entry (
         let brain: any = bfloat16.from_bits(32657);
         let negative_zero: any = float32.from_bits(2147483648);
         let nan: any = float64.from_bits(9221120237041090731);
-        let typed: Session = nil;
-        let policy: any = typed;
-        let empty: any = nil;
+        let typed: Session? = nil;
+        let policy: any? = typed;
+        let empty: any? = nil;
         let object: any = new Session();
-        let materials: (uint32, uint64, string, class) = (Group.tag, Group.bits, Group.text, Group.reference);
+        let materials: (uint32, uint64, string, class?) = (Group.tag, Group.bits, Group.text, Group.reference);
         let box: Box = new;
         box.item = object;
         global = "line\n\"quoted\"é";
-        let items: any[list] = new([truth, empty]);
+        let items: any?[list] = new([truth, empty]);
         let checkpoint = counter;
         counter += 1;
         return if (counter == checkpoint + 1) program.ExitCode.Ok else program.ExitCode.Failure;
@@ -622,12 +622,12 @@ let Rejected = class:Session (
     };
 );
 let Box = class (
-    export let item: Session = nil;
+    export let item: Session? = nil;
 );
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let box: Box = new;
-        let first: Accepted = nil;
+        let first: Accepted? = nil;
         box.item = first;
         let copy = first;
         box.item = new Rejected();

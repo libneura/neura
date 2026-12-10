@@ -14,7 +14,7 @@ let TreeSetTests = module (
         return set;
     };
 
-    let text = func(value: optional.Optional<int>) -> string {
+    let text = func(value: int?) -> string {
         return optional.to_string<int>(value);
     };
 
@@ -130,7 +130,6 @@ let TreeSetTests = module (
             return ordering.Ordering.Equal;
         });
         test.assert(!a.equals(other));
-        test.assert(!a.equals(nil));
     };
 
     // Elements the comparator calls Equal are the same element.

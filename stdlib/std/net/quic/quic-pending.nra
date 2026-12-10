@@ -25,9 +25,9 @@ import * from Std.Core.Unit;
 export let QuicPending = module (
     /// @brief Starts `stream.read(maximum)`, or `stream.read(maximum, timeout)`.
     .NoDiscard
-    export let start_read = func(stream: QuicStream, maximum: int) -> pending.Pending<Result<Optional<uint8[list]>>> =>
+    export let start_read = func(stream: QuicStream, maximum: int) -> pending.Pending<Result<uint8[list]?>> =>
         read_from(stream, maximum, stream.default_nanos())
-        or func(stream: QuicStream, maximum: int, timeout: Duration) -> pending.Pending<Result<Optional<uint8[list]>>> =>
+        or func(stream: QuicStream, maximum: int, timeout: Duration) -> pending.Pending<Result<uint8[list]?>> =>
             read_from(stream, maximum, support.timeout_nanos(timeout));
 
     /// @brief Starts `stream.write(data)`, or `stream.write(data, timeout)`.
@@ -52,13 +52,13 @@ export let QuicPending = module (
             accept_of(endpoint, support.timeout_nanos(timeout));
 
     let read_from = func(stream: QuicStream, maximum: int, nanos: int64)
-        -> pending.Pending<Result<Optional<uint8[list]>>> {
+        -> pending.Pending<Result<uint8[list]?>> {
         if (maximum < 1) {
             trap_with_message("invalid argument: maximum count below 1");
         }
         last request = calls.start_stream_read(stream.connection_id(), stream.id, maximum, nanos);
-        return pending.of<Result<Optional<uint8[list]>>>(started.Seal.Library, request.handle(),
-            new func() -> Result<Optional<uint8[list]>> {
+        return pending.of<Result<uint8[list]?>>(started.Seal.Library, request.handle(),
+            new func() -> Result<uint8[list]?> {
                 return match (request.wait()) {
                     started.HostOutcome.Ok(answer) => stream.read_answered(answer, maximum),
                     started.HostOutcome.Error(code) => stream.read_failed(code),

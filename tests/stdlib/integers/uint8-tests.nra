@@ -530,7 +530,7 @@ let UInt8Tests = module (
         }
     };
 
-    let check_optional = func(actual: optional.Optional<uint8>, present: bool, expected: uint8, what: string, index: int) -> void {
+    let check_optional = func(actual: uint8?, present: bool, expected: uint8, what: string, index: int) -> void {
         match (actual) {
             optional.Optional.None => {
                 check(!present, what, index);

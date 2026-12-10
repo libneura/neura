@@ -24,9 +24,9 @@ The following public declarations are taken from the module source; each links t
   One connected Unix-domain sequenced-packet socket. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let truncated: bool = false { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L49)
   Whether the last record received was longer than the limit and came back cut. Read-only.
-- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L63)
+- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L63)
   The next record, at most `MaxRecord` bytes, or `None` at the end of the connection. Tagged `.NoDiscard`.
-- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let receive_record = func(max: int) -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L69)
+- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let receive_record = func(max: int) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L69)
   The next record, cut at `max` bytes when longer (then `truncated` is true), or `None` at the end of the connection. Fails with TimedOut when no record arrives within the read timeout, and with Cancelled when the task's scope is cancelled first. A maximum below 1 traps with "invalid argument: max". Tagged `.NoDiscard`.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L84)
   Sends `data` as one record. Fails with InvalidInput for an empty record, which a peer could not tell from the end of the connection. Tagged `.NoDiscard`.
@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   The longest a receive waits; zero waits without limit.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let set_read_timeout = func(timeout: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L101)
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let peer_address = func -> Optional<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L106)
+- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let peer_address = func -> UnixAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L106)
   The dialed peer; for an accepted socket, the path its peer bound, or `None` for an unnamed peer.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let local_address = func -> Result<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L110)
   The listener's address for an accepted socket; otherwise the host's report of the bound address. Tagged `.NoDiscard`.

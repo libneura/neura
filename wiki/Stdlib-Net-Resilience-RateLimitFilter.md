@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   A filter that asks `rates` for one permit under `key(request)`.
 - **RateLimitFilter.RateLimitFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L38)
   Calls `next` when the limiter grants a permit for the request's key.
-- **RateLimitFilter.RateLimitFilter** · [`export let last_decision = func -> optional.Optional<limiters.RateDecision>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L54)
+- **RateLimitFilter.RateLimitFilter** · [`export let last_decision = func -> limiters.RateDecision?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L54)
   The decision for the latest request that reached the limiter, or None before the first. Tagged `.NoDiscard`.
 - **RateLimitFilter.RateLimitFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/rate-limit-filter.nra#L60)
   The fixed text "RateLimitFilter".

@@ -29,7 +29,7 @@ export let StreamSocket = module (
         let local_address = func -> Result<Addr>;
         /// @brief The peer's address, or `None` when the host did not report it (an accepted TCP connection in
         /// Neura 0.3.0, or an unnamed Unix-domain peer).
-        let peer_address = func -> Optional<Addr>;
+        let peer_address = func -> Addr?;
         /// @brief Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps.
         let read = func(max: int) -> Result<uint8[list]>;
         /// @brief Writes every byte or fails.

@@ -246,7 +246,7 @@ export let SlhDsa = module (
     export let SlhDsaSigner = class implements Signer<SlhDsaPrivateKey, uint8[list]> (
         last key: SlhDsaPrivateKey;
         last engine: core.Engine;
-        let generator: drbg.ChaCha20Drbg;
+        let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
         /// @brief A signer over the key, with `addrnd` from `Entropy.os_bytes` or from the given generator.
@@ -276,7 +276,7 @@ export let SlhDsa = module (
 
         let random_addrnd = func -> Result<uint8[list]> {
             if (has_generator) {
-                return Result<uint8[list]>.Ok(generator.fill(engine.n));
+                return Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(engine.n));
             }
             return entropy.os_bytes(engine.n);
         };

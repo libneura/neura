@@ -42,7 +42,7 @@ let AppHandlerTests = module (
         return new app.Request(method, target, fields, strings.to_bytes(body), "192.0.2.7", "https", "r-9");
     };
 
-    let field = func(response: app.Response, name: string) -> optional.Optional<string> {
+    let field = func(response: app.Response, name: string) -> string? {
         for (let f in response.headers) {
             if (strings.equals_ignore_ascii_case(f[0], name)) {
                 return optional.Optional<string>.Some(f[1]);

@@ -19,6 +19,19 @@ import Std.Crypto.Internal.Words as words;
 /// @see [Std.Crypto.Symmetric.AesSiv](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Symmetric-AesSiv)
 .Since("0.3.0")
 export let AesSiv = module (
+    /// @brief Checks the key length and the crypto policy; the algorithm the key length selects.
+    let algorithm_for = func(key: uint8[list]) -> Algorithm {
+        aead.check_key(key.length == 32 || key.length == 48 || key.length == 64, "AES-SIV", "32, 48 or 64");
+        let chosen = Algorithm.Aes512Siv;
+        if (key.length == 32) {
+            chosen = Algorithm.Aes256Siv;
+        } else if (key.length == 48) {
+            chosen = Algorithm.Aes384Siv;
+        }
+        crypto_policy.require(chosen);
+        return chosen;
+    };
+
     /// @brief AES-SIV with a 32-, 48- or 64-byte key: the first half keys CMAC, the second half CTR. As an
     /// `AeadCipher`, `seal(nonce, plaintext, data)` uses the items [data] for an empty nonce (deterministic) and
     /// [data, nonce] otherwise, so a nonce may have any length. `seal_items` takes RFC 5297's item vector.
@@ -30,19 +43,13 @@ export let AesSiv = module (
 
         /// @brief Keys the cipher with a 32-, 48- or 64-byte key (typed, or raw bytes); another length traps.
         export let init = func(key: SymmetricKey<AesSiv>) {
-            setup(key.expose());
+            last bytes = key.expose();
+            alg = algorithm_for(bytes);
+            last half = bytes.length / 2;
+            mac_key = words.slice(bytes, 0, half);
+            ctr_cipher = new(words.slice(bytes, half, bytes.length));
         } or func(key: uint8[list]) {
-            setup(key);
-        };
-
-        let setup = func(key: uint8[list]) {
-            aead.check_key(key.length == 32 || key.length == 48 || key.length == 64, "AES-SIV", "32, 48 or 64");
-            if (key.length == 32) {
-                alg = Algorithm.Aes256Siv;
-            } else if (key.length == 48) {
-                alg = Algorithm.Aes384Siv;
-            }
-            crypto_policy.require(alg);
+            alg = algorithm_for(key);
             last half = key.length / 2;
             mac_key = words.slice(key, 0, half);
             ctr_cipher = new(words.slice(key, half, key.length));

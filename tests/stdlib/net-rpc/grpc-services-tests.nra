@@ -21,7 +21,7 @@ import Std.Core.Unit as unit;
 // Health Check and reflection's ServerReflectionInfo over Std.Net.Http.H2 on loopback, and Watch's
 // typed UNIMPLEMENTED.
 let GrpcServicesTests = module (
-    let none = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
+    let none = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
 
     let make_server = func() -> grpc.GrpcServer {
         last server = new grpc.GrpcServer(65536);
@@ -88,7 +88,7 @@ let GrpcServicesTests = module (
             last call = test.assert_ok<grpc.ClientCall>(channel.open_call(health.watch_path(), meta.empty(), none()));
             test.assert_ok<unit.Unit>(call.send(health.encode_request("")));
             test.assert_ok<unit.Unit>(call.close_send());
-            last ended = statuses.of_error(test.assert_err<optional.Optional<uint8[list]>>(call.receive()));
+            last ended = statuses.of_error(test.assert_err<uint8[list]?>(call.receive()));
             test.assert_equal<int>(12, statuses.number(ended.code));
             test.assert_equal_string(health.WatchUnavailable, ended.message);
             test.assert(test.assert_ok<health.ServingStatus>(health.check_remote(channel, "", none()))
@@ -138,7 +138,7 @@ let GrpcServicesTests = module (
                 last call = test.assert_ok<grpc.ClientCall>(channel.open_call(
                     new calls.MethodPath(service, "ServerReflectionInfo"), meta.empty(), none()));
                 test.assert_ok<unit.Unit>(call.send(list_request()));
-                last listed = optional.expect<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive()),
+                last listed = optional.expect<uint8[list]>(test.assert_ok<uint8[list]?>(call.receive()),
                     "the list");
                 last names = test.assert_ok<string[list]>(reflection.decode_list_services_response(listed));
                 // The services the server serves and those registered, sorted.
@@ -150,9 +150,9 @@ let GrpcServicesTests = module (
                 // A file descriptor request is a typed UNIMPLEMENTED error_response; the stream goes on.
                 test.assert_ok<unit.Unit>(call.send(file_request()));
                 test.assert_equal<int>(12, error_code(optional.expect<uint8[list]>(
-                    test.assert_ok<optional.Optional<uint8[list]>>(call.receive()), "the error")));
+                    test.assert_ok<uint8[list]?>(call.receive()), "the error")));
                 test.assert_ok<unit.Unit>(call.close_send());
-                test.assert(!optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
+                test.assert(!optional.is_some<uint8[list]>(test.assert_ok<uint8[list]?>(call.receive())));
             }
         });
     };

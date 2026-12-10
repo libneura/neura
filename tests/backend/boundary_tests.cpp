@@ -573,7 +573,7 @@ export let Boundary = module (
     );
 
     export let global_core: hidden.Core[list] = new;
-    export let maybe = func -> Optional<Secret> => Optional<Secret>.None;
+    export let maybe = func -> Secret? => nil;
     export let many = func -> Tagged[list] => new;
     export let maker = func -> func() -> Secret => new func() -> Secret => new Secret();
     export let probe = func -> Probe => new Probed();
@@ -589,7 +589,7 @@ export let Boundary = module (
     export let Holder = class (
         export static let shared: Secret[list] = new;
         export last on_secret: func(Secret) -> void;
-        export let held: Optional<Tagged> = Optional<Tagged>.None;
+        export let held: Tagged? = nil;
             | get: held;
         export let init = func(callback: func(Secret) -> void) {
             on_secret = callback;
@@ -724,10 +724,10 @@ export let Plumbing = module (
     export let narrow = func(handle: int32) -> int => 0;
     export let word = func(handle: int) -> int => 0;
     export let short = func(handle: uint16) -> int => 0;
-    export let maybe = func(handle: optional.Optional<int64>) -> int => 0;
+    export let maybe = func(handle: int64?) -> int => 0;
     export let listed = func(handle: int64[list]) -> int => 0;
     export let array = func(handle: int64[]) -> int => 0;
-    export let fd_result = func -> optional.Optional<int64> => optional.Optional<int64>.None;
+    export let fd_result = func -> int64? => nil;
     export let out_bytes = func(request: uint8[list]) -> int => 0;
     export let out_root = func(root: uint64) -> int => 0;
     export let stream_pair = func -> (int64, string) => (0, "");
@@ -736,7 +736,7 @@ export let Plumbing = module (
     export let out_tuple = func(pair: (int64, string)) -> int => 0;
     export let out_result = func -> int64 => 0;
     export let out_result_tuple = func -> (int64, string) => (0, "");
-    export let out_result_optional = func -> optional.Optional<int64> => optional.Optional<int64>.None;
+    export let out_result_optional = func -> int64? => nil;
     export let out_global: int64 = 0;
     export const OutConstantStream: int64 = 3;
     export last out_last_handle: int64 = 4;

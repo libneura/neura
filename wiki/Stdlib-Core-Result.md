@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   Returns the success payload or the already-evaluated fallback.
 - **Result** · [`export let expect = func<T>(r: Result<T>, detail: string) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L34)
   The value, or a trap whose message is the detail, ": ", and the error's message.
-- **Result** · [`export let to_optional = func<T>(r: Result<T>) -> Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L47)
+- **Result** · [`export let to_optional = func<T>(r: Result<T>) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L47)
   Returns Some for success and discards an error by returning None. Tagged `.NoDiscard`.
 - **Result** · [`export let with_context = func<T>(r: Result<T>, message: string) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/result.nra#L54)
   Wraps an Err in a Context error; returns an Ok unchanged. Tagged `.NoDiscard`.

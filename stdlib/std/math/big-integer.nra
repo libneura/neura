@@ -191,7 +191,7 @@ export let BigInteger = module (
 
         /// @brief The x in 0 through modulus - 1 with this * x = 1 (mod modulus), by extended Euclid, or nil
         /// when gcd(this, modulus) is not 1. A modulus that is not positive traps.
-        export let mod_inverse = func(modulus: BigInteger) -> BigInteger {
+        export let mod_inverse = func(modulus: BigInteger) -> BigInteger? {
             if (modulus.signum <= 0) {
                 trap_with_message("invalid argument: modulus not positive");
             }
@@ -290,7 +290,7 @@ export let BigInteger = module (
 
         /// @brief Returns Some when the value fits in int64, or None otherwise.
         .[NoDiscard, Pure]
-        export let to_int64 = func -> Optional<int64> {
+        export let to_int64 = func -> int64? {
             if (magnitude.length > 2) {
                 return Optional<int64>.None;
             }

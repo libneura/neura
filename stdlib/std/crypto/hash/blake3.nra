@@ -166,7 +166,7 @@ export let Blake3 = module (
         let chunk_counter: uint64 = 0;
         let chunk_block: uint8[list] = new;
         let blocks_done: int = 0;
-        let output: Node;
+        let output: Node? = nil;
         let output_block: uint8[list] = new;
         let output_index: uint64 = 0;
         let output_at: int = 64;
@@ -270,7 +270,7 @@ export let Blake3 = module (
             let out: uint8[list] = new;
             while (out.length < count) {
                 if (output_at == 64) {
-                    output_block = output.root_block(output_index);
+                    output_block = (output as Node).root_block(output_index);
                     output_index += 1;
                     output_at = 0;
                 }

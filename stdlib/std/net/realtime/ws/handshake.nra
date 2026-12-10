@@ -181,7 +181,7 @@ export let Handshake = module (
         /// @brief The response headers that accept this offer with the chosen subprotocol and extension
         /// response (each `None` or empty to choose none), status 101.
         .NoDiscard
-        export let accept_headers = func(protocol: Optional<string>, extension_response: string) -> Header[list] {
+        export let accept_headers = func(protocol: string?, extension_response: string) -> Header[list] {
             last list: Header[list] = new;
             list.append(new Header("Upgrade", "websocket"));
             list.append(new Header("Connection", "Upgrade"));
@@ -207,12 +207,12 @@ export let Handshake = module (
     .[Final, Immutable]
     export let ServerAcceptance = class (
         /// @brief The subprotocol the server chose, if any.
-        export last protocol: Optional<string>;
+        export last protocol: string?;
         /// @brief The Sec-WebSocket-Extensions response, or the empty string.
         export last extensions: string;
 
         /// @brief Stores the fields.
-        export let init = func(chosen: Optional<string>, extension_response: string) {
+        export let init = func(chosen: string?, extension_response: string) {
             protocol = chosen;
             extensions = extension_response;
         };
@@ -319,7 +319,7 @@ export let Handshake = module (
 
     /// @brief The comma-joined value of every header named `name` (ASCII case ignored), or `None` when absent.
     .NoDiscard
-    export let header_value = func(headers: Header[list], name: string) -> Optional<string> {
+    export let header_value = func(headers: Header[list], name: string) -> string? {
         let found = false;
         let joined = "";
         for (let header in headers) {
@@ -412,7 +412,7 @@ export let Handshake = module (
     /// @brief The first of the client's protocols that the server supports, in the client's order of
     /// preference, or `None`.
     .NoDiscard
-    export let choose_protocol = func(offered: string[list], supported: string[list]) -> Optional<string> {
+    export let choose_protocol = func(offered: string[list], supported: string[list]) -> string? {
         for (let name in offered) {
             for (let mine in supported) {
                 if (name == mine) {
@@ -645,7 +645,7 @@ export let Handshake = module (
     };
 
     /// @brief The text, or the empty string for `None`.
-    let text_or_empty = func(value: Optional<string>) -> string => match (value) {
+    let text_or_empty = func(value: string?) -> string => match (value) {
         Optional.Some(text) => text,
         Optional.None => "",
     };

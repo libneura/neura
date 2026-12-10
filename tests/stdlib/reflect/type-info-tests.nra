@@ -35,7 +35,7 @@ let TypeInfoTests = module (
     };
 
     export let test_typeof_kinds = func() -> void {
-        let none: Shape = nil;
+        let none: Shape? = nil;
         let held: any = 2.5;
         test.assert(typeof(none).kind == kinds.TypeKind.Nil);
         test.assert(typeof(held).kind == kinds.TypeKind.Float);

@@ -252,7 +252,7 @@ let use = func -> int64 => accept(new Box());
 
 check_rejection(reference-nil [=[
 let unavailable: &int = nil;
-]=] "2:[1-9][0-9]*" "nil requires a class reference type")
+]=] "2:[1-9][0-9]*" "nil requires an optional type")
 check_rejection(reference-literal [=[
 let temporary: &int = 10;
 ]=] "2:[1-9][0-9]*" "requires mutable storage")

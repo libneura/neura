@@ -5,6 +5,7 @@ import Std.Program as program;
 let Generic = module (
     let Box = class<T> (
         export let value: T;
+        export let init = func(value: T) => set;
         export let swap = func(next: T) -> T {
             let previous: T = value;
             value = next;
@@ -24,17 +25,14 @@ let Generic = module (
     };
 
     export let box_swap_i8 = func(a: int8, b: int8) -> int8 {
-        let box = new Box<int8>();
-        box.value = a;
+        let box = new Box<int8>(a);
         let previous: int8 = box.swap(b);
         return previous - box.value;
     };
 
     export let nested_u8 = func(a: uint8) -> uint8 {
-        let outer = new Box<Box<uint8>>();
-        outer.value = new Box<uint8>();
-        outer.value.value = a;
-        return outer.value.swap(a / 2) + outer.value.value;
+        let outer = new Box<Box<uint8>?>(new Box<uint8>(a));
+        return (outer.value as Box<uint8>).swap(a / 2) + (outer.value as Box<uint8>).value;
     };
 
     export let choose_i8 = func(a: int8, b: int8) -> int8 {

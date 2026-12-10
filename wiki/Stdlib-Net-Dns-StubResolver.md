@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   One upstream server: a datagram (or stream) transport and an optional stream transport for truncated answers. Tagged `.Final`.
 - **StubResolver.Upstream** · [`export last primary: transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L63)
   The first transport tried.
-- **StubResolver.Upstream** · [`export last fallback: Optional<transports.DnsTransport>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L65)
+- **StubResolver.Upstream** · [`export last fallback: transports.DnsTransport?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L65)
   The stream transport for truncated answers.
 - **StubResolver.Upstream** · [`export let init = func(first: transports.DnsTransport)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L68)
   A server reached through `first` only; or with a stream fallback.

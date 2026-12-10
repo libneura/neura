@@ -31,15 +31,15 @@ The following public declarations are taken from the module source; each links t
   Adds a duration and normalizes the nanosecond fraction, borrowing or carrying as needed. Tagged `.Pure`.
 - **Instant.Instant** · [`export let minus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L63)
   Subtracts a duration without negating it first, then normalizes the fraction. Tagged `.Pure`.
-- **Instant.Instant** · [`export let checked_plus = func(span: duration.Duration) -> Optional<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L75)
+- **Instant.Instant** · [`export let checked_plus = func(span: duration.Duration) -> Instant?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L75)
   This instant plus `span`, or `None` when the result is beyond int64 seconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
-- **Instant.Instant** · [`export let checked_minus = func(span: duration.Duration) -> Optional<Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L92)
+- **Instant.Instant** · [`export let checked_minus = func(span: duration.Duration) -> Instant?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L92)
   This instant minus `span`, or `None` when the result is beyond int64 seconds. Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
 - **Instant.Instant** · [`export let saturating_plus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L108)
   This instant plus `span`, clamped to `Min` or `Max`. Tagged `.Pure`. Since 0.3.1.
 - **Instant.Instant** · [`export let saturating_minus = func(span: duration.Duration) -> Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L115)
   This instant minus `span`, clamped to `Min` or `Max`. Tagged `.Pure`. Since 0.3.1.
-- **Instant.Instant** · [`export let checked_duration_since = func(other: Instant) -> Optional<duration.Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L123)
+- **Instant.Instant** · [`export let checked_duration_since = func(other: Instant) -> duration.Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L123)
   This instant minus `other`, or `None` when the difference does not fit a Duration (about 292 years either way). Tagged `.Pure`, `.NoDiscard`. Since 0.3.1.
 - **Instant.Instant** · [`export let saturating_duration_since = func(other: Instant) -> duration.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/instant.nra#L152)
   This instant minus `other`, clamped to `Duration.Min` or `Duration.Max`. Tagged `.Pure`. Since 0.3.1.

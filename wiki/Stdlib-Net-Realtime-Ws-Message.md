@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   Decompresses messages whose first frame has RSV1 with the codec of an agreed permessage-deflate.
 - **Message.MessageAssembler** · [`export let in_message = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/message.nra#L101)
   Whether a fragmented message is open. Tagged `.NoDiscard`.
-- **Message.MessageAssembler** · [`export let add = func(frame: frames.Frame) -> Result<Optional<Message>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/message.nra#L107)
+- **Message.MessageAssembler** · [`export let add = func(frame: frames.Frame) -> Result<Message?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/message.nra#L107)
   Adds a data frame (opcode 0, 1 or 2). Returns the message when the frame completes one, `None` when more fragments are needed, or the failure of a broken sequence. A control frame traps with "invalid argument: control frame". Tagged `.NoDiscard`.
 - **Message.MessageAssembler** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/message.nra#L173)
   Whether a message is open and how many bytes it holds.

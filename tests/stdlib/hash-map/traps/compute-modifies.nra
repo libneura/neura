@@ -9,7 +9,7 @@ export let Main = module:program.Entry (
         let map = hash_map.create<string, int>();
         map.set("a", 1);
         map.set("b", 2);
-        map.compute("a", func(key: string, current: optional.Optional<int>) -> optional.Optional<int> {
+        map.compute("a", func(key: string, current: int?) -> int? {
             map.clear();
             return current;
         });

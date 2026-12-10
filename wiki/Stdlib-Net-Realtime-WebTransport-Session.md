@@ -76,7 +76,7 @@ The following public declarations are taken from the module source; each links t
   The session ID: the ID of the CONNECT request stream.
 - **Session.WebTransportSession** · [`export last is_client: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L160)
   Whether this end is the client.
-- **Session.WebTransportSession** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L176)
+- **Session.WebTransportSession** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L176)
   The next datagram of the session, or `None` once the connection is closed. Tagged `.NoDiscard`.
 - **Session.WebTransportSession** · [`export let send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L196)
   Sends one datagram (unreliable, unordered). Tagged `.NoDiscard`.
@@ -86,7 +86,7 @@ The following public declarations are taken from the module source; each links t
   Waits for the next stream the peer opens and reads its WebTransport header. A stream for another session, or without a WebTransport header, fails. Tagged `.NoDiscard`.
 - **Session.WebTransportSession** · [`export let send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L244)
   Writes bytes on a stream of this session. Tagged `.NoDiscard`.
-- **Session.WebTransportSession** · [`export let receive_on = func(stream: int64) -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L249)
+- **Session.WebTransportSession** · [`export let receive_on = func(stream: int64) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L249)
   The next bytes of a stream (at most 64 KiB), or `None` once the peer finished it. Tagged `.NoDiscard`.
 - **Session.WebTransportSession** · [`export let finish_stream = func(stream: int64) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L257)
   Finishes the local side of a stream (QUIC FIN). Tagged `.NoDiscard`.

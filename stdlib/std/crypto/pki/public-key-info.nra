@@ -96,7 +96,7 @@ export let PublicKeyInfo = module (
         };
 
         /// @brief The `Std.Crypto.Algorithm` of a key whose scheme the library names, for policy checks.
-        export let policy_algorithm = func -> Optional<Algorithm> {
+        export let policy_algorithm = func -> Algorithm? {
             match (key_algorithm) {
                 KeyAlgorithm.Rsa => {
                     return Optional<Algorithm>.Some(if (modulus_bits(rsa_modulus) < 2048) Algorithm.Rsa1024 else Algorithm.RsaPkcs1v15);

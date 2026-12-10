@@ -209,7 +209,7 @@ export let HostName = module (
     /// no leading zeros) or an IPv6 address in RFC 4291 text (with "::" and an optional dotted IPv4 tail),
     /// or None.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_ip = func(text: string) -> Optional<uint8[list]> {
+    export let parse_ip = func(text: string) -> uint8[list]? {
         for (let i = 0; i < text.byte_length; i++) {
             if (text.byte_at(i) == 58) {
                 return parse_ipv6(text);
@@ -218,7 +218,7 @@ export let HostName = module (
         return parse_ipv4(text);
     };
 
-    let parse_ipv4 = func(text: string) -> Optional<uint8[list]> {
+    let parse_ipv4 = func(text: string) -> uint8[list]? {
         let out: uint8[list] = new;
         let value = 0;
         let digits = 0;
@@ -250,7 +250,7 @@ export let HostName = module (
         return Optional<uint8[list]>.Some(out);
     };
 
-    let parse_ipv6 = func(text: string) -> Optional<uint8[list]> {
+    let parse_ipv6 = func(text: string) -> uint8[list]? {
         // Split at "::" into a head and a tail of 16-bit groups.
         let head: int[list] = new;
         let tail: int[list] = new;

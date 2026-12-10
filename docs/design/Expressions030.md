@@ -15,7 +15,7 @@ import Std.Io.Console as console;
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let describe = func(value: Shape) -> string {
+let describe = func(value: Shape?) -> string {
     if (value is circle: Circle && circle.radius > 0) {
         return "circle of radius " + circle.radius.to_string();
     }

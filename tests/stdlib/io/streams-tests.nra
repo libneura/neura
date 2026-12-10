@@ -101,7 +101,6 @@ let StreamsTests = module (
         test.assert(a != b);
         test.assert(a === b);
         test.assert(b === a);
-        test.assert(!a.equals(nil));
         test.assert_equal<uint32>(a.hash_code(), b.hash_code());
         test.assert_equal_string("[0, 255]", a.to_string());
         b.clear();
@@ -199,16 +198,16 @@ let StreamsTests = module (
     export let test_utf8_reader_scalars = func() -> void {
         let calls = cell.of<int>(0);
         let reader = utf8_reader.create(pieces(bytes_of("aé€🙂"), 1, calls));
-        test.assert_equal_uint64(97, test.assert_some<uint32>(test.assert_ok<optional.Optional<uint32>>(reader.read_scalar())) as uint64);
-        test.assert_equal_uint64(233, test.assert_some<uint32>(test.assert_ok<optional.Optional<uint32>>(reader.read_scalar())) as uint64);
-        test.assert_equal_uint64(8364, test.assert_some<uint32>(test.assert_ok<optional.Optional<uint32>>(reader.read_scalar())) as uint64);
-        test.assert_equal_uint64(128578, test.assert_some<uint32>(test.assert_ok<optional.Optional<uint32>>(reader.read_scalar())) as uint64);
-        test.assert_none<uint32>(test.assert_ok<optional.Optional<uint32>>(reader.read_scalar()));
+        test.assert_equal_uint64(97, test.assert_some<uint32>(test.assert_ok<uint32?>(reader.read_scalar())) as uint64);
+        test.assert_equal_uint64(233, test.assert_some<uint32>(test.assert_ok<uint32?>(reader.read_scalar())) as uint64);
+        test.assert_equal_uint64(8364, test.assert_some<uint32>(test.assert_ok<uint32?>(reader.read_scalar())) as uint64);
+        test.assert_equal_uint64(128578, test.assert_some<uint32>(test.assert_ok<uint32?>(reader.read_scalar())) as uint64);
+        test.assert_none<uint32>(test.assert_ok<uint32?>(reader.read_scalar()));
     };
 
     let scalar_error = func(data: uint8[list]) -> error.Error {
         let reader = utf8_reader.create(byte_source(data));
-        return test.assert_err<optional.Optional<uint32>>(reader.read_scalar());
+        return test.assert_err<uint32?>(reader.read_scalar());
     };
 
     let byte_source = func(data: uint8[list]) -> func(int) -> result.Result<uint8[list]> {
@@ -234,33 +233,33 @@ let StreamsTests = module (
         test.assert_equal_string("InvalidData: invalid UTF-8", error.message(scalar_error(bad_follow)));
         // The byte that broke the sequence is not consumed.
         let reader = utf8_reader.create(byte_source(bad_follow));
-        test.assert_err<optional.Optional<uint32>>(reader.read_scalar());
-        test.assert_equal_uint64(65, test.assert_some<uint32>(test.assert_ok<optional.Optional<uint32>>(reader.read_scalar())) as uint64);
+        test.assert_err<uint32?>(reader.read_scalar());
+        test.assert_equal_uint64(65, test.assert_some<uint32>(test.assert_ok<uint32?>(reader.read_scalar())) as uint64);
     };
 
     export let test_utf8_reader_lines = func() -> void {
         let calls = cell.of<int>(0);
         let reader = utf8_reader.create(pieces(bytes_of("first\r\nsé cond\n\nlast"), 3, calls));
-        test.assert_equal_string("first", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(reader.read_line())));
-        test.assert_equal_string("sé cond", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(reader.read_line())));
-        test.assert_equal_string("", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(reader.read_line())));
-        test.assert_equal_string("last", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(reader.read_line())));
-        test.assert_none<string>(test.assert_ok<optional.Optional<string>>(reader.read_line()));
+        test.assert_equal_string("first", test.assert_some<string>(test.assert_ok<string?>(reader.read_line())));
+        test.assert_equal_string("sé cond", test.assert_some<string>(test.assert_ok<string?>(reader.read_line())));
+        test.assert_equal_string("", test.assert_some<string>(test.assert_ok<string?>(reader.read_line())));
+        test.assert_equal_string("last", test.assert_some<string>(test.assert_ok<string?>(reader.read_line())));
+        test.assert_none<string>(test.assert_ok<string?>(reader.read_line()));
         let lone_cr = utf8_reader.create(byte_source(bytes_of("a\rb\n")));
-        test.assert_equal_string("a\rb", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(lone_cr.read_line())));
+        test.assert_equal_string("a\rb", test.assert_some<string>(test.assert_ok<string?>(lone_cr.read_line())));
         let invalid: uint8[list] = new([104, 255, 10, 111, 107, 10]);
         let broken = utf8_reader.create(byte_source(invalid));
-        test.assert(kind_of(test.assert_err<optional.Optional<string>>(broken.read_line())) == error.IoErrorKind.InvalidData);
-        test.assert_equal_string("ok", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(broken.read_line())));
+        test.assert(kind_of(test.assert_err<string?>(broken.read_line())) == error.IoErrorKind.InvalidData);
+        test.assert_equal_string("ok", test.assert_some<string>(test.assert_ok<string?>(broken.read_line())));
         let failing = utf8_reader.create(failing_source);
-        test.assert_err<optional.Optional<string>>(failing.read_line());
-        test.assert_err<optional.Optional<uint32>>(failing.read_scalar());
+        test.assert_err<string?>(failing.read_line());
+        test.assert_err<uint32?>(failing.read_scalar());
     };
 
     export let test_utf8_reader_read_to_end = func() -> void {
         let calls = cell.of<int>(0);
         let reader = utf8_reader.create(pieces(bytes_of("héllo\nwörld"), 2, calls));
-        test.assert_equal_string("héllo", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(reader.read_line())));
+        test.assert_equal_string("héllo", test.assert_some<string>(test.assert_ok<string?>(reader.read_line())));
         test.assert_equal_string("wörld", test.assert_ok<string>(reader.read_to_end()));
         test.assert_equal_string("", test.assert_ok<string>(reader.read_to_end()));
         let invalid: uint8[list] = new([104, 195]);
@@ -297,7 +296,7 @@ let StreamsTests = module (
         let reader = utf8_reader.create(new bound(buffered_reader.with_capacity(target.reader(), 16).read));
         let count = 0;
         while (true) {
-            match (test.assert_ok<optional.Optional<string>>(reader.read_line())) {
+            match (test.assert_ok<string?>(reader.read_line())) {
                 optional.Optional.Some(line) => {
                     test.assert_equal_string("line " + count.to_string(), line);
                     count = count + 1;

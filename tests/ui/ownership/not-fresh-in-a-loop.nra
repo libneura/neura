@@ -7,7 +7,7 @@ let Point = class (
 );
 
 let Holder = class (
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 );
 
 let run = func(first: Holder, second: Holder) {

@@ -37,32 +37,32 @@ export let Certificate = module (
         export let tbs_bytes: uint8[list] = new;
         export let version: int = 1;
         export let serial: uint8[list] = new;
-        export let tbs_signature_algorithm: Optional<AlgorithmIdentifier> = Optional<AlgorithmIdentifier>.None;
-        export let issuer: Optional<Name> = Optional<Name>.None;
+        export let tbs_signature_algorithm: AlgorithmIdentifier? = Optional<AlgorithmIdentifier>.None;
+        export let issuer: Name? = Optional<Name>.None;
         export let not_before: instant.Instant = instant.Epoch;
         export let not_after: instant.Instant = instant.Epoch;
-        export let subject: Optional<Name> = Optional<Name>.None;
-        export let public_key: Optional<SubjectPublicKeyInfo> = Optional<SubjectPublicKeyInfo>.None;
-        export let issuer_unique_id: Optional<BitString> = Optional<BitString>.None;
-        export let subject_unique_id: Optional<BitString> = Optional<BitString>.None;
+        export let subject: Name? = Optional<Name>.None;
+        export let public_key: SubjectPublicKeyInfo? = Optional<SubjectPublicKeyInfo>.None;
+        export let issuer_unique_id: BitString? = Optional<BitString>.None;
+        export let subject_unique_id: BitString? = Optional<BitString>.None;
         export let extensions: Extension[list] = new;
-        export let signature_algorithm: Optional<AlgorithmIdentifier> = Optional<AlgorithmIdentifier>.None;
+        export let signature_algorithm: AlgorithmIdentifier? = Optional<AlgorithmIdentifier>.None;
         export let signature: uint8[list] = new;
-        export let basic_constraints: Optional<BasicConstraints> = Optional<BasicConstraints>.None;
-        export let key_usage: Optional<KeyUsage> = Optional<KeyUsage>.None;
-        export let extended_key_usage: Optional<ExtendedKeyUsage> = Optional<ExtendedKeyUsage>.None;
-        export let subject_alt_names: Optional<GeneralName[list]> = Optional<GeneralName[list]>.None;
-        export let issuer_alt_names: Optional<GeneralName[list]> = Optional<GeneralName[list]>.None;
-        export let name_constraints: Optional<NameConstraints> = Optional<NameConstraints>.None;
-        export let authority_key_identifier: Optional<AuthorityKeyIdentifier> = Optional<AuthorityKeyIdentifier>.None;
-        export let subject_key_identifier: Optional<uint8[list]> = Optional<uint8[list]>.None;
-        export let policies: Optional<PolicyInformation[list]> = Optional<PolicyInformation[list]>.None;
-        export let policy_mappings: Optional<PolicyMapping[list]> = Optional<PolicyMapping[list]>.None;
-        export let policy_constraints: Optional<PolicyConstraints> = Optional<PolicyConstraints>.None;
-        export let inhibit_any_policy: Optional<int> = Optional<int>.None;
-        export let crl_distribution_points: Optional<DistributionPoint[list]> = Optional<DistributionPoint[list]>.None;
-        export let authority_info_access: Optional<AccessDescription[list]> = Optional<AccessDescription[list]>.None;
-        export let sct_list: Optional<uint8[list]> = Optional<uint8[list]>.None;
+        export let basic_constraints: BasicConstraints? = Optional<BasicConstraints>.None;
+        export let key_usage: KeyUsage? = Optional<KeyUsage>.None;
+        export let extended_key_usage: ExtendedKeyUsage? = Optional<ExtendedKeyUsage>.None;
+        export let subject_alt_names: GeneralName[list]? = Optional<GeneralName[list]>.None;
+        export let issuer_alt_names: GeneralName[list]? = Optional<GeneralName[list]>.None;
+        export let name_constraints: NameConstraints? = Optional<NameConstraints>.None;
+        export let authority_key_identifier: AuthorityKeyIdentifier? = Optional<AuthorityKeyIdentifier>.None;
+        export let subject_key_identifier: uint8[list]? = Optional<uint8[list]>.None;
+        export let policies: PolicyInformation[list]? = Optional<PolicyInformation[list]>.None;
+        export let policy_mappings: PolicyMapping[list]? = Optional<PolicyMapping[list]>.None;
+        export let policy_constraints: PolicyConstraints? = Optional<PolicyConstraints>.None;
+        export let inhibit_any_policy: int? = Optional<int>.None;
+        export let crl_distribution_points: DistributionPoint[list]? = Optional<DistributionPoint[list]>.None;
+        export let authority_info_access: AccessDescription[list]? = Optional<AccessDescription[list]>.None;
+        export let sct_list: uint8[list]? = Optional<uint8[list]>.None;
 
         export override let to_string = func -> string => "CertificateParts";
     );
@@ -83,31 +83,31 @@ export let Certificate = module (
         export last not_after: instant.Instant;
         export last subject: Name;
         export last public_key: SubjectPublicKeyInfo;
-        export last issuer_unique_id: Optional<BitString>;
-        export last subject_unique_id: Optional<BitString>;
+        export last issuer_unique_id: BitString?;
+        export last subject_unique_id: BitString?;
         /// @brief Every extension in order, known and unknown.
         export last extensions: Extension[list];
         /// @brief The signature algorithm (equal to the one inside the TBSCertificate).
         export last signature_algorithm: AlgorithmIdentifier;
         /// @brief The signature bytes.
         export last signature: uint8[list];
-        export last basic_constraints: Optional<BasicConstraints>;
-        export last key_usage: Optional<KeyUsage>;
-        export last extended_key_usage: Optional<ExtendedKeyUsage>;
-        export last subject_alt_names: Optional<GeneralName[list]>;
-        export last issuer_alt_names: Optional<GeneralName[list]>;
-        export last name_constraints: Optional<NameConstraints>;
-        export last authority_key_identifier: Optional<AuthorityKeyIdentifier>;
-        export last subject_key_identifier: Optional<uint8[list]>;
-        export last policies: Optional<PolicyInformation[list]>;
-        export last policy_mappings: Optional<PolicyMapping[list]>;
-        export last policy_constraints: Optional<PolicyConstraints>;
-        export last inhibit_any_policy: Optional<int>;
-        export last crl_distribution_points: Optional<DistributionPoint[list]>;
-        export last authority_info_access: Optional<AccessDescription[list]>;
+        export last basic_constraints: BasicConstraints?;
+        export last key_usage: KeyUsage?;
+        export last extended_key_usage: ExtendedKeyUsage?;
+        export last subject_alt_names: GeneralName[list]?;
+        export last issuer_alt_names: GeneralName[list]?;
+        export last name_constraints: NameConstraints?;
+        export last authority_key_identifier: AuthorityKeyIdentifier?;
+        export last subject_key_identifier: uint8[list]?;
+        export last policies: PolicyInformation[list]?;
+        export last policy_mappings: PolicyMapping[list]?;
+        export last policy_constraints: PolicyConstraints?;
+        export last inhibit_any_policy: int?;
+        export last crl_distribution_points: DistributionPoint[list]?;
+        export last authority_info_access: AccessDescription[list]?;
         /// @brief The TLS-encoded SignedCertificateTimestampList of RFC 6962 (read it with
         /// Std.Crypto.Pki.Transparency).
-        export last sct_list: Optional<uint8[list]>;
+        export last sct_list: uint8[list]?;
 
         /// @brief Takes the parts a successful `parse` collected.
         .Internal
@@ -144,7 +144,7 @@ export let Certificate = module (
         };
 
         /// @brief The extension with the dotted OID.
-        export let extension = func(dotted: string) -> Optional<Extension> {
+        export let extension = func(dotted: string) -> Extension? {
             for (let e in extensions) {
                 if (e.oid.dotted == dotted) {
                     return Optional<Extension>.Some(e);
@@ -200,7 +200,7 @@ export let Certificate = module (
         export override let to_string = func -> string => "Certificate(" + subject.to_string() + ", serial " + serial_hex() + ")";
     );
 
-    let must = func<T>(value: Optional<T>) -> T {
+    let must = func<T>(value: T?) -> T {
         match (value) {
             Optional.Some(v) => {
                 return v;

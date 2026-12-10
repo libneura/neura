@@ -31,11 +31,8 @@ export let BigDecimal = module (
         /// @brief The number of digits after the decimal point; negative for a multiple of a power of ten.
         export last scale: int;
 
-        /// @brief The value unscaled * 10^(-scale). A nil unscaled value traps.
+        /// @brief The value unscaled * 10^(-scale).
         export let init = func(unscaled_part: BigInteger, scale_part: int) {
-            if (unscaled_part == nil) {
-                trap_with_message("invalid argument: unscaled value is nil");
-            }
             unscaled = unscaled_part;
             scale = scale_part;
         };

@@ -27,15 +27,15 @@ export let GeneralName = module (
         export last kind: GeneralNameKind;
         export last text: string;
         export last bytes: uint8[list];
-        export last directory: Optional<names.Name>;
-        export last oid: Optional<Oid>;
+        export last directory: names.Name?;
+        export last oid: Oid?;
         /// @brief The DER encoding of the alternative, with its context tag.
         export last der_bytes: uint8[list];
 
         /// @brief Records a checked name; `parse` and the `dns`, `ip`, `email`, `uri` and `directory_name`
         /// functions build names.
         export let init = func(which: GeneralNameKind, value_text: string, value_bytes: uint8[list],
-            dir: Optional<names.Name>, id: Optional<Oid>, encoded: uint8[list]) {
+            dir: names.Name?, id: Oid?, encoded: uint8[list]) {
             kind = which;
             text = value_text;
             bytes = value_bytes;
@@ -102,7 +102,7 @@ export let GeneralName = module (
         };
     );
 
-    let oid_text = func(value: Optional<Oid>) -> string {
+    let oid_text = func(value: Oid?) -> string {
         match (value) {
             Optional.Some(o) => {
                 return o.dotted;

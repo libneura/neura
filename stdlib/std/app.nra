@@ -88,7 +88,7 @@ export let App = module (
 
         /// @brief The value of the first field named `name`, compared without ASCII case.
         .NoDiscard
-        export let header = func(name: string) -> Optional<string> {
+        export let header = func(name: string) -> string? {
             last wanted = strings.to_ascii_lower(name);
             for (let field in headers) {
                 if (field[0] == wanted) {
@@ -369,7 +369,7 @@ export let App = module (
         /// @brief The host configuration value of `key`: from the host's --config options, its configuration
         /// file, or the environment under its prefix. None when it is not set or there is no host.
         .NoDiscard
-        export let config = func(key: string) -> Optional<string> {
+        export let config = func(key: string) -> string? {
             return match (server.config(key)) {
                 server.ConfigOutcome.Ok(found) => if (found[0]) Optional<string>.Some(found[1]) else Optional<string>.None,
                 server.ConfigOutcome.Error(_) => Optional<string>.None,

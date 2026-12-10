@@ -15,7 +15,7 @@ let received = func(r: channels.Received<int>) -> string => match (r) {
     channels.Received.Cancelled => "cancelled",
 };
 
-let is_set = func(deadline: optional.Optional<durations.Duration>) -> bool => match (deadline) {
+let is_set = func(deadline: durations.Duration?) -> bool => match (deadline) {
     optional.Optional.Some(_) => true,
     optional.Optional.None => false,
 };

@@ -241,7 +241,7 @@ export let Web = module (
             }
             last plan = mounted.reconciler.prepare_turn(batch.top, batch.rendered);
             if (plan.diagnostic != nil) {
-                return result.Result<ui.RenderOutcome>.Ok(ui.RenderOutcome.Invalid(plan.diagnostic));
+                return result.Result<ui.RenderOutcome>.Ok(ui.RenderOutcome.Invalid(plan.diagnostic as ui.Diagnostic));
             }
             while (mounted.registered < mounted.reconciler.template_count()) {
                 last descriptor = mounted.reconciler.template_at(mounted.registered);

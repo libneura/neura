@@ -56,7 +56,7 @@ export let HedgingFilter = module (
         /// @brief The clock latencies are measured on.
         last clock: Clock;
         /// @brief The backup function, when it differs from the primary.
-        last replica: optional.Optional<func(Req) -> Result<Resp>>;
+        last replica: (func(Req) -> Result<Resp>)?;
         /// @brief Backup requests sent.
         let hedged: int64 = 0;
         /// @brief Requests whose backup answered first.
@@ -65,7 +65,7 @@ export let HedgingFilter = module (
         /// @brief A hedging filter. Traps with "invalid argument: <name>" unless 1 <= percentile <= 100 and
         /// min_samples >= 1.
         export let init = func(recent: windows.LatencyWindow, p: int, minimum: int, limit: budgets.RetryBudget,
-            source: Clock, backup: optional.Optional<func(Req) -> Result<Resp>>) {
+            source: Clock, backup: (func(Req) -> Result<Resp>)?) {
             if (p < 1 || p > 100) {
                 trap_with_message("invalid argument: percentile");
             }
@@ -83,7 +83,7 @@ export let HedgingFilter = module (
         /// @brief The hedge delay now: the window's percentile, or None while it holds fewer than `min_samples` or
         /// when the percentile is zero (a zero delay would hedge every request).
         .NoDiscard
-        export let hedge_delay = func -> optional.Optional<durations.Duration> {
+        export let hedge_delay = func -> durations.Duration? {
             if (window.size() < min_samples) {
                 return optional.Optional<durations.Duration>.None;
             }

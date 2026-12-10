@@ -80,13 +80,13 @@ let ContractsTests = module (
         let next_index: int = 0;
         let closed: bool = false;
 
-        export let receive = func -> result.Result<optional.Optional<string>> {
+        export let receive = func -> result.Result<string?> {
             if (next_index >= frames.length) {
-                return result.Result<optional.Optional<string>>.Ok(optional.Optional<string>.None);
+                return result.Result<string?>.Ok(optional.Optional<string>.None);
             }
             last frame = frames[next_index];
             next_index++;
-            return result.Result<optional.Optional<string>>.Ok(optional.Optional<string>.Some(frame));
+            return result.Result<string?>.Ok(optional.Optional<string>.Some(frame));
         };
 
         export let send = func(data: string) -> result.Result<unit.Unit> {
@@ -106,9 +106,9 @@ let ContractsTests = module (
         last transport: framed.FramedTransport<string> = new Loopback();
         test.assert_ok<unit.Unit>(transport.send("one"));
         test.assert_ok<unit.Unit>(transport.send(""));
-        test.assert_equal_string("one", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(transport.receive())));
-        test.assert_equal_string("", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(transport.receive())));
-        test.assert_none<string>(test.assert_ok<optional.Optional<string>>(transport.receive()));
+        test.assert_equal_string("one", test.assert_some<string>(test.assert_ok<string?>(transport.receive())));
+        test.assert_equal_string("", test.assert_some<string>(test.assert_ok<string?>(transport.receive())));
+        test.assert_none<string>(test.assert_ok<string?>(transport.receive()));
         test.assert_ok<unit.Unit>(transport.close());
     };
 

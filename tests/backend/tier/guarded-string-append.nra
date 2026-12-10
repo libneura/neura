@@ -3,9 +3,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let GuardedStringAppend = module:program.Entry (
-    let append_many = func(builder: builders.StringBuilder, piece: string) {
+    let append_many = func(builder: builders.StringBuilder?, piece: string) {
         for (let i = 0; i < 12; i++) {
-            builder.append(piece);
+            (builder as builders.StringBuilder).append(piece);
         }
     };
 
@@ -18,7 +18,7 @@ let GuardedStringAppend = module:program.Entry (
         last piece = args[1];
         console.print_line("before");
         if (mode == "nil") {
-            let missing: builders.StringBuilder = nil;
+            let missing: builders.StringBuilder? = nil;
             append_many(missing, piece);
             return program.ExitCode.Ok;
         }

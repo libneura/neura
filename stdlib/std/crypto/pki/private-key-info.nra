@@ -39,10 +39,10 @@ export let PrivateKeyInfo = module (
         /// @brief The DER of the [0] attributes, or empty.
         export last attributes: uint8[list];
         /// @brief The [1] publicKey bytes (v2 only).
-        export last public_key: Optional<uint8[list]>;
+        export last public_key: uint8[list]?;
 
         export let init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes,
-            attribute_der: uint8[list], public_bytes: Optional<uint8[list]>) {
+            attribute_der: uint8[list], public_bytes: uint8[list]?) {
             version = version_number;
             algorithm = id;
             private_key = key;

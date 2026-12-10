@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   Up to `max` decrypted bytes; an empty list once the peer has closed the stream. A maximum below 1 traps. Tagged `.NoDiscard`.
 - **TlsStream.TlsStream** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L119)
   Encrypts and writes every byte, repeating partial host writes. Tagged `.NoDiscard`.
-- **TlsStream.TlsStream** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L146)
+- **TlsStream.TlsStream** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L146)
   The next decrypted bytes (at most `ReceiveChunk`), or `None` at the end of the peer's data. Tagged `.NoDiscard`.
 - **TlsStream.TlsStream** · [`export let send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L154)
   Sends every byte; the `Std.Net.Transport` form of `write`. Tagged `.NoDiscard`.
@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   The timeout of each host write or write shutdown (30 seconds unless `set_write_timeout` changed it). Tagged `.NoDiscard`. Since 0.3.1.
 - **TlsStream.TlsStream** · [`export let peer_certificate_chain = func -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L181)
   The verified peer chain as DER certificates, leaf first, including the trust anchor. A server stream without client certificate verification returns PermissionDenied. Tagged `.NoDiscard`. Since 0.3.1.
-- **TlsStream.TlsStream** · [`export let peer_address = func -> Optional<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L192)
+- **TlsStream.TlsStream** · [`export let peer_address = func -> SocketAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L192)
   The dialed peer; for a stream adopted from `TlsAcceptor.accept_handle`, the peer its accept reported; `None` for a stream from `TlsAcceptor.accept`, whose host service reports no peer.
 - **TlsStream.TlsStream** · [`export let local_address = func -> Result<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L196)
   The underlying socket's local address. Tagged `.NoDiscard`.

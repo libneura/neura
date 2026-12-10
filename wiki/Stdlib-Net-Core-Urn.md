@@ -26,13 +26,13 @@ The following public declarations are taken from the module source; each links t
   The namespace identifier as written.
 - **Urn.Urn** · [`export last nss: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L33)
   The namespace-specific string as written (percent-encoded).
-- **Urn.Urn** · [`export last r_component: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L35)
+- **Urn.Urn** · [`export last r_component: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L35)
   The r-component after `?+`, as written.
-- **Urn.Urn** · [`export last q_component: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L37)
+- **Urn.Urn** · [`export last q_component: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L37)
   The q-component after `?=`, as written.
-- **Urn.Urn** · [`export last f_component: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L39)
+- **Urn.Urn** · [`export last f_component: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L39)
   The f-component after `#`, as written.
-- **Urn.Urn** · [`export let init = func(seal: Seal, source: string, scheme_text: string, nid_text: string, nss_text: string, r: optional.Optional<string>, q: optional.Optional<string>, f: optional.Optional<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L42)
+- **Urn.Urn** · [`export let init = func(seal: Seal, source: string, scheme_text: string, nid_text: string, nss_text: string, r: string?, q: string?, f: string?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L42)
   Builds a URN from parsed parts; only this module can name the seal.
 - **Urn.Urn** · [`export let equivalence_key = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L57)
   `urn:` + the lowercased NID + `:` + the NSS with percent-encoding hex in uppercase: the text URN-equivalence compares (RFC 8141 section 3.1). Percent-encoded bytes are not decoded. Tagged `.Pure`.

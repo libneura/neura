@@ -223,7 +223,7 @@ let OptionalSocketFeatures = module (
     };
 
     let receive_one = func(socket: seq_socket.UnixSeqPacketSocket) -> uint8[list] =>
-        test.assert_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(socket.receive()));
+        test.assert_some<uint8[list]>(test.assert_ok<uint8[list]?>(socket.receive()));
 
     // Run where AF_UNIX has SOCK_SEQPACKET (Linux): records keep their boundaries both ways, a record longer than
     // the receive limit is cut and flagged, an empty record is refused before the host, and the peer's close
@@ -246,7 +246,7 @@ let OptionalSocketFeatures = module (
         test.assert(!served.truncated);
         check_bytes(new([4]), receive_one(served));
         last cut = test.assert_some<uint8[list]>(
-            test.assert_ok<optional.Optional<uint8[list]>>(served.receive_record(2)));
+            test.assert_ok<uint8[list]?>(served.receive_record(2)));
         check_bytes(new([5, 6]), cut);
         test.assert(served.truncated);
 
@@ -258,7 +258,7 @@ let OptionalSocketFeatures = module (
         test.assert(kind_of(test.assert_err<unit.Unit>(client.send(empty))) == errors.IoErrorKind.InvalidInput);
 
         test.assert_ok<unit.Unit>(client.close());
-        test.assert_none<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(served.receive()));
+        test.assert_none<uint8[list]>(test.assert_ok<uint8[list]?>(served.receive()));
         test.assert(kind_of(test.assert_err<unit.Unit>(client.send(new([1])))) == errors.IoErrorKind.Closed);
         test.assert_ok<unit.Unit>(served.close());
         test.assert_ok<unit.Unit>(listener.close());

@@ -31,11 +31,11 @@ The following public declarations are taken from the module source; each links t
   Returns the first element. Traps with `no such element` when empty.
 - **LinkedList.LinkedList** · [`export let last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L160)
   Returns the last element. Traps with `no such element` when empty.
-- **LinkedList.LinkedList** · [`export let first_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L170)
+- **LinkedList.LinkedList** · [`export let first_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L170)
   Returns the first element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
-- **LinkedList.LinkedList** · [`export let last_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L177)
+- **LinkedList.LinkedList** · [`export let last_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L177)
   Returns the last element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
-- **LinkedList.LinkedList** · [`export let peek = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L184)
+- **LinkedList.LinkedList** · [`export let peek = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L184)
   The first element, or None when empty. Tagged `.NoDiscard`.
 - **LinkedList.LinkedList** · [`export let add = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L187)
   Appends `value` and returns true.
@@ -57,7 +57,7 @@ The following public declarations are taken from the module source; each links t
   Removes and returns the last element. Traps with `no such element` when empty.
 - **LinkedList.LinkedList** · [`export let dequeue = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L252)
   Removes and returns the first element. Traps with `no such element` when empty.
-- **LinkedList.LinkedList** · [`export let try_dequeue = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L255)
+- **LinkedList.LinkedList** · [`export let try_dequeue = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L255)
   Removes the first element and returns it as `Some`, or returns `None` when empty.
 - **LinkedList.LinkedList** · [`export let swap = func(i: int, j: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L265)
   Exchanges the values in two nodes without invalidating iterators. An invalid index traps with `invalid argument: index out of range`.

@@ -24,10 +24,10 @@ export let SseEvent = module (
         /// @brief The last event ID at dispatch; empty when none.
         export last id: string;
         /// @brief The reconnection time in milliseconds set by this event's block, if any.
-        export last retry: Optional<int64>;
+        export last retry: int64?;
 
         /// @brief Stores the fields.
-        export let init = func(kind: string, payload: string, identifier: string, retry_millis: Optional<int64>) {
+        export let init = func(kind: string, payload: string, identifier: string, retry_millis: int64?) {
             event_type = kind;
             data = payload;
             id = identifier;
@@ -78,7 +78,7 @@ export let SseEvent = module (
         new SseEvent(kind, payload, identifier, Optional<int64>.None);
 
     /// @brief Whether two optional reconnection times are equal.
-    let optional_equals = func(a: Optional<int64>, b: Optional<int64>) -> bool => match (a) {
+    let optional_equals = func(a: int64?, b: int64?) -> bool => match (a) {
         Optional.Some(x) => match (b) {
             Optional.Some(y) => x == y,
             Optional.None => false,

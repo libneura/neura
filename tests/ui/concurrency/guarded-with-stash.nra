@@ -7,7 +7,7 @@ let Box = class (
     export let n: int = 0;
 );
 
-let stash: Box = nil;
+let stash: Box? = nil;
 
 let run = func() {
     let guard = guards.create<Box>(func -> Box => new Box());

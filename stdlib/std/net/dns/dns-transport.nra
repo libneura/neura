@@ -45,7 +45,7 @@ export let DnsTransport = module (
         /// @brief The name used in `to_string`.
         export last label: string;
         /// @brief The SOA record for negative answers.
-        let soa: Optional<messages.ResourceRecord> = Optional<messages.ResourceRecord>.None;
+        let soa: messages.ResourceRecord? = Optional<messages.ResourceRecord>.None;
         /// @brief The queries received, in order.
         export last received: messages.Message[list] = new;
         /// @brief Exchanges still to fail with TimedOut.

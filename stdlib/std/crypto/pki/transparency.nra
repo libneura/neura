@@ -70,7 +70,7 @@ export let Transparency = module (
         };
 
         /// @brief The AlgorithmIdentifier of the signature, when RFC 6962 allows the pair.
-        export let algorithm = func -> Optional<AlgorithmIdentifier> => algorithm_of(hash_algorithm, signature_algorithm);
+        export let algorithm = func -> AlgorithmIdentifier? => algorithm_of(hash_algorithm, signature_algorithm);
 
         export override let equals = func(other: class) -> bool => other is SignedCertificateTimestamp
             && same((other as SignedCertificateTimestamp).encoded, encoded);
@@ -149,7 +149,7 @@ export let Transparency = module (
 
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
-    let algorithm_of = func(hash: int, sig_alg: int) -> Optional<AlgorithmIdentifier> {
+    let algorithm_of = func(hash: int, sig_alg: int) -> AlgorithmIdentifier? {
         if (hash == 4 && sig_alg == 3) {
             return Optional<AlgorithmIdentifier>.Some(identifiers.without_parameters(oids.EcdsaWithSha256));
         }
@@ -277,7 +277,7 @@ export let Transparency = module (
 
     /// @brief The signed_entry: the certificate (X509Entry), or the issuer key hash and the precertificate TBS
     /// (PrecertEntry, which needs the issuer), each certificate read from its encoding.
-    let signed_entry = func(entry: EntryType, given: Certificate, issuer: Optional<Certificate>) -> Result<uint8[list]> {
+    let signed_entry = func(entry: EntryType, given: Certificate, issuer: Certificate?) -> Result<uint8[list]> {
         last certificate = certificates.from_encoding(given)?;
         let out: uint8[list] = new;
         if (entry == EntryType.X509Entry) {
@@ -305,7 +305,7 @@ export let Transparency = module (
     /// and the certificates from their encodings.
     .[NoDiscard, Since("0.3.0")]
     export let signed_data = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
-        issuer: Optional<Certificate>) -> Result<uint8[list]> {
+        issuer: Certificate?) -> Result<uint8[list]> {
         last read_sct = parse_sct(sct.encoded, 0)?;
         let out: uint8[list] = new([0, 0]);
         words.append64_be(out, read_sct.timestamp);
@@ -320,10 +320,10 @@ export let Transparency = module (
     /// @see [Std.Crypto.Pki.Transparency](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Transparency)
     .[NoDiscard, Since("0.3.0")]
     export let verify_sct = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
-        issuer: Optional<Certificate>, log_key: SubjectPublicKeyInfo) -> Result<Unit> {
+        issuer: Certificate?, log_key: SubjectPublicKeyInfo) -> Result<Unit> {
         return verify_sct(sct, entry, certificate, issuer, log_key, new algorithm_verifier.AlgorithmVerifier());
     } or func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
-        issuer: Optional<Certificate>, log_key: SubjectPublicKeyInfo, verifier: SignatureVerifier) -> Result<Unit> {
+        issuer: Certificate?, log_key: SubjectPublicKeyInfo, verifier: SignatureVerifier) -> Result<Unit> {
         last read_sct = parse_sct(sct.encoded, 0)?;
         last read_key = public_keys.parse_der(log_key.der_bytes)?;
         if (!same(sha2.sha256(read_key.der_bytes), read_sct.log_id)) {
@@ -333,7 +333,7 @@ export let Transparency = module (
         return check(read_sct.algorithm(), read_key, data, read_sct.signature, verifier);
     };
 
-    let check = func(algorithm: Optional<AlgorithmIdentifier>, key: SubjectPublicKeyInfo, data: uint8[list],
+    let check = func(algorithm: AlgorithmIdentifier?, key: SubjectPublicKeyInfo, data: uint8[list],
         signature: uint8[list], verifier: SignatureVerifier) -> Result<Unit> {
         match (algorithm) {
             Optional.Some(id) => {
@@ -373,7 +373,7 @@ export let Transparency = module (
     /// `merkle.leaf_hash<Sha256>(leaf)`.
     .[NoDiscard, Since("0.3.0")]
     export let leaf_input = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
-        issuer: Optional<Certificate>) -> Result<uint8[list]> {
+        issuer: Certificate?) -> Result<uint8[list]> {
         last read_sct = parse_sct(sct.encoded, 0)?;
         let out: uint8[list] = new([0, 0]);
         words.append64_be(out, read_sct.timestamp);

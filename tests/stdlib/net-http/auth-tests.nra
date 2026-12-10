@@ -22,15 +22,15 @@ let AuthTests = module (
         result.Result<http.Response>.Ok(http.text(200, "changed"));
 
     // The application's token check: "t-alice" is alice; "t-broken" makes the check fail.
-    let check_token = func(token: string) -> result.Result<optional.Optional<http.Principal>> {
+    let check_token = func(token: string) -> result.Result<http.Principal?> {
         if (token == "t-alice") {
-            return result.Result<optional.Optional<http.Principal>>.Ok(
+            return result.Result<http.Principal?>.Ok(
                 optional.Optional<http.Principal>.Some(new http.Principal("alice", "bearer")));
         }
         if (token == "t-broken") {
-            return result.Result<optional.Optional<http.Principal>>.Err(errors.custom("auth.store", "token store down"));
+            return result.Result<http.Principal?>.Err(errors.custom("auth.store", "token store down"));
         }
-        return result.Result<optional.Optional<http.Principal>>.Ok(optional.Optional<http.Principal>.None);
+        return result.Result<http.Principal?>.Ok(optional.Optional<http.Principal>.None);
     };
 
     let request_with = func(method: string, target: string, names: string[list], values: string[list]) -> http.Request {

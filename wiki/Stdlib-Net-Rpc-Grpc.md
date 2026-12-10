@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   Custom trailing metadata.
 - **Grpc.ServerStream** · [`export let init = func(call: calls.RpcRequest)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L86)
   A buffered stream over `call`.
-- **Grpc.ServerStream** · [`export let receive = func -> optional.Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L107)
+- **Grpc.ServerStream** · [`export let receive = func -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L107)
   The next request message, or `None` after the client's last one (or once the call failed). Tagged `.NoDiscard`.
 - **Grpc.ServerStream** · [`export let send = func(message: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L123)
   Sends one response message.
@@ -92,13 +92,13 @@ The following public declarations are taken from the module source; each links t
   A channel with every part given. The messages of a whole response body (`call`, `unary`, `stream`) decompress to at most `max_size` + 5 bytes together, or `total` bytes in the second form, past which the call fails with RESOURCE_EXHAUSTED; a live call (`open_call` over HTTP/2) reads one message at a time and has no total limit.
 - **Grpc.GrpcChannel** · [`export let call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L654)
   Sends `request` and returns the response with its status.
-- **Grpc.GrpcChannel** · [`export let open_call = func(path: calls.MethodPath, call_metadata: meta.Metadata, timeout: optional.Optional<Duration>) -> Result<ClientCall>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L680)
+- **Grpc.GrpcChannel** · [`export let open_call = func(path: calls.MethodPath, call_metadata: meta.Metadata, timeout: Duration?) -> Result<ClientCall>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L680)
   Starts a call of any kind to `path`. Over HTTP/2 (a channel of `connect`, `connect_with` or `channel_over`) it is live on a stream of its own: each `send` writes a message as it goes and each `receive` reads the next response as it arrives, so the two interleave freely, as a ping-pong call needs. `timeout` is sent as `grpc-timeout` and is the call's deadline on the monotonic clock: every wait of the call ends when it passes (a read, a wait for flow-control window, a write over TLS or h2c), and the call ends with DEADLINE_EXCEEDED; a write it ended closes the connection, since part of a frame may have gone out. It does not interrupt computation between waits, such as encoding a message. Without the clock it bounds each read instead. A call made in a task whose scope is cancelled, by `cancel` or by its deadline, ends with CANCELLED, or with DEADLINE_EXCEEDED once the call's own timeout has passed on the clock: a caller who wants DEADLINE_EXCEEDED gives the call its own timeout. Either way the stream is reset; after a read or a wait for window the connection stays usable. Over another transport the call is whole-body: the messages are sent when the requests end (`ClientCall.close_send`, or the first `receive`). Tagged `.NoDiscard`. Since 0.3.1.
 - **Grpc.GrpcChannel** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L707)
   Closes the channel's connection when it has one of its own (a channel of `connect`, `connect_with` or `channel_over`); an injected transport is left to its owner. Closing again does nothing. Tagged `.NoDiscard`. Since 0.3.1.
-- **Grpc.GrpcChannel** · [`export let unary = func(path: calls.MethodPath, message: uint8[list], call_metadata: meta.Metadata, budget: optional.Optional<Duration>) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L717)
+- **Grpc.GrpcChannel** · [`export let unary = func(path: calls.MethodPath, message: uint8[list], call_metadata: meta.Metadata, budget: Duration?) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L717)
   A unary call: exactly one response message on OK, otherwise the status as an error. A body of more than one message fails with UNIMPLEMENTED before any is decompressed. Tagged `.NoDiscard`.
-- **Grpc.GrpcChannel** · [`export let stream = func(path: calls.MethodPath, messages: uint8[list][list], call_metadata: meta.Metadata, budget: optional.Optional<Duration>) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L730)
+- **Grpc.GrpcChannel** · [`export let stream = func(path: calls.MethodPath, messages: uint8[list][list], call_metadata: meta.Metadata, budget: Duration?) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L730)
   A streaming call of any kind: sends every message of `messages`, then returns every response message on OK, otherwise the status as an error. Tagged `.NoDiscard`.
 - **Grpc.GrpcChannel** · [`export let open = func(path: calls.MethodPath, call_metadata: meta.Metadata) -> ClientStream`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L738)
   Opens a client stream to `path`; messages are sent when it is closed. Tagged `.NoDiscard`.
@@ -114,9 +114,9 @@ The following public declarations are taken from the module source; each links t
   Queues a request; after `close_send` it traps with "invalid state: stream closed".
 - **Grpc.ClientStream** · [`export let close_send = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L780)
   Ends the requests and performs the call; fails only when the exchange fails. Tagged `.NoDiscard`.
-- **Grpc.ClientStream** · [`export let receive = func -> optional.Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L788)
+- **Grpc.ClientStream** · [`export let receive = func -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L788)
   The next response message, or `None` at the end (or before `close_send`). Tagged `.NoDiscard`.
-- **Grpc.ClientStream** · [`export let status = func -> optional.Optional<statuses.RpcStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L805)
+- **Grpc.ClientStream** · [`export let status = func -> statuses.RpcStatus?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L805)
   The final status, `None` before `close_send`. Tagged `.NoDiscard`.
 - **Grpc.ClientStream** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L811)
   The method and queued count.
@@ -124,21 +124,21 @@ The following public declarations are taken from the module source; each links t
   The client's side of a call of any kind (`GrpcChannel.open_call`): `send` and `close_send` for the requests, `receive` for the responses, then `status`, `headers` and `trailers`. `receive` returns each response message, then `None` when the call ended with OK, or the status as an error when it ended otherwise. Response messages are checked one at a time against the channel's message size limit and decompressed by the response's `grpc-encoding`. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
 - **Grpc.ClientCall** · [`export last path: calls.MethodPath`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L824)
   The method.
-- **Grpc.ClientCall** · [`export last timeout: optional.Optional<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L832)
+- **Grpc.ClientCall** · [`export last timeout: Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L832)
   The timeout sent as `grpc-timeout`.
-- **Grpc.ClientCall** · [`export let init = func(method_path: calls.MethodPath, stream: h2.H2Stream, budget: optional.Optional<Duration>, max_size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L854)
+- **Grpc.ClientCall** · [`export let init = func(method_path: calls.MethodPath, stream: h2.H2Stream, budget: Duration?, max_size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L854)
   A live call on `stream`, whose headers were sent.
 - **Grpc.ClientCall** · [`export let send = func(message: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L883)
   Sends one request message. After `close_send` it traps with "invalid state: call closed for sending". A call that already ended fails with its status, which `receive` then returns too. When the server answered the whole call before reading every request (RFC 9113 section 8.1), the message is dropped and `receive` returns that answer. Tagged `.NoDiscard`.
 - **Grpc.ClientCall** · [`export let close_send = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L915)
   Ends the requests. Over another transport than HTTP/2 this makes the whole-body call. Closing again does nothing. Tagged `.NoDiscard`.
-- **Grpc.ClientCall** · [`export let receive = func -> Result<optional.Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L954)
+- **Grpc.ClientCall** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L954)
   The next response message; `None` once the call ended with OK, and the status as an error when it ended otherwise. Over another transport than HTTP/2 the first `receive` ends the requests. Tagged `.NoDiscard`.
 - **Grpc.ClientCall** · [`export let finish = func -> Result<statuses.RpcStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L976)
   Ends the requests if they are still open, reads the rest of the responses, discarding them, and returns the final status. Tagged `.NoDiscard`.
 - **Grpc.ClientCall** · [`export let cancel = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L995)
   Cancels the call: the stream is reset with CANCEL, and the call ends with CANCELLED unless it had ended already.
-- **Grpc.ClientCall** · [`export let status = func -> optional.Optional<statuses.RpcStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1012)
+- **Grpc.ClientCall** · [`export let status = func -> statuses.RpcStatus?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1012)
   The final status, `None` while the call is still going. Tagged `.NoDiscard`.
 - **Grpc.ClientCall** · [`export let headers = func -> meta.Metadata`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1016)
   The response header metadata, once the call ended. Tagged `.NoDiscard`.
@@ -146,7 +146,7 @@ The following public declarations are taken from the module source; each links t
   The custom trailing metadata, once the call ended. Tagged `.NoDiscard`.
 - **Grpc.ClientCall** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1023)
   The method and whether the call ended.
-- **Grpc** · [`export let call_unary = func<Req, Resp>(channel: GrpcChannel, path: calls.MethodPath, request: Req, request_codec: codecs.RpcCodec<Req>, response_codec: codecs.RpcCodec<Resp>, call_metadata: meta.Metadata, budget: optional.Optional<Duration>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1294)
+- **Grpc** · [`export let call_unary = func<Req, Resp>(channel: GrpcChannel, path: calls.MethodPath, request: Req, request_codec: codecs.RpcCodec<Req>, response_codec: codecs.RpcCodec<Resp>, call_metadata: meta.Metadata, budget: Duration?) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1294)
   A typed unary call through `codec`s for the request and response. Tagged `.NoDiscard`.
 - **Grpc** · [`export let unary_handler = func(body: func(uint8[list]) -> Result<uint8[list]>) -> Service<calls.RpcRequest, calls.RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc.nra#L1307)
   A unary handler from a function over message bytes. Tagged `.NoDiscard`.

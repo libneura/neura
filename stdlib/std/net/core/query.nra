@@ -32,10 +32,10 @@ export let Query = module (
         /// @brief The decoded key.
         export last key: string;
         /// @brief The decoded value, or None for a flag written without `=`.
-        export last value: optional.Optional<string>;
+        export last value: string?;
 
         /// @brief A pair from a decoded key and an optional decoded value.
-        export let init = func(pair_key: string, pair_value: optional.Optional<string>) {
+        export let init = func(pair_key: string, pair_value: string?) {
             key = pair_key;
             value = pair_value;
         };
@@ -80,7 +80,7 @@ export let Query = module (
         export let pair_at = func(index: int) -> QueryPair => entries[index];
 
         /// @brief The first value for the key: Some("") for a flag, None when the key is missing.
-        export let get = func(key: string) -> optional.Optional<string> {
+        export let get = func(key: string) -> string? {
             for (let pair in entries) {
                 if (pair.key == key) {
                     return optional.Optional<string>.Some(pair.value_or_empty());
@@ -232,7 +232,7 @@ export let Query = module (
         };
 
         /// @brief The child with the name, if any.
-        export let child = func(child_name: string) -> optional.Optional<QueryNode> {
+        export let child = func(child_name: string) -> QueryNode? {
             for (let c in children) {
                 if (c.name == child_name) {
                     return optional.Optional<QueryNode>.Some(c);
@@ -242,7 +242,7 @@ export let Query = module (
         };
 
         /// @brief The first value at this path, if any.
-        export let value = func -> optional.Optional<string> {
+        export let value = func -> string? {
             return if (values.length == 0) optional.Optional<string>.None
                 else optional.Optional<string>.Some(values[0]);
         };
@@ -386,7 +386,7 @@ export let Query = module (
     };
 
     /// @brief One pair's raw text in the mode.
-    let encode_pair = func(this_key: string, this_value: optional.Optional<string>, mode: QueryMode) -> string {
+    let encode_pair = func(this_key: string, this_value: string?, mode: QueryMode) -> string {
         last set = if (mode == QueryMode.Form) percent.EncodeSet.Form else percent.EncodeSet.QueryComponent;
         last key_text = percent.encode(this_key, set);
         return match (this_value) {

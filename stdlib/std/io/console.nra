@@ -153,7 +153,7 @@ export let Console = module (
     ///
     /// A final line without an LF is returned. Invalid UTF-8 fails with InvalidData and consumes the line.
     .NoDiscard
-    export let read_line = func -> result.Result<Optional<string>> {
+    export let read_line = func -> result.Result<string?> {
         last line: uint8[list] = new;
         loop {
             if (pending_start < pending.length) {
@@ -170,7 +170,7 @@ export let Console = module (
                 BytesOutcome.Ok(chunk) => {
                     if (chunk.length == 0) {
                         if (line.length == 0) {
-                            return result.Result<Optional<string>>.Ok(Optional<string>.None);
+                            return result.Result<string?>.Ok(Optional<string>.None);
                         }
                         return finish_line(line);
                     }
@@ -181,7 +181,7 @@ export let Console = module (
                     // Keep the partial line for the next read.
                     pending = line;
                     pending_start = 0;
-                    return result.Result<Optional<string>>.Err(read_failed(code));
+                    return result.Result<string?>.Err(read_failed(code));
                 },
             }
         }
@@ -229,13 +229,13 @@ export let Console = module (
     };
 
     /// @brief Strips a final CR from an LF-terminated line and decodes the line as UTF-8.
-    let finish_line = func(line: uint8[list]) -> result.Result<Optional<string>> {
+    let finish_line = func(line: uint8[list]) -> result.Result<string?> {
         if (line.length > 0 && line[line.length - 1] == 13) {
             line.remove_at(line.length - 1);
         }
         let (valid, text) = string.from_utf8(line);
-        return unless (valid) result.Result<Optional<string>>.Err(bytes.invalid_utf8(""));
-        return result.Result<Optional<string>>.Ok(Optional<string>.Some(text));
+        return unless (valid) result.Result<string?>.Err(bytes.invalid_utf8(""));
+        return result.Result<string?>.Ok(Optional<string>.Some(text));
     };
 
     /// @brief Writes every byte to a stream, repeating partial writes.

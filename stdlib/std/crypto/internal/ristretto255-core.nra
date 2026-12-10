@@ -78,7 +78,7 @@ export let Ristretto255Core = module (
         };
 
         /// @brief Decodes only canonical public encodings.
-        export let decode = func(bytes: uint8[list]) -> Optional<edwards.Point> {
+        export let decode = func(bytes: uint8[list]) -> edwards.Point? {
             if (bytes.length != 32) {
                 return Optional<edwards.Point>.None;
             }
@@ -154,7 +154,7 @@ export let Ristretto255Core = module (
             from_uniform(xmd.expand_sha512(message, dst, 64));
 
         export let scalar_reduce = func(bytes: uint8[list]) -> uint32[list] => curve.scalar_reduce(bytes);
-        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export let scalar_canonical = func(bytes: uint8[list]) -> uint32[list]? {
             if (bytes.length != 32) {
                 return Optional<uint32[list]>.None;
             }

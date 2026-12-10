@@ -170,7 +170,7 @@ export let UnicodeBlock = module (
     /// @brief The UnicodeBlock with this name, compared with UAX #44 loose matching: ASCII case, spaces,
     /// underscores, and hyphens are ignored. None for any other name.
     .[Pure, ThreadSafe]
-    export let for_name = func(text: string) -> Optional<UnicodeBlock> {
+    export let for_name = func(text: string) -> UnicodeBlock? {
         last index = lookup.find_loose(LooseNames, LooseOffsets, text);
         return if (index < 0) Optional<UnicodeBlock>.None
             else Optional<UnicodeBlock>.Some(variant(lookup.word(LooseVariants, index * 2, 2) as int));

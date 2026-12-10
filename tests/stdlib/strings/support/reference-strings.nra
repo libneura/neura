@@ -280,7 +280,7 @@ export let ReferenceStrings = module (
     export let trim_end = func(s: string) -> string => s.slice(0, trimmed_end(s));
 
     /// @brief The rest of the string when it starts with the prefix.
-    export let strip_prefix = func(s: string, prefix: string) -> optional.Optional<string> {
+    export let strip_prefix = func(s: string, prefix: string) -> string? {
         if (matches_at(s, prefix, 0)) {
             return optional.Optional<string>.Some(s.slice(prefix.byte_length, s.byte_length));
         }
@@ -288,7 +288,7 @@ export let ReferenceStrings = module (
     };
 
     /// @brief The start of the string when it ends with the suffix.
-    export let strip_suffix = func(s: string, suffix: string) -> optional.Optional<string> {
+    export let strip_suffix = func(s: string, suffix: string) -> string? {
         let start = s.byte_length - suffix.byte_length;
         if (start >= 0 && matches_at(s, suffix, start)) {
             return optional.Optional<string>.Some(s.slice(0, start));

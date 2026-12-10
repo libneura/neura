@@ -58,7 +58,7 @@ export let HashMap = module (
 
         /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
         .NoDiscard
-        export let get = func(key: K) -> optional.Optional<V> {
+        export let get = func(key: K) -> V? {
             last slot = find(key, spread(hash_of(key)));
             if (slot < 0) {
                 return optional.Optional<V>.None;
@@ -93,7 +93,7 @@ export let HashMap = module (
         };
 
         /// @brief Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-        export let put = func(key: K, value: V) -> optional.Optional<V> {
+        export let put = func(key: K, value: V) -> V? {
             last hash = spread(hash_of(key));
             last slot = find(key, hash);
             if (slot >= 0) {
@@ -117,7 +117,7 @@ export let HashMap = module (
         };
 
         /// @brief Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-        export let remove = func(key: K) -> optional.Optional<V> {
+        export let remove = func(key: K) -> V? {
             last slot = find(key, spread(hash_of(key)));
             if (slot < 0) {
                 return optional.Optional<V>.None;
@@ -277,7 +277,7 @@ export let HashMap = module (
         /// @brief Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`.
         /// @pre The callback leaves the map structure unchanged.
         /// @return The result of the callback.
-        export let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V> {
+        export let compute = func(key: K, f: func(K, V?) -> V?) -> V? {
             last hash = spread(hash_of(key));
             last slot = find(key, hash);
             let current = optional.Optional<V>.None;

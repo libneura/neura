@@ -176,14 +176,14 @@ export let BiscuitDatalog = module (
         return safe_query(rule.query);
     };
 
-    let bound = func(bindings: (string, expr.Term)[list], name: string, budget: Budget) -> Result<Optional<expr.Term>> {
+    let bound = func(bindings: (string, expr.Term)[list], name: string, budget: Budget) -> Result<expr.Term?> {
         for (let pair in bindings) {
             budget.step()?;
             if (pair[0] == name) {
-                return Result<Optional<expr.Term>>.Ok(Optional<expr.Term>.Some(pair[1]));
+                return Result<expr.Term?>.Ok(Optional<expr.Term>.Some(pair[1]));
             }
         }
-        return Result<Optional<expr.Term>>.Ok(Optional<expr.Term>.None);
+        return Result<expr.Term?>.Ok(Optional<expr.Term>.None);
     };
 
     let bind_terms = func(pattern: Predicate, fact: Predicate, bindings: (string, expr.Term)[list], budget: Budget)

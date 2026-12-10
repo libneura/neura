@@ -9,7 +9,7 @@ let DefaultVariantTests = module (
     let Either = enum<A, B> (Neither, Left(A), Right(B));
     let Light = enum (Red, Green);
 
-    let library = func(value: optional.Optional<int> = optional.Optional<int>.None) -> int => match (value) {
+    let library = func(value: int? = optional.Optional<int>.None) -> int => match (value) {
         optional.Optional.None => -1,
         optional.Optional.Some(item) => item,
     };

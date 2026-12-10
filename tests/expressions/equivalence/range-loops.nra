@@ -34,7 +34,7 @@ let first_square_above = func(limit: int) -> int {
     return -1;
 };
 
-let up_to = func(fallback: int, limit: Limit = nil) -> string {
+let up_to = func(fallback: int, limit: Limit? = nil) -> string {
     let text = "";
     for (let value in 0 ..= limit?.stop ?? fallback) {
         text = text + " " + value.to_string();

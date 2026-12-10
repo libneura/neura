@@ -10,12 +10,12 @@ export let FunctionDescriptor = module (
     .Final
     export let FunctionDescriptor = class (
         /// @brief The result layout, or None for a void function.
-        last result: Optional<MemoryLayout>;
+        last result: MemoryLayout?;
         /// @brief The argument layouts.
         last arguments: MemoryLayout[list] = new;
 
         /// @brief Use of or of_void.
-        export let init = func(result_layout: Optional<MemoryLayout>, argument_layouts: MemoryLayout[list]) {
+        export let init = func(result_layout: MemoryLayout?, argument_layouts: MemoryLayout[list]) {
             result = result_layout;
             for (let layout in argument_layouts) {
                 check_argument(layout);
@@ -25,7 +25,7 @@ export let FunctionDescriptor = module (
 
         /// @brief The result layout, or None for void.
         .Pure
-        export let return_layout = func -> Optional<MemoryLayout> => result;
+        export let return_layout = func -> MemoryLayout? => result;
 
         /// @brief A copy of the argument layouts.
         .Pure

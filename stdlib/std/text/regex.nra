@@ -114,7 +114,7 @@ export let Regex = module (
         /// @brief The group's text, or None when the group did not participate. An index outside 0 through
         /// the Regex's group_count traps with "invalid argument: no such group".
         .[NoDiscard, Pure]
-        export let group = func(index: int) -> optional.Optional<string> {
+        export let group = func(index: int) -> string? {
             check_group(index);
             last start_offset = slots[2 * index];
             if (start_offset < 0) {
@@ -133,7 +133,7 @@ export let Regex = module (
         /// @brief The named group's text, or None when it did not participate. A name the pattern does not
         /// define traps with "invalid argument: no such group".
         .[NoDiscard, Pure]
-        export let named_group = func(name: string) -> optional.Optional<string> =>
+        export let named_group = func(name: string) -> string? =>
             group(group_index(names, name));
 
         /// @brief Traps unless the index identifies group zero or a valid capture.
@@ -148,7 +148,7 @@ export let Regex = module (
     .[Final, Since("0.1.0"), NotThreadSafe]
     export let Regex = class (
         /// @brief The compiled program and its reusable execution state.
-        last program: machine.Program;
+        last program: machine.Program?;
         /// @brief The names of the capturing groups in capture order.
         last names: string[list];
 
@@ -179,14 +179,14 @@ export let Regex = module (
             machine.search(program, input, 0, machine.Whole).length > 0;
 
         /// @brief Returns the first match or nil when none exists.
-        export let find = func(input: string) -> RegexMatch => match_at(input, 0);
+        export let find = func(input: string) -> RegexMatch? => match_at(input, 0);
 
         /// @brief The first match starting at or after the offset, or nil.
         ///
         /// The offset must be a character boundary from 0 through the byte length; otherwise the call traps
         /// with "invalid argument: offset out of range" or "invalid argument: offset is not a character
         /// boundary". ^ and \b still see the text before the offset.
-        export let find_from = func(input: string, offset: int) -> RegexMatch {
+        export let find_from = func(input: string, offset: int) -> RegexMatch? {
             check_offset(input, offset);
             return match_at(input, offset);
         };
@@ -265,10 +265,10 @@ export let Regex = module (
         export override let to_string = func -> string => pattern;
 
         /// @brief Returns the option bits or -1 for an uninitialized program.
-        let compile_options = func -> int => if (program == nil) -1 else program.options;
+        let compile_options = func -> int => if (program == nil) -1 else (program as machine.Program).options;
 
         /// @brief Searches from a validated byte offset and wraps any matching capture offsets.
-        let match_at = func(input: string, offset: int) -> RegexMatch {
+        let match_at = func(input: string, offset: int) -> RegexMatch? {
             last slots = machine.search(program, input, offset, machine.Leftmost);
             return if (slots.length == 0) nil else new(input, slots, names);
         };

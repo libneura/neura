@@ -16,7 +16,7 @@ let Limit = class (
     export let stop: int = 0;
 );
 
-let stop_or = func(fallback: int, limit: Limit = nil) -> int[] => 0 ..= limit?.stop ?? fallback;
+let stop_or = func(fallback: int, limit: Limit? = nil) -> int[] => 0 ..= limit?.stop ?? fallback;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

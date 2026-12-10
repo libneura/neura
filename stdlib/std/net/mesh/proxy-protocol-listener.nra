@@ -46,11 +46,11 @@ export let ProxyProtocolListener = module (
         /// @brief The real client address, or None for LOCAL, UNKNOWN, Unix and UNSPEC headers, where the
         /// connection's own peer address applies.
         .NoDiscard
-        export let source = func -> Optional<sockets.SocketAddr> => header.source();
+        export let source = func -> sockets.SocketAddr? => header.source();
 
         /// @brief The address the client originally connected to, when the header carries one.
         .NoDiscard
-        export let destination = func -> Optional<sockets.SocketAddr> => header.destination();
+        export let destination = func -> sockets.SocketAddr? => header.destination();
 
         /// @brief The client address if the header gives one, else `peer` (the connection's own peer address).
         .NoDiscard

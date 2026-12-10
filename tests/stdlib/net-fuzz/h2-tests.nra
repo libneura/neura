@@ -29,12 +29,12 @@ let H2FuzzTests = module (
             chunks = parts;
         };
 
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             if (next < chunks.length) {
                 next++;
-                return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
+                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
             }
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
         };
 
         export let send = func(data: uint8[list]) -> Result<Unit> => Result<Unit>.Ok(Unit.Value);

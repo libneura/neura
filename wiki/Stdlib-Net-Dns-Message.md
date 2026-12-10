@@ -192,7 +192,7 @@ The following public declarations are taken from the module source; each links t
   The authority section.
 - **Message.Message** · [`export last additionals: ResourceRecord[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L367)
   The additional section without the OPT record.
-- **Message.Message** · [`export let edns: Optional<Edns> = Optional<Edns>.None`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L369)
+- **Message.Message** · [`export let edns: Edns? = Optional<Edns>.None`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L369)
   The EDNS(0) parameters, from or for the OPT record.
 - **Message.Message** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L372)
   An empty message (ID 0, a query).

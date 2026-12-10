@@ -97,7 +97,6 @@ let ImmutableListTests = module (
         test.assert(!a.equals(immutable_list.of<int>(new([1]))));
         test.assert(!a.equals(immutable_list.of<int>(new([2, 1]))));
         test.assert(!a.equals(immutable_list.of<int64>(new([1, 2]))));
-        test.assert(!a.equals(nil));
         // Same elements, different class.
         let other = array_list.of<int>(new([1, 2]));
         test.assert(!a.equals(other));
@@ -106,7 +105,7 @@ let ImmutableListTests = module (
         test.assert_equal_int32(1, immutable_list.of<int>(new).hash_code() as int);
         test.assert_equal_string("[1, 2]", a.to_string());
         test.assert_equal_string("[]", immutable_list.of<string>(new).to_string());
-        let objects = immutable_list.of<class>(new([nil, a]));
+        let objects = immutable_list.of<class?>(new([nil, a]));
         test.assert_equal_string("[nil, [1, 2]]", objects.to_string());
         test.assert_equal_int32(1, objects.index_of(b));
     };

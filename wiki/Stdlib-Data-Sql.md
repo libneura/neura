@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   Combines the hashes of the kind, action and detail. Tagged `.Pure`.
 - **Sql.SqlError** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L159)
   The message. Tagged `.Pure`.
-- **Sql** · [`export let kind_of = func(problem: errors.Error) -> Optional<ErrorKind>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L164)
+- **Sql** · [`export let kind_of = func(problem: errors.Error) -> ErrorKind?`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L164)
   The ErrorKind of an SQL error, looking through Context errors; None for any other error. Tagged `.NoDiscard`.
 - **Sql** · [`export let ValueKind = enum (Null, Bool, Int, Float, Text, Bytes)`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L264)
   The SQL types a value can have. Since 0.3.0.
@@ -49,15 +49,15 @@ The following public declarations are taken from the module source; each links t
   Builds a value from its parts; use the constructor functions of Std.Data.Sql.
 - **Sql.Value** · [`export let is_null = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L298)
   Whether the value is NULL. Tagged `.Pure`.
-- **Sql.Value** · [`export let as_bool = func -> Optional<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L302)
+- **Sql.Value** · [`export let as_bool = func -> bool?`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L302)
   The Bool payload, or None for another kind. Tagged `.NoDiscard`.
-- **Sql.Value** · [`export let as_int64 = func -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L307)
+- **Sql.Value** · [`export let as_int64 = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L307)
   The Int payload, or None for another kind. Tagged `.NoDiscard`.
-- **Sql.Value** · [`export let as_float64 = func -> Optional<float64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L312)
+- **Sql.Value** · [`export let as_float64 = func -> float64?`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L312)
   The Float payload, or None for another kind. Tagged `.NoDiscard`.
-- **Sql.Value** · [`export let as_text = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L317)
+- **Sql.Value** · [`export let as_text = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L317)
   The Text payload, or None for another kind. Tagged `.NoDiscard`.
-- **Sql.Value** · [`export let as_bytes = func -> Optional<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L322)
+- **Sql.Value** · [`export let as_bytes = func -> uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L322)
   A copy of the Bytes payload, or None for another kind. Tagged `.NoDiscard`.
 - **Sql.Value** · [`export let byte_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L335)
   The number of payload bytes of Bytes; 0 otherwise. Tagged `.Pure`.
@@ -107,27 +107,27 @@ The following public declarations are taken from the module source; each links t
   The value of the named column. Tagged `.NoDiscard`.
 - **Sql.Row** · [`export let int64 = func(name: string) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L702)
   The named column as an int64: an Int. Tagged `.NoDiscard`.
-- **Sql.Row** · [`export let optional_int64 = func(name: string) -> Result<Optional<int64>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L706)
+- **Sql.Row** · [`export let optional_int64 = func(name: string) -> Result<int64?>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L706)
   The named column as an int64, None for NULL. Tagged `.NoDiscard`.
 - **Sql.Row** · [`export let int32 = func(name: string) -> Result<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L719)
   The named column as an int32: an Int within the int32 range. Tagged `.NoDiscard`.
-- **Sql.Row** · [`export let optional_int32 = func(name: string) -> Result<Optional<int32>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L723)
+- **Sql.Row** · [`export let optional_int32 = func(name: string) -> Result<int32?>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L723)
   The named column as an int32, None for NULL. Tagged `.NoDiscard`.
 - **Sql.Row** · [`export let bool = func(name: string) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L738)
   The named column as a Boolean: a Bool, or an Int 0 or 1 (SQLite stores Booleans so). Tagged `.NoDiscard`.
-- **Sql.Row** · [`export let optional_bool = func(name: string) -> Result<Optional<bool>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L742)
+- **Sql.Row** · [`export let optional_bool = func(name: string) -> Result<bool?>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L742)
   The named column as a Boolean, None for NULL. Tagged `.NoDiscard`.
 - **Sql.Row** · [`export let float64 = func(name: string) -> Result<float64>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L758)
   The named column as a float64: a Float, or an Int that a float64 holds exactly. Tagged `.NoDiscard`.
-- **Sql.Row** · [`export let optional_float64 = func(name: string) -> Result<Optional<float64>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L763)
+- **Sql.Row** · [`export let optional_float64 = func(name: string) -> Result<float64?>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L763)
   The named column as a float64, None for NULL. Tagged `.NoDiscard`.
 - **Sql.Row** · [`export let text = func(name: string) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L779)
   The named column as text: a Text. Tagged `.NoDiscard`.
-- **Sql.Row** · [`export let optional_text = func(name: string) -> Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L783)
+- **Sql.Row** · [`export let optional_text = func(name: string) -> Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L783)
   The named column as text, None for NULL. Tagged `.NoDiscard`.
 - **Sql.Row** · [`export let bytes = func(name: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L796)
   The named column as bytes: a Bytes, copied. Tagged `.NoDiscard`.
-- **Sql.Row** · [`export let optional_bytes = func(name: string) -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L801)
+- **Sql.Row** · [`export let optional_bytes = func(name: string) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L801)
   The named column as bytes, None for NULL. Tagged `.NoDiscard`.
 - **Sql.Row** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/data/sql.nra#L814)
   Equal column names and values. Tagged `.Pure`.

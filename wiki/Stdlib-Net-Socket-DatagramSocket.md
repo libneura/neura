@@ -22,9 +22,9 @@ The following public declarations are taken from the module source; each links t
   One received datagram and the address of its sender, when it has one. Tagged `.Final`.
 - **DatagramSocket.Datagram** · [`export last data: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L18)
   The payload, truncated to the maximum of the receive call.
-- **DatagramSocket.Datagram** · [`export last sender: Optional<Addr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L20)
+- **DatagramSocket.Datagram** · [`export last sender: Addr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L20)
   The sender's address; `None` for an unnamed Unix-domain sender.
-- **DatagramSocket.Datagram** · [`export let init = func(payload: uint8[list], from: Optional<Addr>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L23)
+- **DatagramSocket.Datagram** · [`export let init = func(payload: uint8[list], from: Addr?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L23)
   Pairs a payload with its sender.
 - **DatagramSocket.Datagram** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L30)
   Text such as "Datagram(5 bytes from 127.0.0.1:9000)" or "Datagram(5 bytes from an unnamed sender)".

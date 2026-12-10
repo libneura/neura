@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
   The tags of a type. Since 0.3.0.
 - **Attributes** · [`export let of_field = func(field: model.FieldInfo) -> Attribute[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L25)
   The tags of a field. Since 0.3.0.
-- **Attributes** · [`export let find = func(items: Attribute[list], tag: string) -> Attribute`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L29)
+- **Attributes** · [`export let find = func(items: Attribute[list], tag: string) -> Attribute?`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L29)
   The first attribute named `tag` among `items`, or nil. Since 0.3.0.
 - **Attributes** · [`export let has = func(items: Attribute[list], tag: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/attribute/attributes.nra#L33)
   Whether `items` has an attribute named `tag`. Since 0.3.0.

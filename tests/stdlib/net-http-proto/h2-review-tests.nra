@@ -31,15 +31,15 @@ let H2ReviewTests = module (
             failing = fail_after;
         };
 
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             if (next < chunks.length) {
                 next++;
-                return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
+                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
             }
             if (failing) {
-                return Result<Optional<uint8[list]>>.Err(errors.custom("test.io", "the transport failed"));
+                return Result<uint8[list]?>.Err(errors.custom("test.io", "the transport failed"));
             }
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
         };
 
         export let send = func(data: uint8[list]) -> Result<Unit> {
@@ -71,15 +71,15 @@ let H2ReviewTests = module (
             fail_from = failing_send;
         };
 
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             if (next < chunks.length) {
                 next++;
-                return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
+                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
             }
             if (reset_at_end) {
-                return Result<Optional<uint8[list]>>.Err(connection_reset());
+                return Result<uint8[list]?>.Err(connection_reset());
             }
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
         };
 
         export let send = func(data: uint8[list]) -> Result<Unit> {
@@ -638,7 +638,7 @@ let H2ReviewTests = module (
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
         last socket = test.assert_ok<ws.WebSocket>(extended.connect_http2_on(client, "/chat", new, random.seeded(7),
             new ws.WebSocketOptions(65536, 65536, 65536)));
-        match (test.assert_ok<Optional<ws_message.Message>>(socket.receive())) {
+        match (test.assert_ok<ws_message.Message?>(socket.receive())) {
             Optional.Some(ws_message.Message.Text(text)) => {
                 test.assert_equal_string("hi", text);
             },
@@ -795,12 +795,12 @@ let H2ReviewTests = module (
             chunks = parts;
         };
 
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export let receive = func -> Result<uint8[list]?> {
             if (next >= chunks.length || (next == 1 && count(sent, 8, 1) == 0)) {
-                return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
             }
             next++;
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
+            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
         };
 
         export let send = func(data: uint8[list]) -> Result<Unit> {

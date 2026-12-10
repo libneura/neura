@@ -153,7 +153,7 @@ export let FrostGroup = module (
             Backend.Weierstrass(g) => g.encode(p.inner as weierstrass.Point, true),
         };
 
-        export let decode = func(bytes: uint8[list]) -> Optional<Point> {
+        export let decode = func(bytes: uint8[list]) -> Point? {
             if (bytes.length != element_length) {
                 return Optional<Point>.None;
             }
@@ -205,7 +205,7 @@ export let FrostGroup = module (
         export let scalar_unchecked = func(bytes: uint8[list]) -> uint32[list] =>
             if (big_endian) mp.from_bytes_be(bytes, limbs) else mp.from_bytes_le(bytes, limbs);
 
-        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export let scalar_canonical = func(bytes: uint8[list]) -> uint32[list]? {
             if (bytes.length != scalar_length || (suite == Suite.Ed448Shake256 && bytes[56] != 0)) {
                 return Optional<uint32[list]>.None;
             }

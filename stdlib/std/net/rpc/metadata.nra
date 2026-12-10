@@ -135,7 +135,7 @@ export let Metadata = module (
 
         /// @brief The first value of `name` as sent (base64 for a binary name).
         .NoDiscard
-        export let get = func(name: string) -> Optional<string> {
+        export let get = func(name: string) -> string? {
             last lower = strings.to_ascii_lower(name);
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == lower) {

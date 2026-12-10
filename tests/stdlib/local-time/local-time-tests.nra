@@ -119,7 +119,7 @@ let LocalTimeTests = module (
     export let test_order_and_equality = func() -> void {
         let a = local_time.of(10, 0, 0, 5);
         let b = local_time.of_nano_of_day(36000000000005);
-        test.assert(a.equals(b) && a != b && a.hash_code() == b.hash_code() && !a.equals(nil));
+        test.assert(a.equals(b) && a != b && a.hash_code() == b.hash_code());
         test.assert(a.hash_code() == hashing.combine(17, hashing.of_int64(36000000000005)));
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);
         test.assert(a.compare_to(local_time.of(10, 0, 0, 6)) == ordering.Ordering.Less);

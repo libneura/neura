@@ -5,8 +5,8 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Team = record (name: string);
-let User = record (id: int64, name: string, active: bool, team: Team);
-let Node = record (value: int, next: Node);
+let User = record (id: int64, name: string, active: bool, team: Team?);
+let Node = record (value: int, next: Node?);
 
 let trace = func(text: string) {
     console.print_line(text);
@@ -47,7 +47,7 @@ export let Main = module : program.Entry (
         console.print_line(linked.to_string());
         // Case 51: the trap comes before `h` runs, also when every field is
         // replaced.
-        let nobody: User = nil;
+        let nobody: User? = nil;
         trace("before the nil copy");
         let trapped = with(nobody) { id: h(), name: g(), active: false, team: nil };
         trace("never printed");

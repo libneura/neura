@@ -4,7 +4,7 @@ import * from Std.Core.Pointer;
 let Point = class (
     export let x: int64 = 0;
     export let label: string = "";
-    export let next: Point = nil;
+    export let next: Point? = nil;
 );
 
 let run = func(owner: UniquePointer<Point>) -> Point {

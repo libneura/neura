@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
   The host's identifier of this request, as in its log records.
 - **App.Request** · [`export let init = func(method_value: string, target_value: string, header_list: (string, string)[list], body_bytes: uint8[list], client_value: string, scheme_value: string, id: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L69)
   Builds a request; the server host's values arrive through `Context.serve`.
-- **App.Request** · [`export let header = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L91)
+- **App.Request** · [`export let header = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L91)
   The value of the first field named `name`, compared without ASCII case. Tagged `.NoDiscard`.
 - **App.Request** · [`export let body_text = func -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L103)
   The body as UTF-8 text; invalid UTF-8 is an error. Tagged `.NoDiscard`.
@@ -123,7 +123,7 @@ The following public declarations are taken from the module source; each links t
   The execution's view of its host: the assigned request, configuration and the log. Tagged `.Final`, `.NotThreadSafe`.
 - **App.Context** · [`export let init = func()`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L366)
   Contexts come from `run`.
-- **App.Context** · [`export let config = func(key: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L372)
+- **App.Context** · [`export let config = func(key: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L372)
   The host configuration value of `key`: from the host's --config options, its configuration file, or the environment under its prefix. None when it is not set or there is no host. Tagged `.NoDiscard`.
 - **App.Context** · [`export let sql_pool = func(name: string) -> Result<sql.Pool>`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L382)
   The SQL pool the host declares under `name` (docs/runtime/Sql.md). Err of kind NotFound when the host has no such pool, and CapabilityDenied when it has none at all. Tagged `.NoDiscard`.

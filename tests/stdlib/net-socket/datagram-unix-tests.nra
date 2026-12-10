@@ -191,7 +191,7 @@ let DatagramUnixTests = module (
         test.assert_equal_string("answer", text_of(test.assert_ok<uint8[list]>(client.read(64))));
         test.assert_ok<unit.Unit>(served.close());
         // The peer closed: the stream ends.
-        test.assert_none<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(client.receive()));
+        test.assert_none<uint8[list]>(test.assert_ok<uint8[list]?>(client.receive()));
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(listener.close());
     };

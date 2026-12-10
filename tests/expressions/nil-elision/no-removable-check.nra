@@ -4,7 +4,7 @@ let Node = class (
     export last value: int = 17;
 );
 
-let read_contract = func(item: Node) -> int => item.value;  // trap: contract
+let read_contract = func(item: Node?) -> int => (item as Node).value;  // trap: contract
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -36,15 +36,15 @@ The following public declarations are taken from the module source; each links t
   One SingleResponse. Tagged `.Final`. Since 0.3.0.
 - **Ocsp.SingleResponse** · [`export last cert_id: CertId`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L128)
 - **Ocsp.SingleResponse** · [`export last status: CertStatus`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L129)
-- **Ocsp.SingleResponse** · [`export last revocation_time: Optional<instant.Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L131)
+- **Ocsp.SingleResponse** · [`export last revocation_time: instant.Instant?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L131)
   The revocationTime of a revoked certificate.
 - **Ocsp.SingleResponse** · [`export last revocation_reason: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L133)
   The CRLReason code (RFC 5280, section 5.3.1), or -1 when absent.
 - **Ocsp.SingleResponse** · [`export last this_update: instant.Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L134)
-- **Ocsp.SingleResponse** · [`export last next_update: Optional<instant.Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L135)
+- **Ocsp.SingleResponse** · [`export last next_update: instant.Instant?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L135)
 - **Ocsp.SingleResponse** · [`export last extensions: Extension[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L137)
   The singleExtensions.
-- **Ocsp.SingleResponse** · [`export let init = func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int, this_time: instant.Instant, next_time: Optional<instant.Instant>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L139)
+- **Ocsp.SingleResponse** · [`export let init = func(id: CertId, cert_status: CertStatus, revoked_at: instant.Instant?, reason: int, this_time: instant.Instant, next_time: instant.Instant?)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L139)
 - **Ocsp.SingleResponse** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L160)
   Equal when the CertID, status, reason and times are.
 - **Ocsp.SingleResponse** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L169)
@@ -53,7 +53,7 @@ The following public declarations are taken from the module source; each links t
   A BasicOCSPResponse. Tagged `.Final`. Since 0.3.0.
 - **Ocsp.BasicResponse** · [`export last tbs_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L181)
   The DER of ResponseData, which the signature covers.
-- **Ocsp.BasicResponse** · [`export last responder_name: Optional<Name>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L183)
+- **Ocsp.BasicResponse** · [`export last responder_name: Name?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L183)
   The responder by name, or None when it is named by key hash.
 - **Ocsp.BasicResponse** · [`export last responder_key_hash: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L185)
   The responder's KeyHash (SHA-1 of its public key bits), or empty.
@@ -65,7 +65,7 @@ The following public declarations are taken from the module source; each links t
 - **Ocsp.BasicResponse** · [`export last signature: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L191)
 - **Ocsp.BasicResponse** · [`export last certificates: Certificate[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L193)
   The certificates sent with the response (such as a delegated responder's).
-- **Ocsp.BasicResponse** · [`export let init = func(tbs: uint8[list], by_name: Optional<Name>, by_key: uint8[list], produced: instant.Instant, items: SingleResponse[list], exts: Extension[list], algorithm: AlgorithmIdentifier, signature_bytes: uint8[list], certs: Certificate[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L195)
+- **Ocsp.BasicResponse** · [`export let init = func(tbs: uint8[list], by_name: Name?, by_key: uint8[list], produced: instant.Instant, items: SingleResponse[list], exts: Extension[list], algorithm: AlgorithmIdentifier, signature_bytes: uint8[list], certs: Certificate[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L195)
 - **Ocsp.BasicResponse** · [`export let nonce = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L210)
   The nonce extension's value (the OCTET STRING contents), or empty.
 - **Ocsp.BasicResponse** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L228)
@@ -75,9 +75,9 @@ The following public declarations are taken from the module source; each links t
 - **Ocsp** · [`export let OcspResponse = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L238)
   An OCSPResponse: the status and, when successful, the basic response. Tagged `.Final`. Since 0.3.0.
 - **Ocsp.OcspResponse** · [`export last status: ResponseStatus`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L239)
-- **Ocsp.OcspResponse** · [`export last basic: Optional<BasicResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L240)
+- **Ocsp.OcspResponse** · [`export last basic: BasicResponse?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L240)
 - **Ocsp.OcspResponse** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L241)
-- **Ocsp.OcspResponse** · [`export let init = func(response_status: ResponseStatus, body: Optional<BasicResponse>, encoded: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L243)
+- **Ocsp.OcspResponse** · [`export let init = func(response_status: ResponseStatus, body: BasicResponse?, encoded: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L243)
 - **Ocsp.OcspResponse** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L249)
 - **Ocsp.OcspResponse** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L252)
 - **Ocsp.OcspResponse** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L254)

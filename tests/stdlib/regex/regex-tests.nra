@@ -55,7 +55,7 @@ let RegexTests = module (
         return values;
     };
 
-    let require_match = func(m: regex.RegexMatch = nil) -> regex.RegexMatch {
+    let require_match = func(m: regex.RegexMatch? = nil) -> regex.RegexMatch {
         if (m == nil) {
             trap_with_message("expected the regex to match");
         }

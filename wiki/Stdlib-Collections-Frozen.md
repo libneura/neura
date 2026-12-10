@@ -25,9 +25,9 @@ The following public declarations are taken from the module source; each links t
   Returns true when there are no elements.
 - **Frozen.FrozenList** · [`export let get = func(index: int) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L40)
   Returns the element at zero-based `index`. An index out of range traps as a list index does.
-- **Frozen.FrozenList** · [`export let first_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L43)
+- **Frozen.FrozenList** · [`export let first_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L43)
   Returns the first element as `Some`, or `None` when empty.
-- **Frozen.FrozenList** · [`export let last_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L51)
+- **Frozen.FrozenList** · [`export let last_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L51)
   Returns the last element as `Some`, or `None` when empty.
 - **Frozen.FrozenList** · [`export let contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L59)
   Tests membership by value equality (`===`).

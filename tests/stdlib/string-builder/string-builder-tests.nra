@@ -192,7 +192,6 @@ let StringBuilderTests = module (
         test.assert(b === a);
         test.assert_equal<uint32>(a.hash_code(), b.hash_code());
         test.assert_equal_string("samé", a.to_string());
-        test.assert(!a.equals(nil));
         b.clear();
         test.assert(!(a === b));
     };

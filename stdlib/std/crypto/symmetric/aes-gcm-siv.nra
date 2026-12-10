@@ -18,6 +18,17 @@ import Std.Crypto.Internal.Words as words;
 /// @see [Std.Crypto.Symmetric.AesGcmSiv](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Symmetric-AesGcmSiv)
 .Since("0.3.0")
 export let AesGcmSiv = module (
+    /// @brief Checks the key length and the crypto policy; the algorithm the key length selects.
+    let algorithm_for = func(key: uint8[list]) -> Algorithm {
+        aead.check_key(key.length == 16 || key.length == 32, "AES-GCM-SIV", "16 or 32");
+        let chosen = Algorithm.Aes256GcmSiv;
+        if (key.length == 16) {
+            chosen = Algorithm.Aes128GcmSiv;
+        }
+        crypto_policy.require(chosen);
+        return chosen;
+    };
+
     /// @brief AEAD_AES_128_GCM_SIV or AEAD_AES_256_GCM_SIV, chosen by the key length (16 or 32 bytes).
     .[Final, Since("0.3.0")]
     export let AesGcmSiv = class implements AeadCipher<SymmetricKey<AesGcmSiv>, uint8[list], uint8[list]> (
@@ -27,17 +38,12 @@ export let AesGcmSiv = module (
 
         /// @brief Keys the cipher with a 16- or 32-byte key (typed, or raw bytes); another length traps.
         export let init = func(key: SymmetricKey<AesGcmSiv>) {
-            setup(key.expose());
+            last bytes = key.expose();
+            alg = algorithm_for(bytes);
+            key_length = bytes.length;
+            key_generator = new(bytes);
         } or func(key: uint8[list]) {
-            setup(key);
-        };
-
-        let setup = func(key: uint8[list]) {
-            aead.check_key(key.length == 16 || key.length == 32, "AES-GCM-SIV", "16 or 32");
-            if (key.length == 16) {
-                alg = Algorithm.Aes128GcmSiv;
-            }
-            crypto_policy.require(alg);
+            alg = algorithm_for(key);
             key_length = key.length;
             key_generator = new(key);
         };

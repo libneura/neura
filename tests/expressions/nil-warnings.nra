@@ -9,46 +9,46 @@ let Entry = class (
 );
 
 let Holder = class (
-    export let maybe: Entry = nil;
-    export let required: Entry = new;
+    export let maybe: Entry? = nil;
+    export let required: Entry? = new;
 );
 
 let StaticHolder = class (
-    export static let required: Entry = new;
+    export static let required: Entry? = new;
 );
 
 let Shorthand = class (
-    export let entry: Entry = new;
-    export let init = func(entry: Entry = nil) => set;
+    export let entry: Entry? = new;
+    export let init = func(entry: Entry? = nil) => set;
 );
 
 let Allocated = class (
-    export let init = func(entry: Entry) {};
+    export let init = func(entry: Entry?) {};
 );
 
-let nullable_global: Entry = nil;
-let non_nil_global: Entry = new;
+let nullable_global: Entry? = nil;
+let non_nil_global: Entry? = new;
 
-let required_parameter = func(entry: Entry) -> bool {
-    return entry.ready;
+let required_parameter = func(entry: Entry?) -> bool {
+    return (entry as Entry).ready;
 };
 
-let default_nil_parameter = func(entry: Entry = nil) -> bool {
-    return entry.ready;  // W0006 entry nil-default
+let default_nil_parameter = func(entry: Entry? = nil) -> bool {
+    return (entry as Entry).ready;  // W0006 entry nil-default
 };
 
-let narrowed_parameter = func(entry: Entry = nil) -> bool {
+let narrowed_parameter = func(entry: Entry? = nil) -> bool {
     if (!entry) {
         return false;
     }
-    let result = entry?.ready;
+    let result = (entry as Entry?)?.ready;
     return entry.ready;
 };
 
 let local_nil = func() -> bool {
-    let entry: Entry = nil;
+    let entry: Entry? = nil;
     let safe = entry?.ready;
-    return entry.get_ready();  // W0006 entry initialized-nil
+    return (entry as Entry).get_ready();  // W0006 entry initialized-nil
 };
 
 let constructed = func() -> bool {
@@ -57,23 +57,23 @@ let constructed = func() -> bool {
 };
 
 let saw_assignment = func(flag: bool) -> bool {
-    let entry: Entry = new;
+    let entry: Entry? = new;
     if (flag) {
         entry = nil;
     }
-    return entry.ready;  // W0006 entry assigned-nil
+    return (entry as Entry).ready;  // W0006 entry assigned-nil
 };
 
 let repaired_after_guard = func() -> bool {
-    let entry: Entry = nil;
+    let entry: Entry? = nil;
     if (!entry) {
         entry = new;
     }
-    return entry.ready;
+    return (entry as Entry).ready;
 };
 
 let field_read = func(holder: Holder) -> bool {
-    return holder.maybe.ready;  // W0006 holder.maybe initialized-nil
+    return (holder.maybe as Entry).ready;  // W0006 holder.maybe initialized-nil
 };
 
 let field_copy = func(holder: Holder) -> bool {
@@ -84,17 +84,17 @@ let field_copy = func(holder: Holder) -> bool {
 };
 
 let field_write = func(holder: Holder) {
-    let entry: Entry = nil;
+    let entry: Entry? = nil;
     holder.required = entry;  // W0007 entry initialized-nil
     holder.maybe = entry;
 };
 
 let global_read = func() -> bool {
-    return nullable_global.ready;  // W0006 nullable_global initialized-nil
+    return (nullable_global as Entry).ready;  // W0006 nullable_global initialized-nil
 };
 
 let global_write = func() {
-    let entry: Entry = nil;
+    let entry: Entry? = nil;
     non_nil_global = entry;  // W0007 entry initialized-nil
     nullable_global = entry;
 };
@@ -111,14 +111,14 @@ let constructor_argument = func() {
     let value = new Allocated(nil);  // W0007 nil literal-nil
 };
 
-let valid_argument = func(entry: Entry = nil) -> bool {
+let valid_argument = func(entry: Entry? = nil) -> bool {
     if (entry) {
         return required_parameter(entry);
     }
     return default_nil_parameter(nil);
 };
 
-let make = func(flag: bool) -> Entry {
+let make = func(flag: bool) -> Entry? {
     if (flag) {
         return nil;
     }
@@ -126,7 +126,7 @@ let make = func(flag: bool) -> Entry {
 };
 
 let read_call = func(flag: bool) -> bool {
-    return make(flag).ready;  // W0006 make(flag) inferred-return
+    return (make(flag) as Entry).ready;  // W0006 make(flag) inferred-return
 };
 
 let make_known = func() -> Entry {
@@ -137,7 +137,7 @@ let read_known_call = func() -> bool {
     return make_known().ready;
 };
 
-let recursive = func(depth: int32) -> Entry {
+let recursive = func(depth: int32) -> Entry? {
     if (depth == 0) {
         return nil;
     }
@@ -145,7 +145,7 @@ let recursive = func(depth: int32) -> Entry {
 };
 
 let read_recursive_call = func() -> bool {
-    return recursive(0).ready;  // W0006 recursive(0) inferred-return
+    return (recursive(0) as Entry).ready;  // W0006 recursive(0) inferred-return
 };
 
 let Provider = interface (
@@ -160,10 +160,10 @@ let unknown_sources = func(provider: Provider, values: Entry[], factory: func() 
     return from_interface || from_collection || from_value || typed.ready;
 };
 
-let coalesced = func(entry: Entry = nil) -> bool {
+let coalesced = func(entry: Entry? = nil) -> bool {
     let fallback: Entry = new;
     let result = entry ?? fallback;
-    return result.ready;
+    return (result as Entry).ready;
 };
 
 let optional_payload = func() -> bool {
@@ -173,7 +173,7 @@ let optional_payload = func() -> bool {
     return entry.ready;  // W0006 entry initialized-nil
 };
 
-let destroyed = func(entry: Entry = nil) {
+let destroyed = func(entry: Entry? = nil) {
     destroy entry;  // W0006 entry nil-default
 };
 
@@ -182,7 +182,7 @@ let Resource = class implements closeable.Closeable (
     export let close = func() -> result.Result<unit.Unit> => result.Result<unit.Unit>.Ok(unit.Unit.Value);
 );
 
-let resource = func(present: bool) -> Resource {
+let resource = func(present: bool) -> Resource? {
     return if (present) new else nil;
 };
 
@@ -199,6 +199,6 @@ let using_maybe = func(present: bool) -> result.Result<bool> {
 };
 
 .Allow("nil-access")
-let locally_allowed = func(entry: Entry = nil) -> bool {
-    return entry.ready;
+let locally_allowed = func(entry: Entry? = nil) -> bool {
+    return (entry as Entry).ready;
 };

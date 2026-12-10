@@ -565,7 +565,7 @@ export let Ecdsa = module (
         return Result<EcPrivateKey>.Ok(new EcPrivateKey(curve, bytes));
     };
 
-    let optional_is_none = func<T>(value: Optional<T>) -> bool => match (value) {
+    let optional_is_none = func<T>(value: T?) -> bool => match (value) {
         Optional.None => true,
         Optional.Some(_) => false,
     };

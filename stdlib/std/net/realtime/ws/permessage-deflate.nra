@@ -178,7 +178,7 @@ export let PermessageDeflate = module (
     /// asks for it, and the configuration's `client_max_window_bits` (capped by the offer's value) only when the
     /// offer included that parameter (section 7.1.2.2).
     .NoDiscard
-    export let negotiate = func(offers: exts.Extension[list], config: ServerConfig) -> Optional<DeflateParams> {
+    export let negotiate = func(offers: exts.Extension[list], config: ServerConfig) -> DeflateParams? {
         for (let element in offers) {
             if (element.name != ExtensionName) {
                 continue;
@@ -391,7 +391,7 @@ export let PermessageDeflate = module (
     };
 
     /// @brief The value 8 to 15 written without leading zeros, or 0 for anything else.
-    let window_bits = func(value: Optional<string>) -> int => match (value) {
+    let window_bits = func(value: string?) -> int => match (value) {
         Optional.None => 0,
         Optional.Some(text) => if (text == "8" || text == "9" || text == "10" || text == "11" || text == "12" || text == "13" || text == "14" || text == "15")
             parse_small(text) else 0,

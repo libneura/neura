@@ -33,7 +33,7 @@ export let Emitter = module (
     /// @brief The text of one event from its parts. An empty type or `message` writes no `event:` line; `id`
     /// `Some("")` writes a bare `id` line, which resets the last event ID.
     .NoDiscard
-    export let format_fields = func(event_type: string, data: string, id: Optional<string>, retry: Optional<int64>)
+    export let format_fields = func(event_type: string, data: string, id: string?, retry: int64?)
         -> Result<string> {
         if (has_line_break(event_type)) {
             return fail("the event type contains a line break");

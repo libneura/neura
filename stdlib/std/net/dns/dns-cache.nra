@@ -241,7 +241,7 @@ export let DnsCache = module (
         };
 
         /// @brief The entry for a key unless it is missing or expired (an expired one is dropped).
-        let live = func(key: string, now: int64) -> Optional<Entry> {
+        let live = func(key: string, now: int64) -> Entry? {
             match (entries.get(key)) {
                 Optional.Some(entry) => {
                     if (now >= entry.expires_at) {

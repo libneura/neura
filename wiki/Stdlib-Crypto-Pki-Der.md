@@ -148,9 +148,9 @@ The following public declarations are taken from the module source; each links t
   The next element, fully checked. Tagged `.NoDiscard`.
 - **Der.Reader** · [`export let next_universal = func(number: int, name: string) -> Result<Element>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L524)
   The next element, which must have the universal tag `number`. Tagged `.NoDiscard`.
-- **Der.Reader** · [`export let optional_context = func(number: int) -> Result<Optional<Element>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L536)
+- **Der.Reader** · [`export let optional_context = func(number: int) -> Result<Element?>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L536)
   The next element if it has the context tag [number], else None. Tagged `.NoDiscard`.
-- **Der.Reader** · [`export let optional_universal = func(number: int) -> Result<Optional<Element>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L546)
+- **Der.Reader** · [`export let optional_universal = func(number: int) -> Result<Element?>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L546)
   The next element if it has the universal tag, else None. Tagged `.NoDiscard`.
 - **Der.Reader** · [`export let finish = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L556)
   Fails when bytes remain. Tagged `.NoDiscard`.

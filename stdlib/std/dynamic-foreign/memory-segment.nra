@@ -9,6 +9,8 @@ import Std.DynamicForeign.Internal.Scope as scopes;
 /// Every access checks that the arena that owns the segment is open and that the bytes lie inside the segment;
 /// a violation traps with "invalid state: arena closed" or "invalid argument: out of bounds". A segment made from
 /// a raw address, such as a pointer returned by native code, has size 0 until `reinterpret` gives it a size.
+/// A segment never has address 0: the null pointer is the absent `MemorySegment?`, and making a segment at
+/// address 0 traps with "invalid argument: null segment".
 /// Values use the runner's native byte order. Needs the native capability.
 /// @see [Std.DynamicForeign.MemorySegment](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-MemorySegment)
 .Since("0.1.0")
@@ -23,8 +25,13 @@ export let MemorySegment = module (
         /// @brief The owning scope; the global scope for raw addresses.
         last owner: scopes.Scope;
 
-        /// @brief Use Arena.allocate or of_address; this constructor trusts its arguments.
+        /// @brief Use Arena.allocate or of_address; this constructor trusts its arguments except the address,
+        /// which is never 0: the null pointer is no segment, and a segment at address 0 traps with
+        /// "invalid argument: null segment".
         export let init = func(address_value: int64, size: int64, memory_scope: scopes.Scope) {
+            if (address_value == 0) {
+                trap_with_message("invalid argument: null segment");
+            }
             base = address_value;
             length = size;
             owner = memory_scope;
@@ -37,10 +44,6 @@ export let MemorySegment = module (
         /// @brief The number of accessible bytes.
         .Pure
         export let byte_size = func -> int64 => length;
-
-        /// @brief Whether the address is 0.
-        .Pure
-        export let is_null = func -> bool => base == 0;
 
         /// @brief Whether the owning arena is still open.
         .Pure
@@ -60,7 +63,8 @@ export let MemorySegment = module (
             return new(base, size, owner);
         };
 
-        /// @brief The `size` bytes starting at `offset`, sharing this segment's scope.
+        /// @brief The `size` bytes starting at `offset`, sharing this segment's scope. A slice that would start at
+        /// address 0 traps with "invalid argument: null segment".
         .Pure
         export let as_slice = func(offset: int64, size: int64) -> MemorySegment {
             check(offset, size);
@@ -93,9 +97,8 @@ export let MemorySegment = module (
         export let get_float32 = func(offset: int64) -> float32 => float32s.from_bits(load(offset, 4) as uint32);
         /// @brief Reads an IEEE binary64 float.
         export let get_float64 = func(offset: int64) -> float64 => float64s.from_bits(load(offset, 8));
-        /// @brief Reads a pointer as a segment of size 0 in the global scope.
-        export let get_address = func(offset: int64) -> MemorySegment =>
-            new(native.sign_extend(load(offset, 8), 8), 0, scopes.global());
+        /// @brief Reads a pointer as a segment of size 0 in the global scope; absent for the null pointer.
+        export let get_address = func(offset: int64) -> MemorySegment? => of_address(native.sign_extend(load(offset, 8), 8));
 
         /// @brief Writes a C `_Bool` as 0 or 1.
         export let set_bool = func(offset: int64, value: bool) => store(offset, if (value) 1 else 0, 1);
@@ -125,9 +128,9 @@ export let MemorySegment = module (
 
         /// @brief Writes an IEEE binary64 float.
         export let set_float64 = func(offset: int64, value: float64) => store(offset, float64s.to_bits(value), 8);
-        /// @brief Writes the address of `value`.
-        export let set_address = func(offset: int64, value: MemorySegment) =>
-            store(offset, native.signed_bits(value.address()), 8);
+        /// @brief Writes the address of `value`, or 0 (the null pointer) for nil.
+        export let set_address = func(offset: int64, value: MemorySegment?) =>
+            store(offset, native.signed_bits(value?.address() ?? 0), 8);
 
         /// @brief The UTF-8 text from `offset` up to the first NUL byte, which must lie inside the segment.
         /// Traps with "invalid argument: unterminated string" or "invalid argument: text is not valid UTF-8".
@@ -210,9 +213,6 @@ export let MemorySegment = module (
             if (offset < 0 || size < 0 || offset > length || size > length - offset) {
                 trap_with_message("invalid argument: out of bounds");
             }
-            if (base == 0 && size > 0) {
-                trap_with_message("invalid argument: null segment");
-            }
         };
 
         /// @brief Reads `size` bytes at `offset` as the low bytes of a uint64.
@@ -233,10 +233,8 @@ export let MemorySegment = module (
     /// @brief Lowercase hexadecimal digits of an address.
     let hex = func(value: int64) -> string => uint64s.to_string_radix(native.signed_bits(value), 16);
 
-    /// @brief The null address, with size 0.
-    export let null_segment = func -> MemorySegment => new(0, 0, scopes.global());
-
-    /// @brief A segment of size 0 at a raw address in the global scope (Java's MemorySegment.ofAddress). Use
-    /// reinterpret to give it a size.
-    export let of_address = func(address: int64) -> MemorySegment => new(address, 0, scopes.global());
+    /// @brief A segment of size 0 at a raw address in the global scope (Java's MemorySegment.ofAddress), or nil
+    /// for address 0, the null pointer. Use reinterpret to give it a size.
+    export let of_address = func(address: int64) -> MemorySegment? =>
+        if (address == 0) nil else new(address, 0, scopes.global());
 );

@@ -8,13 +8,13 @@ let Named = interface ( export let label = func -> string; );
 let Base = class ( export let n: int = 0; );
 let Only = class : Base ( );
 let Holder = class (
-    export static let kept: Base = new Only();
+    export static let kept: Base? = new Only();
 );
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let anon: Base = new class : Base ( export let extra: int = 1; )();
-        let named: Named = nil;
+        let named: Named? = nil;
         console.print_line(typeof(anon).kind.to_string() + " " + typeof(anon).name);
         console.print_line(typeof(named).kind.to_string() + " " + typeof(named).name);
         console.print_line(typeof(Holder.kept).kind.to_string() + " " + typeof(Holder.kept).name);

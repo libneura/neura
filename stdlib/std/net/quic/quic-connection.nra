@@ -155,8 +155,8 @@ export let QuicConnection = module (
 
         /// @brief The next bytes of `stream`, or `None` once the peer finished it.
         .NoDiscard
-        export let receive_on = func(stream: int64) -> Result<Optional<uint8[list]>> {
-            return unless (stream_ids.may_receive(stream, client)) Result<Optional<uint8[list]>>.Err(state_error(stream, "is send-only for this side"));
+        export let receive_on = func(stream: int64) -> Result<uint8[list]?> {
+            return unless (stream_ids.may_receive(stream, client)) Result<uint8[list]?>.Err(state_error(stream, "is send-only for this side"));
             return handle(stream).read(65536);
         };
 
@@ -181,8 +181,8 @@ export let QuicConnection = module (
         /// @brief Unsupported: the pinned QUIC stack has no RFC 9221 datagrams.
         /// @stub the pinned QUIC stack (OpenSSL 4.1) has no RFC 9221 datagrams
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> =>
-            Result<Optional<uint8[list]>>.Err(limited("RFC 9221 datagrams"));
+        export let receive = func -> Result<uint8[list]?> =>
+            Result<uint8[list]?>.Err(limited("RFC 9221 datagrams"));
 
         /// @brief Unsupported: the pinned QUIC stack has no application-directed migration.
         /// @stub the pinned QUIC stack (OpenSSL 4.1) has no application-directed connection migration
@@ -196,10 +196,10 @@ export let QuicConnection = module (
         /// and before the server's ticket has arrived, which a client sees after its first exchange with the
         /// server. A ticket is a secret: it lets a later connection skip the server's certificate.
         .NoDiscard
-        export let session_ticket = func -> Result<Optional<SessionTicket>> {
+        export let session_ticket = func -> Result<SessionTicket?> {
             return match (host.session_ticket(id)) {
                 host.TicketOutcome.Ok(held) => ticket_of(held),
-                host.TicketOutcome.Error(code) => Result<Optional<SessionTicket>>.Err(
+                host.TicketOutcome.Error(code) => Result<SessionTicket?>.Err(
                     host.error_of(code, "QUIC session ticket failed", label)),
             };
         };
@@ -264,13 +264,13 @@ export let QuicConnection = module (
             return new QuicStream(host.Seal.Library, id, stream, false, timeout_nanos, label);
         };
 
-        let ticket_of = func(held: (bool, uint8[list], int64, int64, string)) -> Result<Optional<SessionTicket>> {
+        let ticket_of = func(held: (bool, uint8[list], int64, int64, string)) -> Result<SessionTicket?> {
             let (present, serialized, lifetime, issued, protocol) = held;
             if (!present) {
-                return Result<Optional<SessionTicket>>.Ok(Optional<SessionTicket>.None);
+                return Result<SessionTicket?>.Ok(Optional<SessionTicket>.None);
             }
             last ticket = tickets.create(serialized, name, protocol, instants.of_epoch_seconds(issued, 0), lifetime, 0, 0 - 1)?;
-            return Result<Optional<SessionTicket>>.Ok(Optional<SessionTicket>.Some(ticket));
+            return Result<SessionTicket?>.Ok(Optional<SessionTicket>.Some(ticket));
         };
 
         let handle = func(stream: int64) -> QuicStream =>
@@ -318,10 +318,10 @@ export let QuicConnection = module (
     /// before any host call. A server configuration traps with "invalid argument: a QUIC
     /// connection needs a client configuration".
     .NoDiscard
-    export let connect = func(address: SocketAddr, config: QuicConfig, ticket: Optional<SessionTicket>,
+    export let connect = func(address: SocketAddr, config: QuicConfig, ticket: SessionTicket?,
         early_bytes: uint8[list]) -> Result<QuicConnection> {
         return open_to(address, config, config.tls_config.server_name, ticket, early_bytes);
-    } or func(host_name: string, port: int, config: QuicConfig, ticket: Optional<SessionTicket>,
+    } or func(host_name: string, port: int, config: QuicConfig, ticket: SessionTicket?,
         early_bytes: uint8[list]) -> Result<QuicConnection> {
         last server_name = if (config.tls_config.server_name.byte_length > 0) config.tls_config.server_name else host_name;
         match (ips.parse(host_name)) {
@@ -385,14 +385,14 @@ export let QuicConnection = module (
     };
 
     /// @brief A connection to one numeric address, verifying `server_name`, within the handshake timeout.
-    let open_to = func(address: SocketAddr, config: QuicConfig, server_name: string, ticket: Optional<SessionTicket>,
+    let open_to = func(address: SocketAddr, config: QuicConfig, server_name: string, ticket: SessionTicket?,
         early_bytes: uint8[list]) -> Result<QuicConnection> =>
             open_within(address, config, server_name, ticket, early_bytes,
                 support.timeout_nanos(config.tls_config.handshake_timeout));
 
     /// @brief As `open_to`, with the handshake bounded by `nanos` (zero: no limit).
     let open_within = func(address: SocketAddr, config: QuicConfig, server_name: string,
-        ticket: Optional<SessionTicket>, early_bytes: uint8[list], nanos: int64) -> Result<QuicConnection> {
+        ticket: SessionTicket?, early_bytes: uint8[list], nanos: int64) -> Result<QuicConnection> {
         check_before_host(config, server_name, ticket, early_bytes)?;
         let resume: uint8[list] = new;
         match (ticket) {
@@ -417,7 +417,7 @@ export let QuicConnection = module (
 
     /// @brief What a connect checks before any host call: the limits, no 0-RTT bytes, and a ticket issued for
     /// the server name that will be verified.
-    let check_before_host = func(config: QuicConfig, server_name: string, ticket: Optional<SessionTicket>,
+    let check_before_host = func(config: QuicConfig, server_name: string, ticket: SessionTicket?,
         early_bytes: uint8[list]) -> Result<Unit> {
         // A server configuration's client-CA file would be ignored by a client: refused, as `bind` refuses a client
         // configuration.

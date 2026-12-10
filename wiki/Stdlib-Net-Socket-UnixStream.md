@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
   Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps. Tagged `.NoDiscard`.
 - **UnixStream.UnixStream** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L59)
   Writes every byte. Tagged `.NoDiscard`.
-- **UnixStream.UnixStream** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L63)
+- **UnixStream.UnixStream** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L63)
   The next bytes the peer sent (at most `ReceiveChunk`), or `None` at the end of its data. Tagged `.NoDiscard`.
 - **UnixStream.UnixStream** · [`export let send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L71)
   Sends every byte; the `Std.Net.Transport` form of `write`. Tagged `.NoDiscard`.
@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   The longest a read waits; zero waits without limit.
 - **UnixStream.UnixStream** · [`export let set_read_timeout = func(timeout: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L77)
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-- **UnixStream.UnixStream** · [`export let peer_address = func -> Optional<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L83)
+- **UnixStream.UnixStream** · [`export let peer_address = func -> UnixAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L83)
   The dialed peer; for an accepted socket, the path its peer bound, or `None` for an unnamed peer (the usual case).
 - **UnixStream.UnixStream** · [`export let local_address = func -> Result<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L88)
   The listener's address for an accepted socket; otherwise it asks the host, which traps in For accepted streams the host reports the bound address. Tagged `.NoDiscard`.

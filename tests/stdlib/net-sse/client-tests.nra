@@ -22,13 +22,13 @@ let ClientTests = module (
             chunks = parts;
         };
 
-        export let read = func -> result.Result<optional.Optional<uint8[list]>> {
+        export let read = func -> result.Result<uint8[list]?> {
             if (index >= chunks.length) {
-                return result.Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.None);
+                return result.Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.None);
             }
             last chunk = strings.to_bytes(chunks[index]);
             index = index + 1;
-            return result.Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.Some(chunk));
+            return result.Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.Some(chunk));
         };
 
         export override let to_string = func -> string => "Body";
@@ -86,10 +86,10 @@ let ClientTests = module (
         test.assert_ok<duration.Duration>(clock.monotonic()).to_millis();
 
     let next_event = func(source: client.EventSourceClient) -> sse_event.SseEvent =>
-        test.assert_some<sse_event.SseEvent>(test.assert_ok<optional.Optional<sse_event.SseEvent>>(source.next()));
+        test.assert_some<sse_event.SseEvent>(test.assert_ok<sse_event.SseEvent?>(source.next()));
 
     let expect_end = func(source: client.EventSourceClient) {
-        test.assert_none<sse_event.SseEvent>(test.assert_ok<optional.Optional<sse_event.SseEvent>>(source.next()));
+        test.assert_none<sse_event.SseEvent>(test.assert_ok<sse_event.SseEvent?>(source.next()));
     };
 
     export let test_reconnects_with_last_event_id_and_retry = func {
@@ -160,7 +160,7 @@ let ClientTests = module (
         server.add(network_error());
         last source = client.connect("u", new bound(server.fetch), new_clock());
         source.max_attempts = 2;
-        last problem = test.assert_err<optional.Optional<sse_event.SseEvent>>(source.next());
+        last problem = test.assert_err<sse_event.SseEvent?>(source.next());
         test.assert(strings.contains(errors.message(problem), "gave up after 2 failed attempts"));
         test.assert(source.state == client.ReadyState.Closed);
         expect_end(source);
@@ -170,14 +170,14 @@ let ClientTests = module (
         last wrong_type = new FakeServer();
         wrong_type.add(new Step(200, "text/plain", new(["data: x\n\n"])));
         last first = client.connect("u", new bound(wrong_type.fetch), new_clock());
-        last problem = test.assert_err<optional.Optional<sse_event.SseEvent>>(first.next());
+        last problem = test.assert_err<sse_event.SseEvent?>(first.next());
         test.assert(strings.contains(errors.message(problem), "text/plain"));
         expect_end(first);
         test.assert_equal<int>(1, wrong_type.requests.length);
         last server_error = new FakeServer();
         server_error.add(new Step(500, "text/event-stream", new));
         last second = client.connect("u", new bound(server_error.fetch), new_clock());
-        last status = test.assert_err<optional.Optional<sse_event.SseEvent>>(second.next());
+        last status = test.assert_err<sse_event.SseEvent?>(second.next());
         test.assert(strings.contains(errors.message(status), "500"));
         test.assert(second.state == client.ReadyState.Closed);
     };
@@ -208,10 +208,10 @@ let ClientTests = module (
         server.add(ok(new(["data: 1\n\ndata: x\n\ndata: 3\n\n"])));
         server.add(no_content());
         last typed = new client.TypedEventSource<int>(client.connect("u", new bound(server.fetch), new_clock()), decode_number);
-        test.assert_equal<int>(1, test.assert_some<int>(test.assert_ok<optional.Optional<int>>(typed.next())));
-        test.assert_err<optional.Optional<int>>(typed.next());
-        test.assert_equal<int>(3, test.assert_some<int>(test.assert_ok<optional.Optional<int>>(typed.next())));
-        test.assert_none<int>(test.assert_ok<optional.Optional<int>>(typed.next()));
+        test.assert_equal<int>(1, test.assert_some<int>(test.assert_ok<int?>(typed.next())));
+        test.assert_err<int?>(typed.next());
+        test.assert_equal<int>(3, test.assert_some<int>(test.assert_ok<int?>(typed.next())));
+        test.assert_none<int>(test.assert_ok<int?>(typed.next()));
         test.assert_equal_string("TypedEventSource(u)", typed.to_string());
     };
 
@@ -227,7 +227,7 @@ let ClientTests = module (
         last source = client.connect("https://example.test/stream", new bound(server.fetch), clock);
         source.max_backoff_millis = 60000;
         source.max_attempts = 3;
-        last problem = test.assert_err<optional.Optional<sse_event.SseEvent>>(source.next());
+        last problem = test.assert_err<sse_event.SseEvent?>(source.next());
         test.assert(strings.contains(errors.message(problem), "gave up after 3 failed attempts"));
         // Three attempts that gave no event: the first, then two more after 100 and 200 ms.
         test.assert_equal<int>(3, server.requests.length);

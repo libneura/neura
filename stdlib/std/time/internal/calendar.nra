@@ -169,6 +169,7 @@ export let Calendar = module (
     ///
     /// The first failure is kept and later reads do nothing, so a parser reads straight through and checks ok()
     /// at the end. Offsets are byte offsets (Stdlib.md section 6.3).
+    .Final
     export let Scanner = class (
         /// @brief The UTF-8 text being parsed.
         last source: string;

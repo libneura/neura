@@ -5,12 +5,12 @@ import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;
-    export let next: Point = nil;
+    export let next: Point? = nil;
 );
 
-let kept: Point = nil;
+let kept: Point? = nil;
 
-let view: Pointer<Point> = nil;
+let view: Pointer<Point>? = nil;
 
 let run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {

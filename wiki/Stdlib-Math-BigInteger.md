@@ -51,7 +51,7 @@ The following public declarations are taken from the module source; each links t
   Euclid's algorithm with remainders; the result is non-negative and gcd(0, 0) is 0.
 - **BigInteger.BigInteger** · [`export let mod_pow = func(exponent: BigInteger, modulus: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L171)
   this^exponent mod modulus, in 0 through modulus - 1: left-to-right binary exponentiation reducing after each step. A negative exponent or a modulus that is not positive traps.
-- **BigInteger.BigInteger** · [`export let mod_inverse = func(modulus: BigInteger) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L194)
+- **BigInteger.BigInteger** · [`export let mod_inverse = func(modulus: BigInteger) -> BigInteger?`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L194)
   The x in 0 through modulus - 1 with this * x = 1 (mod modulus), by extended Euclid, or nil when gcd(this, modulus) is not 1. A modulus that is not positive traps.
 - **BigInteger.BigInteger** · [`export let shift_left = func(n: int) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L218)
   this * 2^n. A negative n traps. Tagged `.Pure`.
@@ -67,7 +67,7 @@ The following public declarations are taken from the module source; each links t
   Tests whether another BigInteger has the same sign and magnitude. Reading the argument can run its class hook.
 - **BigInteger.BigInteger** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L283)
   Starts at 0, combines each limb from most to least significant, then negates (wrapping) for a negative value. Tagged `.Pure`.
-- **BigInteger.BigInteger** · [`export let to_int64 = func -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L293)
+- **BigInteger.BigInteger** · [`export let to_int64 = func -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L293)
   Returns Some when the value fits in int64, or None otherwise. Tagged `.NoDiscard`, `.Pure`.
 - **BigInteger.BigInteger** · [`export let to_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L321)
   The nearest float64, ties to even; an infinity beyond the range. Tagged `.Pure`.

@@ -53,7 +53,7 @@ let paired = func(counter: Counter) -> (Counter, int) {
     return (counter, 0);
 };
 
-let absent = func() -> Counter {
+let absent = func() -> Counter? {
     console.print_line("evaluate absent");
     return nil;
 };

@@ -22,31 +22,31 @@ The following public declarations are taken from the module source; each links t
   The form of a URI's host (RFC 3986 section 3.2.2). Since 0.3.0.
 - **Uri** · [`export let Uri = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L44)
   A URI or relative reference, its components as written. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
-- **Uri.Uri** · [`export last scheme: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L46)
+- **Uri.Uri** · [`export last scheme: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L46)
   The scheme as written, without `:`; None for a relative reference.
-- **Uri.Uri** · [`export last userinfo: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L48)
+- **Uri.Uri** · [`export last userinfo: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L48)
   The userinfo as written, without `@`.
-- **Uri.Uri** · [`export last host: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L51)
+- **Uri.Uri** · [`export last host: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L51)
   The host as written; an IP literal keeps its brackets. Some (possibly empty) exactly when the URI has an authority.
-- **Uri.Uri** · [`export last port: optional.Optional<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L53)
+- **Uri.Uri** · [`export last port: int?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L53)
   The port number, 0 to 65535.
 - **Uri.Uri** · [`export last path: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L55)
   The path as written; possibly empty.
-- **Uri.Uri** · [`export last query: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L57)
+- **Uri.Uri** · [`export last query: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L57)
   The query as written, without `?`.
-- **Uri.Uri** · [`export last fragment: optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L59)
+- **Uri.Uri** · [`export last fragment: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L59)
   The fragment as written, without `#`.
-- **Uri.Uri** · [`export let init = func(seal: Seal, scheme_part: optional.Optional<string>, userinfo_part: optional.Optional<string>, host_part: optional.Optional<string>, port_part: optional.Optional<int>, path_part: string, query_part: optional.Optional<string>, fragment_part: optional.Optional<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L62)
+- **Uri.Uri** · [`export let init = func(seal: Seal, scheme_part: string?, userinfo_part: string?, host_part: string?, port_part: int?, path_part: string, query_part: string?, fragment_part: string?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L62)
   Builds a URI from checked components; only this module can name the seal.
 - **Uri.Uri** · [`export let has_authority = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L77)
   Tests whether the URI has an authority (`//` after the scheme). Tagged `.Pure`.
 - **Uri.Uri** · [`export let is_relative = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L81)
   Tests whether this is a relative reference (no scheme). Tagged `.Pure`.
-- **Uri.Uri** · [`export let authority = func -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L85)
+- **Uri.Uri** · [`export let authority = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L85)
   The authority as written (`userinfo@host:port`), if any. Tagged `.Pure`.
-- **Uri.Uri** · [`export let host_kind = func -> optional.Optional<HostKind>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L92)
+- **Uri.Uri** · [`export let host_kind = func -> HostKind?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L92)
   The kind of host, if any. Tagged `.Pure`.
-- **Uri.Uri** · [`export let host_name = func -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L99)
+- **Uri.Uri** · [`export let host_name = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L99)
   The host without the brackets of an IP literal, as written; None without an authority. Tagged `.Pure`.
 - **Uri.Uri** · [`export let decoded_userinfo = func -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L106)
   The userinfo percent-decoded, or empty when absent. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
@@ -80,7 +80,7 @@ The following public declarations are taken from the module source; each links t
   The target of a reference resolved against a base URI (RFC 3986 section 5.2.2, strict: a reference with a scheme is used as it is, apart from its dot segments). The base's fragment is ignored. Errors: Parse Syntax when the base has no scheme (section 5.2.1 requires an absolute base). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.3.0.
 - **Uri** · [`export let remove_dot_segments = func(path: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L313)
   The path with `.` and `..` segments removed (RFC 3986 section 5.2.4). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.3.0.
-- **Uri** · [`export let default_port = func(scheme: string) -> optional.Optional<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L344)
+- **Uri** · [`export let default_port = func(scheme: string) -> int?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L344)
   The default port of http (80) and https (443), compared without case; None for other schemes. Tagged `.Pure`, `.ThreadSafe`. Since 0.3.0.
 - **Uri** · [`export let UriBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L357)
   Collects URI components and builds a checked Uri. Setters without `raw` percent-encode their argument for the component; `raw` setters take text that is already encoded. The builder does not return itself from setters (the language has no receiver expression); call them as statements. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.

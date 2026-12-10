@@ -35,16 +35,16 @@ export let Duration = module (
 
         /// @brief The sum, or `None` when it falls outside int64 nanoseconds.
         .[Pure, NoDiscard, Since("0.3.1")]
-        export let checked_plus = func(other: Duration) -> Optional<Duration> => wrap(int64s.checked_add(total, other.total));
+        export let checked_plus = func(other: Duration) -> Duration? => wrap(int64s.checked_add(total, other.total));
 
         /// @brief The difference, or `None` when it falls outside int64 nanoseconds.
         .[Pure, NoDiscard, Since("0.3.1")]
-        export let checked_minus = func(other: Duration) -> Optional<Duration> =>
+        export let checked_minus = func(other: Duration) -> Duration? =>
             wrap(int64s.checked_sub(total, other.total));
 
         /// @brief The product, or `None` when it falls outside int64 nanoseconds.
         .[Pure, NoDiscard, Since("0.3.1")]
-        export let checked_multiplied_by = func(factor: int64) -> Optional<Duration> =>
+        export let checked_multiplied_by = func(factor: int64) -> Duration? =>
             wrap(int64s.checked_mul(total, factor));
 
         /// @brief The sum, clamped to `Min` or `Max`.
@@ -210,7 +210,7 @@ export let Duration = module (
     export let saturating_of_millis = func(millis: int64) -> Duration => new(int64s.saturating_mul(millis, 1000000));
 
     /// @brief A count of nanoseconds in `Some` as a duration.
-    let wrap = func(value: Optional<int64>) -> Optional<Duration> => match (value) {
+    let wrap = func(value: int64?) -> Duration? => match (value) {
         Optional.Some(count) => Optional<Duration>.Some(new Duration(count)),
         Optional.None => Optional<Duration>.None,
     };

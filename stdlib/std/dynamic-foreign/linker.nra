@@ -59,7 +59,7 @@ export let Linker = module (
         /// @brief The layout of a C type on the runner's platform (Java's Linker.canonicalLayouts): "bool",
         /// "char", "short", "int", "long", "long long", "float", "double", "void*", "size_t", or "wchar_t".
         /// None for any other name.
-        export let canonical_layout = func(name: string) -> Optional<MemoryLayout> {
+        export let canonical_layout = func(name: string) -> MemoryLayout? {
             last names = ["bool", "char", "short", "int", "long", "long long", "float", "double", "void*", "size_t",
                 "wchar_t"];
             for (let i = 0; i < names.length; i++) {
@@ -108,7 +108,7 @@ export let Linker = module (
         if (size == 1) Carrier.UInt8 else if (size == 2) Carrier.UInt16 else if (size == 4) Carrier.UInt32 else Carrier.UInt64;
 
     /// @brief The single linker (Java's Linker.nativeLinker).
-    let shared: Linker = nil;
+    let shared: Linker? = nil;
 
     /// @brief The linker for the runner's platform C ABI.
     export let native_linker = func -> Linker {

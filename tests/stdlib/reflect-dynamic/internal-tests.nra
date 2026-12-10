@@ -21,6 +21,7 @@ import Std.Net.Quic.QuicConnection as quic_connection;
 import Std.Net.Quic.QuicStream as quic_stream;
 import Std.Fs.File as file;
 import Std.Net.Http.H2 as h2;
+import Std.Reflect.Member.Members as members;
 
 let InternalTests = module (
     export let test_an_internal_type_is_not_in_the_universe = func() -> void {
@@ -50,10 +51,10 @@ let InternalTests = module (
 
     export let test_internal_fields_are_not_exported = func() -> void {
         last pass = types.of<ui.View>().field("pass");
-        test.assert(!pass.exported);
-        test.assert(!pass.writable());
-        test.assert(!types.of<ui.Url>().field("text").exported);
-        test.assert(!types.of<ui.Component>().field("dirty").exported);
+        test.assert(!(pass as members.FieldInfo).exported);
+        test.assert(!(pass as members.FieldInfo).writable());
+        test.assert(!(types.of<ui.Url>().field("text") as members.FieldInfo).exported);
+        test.assert(!(types.of<ui.Component>().field("dirty") as members.FieldInfo).exported);
     };
 
     export let test_internal_methods_are_not_exported = func() -> void {
@@ -68,9 +69,9 @@ let InternalTests = module (
     export let test_host_handles_stay_inside_the_library = func() -> void {
         for (let descriptor in [types.of<tcp_stream.TcpStream>(), types.of<tcp_listener.TcpListener>()]) {
             last handle = descriptor.field("handle");
-            test.assert(handle.type_ordinal < 0);
-            test.assert(!handle.exported);
-            test.assert(!handle.writable());
+            test.assert((handle as members.FieldInfo).type_ordinal < 0);
+            test.assert(!(handle as members.FieldInfo).exported);
+            test.assert(!(handle as members.FieldInfo).writable());
         }
         last host_wrappers = [
             types.of<tcp_stream.TcpStream>(), types.of<tcp_listener.TcpListener>(),
@@ -97,6 +98,6 @@ let InternalTests = module (
         last count = types.of<ui.Component>().method("render_count");
         test.assert(count.exported && count.invocable);
         test.assert(types.of<sql.Value>().method("as_text").exported);
-        test.assert(types.of<ui.Modifiers>().field("alt").exported);
+        test.assert((types.of<ui.Modifiers>().field("alt") as members.FieldInfo).exported);
     };
 );

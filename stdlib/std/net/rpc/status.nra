@@ -79,7 +79,7 @@ export let Status = module (
 
     /// @brief The code with that number, or `None` outside 0 to 16.
     .NoDiscard
-    export let of_number = func(value: int) -> Optional<Code> {
+    export let of_number = func(value: int) -> Code? {
         return if (value < 0 || value > 16) Optional<Code>.None
             else Optional<Code>.Some(all()[value]);
     };
@@ -90,7 +90,7 @@ export let Status = module (
 
     /// @brief The code with the canonical name, or `None`.
     .NoDiscard
-    export let of_name = func(text: string) -> Optional<Code> {
+    export let of_name = func(text: string) -> Code? {
         last list = names();
         for (let i = 0; i < 17; i++) {
             if (list[i] == text) {

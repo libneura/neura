@@ -20,9 +20,9 @@ export let LinkedList = module (
         /// @brief The element stored in the node.
         export let value: T;
         /// @brief The next node, or `nil` at the end.
-        export let next: Node<T> = nil;
+        export let next: Node<T>? = nil;
         /// @brief The previous node, or `nil` at the front.
-        export let previous: Node<T> = nil;
+        export let previous: Node<T>? = nil;
 
         /// @brief Creates a detached node holding `item`.
         export let init = func(item: T) {
@@ -37,9 +37,9 @@ export let LinkedList = module (
     .NotThreadSafe
     export let LinkedList = class<T> implements MutableList<T>, Deque<T> (
         /// @brief The first node, or `nil` when the list is empty.
-        let head: Node<T> = nil;
+        let head: Node<T>? = nil;
         /// @brief The last node, or `nil` when the list is empty.
-        let tail: Node<T> = nil;
+        let tail: Node<T>? = nil;
         /// @brief The number of linked nodes.
         let count: int = 0;
         /// @brief The structural modification count shared with iterators.
@@ -83,7 +83,7 @@ export let LinkedList = module (
         };
 
         /// @brief Links a new node before `successor`, or at the end for nil.
-        let link_before = func(value: T, successor: Node<T> = nil) {
+        let link_before = func(value: T, successor: Node<T>? = nil) {
             last node = new Node<T>(value);
             if (successor == nil) {
                 last previous = tail;
@@ -167,21 +167,21 @@ export let LinkedList = module (
 
         /// @brief Returns the first element as `Some`, or `None` when empty.
         .NoDiscard
-        export let first_or_none = func -> optional.Optional<T> {
+        export let first_or_none = func -> T? {
             last node = head;
             return if (node == nil) optional.Optional<T>.None else optional.Optional<T>.Some(node.value);
         };
 
         /// @brief Returns the last element as `Some`, or `None` when empty.
         .NoDiscard
-        export let last_or_none = func -> optional.Optional<T> {
+        export let last_or_none = func -> T? {
             last node = tail;
             return if (node == nil) optional.Optional<T>.None else optional.Optional<T>.Some(node.value);
         };
 
         /// @brief The first element, or None when empty.
         .NoDiscard
-        export let peek = func -> optional.Optional<T> => first_or_none();
+        export let peek = func -> T? => first_or_none();
 
         /// @brief Appends `value` and returns true.
         export let add = func(value: T) -> bool {
@@ -252,7 +252,7 @@ export let LinkedList = module (
         export let dequeue = func -> T => remove_first();
 
         /// @brief Removes the first element and returns it as `Some`, or returns `None` when empty.
-        export let try_dequeue = func -> optional.Optional<T> {
+        export let try_dequeue = func -> T? {
             last node = head;
             if (node == nil) {
                 return optional.Optional<T>.None;
@@ -343,7 +343,7 @@ export let LinkedList = module (
             if (start == end) {
                 return result;
             }
-            let node = node_at(start);
+            let node: Node<T>? = node_at(start);
             let i = start;
             while (i < end) {
                 if (node == nil) {
@@ -531,7 +531,7 @@ export let LinkedList = module (
                 trap_with_message("invalid state: linked list endpoints");
             }
             let walked = 0;
-            let previous: Node<T> = nil;
+            let previous: Node<T>? = nil;
             let node = head;
             while (node != nil) {
                 if (node.previous != previous) {
@@ -595,14 +595,14 @@ export let LinkedList = module (
     /// count before every step.
     let LinkedListIterator = class<T> implements iterators.Iterator<T> (
         /// @brief The next node to visit, or `nil` at exhaustion.
-        let current: Node<T>;
+        let current: Node<T>?;
         /// @brief The live modification counter shared with the source collection.
         last modifications: cell.Cell<uint64>;
         /// @brief The source version recorded when the iterator was created.
         last expected: uint64;
 
         /// @brief Captures the starting node and current modification count.
-        export let init = func(counter: cell.Cell<uint64>, start: Node<T> = nil) {
+        export let init = func(counter: cell.Cell<uint64>, start: Node<T>? = nil) {
             current = start;
             modifications = counter;
             expected = counter.value;
@@ -624,8 +624,8 @@ export let LinkedList = module (
             if (current == nil) {
                 trap_with_message("no such element");
             }
-            let value = current.value;
-            current = current.next;
+            let value = (current as Node<T>).value;
+            current = (current as Node<T>).next;
             return value;
         };
 

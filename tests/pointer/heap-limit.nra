@@ -18,7 +18,7 @@ import Std.Program as program;
 import * from Std.Core.Pointer;
 
 let Node = class (
-    export let next: Node = nil;
+    export let next: Node? = nil;
     export let value: int64 = 0;
 );
 

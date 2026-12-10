@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   The hash bytes (empty when absent).
 - **Phc.PhcString** · [`export let init = func(id: string, version_number: int, parameter_names: string[list], parameter_values: string[list], salt_bytes: uint8[list], hash_bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L40)
   Builds a PHC string; parameter names and values are given in order. An invalid identifier, name or value, lists of different lengths, or a hash without a salt traps with "invalid argument: PHC ...".
-- **Phc.PhcString** · [`export let parameter = func(name: string) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L65)
+- **Phc.PhcString** · [`export let parameter = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L65)
   The value of the named parameter.
 - **Phc.PhcString** · [`export let parameter_names = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L75)
   The parameter names, in order.

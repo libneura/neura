@@ -31,7 +31,7 @@ export let Abi = module (
         export last name: string;
         export last scalar: CType;
         /// @brief The nested struct, or nil for a scalar member.
-        export last nested: CStruct;
+        export last nested: CStruct?;
         export last count: int;
 
         /// @brief A nested member repeated `repeat` times. The nested layout `inner` must not be nil.
@@ -51,7 +51,7 @@ export let Abi = module (
         };
 
         export override let to_string = func -> string {
-            last base = if (nested == nil) scalar.to_string() else nested.to_string();
+            last base = if (nested == nil) scalar.to_string() else (nested as CStruct).to_string();
             return name + ": " + base + (if (count == 1) "" else "[" + count.to_string() + "]");
         };
 
@@ -161,7 +161,7 @@ export let Abi = module (
     /// `arm64-apple-darwin`, `x86_64-windows-msvc` (any triple naming `windows` on x86-64), `wasm32-...`. Another
     /// triple, Windows on AArch64 among them, returns None.
     .Since("0.3.0")
-    export let target = func(triple: string) -> Optional<Target> {
+    export let target = func(triple: string) -> Target? {
         last arch = before(triple, "-");
         if (arch == "x86_64" || arch == "amd64") {
             if (contains(triple, "windows")) {
@@ -288,22 +288,22 @@ export let Abi = module (
     };
 
     let member_align = func(member: CMember, on: Target) -> int =>
-        if (member.nested == nil) align_of(member.scalar, on) else layout(member.nested, on).alignment;
+        if (member.nested == nil) align_of(member.scalar, on) else layout(member.nested as CStruct, on).alignment;
 
     let member_size = func(member: CMember, on: Target) -> int =>
-        (if (member.nested == nil) size_of(member.scalar, on) else layout(member.nested, on).size) * member.count;
+        (if (member.nested == nil) size_of(member.scalar, on) else layout(member.nested as CStruct, on).size) * member.count;
 
     // Every scalar of a struct with its byte offset, nested structs and arrays expanded.
-    let flatten = func(shape: CStruct, on: Target, base: int, into: (CType, int)[list]) {
-        last described = layout(shape, on);
-        for (let i in 0 .. shape.members.length) {
-            last member = shape.members[i];
+    let flatten = func(shape: CStruct?, on: Target, base: int, into: (CType, int)[list]) {
+        last described = layout(shape as CStruct, on);
+        for (let i in 0 .. (shape as CStruct).members.length) {
+            last member = (shape as CStruct).members[i];
             last start = base + described.offsets[i][1];
             for (let k in 0 .. member.count) {
                 if (member.nested == nil) {
                     into.append((member.scalar, start + k * size_of(member.scalar, on)));
                 } else {
-                    flatten(member.nested, on, start + k * layout(member.nested, on).size, into);
+                    flatten(member.nested, on, start + k * layout(member.nested as CStruct, on).size, into);
                 }
             }
         }

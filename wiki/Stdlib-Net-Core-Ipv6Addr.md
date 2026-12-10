@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   The sixteen bytes in network order, as a new list. Tagged `.Pure`.
 - **Ipv6Addr.Ipv6Addr** · [`export let without_zone = func -> Ipv6Addr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L70)
   The same address with no zone. Tagged `.Pure`.
-- **Ipv6Addr.Ipv6Addr** · [`export let to_ipv4_mapped = func -> Optional<v4.Ipv4Addr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L75)
+- **Ipv6Addr.Ipv6Addr** · [`export let to_ipv4_mapped = func -> v4.Ipv4Addr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L75)
   The IPv4 address of an IPv4-mapped address (`::ffff:a.b.c.d`, RFC 4291 section 2.5.5.2); None for any other address. Tagged `.NoDiscard`, `.Pure`.
 - **Ipv6Addr.Ipv6Addr** · [`export let is_unspecified = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv6-addr.nra#L84)
   Tests for `::`, or an IPv4-mapped `0.0.0.0` (zone ignored). Like the other range tests it looks through an IPv4-mapped address (`::ffff:a.b.c.d`) to the IPv4 address it maps, which is what a connection to it reaches. Tagged `.Pure`.

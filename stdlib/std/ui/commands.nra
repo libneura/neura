@@ -70,10 +70,10 @@ export let Commands = module (
         last work: func(I) -> result.Result<O>;
         /// @brief `Idle` until the first run, `Running` while the latest run works, then how it ended.
         export last state: ui.State<CommandState<O>>;
-        let owner: ui.Component = nil;
+        let owner: ui.Component? = nil;
         let generation_count: uint64 = 0;
         let in_flight: uint64[list] = new;
-        let running_root: ui.Root = nil;
+        let running_root: ui.Root? = nil;
 
         /// @brief A command that runs `work`; `work` is retained. Bind it to a component before running it.
         export let init = func(work: func(I) -> result.Result<O>) {

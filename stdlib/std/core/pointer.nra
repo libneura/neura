@@ -283,7 +283,7 @@ export let Pointer = module (
         export let owners: int64 = 1;
         export let writing: bool = false;
         export let soft: int64 = 0;
-        export let kept: SoftCell<T> = nil;
+        export let kept: SoftCell<T>? = nil;
 
         export let init = func(target: T) {
             slot = Slot<T>.Owned(target);
@@ -437,7 +437,7 @@ export let Pointer = module (
         };
 
         /// @brief Returns a new owner claim of the target, or None when the target has expired.
-        export let upgrade = func -> optional.Optional<SharedPointer<T>> {
+        export let upgrade = func -> SharedPointer<T>? {
             last current = group;
             match (current.slot) {
                 Slot.Owned(_) => {
@@ -521,7 +521,7 @@ export let Pointer = module (
         /// @brief Returns a new owner claim of the target, or None when this SoftPointer is cleared or the target
         /// has expired. A program that approaches the heap limit may see different results in optimized and
         /// unoptimized builds; each build is exact in every tier.
-        export let fetch = func -> optional.Optional<SharedPointer<T>> {
+        export let fetch = func -> SharedPointer<T>? {
             if (cleared) {
                 return optional.Optional<SharedPointer<T>>.None;
             }

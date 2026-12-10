@@ -1,5 +1,4 @@
 import * from Std.Core.Error;
-import Std.Core.Hash as hashing;
 import * from Std.Core.Result;
 
 /// @brief A generic value that may be absent (Stdlib.md section 6.1). Read it with match; None and Some(nil)
@@ -12,25 +11,25 @@ export let Optional = module (
     export let Optional = enum<T> (None, Some(T));
 
     /// @brief Reports whether the optional contains a payload.
-    export let is_some = func<T>(o: Optional<T>) -> bool => match (o) {
+    export let is_some = func<T>(o: T?) -> bool => match (o) {
         Optional.None => false,
         Optional.Some(_) => true,
     };
 
     /// @brief Reports whether the optional is None.
-    export let is_none = func<T>(o: Optional<T>) -> bool => match (o) {
+    export let is_none = func<T>(o: T?) -> bool => match (o) {
         Optional.None => true,
         Optional.Some(_) => false,
     };
 
     /// @brief Returns the payload or the already-evaluated fallback.
-    export let value_or = func<T>(o: Optional<T>, fallback: T) -> T => match (o) {
+    export let value_or = func<T>(o: T?, fallback: T) -> T => match (o) {
         Optional.None => fallback,
         Optional.Some(value) => value,
     };
 
     /// @brief The value, or a trap with "no such element: " and the detail.
-    export let expect = func<T>(o: Optional<T>, detail: string) -> T {
+    export let expect = func<T>(o: T?, detail: string) -> T {
         match (o) {
             Optional.None => {
                 trap_with_message("no such element: " + detail);
@@ -43,28 +42,28 @@ export let Optional = module (
 
     /// @brief Wraps a present payload in Ok or uses the supplied error for None.
     .NoDiscard
-    export let to_result = func<T>(o: Optional<T>, failure: Error) -> Result<T> => match (o) {
+    export let to_result = func<T>(o: T?, failure: Error) -> Result<T> => match (o) {
         Optional.None => Result<T>.Err(failure),
         Optional.Some(value) => Result<T>.Ok(value),
     };
 
     /// @brief Applies the function only to a present payload and wraps its output in Some.
     .NoDiscard
-    export let map = func<T, U>(o: Optional<T>, f: func(T) -> U) -> Optional<U> => match (o) {
+    export let map = func<T, U>(o: T?, f: func(T) -> U) -> U? => match (o) {
         Optional.None => Optional<U>.None,
         Optional.Some(value) => Optional<U>.Some(f(value)),
     };
 
     /// @brief Applies the function only to a present payload and returns its optional result.
     .NoDiscard
-    export let and_then = func<T, U>(o: Optional<T>, f: func(T) -> Optional<U>) -> Optional<U> => match (o) {
+    export let and_then = func<T, U>(o: T?, f: func(T) -> U?) -> U? => match (o) {
         Optional.None => Optional<U>.None,
         Optional.Some(value) => f(value),
     };
 
     /// @brief Keeps the present payload only when it passes the predicate.
     .NoDiscard
-    export let filter = func<T>(o: Optional<T>, keep: func(T) -> bool) -> Optional<T> {
+    export let filter = func<T>(o: T?, keep: func(T) -> bool) -> T? {
         match (o) {
             Optional.None => {
                 return o;
@@ -76,20 +75,20 @@ export let Optional = module (
     };
 
     /// @brief Calls `make` only for None.
-    export let value_or_else = func<T>(o: Optional<T>, make: func() -> T) -> T => match (o) {
+    export let value_or_else = func<T>(o: T?, make: func() -> T) -> T => match (o) {
         Optional.None => make(),
         Optional.Some(value) => value,
     };
 
     /// @brief Calls the fallback only for None and returns its optional result.
     .NoDiscard
-    export let or_else = func<T>(o: Optional<T>, other: func() -> Optional<T>) -> Optional<T> => match (o) {
+    export let or_else = func<T>(o: T?, other: func() -> T?) -> T? => match (o) {
         Optional.None => other(),
         Optional.Some(_) => o,
     };
 
     /// @brief Both None, or both Some with equal values.
-    export let equals = func<T>(a: Optional<T>, b: Optional<T>) -> bool {
+    export let equals = func<T>(a: T?, b: T?) -> bool {
         match (a) {
             Optional.None => {
                 return is_none<T>(b);
@@ -103,16 +102,16 @@ export let Optional = module (
         }
     };
 
-    /// @brief 0 for None, otherwise Hash.combine(1, the value's hash).
-    export let hash = func<T>(o: Optional<T>) -> uint32 => match (o) {
+    /// @brief 0 for None, otherwise the value's hash_code(), as every optional hashes.
+    export let hash = func<T>(o: T?) -> uint32 => match (o) {
         Optional.None => 0,
-        Optional.Some(value) => hashing.combine(1, value.hash_code()),
+        Optional.Some(value) => value.hash_code(),
     };
 
     /// @brief Formats an optional as every optional prints: nil when absent,
     /// the payload's text when present, and Some(nil) when present with an
     /// absent optional payload.
-    export let to_string = func<T>(o: Optional<T>) -> string => text_of<Optional<T>>(o);
+    export let to_string = func<T>(o: T?) -> string => text_of<T?>(o);
 
     // The built-in text of a value, reached through a type parameter.
     let text_of = func<V>(value: V) -> string => value.to_string();

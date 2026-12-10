@@ -67,7 +67,7 @@ export let Decaf448Core = module (
 
         export let is_identity = func(point: edwards.Point) -> bool => mp.is_zero(point.x) == 1;
 
-        export let decode = func(bytes: uint8[list]) -> Optional<edwards.Point> {
+        export let decode = func(bytes: uint8[list]) -> edwards.Point? {
             if (bytes.length != 56 || (bytes[0] & 1) != 0) {
                 return Optional<edwards.Point>.None;
             }

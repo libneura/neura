@@ -17,10 +17,10 @@ export let DatagramSocket = module (
         /// @brief The payload, truncated to the maximum of the receive call.
         export last data: uint8[list];
         /// @brief The sender's address; `None` for an unnamed Unix-domain sender.
-        export last sender: Optional<Addr>;
+        export last sender: Addr?;
 
         /// @brief Pairs a payload with its sender.
-        export let init = func(payload: uint8[list], from: Optional<Addr>) {
+        export let init = func(payload: uint8[list], from: Addr?) {
             data = payload;
             sender = from;
         };

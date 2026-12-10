@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   The ACME directory URL.
 - **Acme.AcmeClient** · [`export last account_thumbprint: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L328)
   The RFC 7638 thumbprint of the account key.
-- **Acme.AcmeClient** · [`export let init = func(directory: string, thumbprint: string, https: http.Transport = nil, signing_key: AccountSigner = nil, account: string = "")`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L340)
+- **Acme.AcmeClient** · [`export let init = func(directory: string, thumbprint: string, https: http.Transport? = nil, signing_key: AccountSigner? = nil, account: string = "")`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L340)
   A client for `directory`. The network methods need an account signer. Set `account` to resume a prior account; orders placed by another client object are not known to this one.
 - **Acme.AcmeClient** · [`export let key_authorization_for = func(token: string) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/acme.nra#L352)
   The key authorization for `token` with this client's account key. The token must belong to a challenge of an authorization fetched with `fetch_authorization`; otherwise `acme.challenge`. Tagged `.NoDiscard`.

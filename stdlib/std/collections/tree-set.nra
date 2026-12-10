@@ -134,19 +134,19 @@ export let TreeSet = module (
 
         /// @brief Returns the greatest element at most `value` as `Some`, or `None` when absent.
         .NoDiscard
-        export let floor = func(value: T) -> optional.Optional<T> => map.floor(value);
+        export let floor = func(value: T) -> T? => map.floor(value);
 
         /// @brief Returns the least element at least `value` as `Some`, or `None` when absent.
         .NoDiscard
-        export let ceiling = func(value: T) -> optional.Optional<T> => map.ceiling(value);
+        export let ceiling = func(value: T) -> T? => map.ceiling(value);
 
         /// @brief Returns the greatest element strictly below `value` as `Some`, or `None` when absent.
         .NoDiscard
-        export let lower = func(value: T) -> optional.Optional<T> => map.lower(value);
+        export let lower = func(value: T) -> T? => map.lower(value);
 
         /// @brief Returns the least element strictly above `value` as `Some`, or `None` when absent.
         .NoDiscard
-        export let higher = func(value: T) -> optional.Optional<T> => map.higher(value);
+        export let higher = func(value: T) -> T? => map.higher(value);
 
         /// @brief Whether every element of this set is in `other`, by the other
         /// set's comparator.

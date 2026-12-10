@@ -163,7 +163,7 @@ The following public declarations are taken from the module source; each links t
   A call of `operation_id` from `from` carrying `body`. Built by `Context.run` from a Call frame.
 - **Desktop.Call** · [`export let request = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L767)
   The request: the JSON bytes of the contract operation.
-- **Desktop.Call** · [`export let text = func -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L770)
+- **Desktop.Call** · [`export let text = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L770)
   The request as text, when it is UTF-8.
 - **Desktop.Call** · [`export let window = func -> Window`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L778)
   The window whose main frame made the call.

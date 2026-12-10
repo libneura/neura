@@ -1,4 +1,4 @@
 // Case 22. A record can hold Optional of another record.
 import * from Std.Core.Optional;
 let Node = record (value: int, next: Node);
-let P = record (state: Optional<Node>);
+let P = record (state: Node?);

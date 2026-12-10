@@ -23,9 +23,9 @@ The following public declarations are taken from the module source; each links t
   A Number with the integer's decimal text. Tagged `.Pure`, `.ThreadSafe`.
 - **Json** · [`export let number_of_float64 = func(v: float64) -> JsonValue`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L51)
   A Number with the float's shortest round-trip text (Stdlib.md section 7.5), which is valid JSON number text. NaN and the infinities trap with "invalid argument: number is not finite". Tagged `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let member = func(members: (string, JsonValue)[list], name: string) -> Optional<JsonValue>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L60)
+- **Json** · [`export let member = func(members: (string, JsonValue)[list], name: string) -> JsonValue?`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L60)
   The value of the first member with the name. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let number_to_int64 = func(text: string) -> Optional<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L72)
+- **Json** · [`export let number_to_int64 = func(text: string) -> int64?`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L72)
   Some(the value) when the text is a JSON number with no fraction and no exponent whose value fits in int64; otherwise None, including for text that is not a JSON number. Tagged `.Pure`, `.ThreadSafe`.
 - **Json** · [`export let number_to_float64 = func(text: string) -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/json.nra#L108)
   The float64 nearest the number, ties to even (Float64.parse). Text that is not a JSON number traps with "invalid argument: number text". Tagged `.Pure`, `.ThreadSafe`.

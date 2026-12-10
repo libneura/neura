@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
   Records a checked key; use `parse` or `parse_der`.
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export let key_bits = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L65)
   The key size in bits: the RSA modulus length, the curve's field size, or the security category's size for the fixed-size schemes (256 for Ed25519 and X25519, 448 for Ed448 and X448); 0 for Unknown and the post-quantum schemes.
-- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export let policy_algorithm = func -> Optional<Algorithm>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L99)
+- **PublicKeyInfo.SubjectPublicKeyInfo** · [`export let policy_algorithm = func -> Algorithm?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L99)
   The `Std.Crypto.Algorithm` of a key whose scheme the library names, for policy checks.
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L162)
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L177)

@@ -16,7 +16,7 @@ let Greeter = interface (
 );
 
 let Store = interface (
-    export let put = func(point: Point, tags: string[list]) -> Optional<int64>;
+    export let put = func(point: Point, tags: string[list]) -> int64?;
 );
 
 let Fancy = interface : Greeter (
@@ -53,7 +53,7 @@ let Recorder = class implements proxies.InvocationHandler (
         if (context.method.name == "shout") {
             return variants.of(context.arguments[0].get<string>() + "!");
         }
-        return variants.of(nil as class);
+        return variants.of(nil as class?);
     };
 );
 

@@ -62,7 +62,7 @@ export let Jws = module (
     };
 
     let JsonSignature = record (protected_segment: string, signature: string, algorithm: string, base64_payload: bool);
-    let JsonEnvelope = record (selected: JsonSignature, payload: Optional<string>);
+    let JsonEnvelope = record (selected: JsonSignature, payload: string?);
     const MaximumSerializationBytes = 1048576;
     const MaximumSignatures = 32;
 

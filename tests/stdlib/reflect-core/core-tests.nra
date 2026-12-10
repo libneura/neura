@@ -60,7 +60,7 @@ let Box = class<T> (
 import Std.Reflect.Core.Reflectable as reflectables;
 
 let Holder = class (
-    export static let kept: Base = new Base();
+    export static let kept: Base? = new Base();
 );
 
 let CoreTests = module (
@@ -173,7 +173,7 @@ let CoreTests = module (
         test.assert_equal_string("string", types.of_ordinal(list.elements[0]).name);
         last array = types.of<int32[]>();
         test.assert(array.kind == kinds.TypeKind.Array);
-        last maybe = types.of<Optional<int32>>();
+        last maybe = types.of<int32?>();
         test.assert_equal_string("Optional", maybe.generic_origin);
         test.assert_equal_string("int32", maybe.generic_arguments[0]);
         last function = types.of<func(int32) -> string>();
@@ -204,7 +204,7 @@ let CoreTests = module (
     };
 
     export let test_nil_has_ordinal_zero = func() -> void {
-        last none: Circle = nil;
+        last none: Circle? = nil;
         last described = types.of_value(none);
         test.assert_equal_int32(0, described.ordinal);
         test.assert(described.kind == kinds.TypeKind.Nil);
@@ -245,7 +245,7 @@ let CoreTests = module (
         test.assert(types.of_value(Holder.kept).info() === typeof(Holder.kept));
         last shape: Shape = new Circle();
         test.assert(types.of_value(shape).info() === typeof(shape));
-        last none: Shape = nil;
+        last none: Shape? = nil;
         test.assert(types.of_value(none).info() === typeof(none));
     };
 );

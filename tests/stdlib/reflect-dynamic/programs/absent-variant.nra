@@ -1,6 +1,7 @@
 // A Variant holds an any?, absent for nil: a void method's result, an
 // optional field that starts absent, and an absent optional all read as nil,
-// and nil reaches an optional field, parameter or result as its absence.
+// and nil reaches an optional field, parameter or result as its absence. A
+// present payload is lifted into an optional field or parameter.
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Reflect.Dynamic.Variant as variants;
@@ -14,6 +15,7 @@ let Holder = class (
     };
     export let pick = func(value: Box?) -> Box? => value;
     export let size_of = func(value: Box?) -> int32 => value?.size ?? -1;
+    export let twice = func(value: int32?) -> int32 => (value ?? -1) * 2;
 );
 
 export let Main = module:program.Entry (
@@ -35,6 +37,13 @@ export let Main = module:program.Entry (
         console.print_line($"nil argument: {given.get<int32>()}");
         let back = target.invoke_named("pick", new([nothing]));
         console.print_line($"absent result: nil {back.is_nil()}, absent {back.get<Box?>() == nil}");
+        target.set_field_named("spare", variants.of(new Box()));
+        console.print_line($"set a lifted Box: {holder.spare?.size ?? 0}");
+        let lifted = target.invoke_named("size_of", new([variants.of(new Box())]));
+        console.print_line($"lifted argument: {lifted.get<int32>()}");
+        let number = target.invoke_named("twice", new([variants.of(21 as int32)]));
+        let no_number = target.invoke_named("twice", new([nothing]));
+        console.print_line($"lifted int32: {number.get<int32>()}, nil int32: {no_number.get<int32>()}");
         let some = target.invoke_named("pick", new([variants.of<Box?>(new Box())]));
         console.print_line($"present result: nil {some.is_nil()}, size {some.get<Box?>()?.size ?? 0}");
         return program.ExitCode.Ok;

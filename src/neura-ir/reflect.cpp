@@ -1244,6 +1244,54 @@ private:
             for (auto& item : body) result.push_back(std::move(item));
             return result;
         }
+        if (const auto none = absent_variant(type); none && boxed(type) && boxes_.contains(k)) {
+            // An optional destination (Types.md, Optional types): its own
+            // value in a box, its payload, which is lifted, or nil, an
+            // absent any?, as its absence. Each case stores the value, and
+            // `next` runs once, on whichever was admitted.
+            const auto payload = *library_optional_payload(program_, type.symbol);
+            const int p = ord_or_any(payload);
+            const auto value = local(owner, "$value", type);
+            symbol(value).constant = false;
+            const auto admitted = local(owner, "$admitted", bool_type);
+            symbol(admitted).constant = false;
+            const auto truth = [&](bool flag) {
+                auto made = make(IrOp::Boolean, span_, bool_type);
+                made.text = flag ? "true" : "false";
+                return made;
+            };
+            const auto take = [&](IrNode chosen) {
+                return std::vector<IrNode>{store(load(value), std::move(chosen)), store(load(admitted), truth(true))};
+            };
+            result.push_back(initialize(value, enum_value(type, *none, {})));
+            result.push_back(initialize(admitted, truth(false)));
+            const auto object = local(owner, "$object", symbol(root_).type);
+            const auto box = boxes_.at(k);
+            const auto is_nil = [&] {
+                auto test = with(make(IrOp::Unary, span_, bool_type), {class_is(load(object), symbol(root_).type)});
+                test.text = "!";
+                return test;
+            };
+            std::vector<IrNode> unboxed{branch(is_nil(), {store(load(admitted), truth(true))})};
+            if (payload.kind == TypeKind::Object)
+                unboxed = {branch(class_is(load(object), payload),
+                                  take(enum_value(type, present_variant(type), {class_cast(load(object), payload)})),
+                                  std::move(unboxed))};
+            std::vector<IrNode> reference;
+            reference.push_back(initialize(object, with(make(IrOp::AnyUnpack, span_, symbol(root_).type), {load(source)})));
+            reference.push_back(branch(class_is(load(object), symbol(box).type),
+                                       take(field(class_cast(load(object), symbol(box).type), box_field_.at(k))),
+                                       std::move(unboxed)));
+            IrNode cases = branch(any_tag_is(source, 0), std::move(reference));
+            if (p >= 1 && p <= 14)
+                cases = branch(any_tag_is(source, static_cast<std::uint32_t>(p)),
+                               take(enum_value(type, present_variant(type),
+                                               {with(make(IrOp::AnyUnpack, span_, payload), {load(source)})})),
+                               {std::move(cases)});
+            result.push_back(std::move(cases));
+            result.push_back(branch(load(admitted), next(load(value)), otherwise));
+            return result;
+        }
         if (k >= 1 && k <= 14) {
             const auto value = local(owner, "$value", type);
             std::vector<IrNode> body;
@@ -1261,21 +1309,6 @@ private:
             auto content = field(class_cast(load(object), symbol(box).type), box_field_.at(k));
             const auto value = local(owner, "$value", type);
             IrNode admitted = class_is(load(object), symbol(box).type);
-            if (const auto none = absent_variant(type)) {
-                // An optional destination takes nil, an absent any?, as its
-                // absence.
-                auto chosen = make(IrOp::SelectValue, span_, type);
-                chosen.operands.push_back(class_is(load(object), symbol(box).type));
-                chosen.body.push_back(std::move(content));
-                chosen.alternative.push_back(enum_value(type, *none, {}));
-                content = std::move(chosen);
-                auto either = make(IrOp::ShortCircuit, span_, bool_type);
-                either.text = "||";
-                either.operands.push_back(std::move(admitted));
-                either.body.push_back(with(make(IrOp::Unary, span_, bool_type), {class_is(load(object), symbol(root_).type)}));
-                either.body.back().text = "!";
-                admitted = std::move(either);
-            }
             found.push_back(initialize(value, std::move(content)));
             for (auto& item : next(load(value))) found.push_back(std::move(item));
             inner.push_back(branch(std::move(admitted), std::move(found), otherwise));

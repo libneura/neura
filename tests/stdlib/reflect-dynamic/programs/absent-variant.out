@@ -6,4 +6,7 @@ set a Box: 1
 set nil: absent true
 nil argument: -1
 absent result: nil true, absent true
+set a lifted Box: 1
+lifted argument: 1
+lifted int32: 42, nil int32: -2
 present result: nil false, size 1

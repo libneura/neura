@@ -70,11 +70,14 @@ class ParameterEditorTests(unittest.TestCase):
         semantic = self.client.request('textDocument/semanticTokens/full', params(path))['data']
         self.assertEqual(len(semantic) % 5, 0)
 
-    def test_shorthand_parameters_are_symbols_and_hover(self):
+    def test_header_components_are_symbols_and_hover(self):
+        # A header's components are the class's fields, and the constructor
+        # the header declares is listed under the class, not at file level.
         path = self.open(SHORTHAND)
         symbols = self.client.request('textDocument/documentSymbol', params(path))
-        init = next(child for child in symbols[0]['children'] if child['name'] == 'init')
-        self.assertEqual([child['name'] for child in init['children']], ['x', 'y'])
+        self.assertEqual([item['name'] for item in symbols], ['Point'])
+        children = {child['name']: child['kind'] for child in symbols[0]['children']}
+        self.assertEqual(children, {'init': 6, 'x': 8, 'y': 8})
         hover = self.client.request('textDocument/hover', params(path, 0, 26))
         self.assertIn('x: int', hover['contents']['value'])
         self.assertIsNotNone(self.client.request('textDocument/semanticTokens/full', params(path)))

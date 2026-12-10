@@ -1289,6 +1289,13 @@ void AnalysisSession::index_compiler() {
             symbol.scope = Span{original.span.file, 1, 1, 0, doc->second.source.size()};
             symbol.kind = symbol_kind(original.kind);
             symbol.token_type = symbol_token(original.kind);
+            // A member the compiler declares for its owner, such as the
+            // constructor of a class header, is listed under that owner.
+            if (const auto owner = ids.find(original.owner); owner != ids.end()) {
+                symbol.parent = owner->second;
+                if (symbol.kind == 12 && (symbols[owner->second].kind == 5 || symbols[owner->second].kind == 11))
+                    symbol.kind = 6;
+            }
             symbols.push_back(std::move(symbol));
             best = symbols.size() - 1;
             auto &indices = symbol_names_[{original.span.file, name}];

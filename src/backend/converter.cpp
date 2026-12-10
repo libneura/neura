@@ -403,6 +403,9 @@ public:
 
     const IrProgram& program() const { return program_; }
     bool proves_non_nil(const IrNode& value) const { return nil_proof_ && nil_proof_->proves_non_nil(value); }
+    bool proves_check_redundant(const IrNode& branch) const {
+        return nil_proof_ && nil_proof_->proves_check_redundant(branch);
+    }
     bool has_managed_backing(const IrNode& array) const { return retained_arrays_.contains(&array); }
     bool uses_region(const IrNode& array) const {
         return array.type.kind == TypeKind::Array && !has_managed_backing(array);
@@ -2899,6 +2902,9 @@ void FunctionCompiler::store(const IrNode& node) {
 }
 
 void FunctionCompiler::branch_statement(const IrNode& node) {
+    // A trap test `if (L == nil) fail` that the nil proof decides: the
+    // test reads only the slot, and its trap cannot run.
+    if (c_.proves_check_redundant(node)) return;
     const auto condition = expression(node.operands.front());
     const auto then_block = new_block();
     const auto join = new_block();

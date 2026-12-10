@@ -347,77 +347,35 @@ let App = module:program.Entry (
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertEqual(outputs, '1 2\n')
 
-    def test_hooked_nil_inspection_uses_raw_storage(self):
-        source = '''import Std.Program as program;
-import Std.Io.Console as console;
-let log: string = "";
-let Session = class (
-    | get: { log += "g"; return instance; };
-    | set: { log += "s"; return value; };
-);
-let Plain = class ();
-let Box = class (
-    export let item: Session = nil;
-    export let ordinary: Plain = nil;
-);
-let global: Session = nil;
-let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
-        let item: Session = nil;
-        let box: Box = new;
-        let items: Session[list] = new([item]);
-        console.print_line(log);
-        return program.ExitCode.Ok;
-    };
-);
-'''
-        path = self.source('hooks.nra', source)
-        self.launch(path)
-        points = self.client.request('setBreakpoints', {'source': {'path': str(path)},
-                                     'breakpoints': [{'line': source.splitlines().index('        console.print_line(log);') + 1}]})
-        self.assertTrue(points['breakpoints'][0]['verified'])
+    def test_a_released_hook_image_shows_policy_nils_from_raw_storage(self):
+        # Class hooks were removed in 0.3.1; an image 0.3.0 wrote still runs
+        # (tests/backend/released). It stops at the trap its last setter
+        # raises, before the store, and inspection reads each policy word
+        # from storage, twice, without running a hook.
+        image = pathlib.Path(__file__).resolve().parents[1] / 'backend' / 'released' / 'hooks030.nvr'
+        self.launch(image)
         self.client.request('configurationDone')
-        self.client.event('stopped')
-        frame = self.frame()
-        def evaluate(expression):
-            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})['result']
-        before = evaluate('log')
-        self.assertEqual(evaluate('item'), 'nil (policy Session)')
-        self.assertEqual(evaluate('global'), 'nil (policy Session)')
-        self.assertEqual(evaluate('box.item'), 'nil (policy Session)')
-        self.assertEqual(evaluate('items[0]'), 'nil (policy Session)')
-        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        self.assertEqual(self.client.event('stopped')['reason'], 'exception')
+        thread = self.client.request('threads')['threads'][0]['id']
+        self.assertIn('no Session is stored once sessions are closed',
+                      self.client.request('exceptionInfo', {'threadId': thread})['description'])
+        stack = self.client.request('stackTrace', {'threadId': thread})['stackFrames']
+        main = next(frame for frame in stack if 'main' in frame['name'])
+        for _ in range(2):
+            for expression in ('box.item', 'global', 'list[0]'):
+                with self.subTest(expression=expression):
+                    result = self.client.request('evaluate', {'frameId': main['id'], 'expression': expression})
+                    self.assertEqual(result['result'], 'nil (policy Session)')
+        scopes = self.client.request('scopes', {'frameId': main['id']})['scopes']
         locals_ = self.client.request('variables', {'variablesReference': scopes[0]['variablesReference']})['variables']
-        item = next(value for value in locals_ if value['name'] == 'item')
-        self.assertEqual(item['value'], 'nil (policy Session)')
         self.assertFalse(any(value['name'].endswith('.policy') for value in locals_))
-        items = next(value for value in locals_ if value['name'] == 'items')
-        elements = self.client.request('variables', {'variablesReference': items['variablesReference']})['variables']
-        self.assertEqual([element['value'] for element in elements], ['nil (policy Session)'])
-        box = next(value for value in locals_ if value['name'] == 'box')
-        fields = self.client.request('variables', {'variablesReference': box['variablesReference']})['variables']
-        self.assertEqual(next(value for value in fields if value['name'] == 'item')['value'], 'nil (policy Session)')
-        self.assertFalse(any(value['name'].endswith('.policy') for value in fields))
-        self.assertEqual(next(value for value in fields if value['name'] == 'ordinary')['value'], 'nil')
-        paged = [self.client.request('variables', {'variablesReference': box['variablesReference'],
-                                                   'start': i, 'count': 1})['variables'] for i in range(len(fields))]
-        self.assertEqual([page[0]['name'] for page in paged], [value['name'] for value in fields])
-        globals_ = self.client.request('variables', {'variablesReference': scopes[1]['variablesReference']})['variables']
-        self.assertEqual(next(value for value in globals_ if value['name'].endswith('global'))['value'],
-                         'nil (policy Session)')
-        self.assertEqual(evaluate('log'), before)
-        self.client.request('continue', {'threadId': 0})
-        self.client.event('terminated')
-        output = ''.join(event.get('body', {}).get('output', '') for event in self.client.events
-                         if event.get('event') == 'output')
-        self.assertIn(before.strip('"') + '\n', output)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 134)
 
-    def test_any_reads_named_words_without_hooks_or_steps(self):
+    def test_any_reads_named_words_without_steps(self):
         source = r'''import Std.Program as program;
 let counter: int = 0;
 let Session = class (
-    | get: { counter += 1; return instance; };
-    | set: { counter += 1; return value; };
     export let payload: int = 7;
 );
 let Box = class (
@@ -447,8 +405,6 @@ let App = module:program.Entry (
         let brain: any = bfloat16.from_bits(32657);
         let negative_zero: any = float32.from_bits(2147483648);
         let nan: any = float64.from_bits(9221120237041090731);
-        let typed: Session = nil;
-        let policy: any = typed;
         let empty: any = nil;
         let object: any = new Session();
         let materials: (uint32, uint64, string, class) = (Group.tag, Group.bits, Group.text, Group.reference);
@@ -479,7 +435,7 @@ let App = module:program.Entry (
             return self.client.request('variables', {'variablesReference': reference, **paging})['variables']
 
         before = int(evaluate('checkpoint')['result'])
-        self.assertGreater(before, 0)
+        self.assertEqual(before, 0)
         self.assertEqual(int(evaluate('counter')['result']), before)
         scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
         frames = children(scopes[0]['variablesReference'])
@@ -494,7 +450,6 @@ let App = module:program.Entry (
             'negative_zero': 'any<float32> 0x80000000',
             'nan': 'any<float64> 0x7ff80000000000ab',
             'empty': 'any<nil> nil',
-            'policy': 'any<nil> nil (policy Session)',
         }
         for name, value in expected.items():
             with self.subTest(name=name):
@@ -606,62 +561,6 @@ let App = module:program.Entry (
                     client.event('terminated')
                 finally:
                     client.close()
-
-    def test_hook_step_and_trapping_admission_preserve_previous_field(self):
-        source = '''import Std.Program as program;
-import Std.Core.Failure as failure;
-let Session = class (
-    | get: instance;
-    | set: value;
-);
-let Accepted = class:Session ();
-let Rejected = class:Session (
-    | override set: {
-        failure.trap("rejected");
-        return value;
-    };
-);
-let Box = class (
-    export let item: Session = nil;
-);
-let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
-        let box: Box = new;
-        let first: Accepted = nil;
-        box.item = first;
-        let copy = first;
-        box.item = new Rejected();
-        return program.ExitCode.Ok;
-    };
-);
-'''
-        path = self.source('hook-trap.nra', source)
-        self.launch(path)
-        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 22}]})
-        self.client.request('configurationDone')
-        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
-        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': []})
-        thread = self.client.request('threads')['threads'][0]['id']
-        for _ in range(8):
-            self.client.request('stepIn', {'threadId': thread})
-            self.assertEqual(self.client.event('stopped')['reason'], 'step')
-            if '$class_get' in self.frame()['name']:
-                break
-        self.assertIn('$class_get', self.frame()['name'])
-        self.client.request('stepOut', {'threadId': thread})
-        self.assertEqual(self.client.event('stopped')['reason'], 'step')
-        self.assertIn('main', self.frame()['name'])
-        self.client.request('continue')
-        self.assertEqual(self.client.event('stopped')['reason'], 'exception')
-        self.assertIn('rejected', self.client.request('exceptionInfo', {'threadId': thread})['description'])
-        stack = self.client.request('stackTrace', {'threadId': thread})['stackFrames']
-        main = next(frame for frame in stack if 'main' in frame['name'])
-        for _ in range(2):
-            self.assertEqual(self.client.request('evaluate', {'frameId': main['id'],
-                                                             'expression': 'box.item'})['result'],
-                             'nil (policy Accepted)')
-        self.client.request('continue')
-        self.assertEqual(self.client.event('exited')['exitCode'], 134)
 
     def test_breakpoint_in_a_startup_block_stops_before_main(self):
         source = '''import Std.Program as program;

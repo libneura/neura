@@ -1,0 +1,44 @@
+// Nil tests of a reference: a branch on one, a Boolean value of one, a
+// match on an optional reference, whose tag is a select on a nil test, and
+// an unwrap.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+let Chain = module (
+    export let Node = class (
+        export let next: Node? = nil;
+    );
+
+    export let linked = func(node: Node) -> bool {
+        return node.next != nil;
+    };
+
+    export let length = func(node: Node) -> int {
+        if (node.next == nil) {
+            return 1;
+        }
+        return 2;
+    };
+
+    export let weight = func(node: Node?) -> int {
+        match (node) {
+            Optional.Some(found) => { return 3; },
+            Optional.None => { return 4; },
+        }
+    };
+
+    export let follow = func(node: Node) -> Node {
+        return node.next as Node;
+    };
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let node = new Chain.Node();
+        node.next = new Chain.Node();
+        console.print_line($"{Chain.linked(node)} {Chain.length(node)} {Chain.weight(node.next)}");
+        console.print_line($"{Chain.linked(Chain.follow(node))}");
+        return program.ExitCode.Ok;
+    };
+);

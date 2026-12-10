@@ -19,7 +19,7 @@ namespace neura::lift {
 // regeneration builds a shared subexpression once per use, as the converter
 // does for an expression it evaluates twice.
 struct Expression {
-    enum class Kind { Input, Immediate, Unary, Binary, Convert };
+    enum class Kind { Input, Immediate, Unary, Binary, Convert, Select };
 
     Kind kind = Kind::Input;
     // Image type of the result.
@@ -35,6 +35,11 @@ struct Expression {
     // sign), as docs/lang/Numbers.md defines them. "hash" is the value hash
     // of a Boolean, integer, or float operand as a uint32, as the converter
     // builds it for hash_code (lift::value_hash in evaluate.hpp).
+    // Select has three operands, a Boolean condition and the values when it
+    // holds and when it does not, and is built lane by lane with the circuit
+    // library's choice, as the converter computes a select in a graph (such
+    // as the tag of a one-word optional or the policy word of a hooked
+    // reference): `c ? a : b`. Its result may be a reference.
     std::string op;
     std::vector<std::shared_ptr<const Expression>> operands;
     // Input: position in the block's input list.
@@ -50,6 +55,7 @@ ExpressionPtr immediate(std::uint32_t type, std::uint64_t bits);
 ExpressionPtr unary(std::string op, std::uint32_t type, ExpressionPtr operand);
 ExpressionPtr convert(std::uint32_t type, ExpressionPtr operand);
 ExpressionPtr binary(std::string op, std::uint32_t type, ExpressionPtr left, ExpressionPtr right);
+ExpressionPtr select(std::uint32_t type, ExpressionPtr condition, ExpressionPtr when_true, ExpressionPtr when_false);
 
 // The lifted form of one block: what its graph computes, stated as typed
 // operations over the block's inputs. A form is a claim; only the structural

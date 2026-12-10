@@ -693,6 +693,7 @@ void Lowering::lower_header_constructor(SymbolId id, std::vector<IrNode>& initia
                                     [&](const IrBody& item) { return item.owner == constructor; });
     if (found == program_.bodies.rend()) return;
     const auto body = std::prev(found.base());
+    header_constructor_lengths_[constructor] = body->instructions.size();
     // An initializer's temporaries (of `??`, an interpolated string, ...)
     // were declared for the class's initializer body; the constructor's body
     // now holds them.

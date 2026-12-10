@@ -1537,6 +1537,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
     for (std::size_t i = 0; i < expr.operands.size(); ++i) {
         const auto& hole = expr.operands[i];
         auto input = expression(hole, context);
+        std::optional<IrNode> direct;
         if (input.type.kind == TypeKind::Void)
             throw Diagnostic(hole.span, "a hole of type void has no value to format").with_code("E0416");
         if (input.op == IrOp::Reference && input.symbol != no_symbol &&
@@ -1587,6 +1588,9 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             kind = FormatKind::Boolean;
         } else if (reference) {
             variant = "Object";
+            // The direct form keeps the hole's own class, whose to_string
+            // it calls; the formatter's argument is the root class.
+            direct = input;
             const auto payload = symbol(own_member(argument, "Object")).payload_types;
             if (!payload.empty() && optional_payload(payload.front()))
                 input = fit_optional(std::move(input), IrType(payload.front()), hole.span, context);
@@ -1599,7 +1603,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             text.operands.push_back(std::move(input));
             input = std::move(text);
         }
-        if (unpacked.size() < types.size()) unpacked.push_back(input);
+        if (unpacked.size() < types.size()) unpacked.push_back(direct ? std::move(*direct) : input);
         if (widened && *widened != input.type) {
             auto converted = node(IrOp::Convert, hole.span, *widened);
             converted.operands.push_back(std::move(input));

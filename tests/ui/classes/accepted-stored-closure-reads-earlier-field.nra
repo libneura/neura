@@ -1,0 +1,40 @@
+// A closure stored by a field initializer that reads an earlier field runs
+// no code a subclass supplies, so it is accepted whether the class has a
+// header, a written 'init' or no constructor, and whether it can be
+// subclassed or is 'const'. A 'const' class's constructor may also store a
+// closure that calls a method, once every field has its value.
+let OpenHeader = class (export start: int) (
+    export let base: int = start + 1;
+    export let read: func() -> int = new func() -> int => base;
+);
+
+let OpenInit = class (
+    export let base: int = 1;
+    export let read: func() -> int = new func() -> int => base;
+    export let init = func() {
+    };
+);
+
+let OpenPlain = class (
+    export let base: int = 1;
+    export let read: func() -> int = new func() -> int => base;
+);
+
+const ClosedHeader = class (export start: int) (
+    export let base: int = start + 1;
+    export let read: func() -> int = new func() -> int => base;
+);
+
+const ClosedInit = class (
+    export let base: int = 1;
+    export let read: func() -> int = new func() -> int => base;
+    export const init = func() {
+        read = new func() -> int => twice();
+    };
+    export const twice = func() -> int => base * 2;
+);
+
+const ClosedPlain = class (
+    export let base: int = 1;
+    export let read: func() -> int = new func() -> int => base;
+);

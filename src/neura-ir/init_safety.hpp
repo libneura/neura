@@ -19,8 +19,13 @@ namespace neura {
 //
 // `subclassable` says whether a class can have subclasses; `opaque` whether
 // a function's body comes from an imported artifact and is not available.
+// `own_length` gives the number of leading instructions of a constructor
+// that the check reads: a header's constructor also runs the class's field
+// initializers, which R2 checks as initializers (E0593), as it does for a
+// class whose `init` is written out, and which this check does not read.
 void check_init_safety(const IrProgram& program, std::size_t first_body,
                        const std::function<bool(SymbolId)>& subclassable,
-                       const std::function<bool(SymbolId)>& opaque);
+                       const std::function<bool(SymbolId)>& opaque,
+                       const std::function<std::size_t(SymbolId)>& own_length);
 
 } // namespace neura

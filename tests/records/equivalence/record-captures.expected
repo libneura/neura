@@ -1,0 +1,11 @@
+P(x: 10, y: local) origin
+P(x: 10, y: local) global changed changed
+5 6
+5..68
+0step 3held 1step 13held 2step 23held 
+0-63 1000-1063 64-127 1000-1063 
+P(x: 6, y: repeat) P(x: 6, y: repeat) other
+P(x: -1, y: global changed) P(x: 1, y: fixed) Box<int32>(value: 5, count: 1) boxed
+P(x: 5, y: reassigned) Box<int32>(value: 6, count: 2) [Box<P>(value: P(x: 8, y: replaced), count: 3)]
+P(x: 3, y: static) Box<string>(value: generic, count: 3) true
+P(x: 3, y: static) P(x: 6, y: static changed) static

@@ -1,0 +1,97 @@
+// Optional records and records in enum payloads. `R?` is absent or a
+// record; `R??` has three cases; `?.`, `??`, the postfix `?` and narrowing
+// work on them; `R?` is a component of a record and of a generic record.
+// A record is the payload of a user enum, of a generic enum and of a
+// written-out Optional<R>, and a record holding an enum that holds the
+// record is linked through the enum's box.
+import Std.Io.Console as console;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+
+const P = record (x: int, y: string);
+const H = record (p: P?, n: int);
+const Box = record<T> (value: T);
+const Shape = enum (Dot(P), Line((P, P)), Empty);
+const Maybe = enum<T> (Has(T), Not);
+const Tree = record (value: int, kids: Kids);
+const Kids = enum (Leaf, Node(Tree, Tree));
+
+const describe = func(p: P?) -> string => match (p) {
+    nil => "absent",
+    optional.Optional.Some(q) => "present " + q.x.to_string(),
+};
+
+const layers = func(p: P??) -> string => match (p) {
+    nil => "outer",
+    optional.Optional.Some(nil) => "inner",
+    optional.Optional.Some(optional.Optional.Some(q)) => "both " + q.y,
+};
+
+// The postfix `?` returns the absence from the function.
+const sum_x = func(a: P?, b: P?) -> int? {
+    const left = a?;
+    const right = b?;
+    return left.x + right.x;
+};
+
+const inner_x = func(h: H) -> int {
+    if (h.p != nil) {
+        return h.p.x;
+    }
+    return -1;
+};
+
+const sum = func(t: Tree) -> int => match (t.kids) {
+    Kids.Leaf => t.value,
+    Kids.Node(left, right) => t.value + sum(left) + sum(right),
+};
+
+const measure = func(s: Shape) -> int => match (s) {
+    Shape.Dot(p) => p.x,
+    Shape.Line((from, to)) => to.x - from.x,
+    Shape.Empty => -1,
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let some: P? = P(1, "a");
+        let none: P? = nil;
+        console.print_line((some == nil).to_string() + " " + (none == nil).to_string() + " " + (some == P(1, "a")).to_string() + " " + (none != some).to_string());
+        if (some != nil) {
+            console.print_line("narrowed " + some.y);
+        }
+        console.print_line((some?.x ?? 0).to_string() + " " + (none?.x ?? -1).to_string() + " " + (none ?? P(2, "b")).y);
+        console.print_line(describe(some) + " " + describe(none));
+        let outer: P?? = nil;
+        let inner: P?? = optional.Optional<P?>.Some(nil);
+        let both: P?? = some;
+        console.print_line(layers(outer) + " " + layers(inner) + " " + layers(both));
+        console.print_line((sum_x(some, P(4, "d")) ?? 0).to_string() + " " + (sum_x(some, none) ?? 0).to_string());
+
+        // An optional component, read through `?.` and narrowed on its path.
+        let held = H(P(3, "c"), 1);
+        let empty = H(nil, 2);
+        console.print_line((held.p?.x ?? 0).to_string() + " " + (empty.p?.x ?? 0).to_string() + " " + inner_x(held).to_string() + " " + inner_x(empty).to_string());
+        console.print_line(held.to_string() + " " + empty.to_string() + " " + (held == H(P(3, "c"), 1)).to_string() + " " + (empty == held).to_string());
+        let absent = Box<P?>(nil);
+        let present = Box<P?>(P(5, "e"));
+        console.print_line(absent.to_string() + " " + present.to_string() + " " + (absent == present).to_string() + " " + (present.value?.y ?? "-"));
+
+        // Payloads.
+        let shapes: Shape[list] = new([Shape.Dot(P(1, "p")), Shape.Line((P(0, "a"), P(2, "b"))), Shape.Empty]);
+        let line = "";
+        for (let s in shapes) {
+            line = line + measure(s).to_string() + " ";
+        }
+        console.print_line(line + shapes[1].to_string());
+        let has: Maybe<P> = Maybe<P>.Has(P(7, "g"));
+        let missing: Maybe<P> = Maybe<P>.Not;
+        console.print_line(has.to_string() + " " + missing.to_string() + " " + has.equals(Maybe<P>.Has(P(7, "g"))).to_string());
+        let written: optional.Optional<P> = optional.Optional<P>.Some(P(8, "h"));
+        console.print_line(describe(written) + " " + (written == some).to_string());
+        let tree = Tree(1, Kids.Node(Tree(2, Kids.Leaf), Tree(3, Kids.Node(Tree(4, Kids.Leaf), Tree(5, Kids.Leaf)))));
+        let copy = tree;
+        console.print_line(sum(tree).to_string() + " " + (copy == tree).to_string() + " " + tree.to_string());
+        return program.ExitCode.Ok;
+    };
+);

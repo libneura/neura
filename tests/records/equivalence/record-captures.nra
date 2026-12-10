@@ -1,0 +1,101 @@
+// Records captured by closures and generators, yielded, held across a
+// `yield`, and bound at module level and as static members, generic
+// instances included. A closure copies a captured local or parameter when
+// it is created, so assigning the local afterwards does not change it, and
+// reads a global when it runs. A 64-word record is captured and yielded.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.Sequence as sequence;
+
+const P = record (x: int, y: string);
+const Box = record<T> (value: T, count: int);
+const Wide = record (c0: int, c1: int, c2: int, c3: int, c4: int, c5: int, c6: int, c7: int, c8: int, c9: int, c10: int, c11: int, c12: int, c13: int, c14: int, c15: int, c16: int, c17: int, c18: int, c19: int, c20: int, c21: int, c22: int, c23: int, c24: int, c25: int, c26: int, c27: int, c28: int, c29: int, c30: int, c31: int, c32: int, c33: int, c34: int, c35: int, c36: int, c37: int, c38: int, c39: int, c40: int, c41: int, c42: int, c43: int, c44: int, c45: int, c46: int, c47: int, c48: int, c49: int, c50: int, c51: int, c52: int, c53: int, c54: int, c55: int, c56: int, c57: int, c58: int, c59: int, c60: int, c61: int, c62: int, c63: int);
+
+let origin = P(0, "origin");
+const fixed = P(1, "fixed");
+let counted = Box<int>(5, 1);
+let boxes: Box<P>[list] = new([Box<P>(P(2, "boxed"), 2)]);
+
+const Registry = class (
+    export static let current = P(3, "static");
+    export static const named = Box<string>("generic", 3);
+    export static let optional_point: P? = nil;
+);
+
+const wide = func(base: int) -> Wide => Wide(base, base + 1, base + 2, base + 3, base + 4, base + 5, base + 6, base + 7, base + 8, base + 9, base + 10, base + 11, base + 12, base + 13, base + 14, base + 15, base + 16, base + 17, base + 18, base + 19, base + 20, base + 21, base + 22, base + 23, base + 24, base + 25, base + 26, base + 27, base + 28, base + 29, base + 30, base + 31, base + 32, base + 33, base + 34, base + 35, base + 36, base + 37, base + 38, base + 39, base + 40, base + 41, base + 42, base + 43, base + 44, base + 45, base + 46, base + 47, base + 48, base + 49, base + 50, base + 51, base + 52, base + 53, base + 54, base + 55, base + 56, base + 57, base + 58, base + 59, base + 60, base + 61, base + 62, base + 63);
+
+// A record held in a local across each `yield`, and a fresh one yielded.
+const points = iterator(count: int) -> P {
+    let held = P(count, "held");
+    for (let i in 0 .. count) {
+        yield P(i, "step");
+        yield held;
+        held = P(held.x + 10, held.y);
+    }
+};
+
+const wides = iterator(count: int) -> Wide {
+    let kept = wide(1000);
+    for (let i in 0 .. count) {
+        yield wide(i * 64);
+        yield kept;
+    }
+};
+
+// A closure that outlives its call owns a copy of the parameter.
+const adder = func(p: P) -> func(int) -> int => new func(k: int) -> int => p.x + k;
+
+// A generator that outlives its call owns a copy of the record it captures.
+const repeat = func(p: P, times: int) -> func() -> sequence.Sequence<P> => new iterator() -> P {
+    for (let i in 0 .. times) {
+        yield p;
+    }
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let local = P(10, "local");
+        const show = func() -> string => local.to_string() + " " + origin.y;
+        console.print_line(show());
+        local = P(11, "changed");
+        origin = P(-1, "global changed");
+        console.print_line(show() + " " + local.y);
+        let add = adder(P(4, "four"));
+        console.print_line(add(1).to_string() + " " + add(2).to_string());
+        let big = wide(5);
+        const ends = func() -> string => big.c0.to_string() + ".." + big.c63.to_string();
+        big = wide(9);
+        console.print_line(ends());
+
+        let text = "";
+        for (let p in points(3)) {
+            text = text + p.x.to_string() + p.y + " ";
+        }
+        console.print_line(text);
+        let wide_text = "";
+        for (let w in wides(2)) {
+            wide_text = wide_text + w.c0.to_string() + "-" + w.c63.to_string() + " ";
+        }
+        console.print_line(wide_text);
+        let source = P(6, "repeat");
+        let repeated = repeat(source, 2);
+        source = P(7, "other");
+        let again = "";
+        for (let p in repeated()) {
+            again = again + p.to_string() + " ";
+        }
+        console.print_line(again + source.y);
+
+        console.print_line(origin.to_string() + " " + fixed.to_string() + " " + counted.to_string() + " " + boxes[0].value.y);
+        origin = P(5, "reassigned");
+        counted = Box<int>(6, 2);
+        boxes[0] = Box<P>(P(8, "replaced"), 3);
+        console.print_line(origin.to_string() + " " + counted.to_string() + " " + boxes.to_string());
+        console.print_line(Registry.current.to_string() + " " + Registry.named.to_string() + " " + (Registry.optional_point == nil).to_string());
+        let before = Registry.current;
+        Registry.current = P(6, "static changed");
+        Registry.optional_point = before;
+        console.print_line(before.to_string() + " " + Registry.current.to_string() + " " + (Registry.optional_point?.y ?? "-"));
+        return program.ExitCode.Ok;
+    };
+);

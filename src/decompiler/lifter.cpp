@@ -178,7 +178,8 @@ std::optional<nvr::Block> regenerate(const nvr::Image& image, std::uint32_t func
     // that several values leave through one exit, such as a tuple returned
     // in words, has that order only from the match.
     const auto ordered = lifted.computation_order();
-    return lift::replay(image, original, ordered, lifted.condition, lifted.exit_when_true, graph, nullptr);
+    return lift::replay(image, original, ordered, lifted.condition, lifted.exit_when_true, graph, nullptr,
+                        lifted.shared ? &lifted.schedule : nullptr);
 }
 
 
@@ -225,6 +226,9 @@ std::string render(const nvr::Image& image, const Expression& e, const std::vect
         }
         return "(" + render(image, *e.operands[0], names) + " as " + name + ")";
     }
+    case Expression::Kind::Select:
+        return "(" + render(image, *e.operands[0], names) + " ? " + render(image, *e.operands[1], names) + " : " +
+               render(image, *e.operands[2], names) + ")";
     case Expression::Kind::Binary:
         if (e.op == "+~") {
             return "(" + render(image, *e.operands[0], names) + " + " + render(image, *e.operands[1], names) +

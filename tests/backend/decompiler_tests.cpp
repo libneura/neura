@@ -213,6 +213,24 @@ NEURA_TEST(lift, nil_tests_of_references_lift) {
           "the branch on a nil test is lifted:\n" + text);
 }
 
+NEURA_TEST(lift, selects_on_nil_tests_lift) {
+    // The tag of a one-word optional that a match reads is a select of two
+    // constants on a nil test, computed in the block's graph. It lifts
+    // structurally, sharing the nil test with the block's exit. With it, no
+    // block of the fixture stays a circuit: not the match, the Boolean and
+    // branching nil tests, or the unwrap's nil test before its trap.
+    for (const bool optimize : {false, true}) {
+        const auto image =
+            build_program({backend_dir(environment) / "fixtures" / "nil-tests.nra"}, {}, optimize);
+        const auto decompilation = decompiler::decompile(image);
+        const auto totals = check_claims(image, decompilation, "nil-tests");
+        const auto& text = decompilation.text;
+        check(text.find("((s0 != nil) ? 1 : 0)") != std::string::npos, "the tag select is lifted:\n" + text);
+        check(text.find("trap 7 (nil class reference)") != std::string::npos, "the unwrap traps:\n" + text);
+        check_equal(totals.circuits, std::size_t{0}, "circuits among the fixture's blocks");
+    }
+}
+
 NEURA_TEST(lift, edited_weights_are_not_lifted_from_stale_structure) {
     // Changing one weight in a lifted comparison's graph changes the graph's
     // function. The decompiler must not show the original comparison for it.

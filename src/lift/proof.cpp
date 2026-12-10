@@ -140,6 +140,15 @@ private:
             const auto& operand_type = image_.types.at(e.operands[0]->type);
             return binary(e.op, operand_type, a, b);
         }
+        case Expression::Kind::Select: {
+            // The converter's choice: the condition, then each value, then
+            // one choice per lane.
+            const auto condition = build(*e.operands[0]).front();
+            auto word = build(*e.operands[1]);
+            const auto other = build(*e.operands[2]);
+            for (std::size_t i = 0; i < word.size(); ++i) word[i] = circuit_.choose(condition, word[i], other[i]);
+            return word;
+        }
         }
         throw std::logic_error("unknown expression kind");
     }

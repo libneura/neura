@@ -1,5 +1,5 @@
 import Std.Core.Optional as optional;
-import * from Std.Collections.Set;
+import * from Std.Collections.SetView;
 
 /// @brief A set ordered by its comparator (TreeSet). Positions are by the
 /// comparator, never by equals.
@@ -7,7 +7,7 @@ import * from Std.Collections.Set;
 .Since("0.1.0")
 export let SortedSet = module (
     /// @brief Read-only element navigation and range queries in comparator order.
-    export let SortedSet = interface<T>:Set<T> (
+    export let SortedSet = interface<T>:SetView<T> (
         /// @brief Returns the least element. Traps with `no such element` when empty.
         let first = func -> T;
         /// @brief Returns the greatest element. Traps with `no such element` when empty.

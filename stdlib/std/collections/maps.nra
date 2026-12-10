@@ -1,4 +1,4 @@
-import * from Std.Collections.Map;
+import * from Std.Collections.MapView;
 import Std.Core.Optional as optional;
 
 /// @brief Comparisons of maps of different classes through the read-only interface
@@ -9,7 +9,7 @@ export let Maps = module (
     /// @brief Whether the maps have the same size and, for each entry of `b`, `a`
     /// holds a value for the key (by `a`'s own key lookup) that equals the
     /// entry's value, with `a`'s value as the receiver.
-    export let same_entries = func<K, V>(a: Map<K, V>, b: Map<K, V>) -> bool {
+    export let same_entries = func<K, V>(a: MapView<K, V>, b: MapView<K, V>) -> bool {
         if (a.size() != b.size()) {
             return false;
         }

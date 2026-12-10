@@ -1,7 +1,7 @@
 import Std.Collections.ArrayList as array_list;
 import Std.Core.Cell as cell;
-import Std.Collections.HashMap as hash_map;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
 import * from Std.Collections.Iterable;
 import * from Std.Collections.Iterator;
 import Std.Core.Optional as optional;
@@ -524,9 +524,9 @@ export let Sequence = module (
         export const max = func(c: func(T, T) -> ordering.Ordering) -> T? =>
             extreme(c, ordering.Ordering.Greater);
 
-        /// @brief A HashSet of the elements in first-occurrence order, by equals and
+        /// @brief A Set of the elements in first-occurrence order, by equals and
         /// hash_code.
-        export const to_set = func -> hash_set.HashSet<T> {
+        export const to_set = func -> hash_set.Set<T> {
             begin();
             last result = hash_set.create<T>();
             while (has_next(Pull.Next)) {
@@ -535,10 +535,10 @@ export let Sequence = module (
             return result;
         };
 
-        /// @brief A HashMap from key(element) to value(element), by the keys' equals
+        /// @brief A Map from key(element) to value(element), by the keys' equals
         /// and hash_code. Traps with "invalid argument: duplicate key" when two
         /// elements give equal keys.
-        export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.HashMap<K, V> {
+        export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.Map<K, V> {
             begin();
             last result = hash_map.create<K, V>();
             while (has_next(Pull.Next)) {
@@ -554,7 +554,7 @@ export let Sequence = module (
 
         /// @brief The elements grouped by key(element), groups in first-seen key
         /// order and each group in sequence order.
-        export const group_by = func<K>(key: func(T) -> K) -> hash_map.HashMap<K, array_list.ArrayList<T>> {
+        export const group_by = func<K>(key: func(T) -> K) -> hash_map.Map<K, array_list.ArrayList<T>> {
             begin();
             last groups = hash_map.create<K, array_list.ArrayList<T>>();
             let make = func -> array_list.ArrayList<T> => array_list.create<T>();

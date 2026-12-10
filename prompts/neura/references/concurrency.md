@@ -214,18 +214,18 @@ Prefer one task owning state and serving requests over a channel (send a reply `
 import Std.Concurrent.Guarded as guards;
 import Std.Concurrent.AtomicInt64 as atomics;
 import Std.Concurrent.Semaphore as semaphores;
-import Std.Collections.HashMap as maps;
+import Std.Collections.Map as maps;
 
-const count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: string) {
-    visits.with<bool>(func(table: maps.HashMap<string, int>) -> bool {   // exclusive access
+const count_visit = func(visits: guards.Guarded<maps.Map<string, int>>, page: string) {
+    visits.with<bool>(func(table: maps.Map<string, int>) -> bool {   // exclusive access
         table.set(page, table.get_or(page, 0) + 1);
         return true;
     });
 };
 
 const tally = func -> int64 {
-    let visits = guards.create<maps.HashMap<string, int>>(
-        func -> maps.HashMap<string, int> => maps.create<string, int>());
+    let visits = guards.create<maps.Map<string, int>>(
+        func -> maps.Map<string, int> => maps.create<string, int>());
     let hits = atomics.create(0);
     let permits = semaphores.create(2);
     scope {

@@ -1,4 +1,4 @@
-import Std.Collections.Map as map;
+import Std.Collections.MapView as map;
 import Std.Core.Optional as optional;
 
 /// @brief Mutation operations for maps. Replacing an existing key's value preserves iterator validity.
@@ -7,7 +7,7 @@ import Std.Core.Optional as optional;
 .Since("0.1.0")
 export let MutableMap = module (
     /// @brief An association whose entries can be inserted, replaced, or removed. Replacing the value of an existing key preserves its position and iterator validity.
-    export let MutableMap = interface<K, V>:map.Map<K, V> (
+    export let MutableMap = interface<K, V>:map.MapView<K, V> (
         /// @brief Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
         let set = func(key: K, value: V);
         /// @brief Removes the entry for `key`. Returns true if an entry was present.

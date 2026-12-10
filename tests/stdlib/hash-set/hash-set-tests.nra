@@ -1,7 +1,7 @@
 import Std.Core.Cell as cell;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Set as hash_set;
 import Std.Collections.MutableSet as mutable_set;
-import Std.Collections.Set as set_interface;
+import Std.Collections.SetView as set_interface;
 import Std.Test as test;
 
 let HashSetTests = module (
@@ -22,7 +22,7 @@ let HashSetTests = module (
         };
     );
 
-    let of = func(items: int[list]) -> hash_set.HashSet<int> {
+    let of = func(items: int[list]) -> hash_set.Set<int> {
         let set = hash_set.create<int>();
         set.add_all(items);
         return set;
@@ -204,7 +204,7 @@ let HashSetTests = module (
 
     export let test_interfaces = func() -> void {
         let set = of(new([1, 2]));
-        let view: set_interface.Set<int> = set;
+        let view: set_interface.SetView<int> = set;
         test.assert(view.contains(2));
         let mutable: mutable_set.MutableSet<int> = set;
         test.assert(mutable.add(3));

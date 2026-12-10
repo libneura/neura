@@ -1,6 +1,6 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): no such element
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Program as program;
 
 export let Main = module:program.Entry (

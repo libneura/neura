@@ -4712,15 +4712,21 @@ Values FunctionCompiler::bound_host_call(const IrNode& node) {
     return slot_values(result, c_.value_layout(node.type, node.span).size());
 }
 
-// A select of two integer or bool constants, such as the tag of a one-word
-// optional (optional_layout.hpp), is a choice in the current graph, not a
-// branch to two blocks: it costs no step.
+// The tag of a one-word optional (optional_layout.hpp) is a select of two
+// integer constants on a nil test of the reference. It is a choice in the
+// current graph, not a branch to two blocks, so a match on `C?` costs the
+// steps of a match on an enum. Other selects keep their blocks, which the
+// tiers above 0 lift on their own.
 bool constant_arms(const IrNode& select) {
     const auto constant = [](const std::vector<IrNode>& arms) {
-        return arms.size() == 1 && (arms.front().op == IrOp::Integer || arms.front().op == IrOp::Boolean);
+        return arms.size() == 1 && arms.front().op == IrOp::Integer;
     };
-    return select.op == IrOp::SelectValue && select.operands.size() == 1 && constant(select.body) &&
-           constant(select.alternative) && (select.type.kind == TypeKind::Integer || select.type.kind == TypeKind::Bool);
+    if (select.op != IrOp::SelectValue || select.operands.size() != 1 || !constant(select.body) ||
+        !constant(select.alternative) || select.type.kind != TypeKind::Integer)
+        return false;
+    const auto& test = select.operands.front();
+    return test.op == IrOp::Binary && (test.text == "==" || test.text == "!=") && test.operands.size() == 2 &&
+           (test.operands[0].op == IrOp::Nil || test.operands[1].op == IrOp::Nil);
 }
 
 Values FunctionCompiler::select_values(const IrNode& node) {

@@ -112,7 +112,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
-- A `match` on an optional reference, its `nil` arm first or last, and `if (o != nil)` with a narrowed read, take the steps of the same dispatch on an enum of two variants: a `nil` arm without a guard is the None arm, and a select between two constants, such as the tag of a one-word optional, is a choice in the block's graph instead of two blocks.
+- A `match` on an optional reference, its `nil` arm first or last, and `if (o != nil)` with a narrowed read, take the steps of the same dispatch on an enum of two variants: a `nil` arm without a guard is the None arm, and the tag of a one-word optional is a choice in the block's graph instead of two blocks.
 - The optimized `emit-ir` listing prints a one-word optional class reference with its `?`: a declaration whose type was `C?`, a read of one, a call that returns one and `nil` (`: Box#12?`). [Tooling](docs/lang/Tooling.md)
 - A `for?` law binder, a `C?`, as a side of an equality typed at its class `C` without a test is E1409, as an argument where a `C` is required is; `{ x == x : C? }` compares the optionals. The proof checker refuses such a statement read from a `.nir` artifact too. [Laws](docs/lang/Laws.md#statements-and-proofs)
 - An optional's `hash_code` through a type parameter, or as an element of a tuple, array or list, is 0 when it is absent and its payload's `hash_code()` when it is present; it was the variant's ordinal combined with the payload's hash, so `hash<class?>(nil)` gave 1. [Optional types](docs/lang/Types.md#optional-types)

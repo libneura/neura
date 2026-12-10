@@ -5,7 +5,7 @@ error[E0592]: a member read or call through an optional
   |          ^^^^^^^
   |          - this has type Entry?, which may be absent
   |
-  = help: or test it first: inside 'if (e != nil) { ... }' it is a Entry
+  = help: test it first: inside 'if (e != nil) { ... }' it is an Entry
 help: unwrap it, which traps when it is absent
   |
 8 |     _ => (e as Entry).ready,

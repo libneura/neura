@@ -2,7 +2,7 @@ None
 next b
 rename b
 Some(b)
-Some(nil)
+None
 None None Some(ada)
 nobody nobody ada
 closed

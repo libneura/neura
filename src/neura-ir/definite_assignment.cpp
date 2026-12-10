@@ -126,9 +126,33 @@ public:
 
     void initializer(const Expr& expr, std::string_view field, const std::set<std::string, std::less<>>& unready,
                      bool header) {
+        // `instance.f`, outside a closure, is the bare read `f`: the same
+        // rule on earlier and later fields and on methods applies to it.
+        std::set<const Expr*> qualified;
+        const std::function<void(const Expr&)> reads = [&](const Expr& found) {
+            if (found.kind == ExprKind::Lambda || found.kind == ExprKind::Generator || found.html_factory) return;
+            if (found.kind == ExprKind::Member && found.operands.size() == 1 && instance_name(found.operands.front()))
+                if (member_named(found.text)) qualified.insert(&found.operands.front());
+            for (const auto& operand : found.operands) reads(operand);
+            if (found.match) {
+                reads(found.match->expressions.front());
+                for (const auto& arm : found.match->arms) {
+                    begin_arm(arm);
+                    if (arm.guard) reads(*arm.guard);
+                    reads(*arm.value);
+                    scopes_.pop_back();
+                }
+            }
+        };
+        reads(expr);
         scan(expr, [&](const Expr& found) {
             std::string what;
-            if (instance_name(found) || super_name(found)) {
+            if (qualified.contains(&found)) return;
+            if (found.kind == ExprKind::Member && found.operands.size() == 1 && qualified.contains(&found.operands.front())) {
+                const auto* member = member_named(found.text);
+                if (member->method) what = "uses method '" + member->name + "'";
+                else if (unready.contains(member->name)) what = "reads field '" + member->name + "'";
+            } else if (instance_name(found) || super_name(found)) {
                 what = "uses '" + found.text + "'";
             } else if (const auto* member = bare_member(found)) {
                 if (member->method) what = "uses method '" + member->name + "'";

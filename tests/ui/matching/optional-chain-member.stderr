@@ -5,6 +5,11 @@ error[E0592]: a member read or call through an optional
    |                                           ^^^^^^^^^^^^^^^
    |                                           ---------- this has type Owner?, which may be absent
    |
-   = help: or bind it to a local and test that: a test does not narrow pet?.owner, since a call can change it ('const value = pet?.owner;')
+   = help: bind it to a local and test that: a test does not narrow the result of '?.', which is read again where it is written ('const value = pet?.owner;')
+   = help: '?.' in place of '.' would read it only when present, but the result becomes optional, which is not what is expected here: give a value for absence after it with '??'
+help: unwrap it, which traps when it is absent
+   |
+12 | const name = func(pet: Pet?) -> string => (pet?.owner as Owner).name;
+   |                                           +          ++++++++++
 
 For more information about this error, try `neura explain E0592`.

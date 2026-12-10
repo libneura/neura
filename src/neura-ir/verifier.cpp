@@ -106,6 +106,19 @@ bool is_collection(const IrType& type) {
     return (type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1;
 }
 
+// The type a `nil` may have: a class or interface reference. A type
+// parameter is not one, whatever its bound: an absent T is written T?, the
+// None variant, and a T bounded by a class is as never absent as the class
+// (Types.md, Optional types). verify_ir refuses a nil of any other type,
+// and require_never_absent_nil refuses one of this type outside an identity
+// comparison, so the two checks name the same nils.
+bool nil_type(const IrProgram& program, const IrType& type) {
+    if (type.kind != TypeKind::Object || is_primitive_reference(type) || type.symbol >= program.symbols.size())
+        return false;
+    const auto kind = program.symbols[type.symbol].kind;
+    return kind == SymbolKind::Class || kind == SymbolKind::Interface;
+}
+
 bool prepared_constant(const IrNode& node) {
     const bool comparison = node.text == "==" || node.text == "!=" || node.text == "<" ||
         node.text == "<=" || node.text == ">" || node.text == ">=";
@@ -214,6 +227,23 @@ private:
     // The classes of function values' types, by symbol id: those that
     // specialization records in IrProgram::instances with no generic.
     std::vector<bool> function_values_;
+    // The payload of each instance of the library Optional, made on first use.
+    std::optional<std::map<SymbolId, IrType>> optional_instances_;
+
+    // The payload of an optional type `T?`, before or after specialization.
+    std::optional<IrType> optional_payload(const IrType& type) {
+        if (type.kind != TypeKind::Enum || !valid(type.symbol)) return std::nullopt;
+        if (is_library_optional(program_, type.symbol))
+            return type.arguments.size() == 1 ? std::optional<IrType>(type.arguments.front()) : std::nullopt;
+        if (!optional_instances_) {
+            optional_instances_.emplace();
+            for (const auto& instance : program_.instances)
+                if (instance.arguments.size() == 1 && is_library_optional(program_, instance.generic))
+                    optional_instances_->emplace(instance.instance, instance.arguments.front());
+        }
+        const auto found = optional_instances_->find(type.symbol);
+        return found == optional_instances_->end() ? std::nullopt : std::optional<IrType>(found->second);
+    }
 
     bool valid(SymbolId id) const { return id < program_.symbols.size(); }
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
@@ -645,19 +675,24 @@ private:
                                                              "parameter");
             return;
         }
-        const auto& type = entry.type;
+        // A default of an optional parameter other than its `nil` is a
+        // constant of the payload type, which a call lifts.
+        const auto payload = optional_payload(entry.type);
         if (attribute.id == AttributeId::ParameterDefaultVariant) {
+            const auto& type = entry.type;
             const auto& variant = symbol(attribute.value.symbol);
             // After specialization a one-word `C?` parameter has the type C,
             // and its `nil` default names None of the erased instance.
             const auto erased = variant.kind == SymbolKind::Variant && type.kind != TypeKind::Enum &&
                                 library_optional_payload(program_, variant.owner) == std::optional<IrType>(type);
+            const auto lifted = payload && payload->kind == TypeKind::Enum && payload->symbol == variant.owner;
             if (variant.kind != SymbolKind::Variant || !variant.payload_types.empty() ||
-                (!erased && (type.kind != TypeKind::Enum || type.symbol != variant.owner)))
+                (!erased && !lifted && (type.kind != TypeKind::Enum || type.symbol != variant.owner)))
                 report(entry.span, "the default of " + name(id) + " is not a variant without payload of its type");
             return;
         }
         const auto kind = attribute.value.items[0].integer;
+        const auto& type = payload && kind != 5 ? *payload : entry.type;
         const auto& literal = attribute.value.items[1];
         const auto width = [&]() -> unsigned {
             unsigned bits = 0;
@@ -1357,7 +1392,11 @@ private:
         }
         case IrOp::Nil:
             expect_operands(node, 0, "nil");
-            if (!class_reference(node.type)) report(node.span, "nil must have a class reference type");
+            if (!nil_type(program_, node.type))
+                report(node.span, "nil must have a class or interface type, not " + describe(node.type) +
+                                      (node.type.kind == TypeKind::TypeParameter
+                                           ? "; an absent value of a type parameter is the None of its optional"
+                                           : ""));
             break;
         case IrOp::AnyPack:
             // A type parameter's value is checked on the specialized program.
@@ -2439,14 +2478,8 @@ namespace {
 // that the program and the image's OPTN metadata take to be never nil.
 // The unwrap reason of a one-word optional exists only after specialization.
 void require_never_absent_nil(const IrProgram& program, std::string_view stage) {
-    const auto never_absent = [&](const IrType& type) {
-        if (type.kind != TypeKind::Object || is_primitive_reference(type) || type.symbol >= program.symbols.size())
-            return false;
-        const auto kind = program.symbols[type.symbol].kind;
-        return kind == SymbolKind::Class || kind == SymbolKind::Interface;
-    };
     const std::function<void(const IrNode&, const IrNode*)> visit = [&](const IrNode& node, const IrNode* parent) {
-        if (node.op == IrOp::Nil && never_absent(node.type) &&
+        if (node.op == IrOp::Nil && nil_type(program, node.type) &&
             !(parent && parent->op == IrOp::Binary &&
               (parent->text == "===" || parent->text == "!==" || parent->text == "==" || parent->text == "!=")))
             throw Diagnostic(node.span, "invalid NeuraIR " + std::string(stage) + ": nil of the class type " +

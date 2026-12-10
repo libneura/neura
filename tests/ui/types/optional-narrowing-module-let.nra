@@ -1,0 +1,10 @@
+// A `let` member of a module is not narrowed: a call can change it.
+let Settings = module (
+    let Leaf = class (
+        export let n: int = 1;
+    );
+
+    let shared: Leaf? = nil;
+
+    export let read = func() -> int => if (shared != nil) shared.n else 0;
+);

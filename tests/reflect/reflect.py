@@ -66,9 +66,12 @@ export let Main = module : program.Entry (
         let text = bridge.encode(variants.of(account));
         console.print_line(text);
         let back: accounts.Account = bridge.decode_as<accounts.Account>(text);
-        console.print_line(back.owner.to_string() + " " + back.balance.to_string());
+        console.print_line((back.owner as accounts.Owner).to_string() + " " + back.balance.to_string());
         let described = types.of<accounts.Account>();
-        console.print_line(described.qualified_name + " " + described.field("pin").attributes[0].name);
+        const pin = described.field("pin");
+        if (pin != nil) {{
+            console.print_line(described.qualified_name + " " + pin.attributes[0].name);
+        }}
         return program.ExitCode.Ok;
     }};
 );
@@ -358,8 +361,8 @@ let App = module:program.Entry (
         console.print_line("twice " + shape.invoke_named("twice", new([variants.of(3 as int32)])).to_string());
         shape.set_field_named("number", variants.of(5 as int32));
         console.print_line("set " + shape.field_named("number").to_string());
-        console.print_line("callback dynamic " + types.of<Shape>().field("callback").dynamic.to_string() +
-            ", apply invocable " + types.of<Shape>().method("apply").invocable.to_string());
+        console.print_line("callback dynamic " + (types.of<Shape>().field("callback")?.dynamic ?? true).to_string() +
+            ", apply invocable " + (types.of<Shape>().method("apply")?.invocable ?? true).to_string());
         if (args.length > 0 && args[0] == "read") {{
             let read = shape.field_named("callback");
         }} else {{

@@ -1,5 +1,7 @@
-// status: 134
-// stderr: explicit program failure \(trap reason 3\): invalid argument: unscaled value is nil
+// status: 139
+// stderr: nil class reference
+// of_big_integer takes a BigInteger, which is never absent: an absent BigInteger? traps where it is unwrapped,
+// before the library is called.
 import Std.Math.BigInteger as big;
 import Std.Io.Console as console;
 import Std.Math.BigDecimal as decimals;

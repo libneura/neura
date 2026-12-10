@@ -118,7 +118,7 @@ M name result-ordinal flags          (flags: v invocable, f final, s static; the
 ## Edge cases
 
 1. A record, a class with a base, an enum with positional and named payloads, a tuple, an array, a list, `Optional<T>`, a function value, a generic instance such as `Box<int32>` and an interface each have a descriptor of the right kind, names and members.
-2. `of_value` of a `Circle` held as `Shape` describes `Circle`; of nil it is the nil descriptor (ordinal 0).
+2. `of_value` of a `Circle` held as `Shape` describes `Circle`; of an absent or a present `Shape?` it is the descriptor of `Shape?`, kind `Enum`, and `is_nil` tells them apart.
 3. A class the program never allocates is in the universe only when reached; `of<T>()` reaches it.
 4. Field order is declaration order, base fields first.
 5. A field with a getter is read through the getter: its body runs once per read.

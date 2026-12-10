@@ -5,5 +5,5 @@ Store(Named{x: 3, y: 4})
 2980
 2019
 1
-Envelope(pair: (3, s), state: Some(Node(value: 7)), mode: B)
-None Some(nil)
+Envelope(pair: (3, s), state: Node(value: 7), mode: B)
+nil Some(nil)

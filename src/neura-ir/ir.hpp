@@ -143,8 +143,9 @@ struct IrSymbol {
 // Class-owned namespace for class-level storage and receiver-free functions.
 inline constexpr const char* static_scope_name = "$static";
 
-// The text of the Nil that lowering inserts for an omitted `nil` default,
-// which tells it apart from a written `nil`.
+// The text lowering gave an omitted nil default while a class parameter
+// could default to nil; IR written then may still carry it, and a nil
+// default is no default now (Lowering::has_default).
 inline constexpr std::string_view default_argument_nil = "$default_nil";
 
 inline bool is_static_scope(const IrSymbol& symbol) {

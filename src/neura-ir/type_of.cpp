@@ -214,17 +214,13 @@ private:
     }
 
     // The classes a reference of static type `type` can hold, most-derived
-    // first, each tested with ClassIs; nil (no test holds) is kind Nil.
+    // first, each tested with ClassIs. A class or interface type excludes
+    // nil, so a reference always holds an object; one of a class no
+    // candidate names (one the program never allocates itself) is described
+    // by the static type. An optional reference is an enum here, described
+    // by its static type before it becomes one word.
     IrNode class_chain(const IrNode& value, const IrType& type, const Span& span) const {
-        auto result = tuple({Kind::Nil, "nil", "nil"}, span);
-        // A non-nil object of a class no candidate names (one the program
-        // never allocates itself) is described by the static type.
-        if (valid(type.symbol)) {
-            auto test = make(IrOp::ClassIs, span, bool_type);
-            test.type_arguments.push_back(type);
-            test.operands.push_back(value);
-            result = select(std::move(test), tuple(describe(type), span), std::move(result), span);
-        }
+        auto result = tuple(describe(type), span);
         const bool any_class = type.symbol == root_ || !valid(type.symbol);
         for (auto it = classes_.rbegin(); it != classes_.rend(); ++it) {
             if (!any_class && !dispatch_.derives(*it, type.symbol)) continue;
@@ -250,18 +246,23 @@ private:
             result.operands.push_back(std::move(constant));
             return result;
         };
-        IrNode result = tuple({Kind::Nil, "nil", "nil"}, span);
+        constexpr const char* scalars[]{"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32",
+                                        "uint64", "float16", "bfloat16", "float32", "float64", "string"};
+        const auto parts = [&](std::uint32_t tag) {
+            const std::string name = scalars[tag - 1];
+            const auto kind = tag == 1 ? Kind::Bool : tag <= 9 ? Kind::Integer : tag <= 13 ? Kind::Float : Kind::String;
+            return tuple({kind, name, name}, span);
+        };
+        // An any is never empty: one whose tag is no other scalar's holds a
+        // string, and one with the reference tag holds an object. The unpack
+        // stays under its tag test.
+        IrNode result = parts(14);
+        for (std::uint32_t tag = 13; tag >= 1; --tag) result = select(tag_is(tag), parts(tag), std::move(result), span);
         if (valid(root_)) {
             auto unpack = make(IrOp::AnyUnpack, span, symbol(root_).type);
             unpack.operands.push_back(load);
-            result = select(tag_is(any_reference_tag), class_chain(unpack, symbol(root_).type, span), std::move(result), span);
-        }
-        constexpr const char* scalars[]{"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32",
-                                        "uint64", "float16", "bfloat16", "float32", "float64", "string"};
-        for (std::uint32_t tag = 14; tag >= 1; --tag) {
-            const std::string name = scalars[tag - 1];
-            const auto kind = tag == 1 ? Kind::Bool : tag <= 9 ? Kind::Integer : tag <= 13 ? Kind::Float : Kind::String;
-            result = select(tag_is(tag), tuple({kind, name, name}, span), std::move(result), span);
+            result = select(tag_is(any_reference_tag), class_chain(unpack, symbol(root_).type, span), std::move(result),
+                            span);
         }
         return result;
     }

@@ -17,7 +17,7 @@ const Holder = class (
     export last held: Resource;
     export const init = func(value: Resource) { held = value; };
 );
-let kept: Holder = nil;
+let kept: Holder? = nil;
 const keep = func(r: Resource) -> void {
     kept = new Holder(r);
 };

@@ -156,7 +156,8 @@ let DynamicTests = module (
         if (!owner_field || !names_field || !count_field) {
             trap_with_message("Counter is missing a field descriptor");
         }
-        last at = cursors.at(root).child(owner_field.index).child(1);
+        // The owner field is a Point?: the cursor is on the enum, and its present payload is element 0.
+        last at = cursors.at(root).child(owner_field.index).child(0).child(1);
         test.assert_equal_int32(6, at.value().get<int32>());
         test.assert_equal_string("int32", at.descriptor().name);
         test.assert_equal_string("z", cursors.at(root).child(names_field.index).child(0).value().get<string>());

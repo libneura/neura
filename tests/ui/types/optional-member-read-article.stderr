@@ -5,6 +5,10 @@ error[E0592]: a member read or call through an optional
   |                                               ^^^^^^^^^^^^^^^
   |                                               ----- this has type int32?, which may be absent
   |
-  = help: or test it first: inside 'if (count != nil) { ... }' it is an int32
+  = help: test it first: inside 'if (count != nil) { ... }' it is an int32
+help: unwrap it, which traps when it is absent
+  |
+2 | const show = func(count: int32?) -> string => (count as int32).to_string();
+  |                                               +     ++++++++++
 
 For more information about this error, try `neura explain E0592`.

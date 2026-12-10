@@ -1,0 +1,7 @@
+// A closure in an initializer that reads a field through 'instance' keeps
+// the partly constructed 'instance', even for an earlier field.
+const apply = func(read: func() -> int) -> int => read();
+let Window = class (
+    export let width: int = 4;
+    export let area: int = apply(func() -> int => instance.width * 2);
+);

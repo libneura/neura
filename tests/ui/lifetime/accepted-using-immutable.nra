@@ -55,7 +55,7 @@ const work = func() -> Result<int64> {
     using (const handle = new Handle("h")) {
         console.print_line(handle.name);
     }
-    using (const resource: closeable.Closeable? = new Stream(3)) {
+    using (const resource: closeable.Closeable = new Stream(3)) {
     }
     using (const file = new File(4)) {
         kept = file.info();

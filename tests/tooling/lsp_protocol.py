@@ -428,35 +428,38 @@ class LanguageServerTests(unittest.TestCase):
         self.assertTrue(diagnostics[0])
         self.assertEqual(diagnostics[-1], [])
 
-    def test_nil_warnings_offer_quick_fixes(self):
-        path = self.root / 'nil-warning.nra'
-        source = ('let Entry = class ( export let ready = true; export let refresh = func {}; );\n'
-                  'const required = func(value: Entry) -> bool => value.ready;\n'
-                  'const maybe = func(entry: Entry = nil) -> bool {\n'
-                  '    let state = required(nil);\n'
-                  '    entry.refresh();\n'
-                  '    return entry.ready;\n'
-                  '};\n')
-        self.client.open(path, source)
-        self.client.request('textDocument/documentSymbol', params(path))
-        diagnostics = [diagnostic for notification in self.client.notifications
+    def test_optional_reads_offer_quick_fixes(self):
+        # A member read through an optional is E0592; its fixes are the optional
+        # read `?.` and the unwrap `as C`, and `?.` only where an optional fits.
+        entry = 'let Entry = class ( export let ready = true; export let refresh = func {}; );\n'
+        called = self.root / 'optional-call.nra'
+        returned = self.root / 'optional-return.nra'
+        self.client.open(called, entry + 'const maybe = func(entry: Entry? = nil) {\n'
+                                         '    entry.refresh();\n'
+                                         '};\n')
+        self.client.open(returned, entry + 'const maybe = func(entry: Entry? = nil) -> bool {\n'
+                                           '    return entry.ready;\n'
+                                           '};\n')
+        for path in (called, returned):
+            self.client.request('textDocument/documentSymbol', params(path))
+        diagnostics = [(notification['params']['uri'], diagnostic['code'], diagnostic['severity'])
+                       for notification in self.client.notifications
                        if notification.get('method') == 'textDocument/publishDiagnostics'
                        for diagnostic in notification['params']['diagnostics']]
-        self.assertEqual({(d['code'], d['severity']) for d in diagnostics}, {('W0006', 2), ('W0007', 2)})
+        self.assertEqual(set(diagnostics), {(called.as_uri(), 'E0592', 1), (returned.as_uri(), 'E0592', 1)})
 
-        def fixes(line, character):
+        def fixes(path, line, character):
             position = {'line': line, 'character': character}
             actions = self.client.request('textDocument/codeAction', {
                 **params(path), 'range': {'start': position, 'end': position}, 'context': {'diagnostics': []}})
             return {action['title'] for action in actions if action['kind'] == 'quickfix'}
 
-        self.assertIn('provide a non-nil value', fixes(3, 25))
-        guard = 'narrow the reference with an if condition'
-        optional = 'use optional access'
-        self.assertTrue({optional, guard} <= fixes(4, 4))
-        returned = fixes(5, 12)
-        self.assertIn(guard, returned)
-        self.assertNotIn(optional, returned)
+        optional = 'read it only when present, giving an optional'
+        unwrap = 'unwrap it, which traps when it is absent'
+        self.assertTrue({optional, unwrap} <= fixes(called, 2, 4))
+        at_return = fixes(returned, 2, 11)
+        self.assertIn(unwrap, at_return)
+        self.assertNotIn(optional, at_return)
 
     def test_unsaved_import_definition_references_and_rename(self):
         module = self.root / 'math.nra'

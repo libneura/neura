@@ -11,7 +11,7 @@ const Resource = class implements closeable.Closeable (
     export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-let Owner = class ( export let kept: Resource = nil; );
+let Owner = class ( export let kept: Resource? = nil; );
 const work = func(owner: Owner) -> Result<int> {
     using (const source = new Resource(1)) {
         owner.kept = source;

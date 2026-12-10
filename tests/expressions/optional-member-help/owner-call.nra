@@ -1,0 +1,11 @@
+// An owner returned by a call is the caller's to move, so it may be bound.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const make = func() -> UniquePointer<Point>? => nil;
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const run = func() -> int64 => take(make().move());

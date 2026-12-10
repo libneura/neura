@@ -1,7 +1,11 @@
-error[E0425]: nil requires an optional type
-  --> $DIR/using-immutable-global.nra:14:22
+error[E0475]: 'source' is closed at the end of its 'using' block and cannot be stored in a global
+  --> $DIR/using-immutable-global.nra:17:16
    |
-14 | let kept: Resource = nil;
-   |                      ^^^ expected Resource, which is never absent
+16 |     using (const source = new Resource(1)) {
+   |     ----- 'source' is bound here, and closed when this block is left
+17 |         kept = source;
+   |                ^^^^^^
+   |
+   = help: use the resource inside the block, or keep what it produced instead of the resource
 
-For more information about this error, try `neura explain E0425`.
+For more information about this error, try `neura explain E0475`.

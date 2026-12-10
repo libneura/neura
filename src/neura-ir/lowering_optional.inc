@@ -148,56 +148,117 @@ IrNode Lowering::fit_optional(IrNode value, const IrType& expected_type, const S
     return lift(std::move(value), expected, span);
 }
 
+// Why a test does not narrow `operand`, the receiver of an E0592 that
+// `receiver` reads (Types.md, Narrowing).
+std::string Lowering::unnarrowed_reason(const Expr& operand, const IrNode& receiver) const {
+    const auto text = source_text(operand.span).value_or(std::string("it"));
+    if (operand.kind == ExprKind::OptionalMember)
+        return "a test does not narrow the result of '?.', which is read again where it is written";
+    if (operand.kind == ExprKind::Call)
+        return "a test does not narrow the result of a call, since each call can return a different value";
+    if (operand.kind == ExprKind::Index)
+        return "a test does not narrow an element, which another reference to the collection can change";
+    if (receiver.op == IrOp::Field && receiver.symbol != no_symbol) {
+        if (!symbol(receiver.symbol).constant)
+            return "a test does not narrow a 'let' field, which any call can change";
+        if (operand.kind == ExprKind::Member && !operand.operands.empty())
+            if (const auto path = source_text(operand.operands.front().span))
+                return "a test does not narrow " + text + ", since it is read through " + *path +
+                       ", which a test does not narrow";
+    }
+    if (operand.kind == ExprKind::Member && (receiver.op == IrOp::VirtualCall || receiver.op == IrOp::Call))
+        return "a test does not narrow a property with a getter, which runs again at each read";
+    if (receiver.op == IrOp::Load && receiver.symbol != no_symbol && symbol(receiver.symbol).kind == SymbolKind::Global &&
+        !symbol(receiver.symbol).constant)
+        return "a test does not narrow a 'let' global, which any call can change";
+    return "a test does not narrow " + text + " here";
+}
+
+// Whether `type`, written as describe() writes it, names `type` where
+// `context` stands: a primitive, or a class or interface whose name and
+// type arguments each find themselves there.
+bool Lowering::nameable_type(const IrType& type, const Context& context, const Span& span) {
+    switch (type.kind) {
+    case TypeKind::Bool:
+    case TypeKind::String:
+    case TypeKind::Integer:
+    case TypeKind::Float:
+        return type.arguments.empty();
+    case TypeKind::Object:
+        if (type.symbol == no_symbol) return false;
+        try {
+            if (find_unrecorded(type.name, context, span) != type.symbol) return false;
+        } catch (const Diagnostic&) {
+            return false;
+        }
+        return std::ranges::all_of(type.arguments, [&](const IrType& argument) {
+            return nameable_type(argument, context, span);
+        });
+    default:
+        return false;
+    }
+}
+
 // `x.m` and `x.m()` on `x: T?` (E0592): a member of an optional is read
 // through `?.`, after a test that proves it present, or after `as T`, which
 // traps when it is absent. Each is offered; none is applied by `--fix`,
-// since which one keeps the program's meaning is the author's choice.
-// `testable`: whether a test of the receiver can narrow it, which a `let`
-// field, a `let` global, an accessor or an element cannot (Types.md,
-// Narrowing). `target`: whether the member is assigned to, where `?.`
-// cannot stand (E0233). The enclosing expressions extend or withdraw the
-// `?.` fix as the error passes them (extend_optional_chain).
-Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& optional, bool testable, bool target,
-                                            const Context& context) {
+// since which one keeps the program's meaning is the author's choice. The
+// help chooses from what `receiver`, the read of `x`, is: a test is offered
+// for a place a test narrows (stable_place); any other receiver is bound to
+// a local first, or in a field initializer to an earlier `last` field, and
+// the reason a test does not narrow it is given, unless its payload is an
+// owner, which cannot be copied out of a place (E0461). `target`: whether
+// the member is assigned to, where `?.` cannot stand (E0233). The enclosing
+// expressions extend or withdraw the `?.` fix as the error passes them
+// (extend_optional_chain); where it is withdrawn because the result would
+// be optional, a help says so.
+Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& optional, const IrNode& receiver,
+                                            bool target, const Context& context) {
     const auto& operand = member.operands.front();
     const auto& payload = optional.arguments.front();
     auto error = Diagnostic(member.span, "a member read or call through an optional").with_code("E0592")
         .label(operand.span, "this has type " + describe(optional) + ", which may be absent");
+    const auto written = source_text(operand.span);
+    const auto named = describe(payload);
+    if (stable_place(receiver, true)) {
+        const bool vowel = !named.empty() &&
+                           std::string_view("aeio").find(static_cast<char>(std::tolower(static_cast<unsigned char>(
+                               named.front())))) != std::string_view::npos;
+        error.help("test it first: inside 'if (" + written.value_or("x") + " != nil) { ... }' it is " +
+                   (vowel ? "an " : "a ") + named);
+    } else if (!unique_owner(payload) || operand.kind == ExprKind::Call) {
+        // An owner read from a place cannot be copied out of it (E0461); a
+        // call's result is the caller's to move.
+        const auto reason = unnarrowed_reason(operand, receiver);
+        if (context.initializer != no_symbol && !context.closure && symbol(context.initializer).kind == SymbolKind::Field)
+            // A field initializer has no locals; an earlier `last` field is
+            // narrowed there as a local is in a body.
+            error.help("give it to a 'last' field before this one and test that: " + reason + " ('last value = " +
+                       written.value_or("x") + ";')");
+        else
+            error.help("bind it to a local and test that: " + reason + " ('const value = " + written.value_or("x") +
+                       ";')");
+    }
     optional_chain_ = nullptr;
     optional_chain_fits_ = false;
+    optional_chain_note_ = false;
     if (const auto dot = member_dot(member)) {
         optional_chain_ = &member;
-        if (!target) error.suggest(std::string(optional_access_fix), *dot, "?.", Applicability::MaybeIncorrect);
+        if (!target) {
+            error.suggest(std::string(optional_access_fix), *dot, "?.", Applicability::MaybeIncorrect);
+            optional_chain_note_ = operand.kind == ExprKind::Member || operand.kind == ExprKind::OptionalMember;
+        }
         // A postfix operand is wrapped as it stands; any other one could
         // bind differently around `as`.
         const bool postfix = operand.kind == ExprKind::Name || operand.kind == ExprKind::Member ||
-                             operand.kind == ExprKind::Index || operand.kind == ExprKind::Call;
+                             operand.kind == ExprKind::Index || operand.kind == ExprKind::Call ||
+                             operand.kind == ExprKind::OptionalMember;
         const auto open = source_span(member.span.file, operand.span.offset, 0);
         const auto close = source_span(member.span.file, operand.span.offset + operand.span.length, 0);
-        // `as` names the payload as written here: a class or interface
-        // whose name finds it where the member stands.
-        const bool named = [&] {
-            if (payload.kind != TypeKind::Object || !payload.arguments.empty() || payload.symbol == no_symbol)
-                return false;
-            try {
-                return find_unrecorded(describe(payload), context, member.span) == payload.symbol;
-            } catch (const Diagnostic&) {
-                return false;
-            }
-        }();
-        if (postfix && named && source_text(operand.span) && open && close)
-            error.suggest(std::string(optional_unwrap_fix), {{*open, "("}, {*close, " as " + describe(payload) + ")"}},
+        // `as` names the payload as written here.
+        if (postfix && written && open && close && nameable_type(payload, context, member.span))
+            error.suggest(std::string(optional_unwrap_fix), {{*open, "("}, {*close, " as " + named + ")"}},
                           Applicability::MaybeIncorrect);
-    }
-    if (testable) {
-        const auto named = describe(payload);
-        const bool vowel = !named.empty() && std::string_view("aeiou").find(named.front()) != std::string_view::npos;
-        error.help("or test it first: inside 'if (" + source_text(operand.span).value_or("x") + " != nil) { ... }' it is " +
-                   (vowel ? "an " : "a ") + named);
-    } else {
-        error.help("or bind it to a local and test that: a test does not narrow " +
-                   source_text(operand.span).value_or(std::string("it")) +
-                   ", since a call can change it ('const value = " + source_text(operand.span).value_or("x") + ";')");
     }
     return error;
 }
@@ -230,6 +291,7 @@ void Lowering::extend_optional_chain(const Expr& expr, const IrType* expected, D
         if (!error.data()) return;
         std::erase_if(error.edit().suggestions, [&](const auto& item) { return item.message == message; });
     };
+
     const auto access = [&]() -> DiagnosticSuggestion* {
         if (!error.data()) return nullptr;
         auto& suggestions = error.edit().suggestions;
@@ -268,15 +330,27 @@ void Lowering::extend_optional_chain(const Expr& expr, const IrType* expected, D
     }
     // `expr` is now the chain: what is expected of it decides.
     optional_chain_fits_ = expected && optional_payload(*expected);
-    if (expected && !optional_chain_fits_) drop(optional_access_fix);
+    if (expected && !optional_chain_fits_) withdraw_optional_access(error);
+}
+
+// Withdraws the `?.` fix of an E0592 where the chain, which `?.` would make
+// optional, stands where a value that is not optional is expected, and
+// says so when the receiver is itself a member read, which `?.` continues.
+void Lowering::withdraw_optional_access(Diagnostic& error) {
+    if (!error.data()) return;
+    const auto removed = std::erase_if(error.edit().suggestions,
+                                       [](const auto& item) { return item.message == optional_access_fix; });
+    if (removed && optional_chain_note_)
+        error.help("'?.' in place of '.' would read it only when present, but the result becomes optional, which "
+                   "is not what is expected here: give a value for absence after it with '?" "?'");
+    optional_chain_note_ = false;
 }
 
 // `operand`, when it is the chain, stands where its parent takes it as a
 // value: `?.` stays only if an optional was expected of it.
 void Lowering::optional_chain_operand(const Expr& operand, Diagnostic& error) {
     if (&operand != optional_chain_) return;
-    if (!optional_chain_fits_ && error.data())
-        std::erase_if(error.edit().suggestions, [](const auto& item) { return item.message == optional_access_fix; });
+    if (!optional_chain_fits_) withdraw_optional_access(error);
     optional_chain_ = nullptr;
 }
 
@@ -840,7 +914,8 @@ IrNode Lowering::nil_cast(const Expr& expr, const IrType& target) {
 // `e as T` and `e is T` where either type is optional (docs/lang/Types.md,
 // Casts and optionals). A layer is removed or added only as one row of the
 // table says, never two at once, and never collapsed. `e is T` is true
-// exactly when `e as T` would not trap, and a row that converts or lifts is
+// exactly when `e as T` would not trap (on an `any?`, where `as` is E0493,
+// as the test of an `any` on a present value), and a row that converts or lifts is
 // not a test.
 IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context) {
     const bool test = expr.kind == ExprKind::TypeTest;
@@ -867,9 +942,15 @@ IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& ta
             error.help("give a value for absence with '?\?', test it first, or expect 'any?'");
             throw error;
         }
+        // `v is T` on an `any?` is false when `v` is absent and the test of
+        // an `any` on its payload otherwise.
+        if (from->kind == TypeKind::Any && target.kind != TypeKind::Any && test)
+            return on_present(std::move(source), expr.span, context, bool_type, constant(false), [&](IrNode present) {
+                return any_type_test(std::move(present), target, expr.span, context);
+            });
         if (from->kind == TypeKind::Any && target.kind != TypeKind::Any)
             throw Diagnostic(expr.span, "operation is not defined for any").with_code("E0493")
-                .label(std::string("'") + (test ? "is" : "as") + "' is not defined for any?")
+                .label("'as' is not defined for any?")
                 .help("match the value instead: a 'match.is' arm 'name: " + describe(target) + "'");
         if (optional_payload(*from)) {
             auto error = refuse("a cast removes one optional layer");

@@ -1,0 +1,7 @@
+// The root class's equals takes the other object: a class type is never
+// absent, so its parameter has no nil default.
+let Item = class (
+    export let id: int = 1;
+);
+
+const same = func(item: Item) -> bool => item.equals();

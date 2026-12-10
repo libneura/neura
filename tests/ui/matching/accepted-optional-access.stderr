@@ -1,9 +1,0 @@
-error[E0495]: invalid left operand of '??'
-  --> $DIR/accepted-optional-access.nra:15:13
-   |
-15 |     let b = owner ?? other;
-   |             ^^^^^ Owner is not an optional type
-   |
-   = note: '??' gives its right operand when the left one is absent
-
-For more information about this error, try `neura explain E0495`.

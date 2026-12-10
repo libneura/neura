@@ -1,0 +1,24 @@
+// status: 134
+// stderr: reflection: no such element
+// A cursor on an optional is on the enum T?; an absent one has no element 0.
+import Std.Program as program;
+import Std.Reflect.Member.ValueCursor as cursors;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+
+const Point = record (x: int32, y: int32);
+
+let Holder = class (
+    export let owner: Point? = nil;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last root = variants.of(new Holder());
+        last owner = root.descriptor().field("owner");
+        if (owner != nil) {
+            let _ = cursors.at(root).child(owner.index).child(0).value();
+        }
+        return program.ExitCode.Ok;
+    };
+);

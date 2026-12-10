@@ -1,0 +1,6 @@
+const show = func(count: int32?) -> string {
+    if (count != nil) {
+        return count.to_string();
+    }
+    return "";
+};

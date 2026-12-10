@@ -1,7 +1,11 @@
-error[E0425]: nil requires an optional type
-  --> $DIR/using-immutable-closure-keeps.nra:15:22
+error[E0475]: 'source' is closed at the end of its 'using' block and cannot be captured by a function value whose body keeps it
+  --> $DIR/using-immutable-closure-keeps.nra:18:21
    |
-15 | let kept: Resource = nil;
-   |                      ^^^ expected Resource, which is never absent
+17 |     using (const source = new Resource(1)) {
+   |     ----- 'source' is bound here, and closed when this block is left
+18 |         let stash = func() -> void {
+   |                     ^^^^^^^^^^^^^^^^...
+   |
+   = help: use the resource inside the block, or keep what it produced instead of the resource
 
-For more information about this error, try `neura explain E0425`.
+For more information about this error, try `neura explain E0475`.

@@ -3,7 +3,7 @@ import Std.Io.Closeable as closeable;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
-let kept: any = nil;
+let kept: any? = nil;
 .[Immutable]
 const Resource = class implements closeable.Closeable (
     export last id: int64;

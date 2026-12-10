@@ -33,10 +33,10 @@ let App = module:program.Entry (
         if (!(entry === new Envelope((3, "s"), Optional<Node>.Some(new Node(7)), Mark.B))) {
             return program.ExitCode.Failure;
         }
-        let missing = Optional<Node>.None;
-        let empty = Optional<Node>.Some(nil);
-        console.print_line(missing.to_string() + " " + empty.to_string());
-        if (missing === empty || !(empty === Optional<Node>.Some(nil))) { return program.ExitCode.Failure; }
+        let missing = Optional<Node?>.None;
+        let empty = Optional<Node?>.Some(nil);
+        console.print_line($"{missing} {empty}");
+        if (missing === empty || !(empty === Optional<Node?>.Some(nil))) { return program.ExitCode.Failure; }
         let first = Shape.Weight(float64.from_bits(9218868437227405313));
         let other = Shape.Weight(float64.from_bits(18446744073709551615));
         if (!(first === other) || first.hash_code() != other.hash_code()) { return program.ExitCode.Failure; }

@@ -118,7 +118,7 @@ const task_result = func -> int {
     scope {
         let child = spawn choose(false);
         let item = child.join();
-        return item.value;  // trap: task-result
+        return (item as Node).value;  // trap: task-result
     }
 };
 

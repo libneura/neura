@@ -55,9 +55,9 @@ let Generic = class<T> (
     };
 );
 
-const as_nil = func -> Base? {
+const qualifier = func -> Base {
     let _ = record_();
-    return nil;
+    return new Base();
 };
 
 let BindingTests = module (
@@ -111,15 +111,15 @@ let BindingTests = module (
     };
 
     export let test_static_qualifier = func {
-        as_nil().total = record_();
+        qualifier().total = record_();
         assert_equal_int32(4, Base.total);
-        as_nil().total += record_();
-        assert_equal_int32(10, as_nil().total++);
-        assert_equal_int32(1, as_nil().selected());
-        let bound = as_nil().selected;
+        qualifier().total += record_();
+        assert_equal_int32(10, qualifier().total++);
+        assert_equal_int32(1, qualifier().selected());
+        let bound = qualifier().selected;
         assert_equal_int32(1, bound());
         assert_equal_int32(9, effects);
-        as_nil().note(record_());
+        qualifier().note(record_());
         assert_equal_int32(11, Base.total);
         assert_equal_int32(11, effects);
     };

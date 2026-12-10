@@ -1,0 +1,17 @@
+// A `const` member of a module is narrowed as a `const` global is, in a body
+// and in an initializer (Types.md, Narrowing).
+let Settings = module (
+    let Leaf = class (
+        export let n: int = 1;
+    );
+
+    const fallback: Leaf? = new Leaf();
+    const size: int = if (fallback != nil) fallback.n else 0;
+
+    export let read = func() -> int {
+        if (fallback == nil) {
+            return 0;
+        }
+        return fallback.n + size;
+    };
+);

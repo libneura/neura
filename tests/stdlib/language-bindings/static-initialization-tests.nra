@@ -1,3 +1,6 @@
+// Static initialization (docs/lang/Types.md). With non-null types a qualifier of type `C` exists only once `C` has
+// initialized (a subclass instance initializes its base first), so the order between a qualifier and
+// initialization is unobservable; the ordering tests name the class.
 import Std.Test as test;
 
 let events = "";
@@ -54,26 +57,6 @@ let Generic = class<T> (
     };
 );
 
-const call_qualifier = func -> Called? {
-    let _ = record_("q");
-    return nil;
-};
-
-const base_qualifier = func -> Base? {
-    let _ = record_("q");
-    return nil;
-};
-
-const write_qualifier = func -> Written? {
-    let _ = record_("q");
-    return nil;
-};
-
-const update_qualifier = func -> Updated? {
-    let _ = record_("q");
-    return nil;
-};
-
 let ParentDefault = interface (
     static const ParentToken = record_("P");
     let read_parent = func -> int => ParentToken;
@@ -128,14 +111,12 @@ let StaticInitializationTests = module (
         test.assert_equal_string("", events);
         let missing: Derived? = nil;
         test.assert(!(missing is Derived));
-        test.assert((missing as Derived) == nil);
+        test.assert((missing as Derived?) == nil);
         test.assert_equal_int32(5, Derived.Constant);
         test.assert_equal_int32(10, Derived.Folded);
         test.assert_equal_string("hello", Derived.Greeting);
         test.assert(Derived.Enabled);
         test.assert_equal_string("", events);
-        test.assert_equal_int32(5, base_qualifier().Constant);
-        test.assert_equal_string("q", events);
     };
 
     export let test_inherited_access_initializes_only_the_declaring_class = func {
@@ -170,27 +151,27 @@ let StaticInitializationTests = module (
     };
 
     export let test_static_method_reference_initializes_on_invocation = func {
-        let callback = call_qualifier().invoke;
-        test.assert_equal_string("q", events);
-        test.assert_equal_int32(2, callback());
-        test.assert_equal_string("qC", events);
+        let callback = Called.invoke;
+        test.assert_equal_string("", events);
+        test.assert_equal_int32(1, callback());
+        test.assert_equal_string("C", events);
     };
 
     export let test_static_call_runs_after_arguments = func {
-        test.assert_equal_int32(2, call_qualifier().echo(record_("a")));
-        test.assert_equal_string("qaC", events);
+        test.assert_equal_int32(1, Called.echo(record_("a")));
+        test.assert_equal_string("aC", events);
     };
 
     export let test_static_assignment_runs_after_qualifier_and_value = func {
-        write_qualifier().value = record_("a");
-        test.assert_equal_string("qaW", events);
-        test.assert_equal_int32(2, Written.value);
+        Written.value = record_("a");
+        test.assert_equal_string("aW", events);
+        test.assert_equal_int32(1, Written.value);
     };
 
     export let test_compound_assignment_runs_before_right_operand = func {
-        update_qualifier().value += record_("a");
-        test.assert_equal_string("qUa", events);
-        test.assert_equal_int32(5, Updated.value);
+        Updated.value += record_("a");
+        test.assert_equal_string("Ua", events);
+        test.assert_equal_int32(3, Updated.value);
     };
 
     export let test_construction_initializes_before_arguments = func {

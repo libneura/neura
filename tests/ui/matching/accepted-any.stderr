@@ -1,9 +1,0 @@
-error[E0425]: nil requires an optional type
- --> $DIR/accepted-any.nra:5:46
-  |
-5 | let Holder = class ( export let value: any = nil; );
-  |                                              ^^^ an any is never absent
-  |
-  = help: expect 'any?' where the value may be absent
-
-For more information about this error, try `neura explain E0425`.

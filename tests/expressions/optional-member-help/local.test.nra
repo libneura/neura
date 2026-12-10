@@ -1,0 +1,9 @@
+let Owner = class (
+    export let name: string = "";
+);
+const name = func(owner: Owner?) -> string {
+    if (owner != nil) {
+        return owner.name;
+    }
+    return "";
+};

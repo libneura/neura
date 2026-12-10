@@ -164,18 +164,19 @@ A `last` instance field follows the same rules within each `init`; [Object lifec
 
 ### Multiple declarations
 
-One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file; a class or module member, a declaration with modifiers or tags, and the initializer of a `for` loop declare one name each (`E0202`, and `E0909` for tags).
+One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file, or the initializer of an `if` or a `for` loop: `for (let i, j = 0, n - 1; i < j; i, j = i + 1, j - 1) { }`. A class or module member and a declaration with modifiers or tags declare one name each (`E0202`, and `E0909` for tags).
 
 ```text
 multiple-declaration := ("let" | "const" | "last") group ("," group)* ["=" value ("," value)*] ";"
 group                := name ("," name)* [":" type]
 ```
 
-- **Types.** The names are grouped as [grouped parameters](#grouped-parameters) are: a type written after a name belongs to that name and to the names before it back to the previous type. `let x, y: int = 1, 2;` gives both names `int`, and `let id: int64, name: string = get();` gives each its own type. Names after the last type have none, and take the type of their value.
-- **Values.** There is one value for each name, in order, or a single tuple of as many elements, which is taken apart as `let (a, b) = pair;` takes it ([Tuples](Types#tuples)). A value is checked against its name's type, which it takes as its expected type, so `new` without a class constructs the named type. Any other count is `E0436`; a single value that is not such a tuple is `E0426`.
-- **Order.** The values are evaluated from left to right, and then the names are bound, so no name is in scope in the values.
+- **Types.** The names are grouped as [grouped parameters](#grouped-parameters) are: a type written after a name belongs to that name and to the names before it back to the previous type. `let x, y: int = 1, 2;` gives both names `int`, and `let id: int64, name: string = get();` gives each its own type. Names after the last type have none, and take the type of their value: `let a: int, b = 1, "x";` gives `b` the type `string`. This is the one difference from grouped parameters, where a name after the last type is `E0214`.
+- **Values.** There is one value for each name, in order, or a single tuple of as many elements, which is taken apart as `let (a, b) = pair;` takes it ([Tuples](Types#tuples)). A value is checked against its name's type, which it takes as its expected type, so `new` without a class constructs the named type. A single tuple is checked element by element: each element against its name's type, so an element may be of a subclass of it, as one value may. Any other count is `E0436`; a single value that is not such a tuple is `E0426`.
+- **Order.** In a block, the values are evaluated from left to right, and then the names are bound, so no name is in scope in the values. At file level, the names are globals, which every initializer of the file can read; each global is initialized as the single declarations `let a = x; let b = y;` would be, in the order of the names, so a constant value is set before any initializer runs. A single tuple is evaluated where the declaration stands, before its first name is initialized.
 - **`_`** declares no name: its value is evaluated and dropped.
 - **Deferred.** `last a, b: T;` declares each name without a value, to be assigned exactly once later, by the rules of [deferred assignment](#deferred-assignment); every name needs a type (`E0444`). `let` and `const` need values (`E0404`). A primitive reference (`&T`) is declared in a declaration of its own (`E0428`).
+- **Closed names.** At file level, a name given a function literal without a written type is judged as its single declaration `let f = func ...;` would be: `let` and `last` there are [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md). With `const` the names are constants that hold function values, as lambdas: a parameter takes no default ([E0226](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0226.md)) and the body cannot call the function by its own name ([E0309](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0309.md)); a function that needs either is declared on its own. In a block, `let` and `last` names may hold functions, as single declarations there may.
 
 <!-- example: check -->
 ```neura
@@ -187,11 +188,11 @@ let width, height = 640, 480;
 const origin, corner: Point = new, new;
 let label: string, scale: float64 = "zoom", 2.0;
 
-let split = func(total: int) -> (int, int) {
+const split = func(total: int) -> (int, int) {
     return (total / 2, total % 2);
 };
 
-let describe = func() -> int {
+const describe = func() -> int {
     let half, rest = split(width);
     last low, high: int;
     low, high = half - rest, half + rest;
@@ -207,11 +208,11 @@ The listed destructuring of 0.3.0, `let (a, b) = x, y;`, is retired: it is [E022
 
 The statement runs in three phases:
 
-1. **Places**, from left to right: the receivers and indices of each place are evaluated and kept. An element place keeps its collection and its index, never the address of an element.
+1. **Places**, from left to right: the receivers and indices of each place are evaluated and kept. An element place keeps its collection and its index, never the address of an element. The object that holds a field place is of a class type, which never holds nil ([Optional types](Types#optional-types)), so it is not checked: a place reached through an optional, `opt.x` with `opt: C?`, is `E0592` until a test narrows `opt`, as in a single assignment, and `opt?.x` is not a place (`E0233`).
 2. **Values**, from left to right.
 3. **Stores**, from left to right: each place is stored, or its setter called, with its value. An element's index is checked against its collection's length at its store, not before.
 
-A trap in the first or second phase leaves every place as it was. A trap at the store of place *k* leaves the stores of places 1 to *k* − 1 done and the others not. A nil receiver traps where it is used: in the first phase when a field of it is read to reach the place, at its own store when it holds the place.
+A trap in the first or second phase leaves every place as it was. A trap at the store of place *k* leaves the stores of places 1 to *k* − 1 done and the others not. Each store forgets what a test proved of its place, as a single assignment's does: after `a, b = nil, 1;` a read through `a`, an optional tested before, is `E0592` again.
 
 Since every value is computed before any store, `a, b = b, a;` swaps two bindings and `xs[i], xs[j] = xs[j], xs[i];` two elements, also when `i == j`. A function a value calls sees the places as they were: in `xs[0], xs[1] = 10, shrink(xs);`, where `shrink` removes the list's first element, both indices are those of the list after `shrink` ran, and a store past its new end traps.
 

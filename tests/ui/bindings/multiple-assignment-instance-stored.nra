@@ -1,0 +1,14 @@
+// A constructor of an open class that stores `instance` among the values
+// of a multiple assignment is E0594, as the single assignment
+// `registry.seen = instance;` is: a subclass's fields are still unassigned.
+let Registry = class (
+    export let seen: Published? = nil;
+    export let count: int = 0;
+);
+
+let Published = class (
+    export let count: int = 0;
+    export let init = func(registry: Registry) {
+        registry.seen, registry.count = instance, 1;
+    };
+);

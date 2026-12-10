@@ -324,21 +324,12 @@ let Helped = class (
     let key: Box;
     export let init = func(k: Box) { setup(k); };
     let setup = func(k: Box) { key = k; };
+);
 let Pair = class (
     export let left: Box;
     export let right: Box;
     export let init = func(a: Box, b: Box) {
         left, right = a, b;
-    };
-);
-let Registry = class (
-    export let seen: Published? = nil;
-    export let count: int = 0;
-);
-let Published = class (
-    export let count: int = 0;
-    export let init = func(registry: Registry) {
-        registry.seen, registry.count = instance, 1;
     };
 );
 let Checked = class (
@@ -369,11 +360,11 @@ assert '"key":reference:helper' in helped, helped
 checked = next(line for line in constructors.splitlines() if '"Checked"' in line)
 assert " unassigned=" not in checked, checked
 assert re.search(r'^  class %\d+ "Bare" open no-init unassigned=%\d+:"count":value', constructors, re.MULTILINE), constructors
-# A multiple assignment assigns the receiver's fields, and stores `instance`,
-# as single assignments do (CoreLanguage.md, Multiple assignment).
+# A multiple assignment assigns the receiver's fields, as single assignments
+# do (CoreLanguage.md, Multiple assignment). Storing `instance` from an open
+# class's constructor is E0594 in either form (ui/bindings).
 pair = next(line for line in constructors.splitlines() if '"Pair"' in line)
 assert " unassigned=" not in pair, pair
-assert re.search(r'^  init %\d+ r2 instance-stored at "[^"]*":\d+:', constructors, re.MULTILINE), constructors
 
 # The listing is unchanged by the option, and two runs give the same bytes.
 with tempfile.TemporaryDirectory(prefix="neura-nil-table-") as temporary:

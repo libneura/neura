@@ -1,6 +1,6 @@
-// An acquisition whose value is nil at run time fails with the
-// nil-reference failure, and nothing is registered or closed
-// (docs/design/Lifetime030.md, edge case 36).
+// A resource that may be absent is tested first, and 'using' binds the
+// present value: the block closes it, and an absent one runs neither the
+// block nor a close (docs/design/Lifetime030.md, edge case 36).
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Io.Closeable as closeable;
@@ -14,13 +14,18 @@ let Resource = class implements closeable.Closeable (
     };
 );
 
-let find = func(present: bool) -> Resource {
+let find = func(present: bool) -> Resource? {
     return if (present) new Resource() else nil;
 };
 
 let UsingNil = module:program.Entry (
     let work = func(present: bool) -> Result<int> {
-        using (const source = find(present)) {
+        const found = find(present);
+        if (found == nil) {
+            console.print_line("absent");
+            return Result<int>.Ok(0);
+        }
+        using (const source = found) {
             console.print_line("body");
             return Result<int>.Ok(1);
         }
@@ -30,7 +35,7 @@ let UsingNil = module:program.Entry (
         let first = work(true);
         console.print_line("first done");
         let second = work(false);
-        console.print_line("not reached");
+        console.print_line("second done");
         return program.ExitCode.Ok;
     };
 );

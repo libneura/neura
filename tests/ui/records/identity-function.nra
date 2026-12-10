@@ -1,0 +1,3 @@
+// '===' on a record with a function component (E0597): no '==' to write.
+const R = record (f: func() -> int);
+const same = func(a: R, b: R) -> bool => a === b;

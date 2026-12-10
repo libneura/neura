@@ -1,0 +1,4 @@
+// '===' on a record with a list component (E0597): '==' does not compare a
+// list (E0413), so there is no fix and the help recommends 'equals'.
+const R = record (xs: int[list]);
+const same = func(a: R, b: R) -> bool => a === b;

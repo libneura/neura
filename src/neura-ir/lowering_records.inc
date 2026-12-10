@@ -603,8 +603,23 @@ IrNode Lowering::construct_record(const Expr& expr, Context& context, const IrTy
 // record is written; a target-typed `new` names no record to write, so it
 // has no fix.
 void Lowering::retired_record_new(const Expr& expr, const IrType* expected) {
-    auto error = Diagnostic(Span{expr.span.file, expr.span.line, expr.span.column, expr.span.offset, 3},
-                            "a record is constructed without 'new'").with_code("E0585");
+    // A parenthesized `(new R(2))` has the parenthesis' offset: `new` is the
+    // first word after the parentheses and blanks. Where it is not found
+    // there, the fix is not offered.
+    auto new_span = Span{expr.span.file, expr.span.line, expr.span.column, expr.span.offset, 3};
+    const auto& type_span = expr.type ? expr.type->span : expr.span;
+    bool found = true;
+    if (const auto head = source_span(expr.span.file, expr.span.offset, expr.span.length)) {
+        const auto text = source_text(*head);
+        const auto at = text ? text->find_first_not_of("( \t\r\n") : std::string::npos;
+        if (at != std::string::npos && text->compare(at, 3, "new") == 0) {
+            new_span.offset += at;
+            new_span.column += at;
+        } else {
+            found = false;
+        }
+    }
+    auto error = Diagnostic(new_span, "a record is constructed without 'new'").with_code("E0585");
     if (expected) {
         error.label("this 'new' would construct the record " + describe(*expected))
             .help("write the record's name in place of 'new', as in 'Point(1, 2)'");
@@ -612,9 +627,8 @@ void Lowering::retired_record_new(const Expr& expr, const IrType* expected) {
         return;
     }
     error.label("remove 'new'").note("a record is a value: it is stored in its words wherever it is held");
-    const auto& type_span = expr.type->span;
-    if (type_span.file == expr.span.file && type_span.offset > expr.span.offset) {
-        if (const auto removed = source_span(expr.span.file, expr.span.offset, type_span.offset - expr.span.offset))
+    if (found && type_span.file == expr.span.file && type_span.offset > new_span.offset) {
+        if (const auto removed = source_span(expr.span.file, new_span.offset, type_span.offset - new_span.offset))
             error.suggest("remove 'new'", *removed, "", Applicability::MachineApplicable);
     }
     report_retired_form(std::move(error));
@@ -738,7 +752,9 @@ static bool equality_differs(const IrProgram& program, const IrType& type) {
 // record has no identity. The fix writes `==` (`!=`), which compares the
 // same components the same way, when no float and no class or interface
 // reference occurs at any depth of the type; otherwise `==` and `.equals()`
-// differ there, so the help names both and nothing is rewritten.
+// differ there, so the help names both and nothing is rewritten. A component
+// that `==` cannot compare (a list, an array, `any`, a function) leaves no
+// `==` to write: the help names it and recommends `equals`.
 void Lowering::reject_record_identity(const Expr& expr, const IrType& type) {
     const auto* payload = optional_payload(type);
     const auto& value = payload ? *payload : type;
@@ -750,6 +766,11 @@ void Lowering::reject_record_identity(const Expr& expr, const IrType& type) {
                      .label(describe(type) + " is a value and has no identity");
     std::set<std::string> seen;
     resolve_records(value, seen);
+    if (const auto problem = record_comparison_problem(value)) {
+        error.note(*problem + ", so '" + (negated ? "!=" : "==") + "' is not defined for this record either")
+            .help(std::string("compare with '") + (negated ? "!" : "") + "a.equals(b)', which compares every component");
+        throw error;
+    }
     if (equality_differs(program_, value)) {
         error.note("'==' compares a float component by IEEE 754 and a class component by identity; "
                    "'.equals()' compares a float by its bits and a class component with its 'equals'")

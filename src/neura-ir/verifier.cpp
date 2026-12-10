@@ -14,12 +14,14 @@
 #include "scheduler_ops.hpp"
 #include "nominal.hpp"
 #include "integer.hpp"
+#include "ir-optimization/integer_folding.hpp"
 #include "reference_storage.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -192,6 +194,18 @@ private:
     // local of type any and the tag its AnyTag equals (AnyUnpack).
     std::vector<std::pair<SymbolId, std::uint32_t>> any_tags_;
 
+    // The value of a tag constant: an Integer node of a specified integer
+    // type, read by value, never by its spelling, so `1`, `01` and `1s32`
+    // are one tag and `-0` is 0. A negative value or any other node is no
+    // tag, and the test it is in proves nothing.
+    static std::optional<std::uint64_t> tag_constant(const IrNode& constant) {
+        const auto value = optimization::integer_constant(constant);
+        if (!value) return std::nullopt;
+        if (!value->format.is_signed) return value->unsigned_value;
+        if (value->signed_value < 0) return std::nullopt;
+        return static_cast<std::uint64_t>(value->signed_value);
+    }
+
     // `AnyTag(load L) == k` or `k == AnyTag(load L)` for a constant local L
     // that keeps one value while it is in scope: not a deferred `last`
     // binding, which receives its value by stores this verifier does not
@@ -207,10 +221,9 @@ private:
                 symbol(load.symbol).kind != SymbolKind::Local || !symbol(load.symbol).constant ||
                 deferred_binding(symbol(load.symbol)))
                 continue;
-            std::uint32_t value = 0;
-            const auto [end, error] = std::from_chars(constant.text.data(), constant.text.data() + constant.text.size(), value);
-            if (error != std::errc{} || end != constant.text.data() + constant.text.size()) continue;
-            return std::pair{load.symbol, value};
+            const auto value = tag_constant(constant);
+            if (!value || *value > std::numeric_limits<std::uint32_t>::max()) continue;
+            return std::pair{load.symbol, static_cast<std::uint32_t>(*value)};
         }
         return std::nullopt;
     }
@@ -280,9 +293,9 @@ private:
             else if (stable_local(tag) && tag_locals_.contains(tag.symbol))
                 subject = tag_locals_.at(tag.symbol);
             if (subject == no_symbol || symbol(subject).type.kind != TypeKind::Enum) continue;
-            std::uint64_t value = 0;
-            const auto [end, error] = std::from_chars(constant.text.data(), constant.text.data() + constant.text.size(), value);
-            if (error != std::errc{} || end != constant.text.data() + constant.text.size()) continue;
+            const auto known = tag_constant(constant);
+            if (!known) continue;
+            const auto value = *known;
             if ((condition.text == "==") == when_true) return std::pair{subject, value};
             const auto& ordinals = ordinals_of(symbol(subject).type.symbol);
             if (ordinals.size() == 2 && std::ranges::find(ordinals, value) != ordinals.end())

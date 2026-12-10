@@ -25,6 +25,18 @@ projects a payload under a test of another tag is refused (E0706) before it
 runs. Each of the enum programs must have at least one such refusal, and no
 forged module may print anything but the clean output or the trap.
 
+Each constant that a rewrite above showed to matter (the image trapped, or
+the verifier refused a projection) is then respelled at the same place with
+its value kept: `0` as `00` and `-0`, `1` as `01`, `2` as `02`, `100` as
+`0100`. A NeuraIR constant is read by its value, never by its spelling
+(src/ir-optimization/integer_folding.hpp, integer_constant), so each
+respelled module must build, optimized and not, and print in every mode
+exactly what the clean module prints. Two more cases find such places: the
+`0` constants of the fast program, and the tags of a match on a `Box?`
+(`nil`, a guarded `Some(x)` and `Some(x)`). A `Box?` is one word after
+specialization; a forged tag there must trap or be refused, never let the
+absent value reach a present arm.
+
 The last program matches classes: a Square reaches a match whose first arm
 is `c: Circle` and whose last, `t: Shape`, matches every Shape and needs no
 test. Its image is forged instead of its module: each class test is made a
@@ -130,18 +142,54 @@ export let Main = module : program.Entry (
 );
 '''
 
-# Each program, the literal text rewritten, its replacement, and what the
-# program prints when the rewrite leaves every value an arm.
+# A match on an optional class reference, one word after specialization.
+OPTIONAL_PROGRAM = '''import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+let Box = class ( export let size: int = 2; );
+const pick = func(b: Box?, n: int) -> string => match (b) {
+    nil => "none",
+    Optional.Some(x) if x.size > n => "big " + x.size.to_string(),
+    Optional.Some(x) => "box " + x.size.to_string(),
+};
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const none: Box? = nil;
+        const box: Box? = new Box();
+        console.println("{} {} {}", pick(none, 1), pick(box, 1), pick(box, args.length + 5));
+        return program.ExitCode.Ok;
+    };
+);
+'''
+
+# What a forged optional program may do: trap, or print `none` for the
+# absent Box (its first call); never let it reach a present arm. A forged
+# constant that is not a tag (`pick(box, 1)`, the arm index) may change the
+# rest of the line.
+def absent_stays_absent(result: subprocess.CompletedProcess) -> bool:
+    return result.returncode != 0 and not result.stdout or result.stdout.split()[:1] == ["none"]
+
+
+# Each program, the literal text rewritten, its replacement, what the
+# program prints when the rewrite leaves every value an arm, whether the
+# verifier must refuse a projection outside a test of its tag, and what a
+# changed image may do (None: trap with REASON).
 CASES = [
-    ("literals", PROGRAM, b"100", b"101", "100\n"),
-    ("enum", ENUM_PROGRAM, b"2", b"9", "a 7\n"),
-    ("fast", FAST_PROGRAM, b"1", b"9", "bhello\n"),
-    ("general", GENERAL_PROGRAM, b"1", b"2", "c5\n"),
+    ("literals", PROGRAM, b"100", b"101", "100\n", False, None),
+    ("enum", ENUM_PROGRAM, b"2", b"9", "a 7\n", True, None),
+    ("fast", FAST_PROGRAM, b"1", b"9", "bhello\n", True, None),
+    ("general", GENERAL_PROGRAM, b"1", b"2", "c5\n", True, None),
+    # `args.length == 0` becomes `== 9`, which picks E.A(3): any output.
+    ("fast-zero", FAST_PROGRAM, b"0", b"9", "bhello\n", False, lambda result: True),
+    ("optional-zero", OPTIONAL_PROGRAM, b"0", b"9", "none big 2 box 2\n", False, absent_stays_absent),
+    ("optional-one", OPTIONAL_PROGRAM, b"1", b"9", "none big 2 box 2\n", False, absent_stays_absent),
 ]
+# Other spellings of each rewritten constant's value.
+RESPELLINGS = {b"0": [b"00", b"-0"], b"1": [b"01"], b"2": [b"02"], b"100": [b"0100"]}
 # The verifier's refusal of a payload projected outside a test of its tag,
 # and the variant of each program that the forged test leaves projected.
 PROJECTION = "enum projection of"
-VARIANTS = {"enum": "A", "fast": "B", "general": "B"}
+VARIANTS = {"enum": "A", "fast": "B", "general": "B", "fast-zero": "A"}
 
 # A class pattern: a Square reaches `show`, whose first arm is Circle and
 # whose second, `t: Shape`, matches every Shape without a test.
@@ -176,10 +224,12 @@ def run(neura: str, *arguments: str) -> subprocess.CompletedProcess:
 
 
 def forge_offset(neura: str, directory: Path, name: str, data: bytes, offset: int, before: bytes, after: bytes,
-                 clean: str) -> tuple[int, int, list[str]]:
-    """Builds and runs the module forged at `offset`: (images trapped,
-    modules refused by the projection rule, problems)."""
-    forged = directory / f"{name}-{offset}.nir"
+                 clean: str, check=None) -> tuple[int, int, list[str]]:
+    """Builds and runs the module forged at `offset`: (images trapped or
+    changed, modules refused by the projection rule, problems). Without
+    `check`, a changed image must trap with REASON in every mode; with it,
+    `check(result)` says what each run may do."""
+    forged = directory / f"{name}-{offset}-{after.decode()}.nir"
     forged.write_bytes(data[:offset] + len(after).to_bytes(4, "little") + after + data[offset + 4 + len(before):])
     trapped = refused = 0
     problems: list[str] = []
@@ -195,10 +245,32 @@ def forge_offset(neura: str, directory: Path, name: str, data: bytes, offset: in
         trapped += 1
         for mode in MODES:
             result = run(neura, "run", *mode, str(image))
-            if result.returncode == 0 or REASON not in result.stderr or result.stdout:
+            if not check(result) if check else result.returncode == 0 or REASON not in result.stderr or result.stdout:
                 problems.append(f"{name} offset {offset} {flags} {mode}: exited {result.returncode}, "
                                 f"printed {result.stdout!r}: {result.stderr[-300:]}")
     return trapped, refused, problems
+
+
+def respell_offset(neura: str, directory: Path, name: str, data: bytes, offset: int, before: bytes, after: bytes,
+                   clean: str) -> list[str]:
+    """Builds and runs the module whose constant at `offset` is respelled
+    with its value kept: it must build, optimized and not, and print the
+    clean output in every mode. Returns the problems."""
+    forged = directory / f"{name}-{offset}-{after.decode()}.nir"
+    forged.write_bytes(data[:offset] + len(after).to_bytes(4, "little") + after + data[offset + 4 + len(before):])
+    problems: list[str] = []
+    for flags in ([], ["--no-optimize"]):
+        image = forged.with_name(f"{forged.stem}{''.join(flags)}.nvr")
+        result = run(neura, "build", *flags, str(forged), "-o", str(image))
+        if result.returncode != 0:
+            problems.append(f"{name} {before!r} respelled {after!r} at {offset} {flags}: refused: {result.stderr[-300:]}")
+            continue
+        for mode in [[]] + MODES:
+            result = run(neura, "run", *mode, str(image))
+            if result.returncode != 0 or result.stdout != clean:
+                problems.append(f"{name} {before!r} respelled {after!r} at {offset} {flags} {mode}: exited "
+                                f"{result.returncode}, printed {result.stdout!r}: {result.stderr[-300:]}")
+    return problems
 
 
 def forge_classes(neura: str, directory: Path) -> tuple[int, list[str]]:
@@ -249,10 +321,10 @@ def main() -> int:
         return 2
     neura = sys.argv[1]
     problems: list[str] = []
-    trapped = refused = 0
+    trapped = refused = respelled = 0
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(scratch)
-        for name, program, before, after, clean in CASES:
+        for name, program, before, after, clean, projections, check in CASES:
             source = directory / f"{name}.nra"
             source.write_text(program, encoding="utf-8")
             module = directory / f"{name}.nir"
@@ -266,15 +338,23 @@ def main() -> int:
             offsets = [match.start() for match in re.finditer(re.escape(literal), data)]
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                 results = list(pool.map(lambda offset: forge_offset(neura, directory, name, data, offset, before,
-                                                                    after, clean), offsets))
+                                                                    after, clean, check), offsets))
             found = sum(item[0] for item in results)
             stopped = sum(item[1] for item in results)
             for item in results:
                 problems.extend(item[2])
             if not found and not stopped:
                 problems.append(f"{name}: no forged module was refused or brought a value that no arm matches")
-            if name != "literals" and not stopped:
+            if projections and not stopped:
                 problems.append(f"{name}: the verifier refused no projection outside a test of its tag")
+            # The places whose constant mattered, respelled with its value.
+            places = [offset for offset, item in zip(offsets, results) if item[0] or item[1]]
+            jobs = [(offset, spelling) for offset in places for spelling in RESPELLINGS[before]]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                for found_problems in pool.map(lambda job: respell_offset(neura, directory, name, data, job[0], before,
+                                                                          job[1], clean), jobs):
+                    problems.extend(found_problems)
+            respelled += len(jobs)
             trapped += found
             refused += stopped
         traps, found_problems = forge_classes(neura, directory)
@@ -282,7 +362,7 @@ def main() -> int:
     for problem in problems:
         print(f"FAIL: {problem}")
     print(f"{trapped} forged images trapped, {refused} forged modules refused, "
-          f"{traps} forged class tests trapped")
+          f"{traps} forged class tests trapped, {respelled} respelled constants kept their value")
     return 1 if problems else 0
 
 

@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Real editor scaling and immutable coordinate-index regressions.
 
-The broad limits detect accidental quadratic prefix/token walks while allowing
-Debug builds and shared CI runners; release benchmarks use tighter budgets.
+The growth checks count the server's work instead of timing it: with
+NEURA_TEST_WORK_COUNTS set, the server answers the test-only request
+`neura/test/workCounts` with exact counts (src/util/work_counts.hpp). A count
+taken at three sizes, n, 2n and 4n, may grow from 2n to 4n by at most twice
+its growth from n to 2n, plus a small allowance: linear work passes, and
+work that grows as n log n by more than the allowance, or quadratically,
+fails, whatever the load on the machine. The first test's broad time limits
+remain as a guard against a request that stops answering.
 """
 import concurrent.futures
 import os
@@ -17,15 +23,55 @@ import unittest
 from lsp_protocol import BINARY, REPOSITORY, Client, params
 
 
+# The allowance of a growth check: a constant amount of work, such as a
+# request's fixed setup, and 1% of the growth for rounding.
+ALLOWANCE_UNITS = 16
+ALLOWANCE = 0.01
+
+
+def counts(client):
+    """The server's work counts so far, by name."""
+    return client.request('neura/test/workCounts', {})
+
+
+def counted(client, request, keys):
+    """The work `request` does, for each of `keys`."""
+    before = counts(client)
+    missing = [key for key in keys if key not in before]
+    if missing:
+        raise AssertionError(f'the server reports no count named {missing}')
+    result = request()
+    after = counts(client)
+    return result, {key: after[key] - before[key] for key in keys}
+
+
 class Scaling(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix='neura-lsp-scaling-')
         self.root = pathlib.Path(self.directory.name).resolve()
+        # Every server this test starts counts its work and writes the
+        # counts here when it exits.
+        os.environ['NEURA_TEST_WORK_COUNTS'] = str(self.root / 'work-counts.txt')
         self.client = Client(self.root)
 
     def tearDown(self):
         self.client.close()
+        os.environ.pop('NEURA_TEST_WORK_COUNTS', None)
         self.directory.cleanup()
+
+    def assert_linear(self, name, sizes, measured):
+        """Each count grows from the middle size to the largest by at most
+        twice its growth from the smallest to the middle, plus the
+        allowance, and some count is not zero."""
+        self.assertTrue(any(value for count in measured for value in count.values()),
+                        f'{name}: the server counted no work')
+        for key in measured[0]:
+            first, middle, last = (count[key] for count in measured)
+            growth, then = middle - first, last - middle
+            bound = 2 * growth + max(ALLOWANCE_UNITS, int(ALLOWANCE * growth))
+            print(f'{name}: {key} {first} / {middle} / {last} at {sizes[0]} / {sizes[1]} / {sizes[2]}, '
+                  f'growth {growth} then {then} (at most {bound})')
+            self.assertLessEqual(then, bound, f'{name}: {key} {first} / {middle} / {last} at {sizes}')
 
     def test_large_symbol_reference_and_completion_requests(self):
         path = self.root / 'large.nra'
@@ -66,22 +112,11 @@ class Scaling(unittest.TestCase):
         self.assertEqual(len(self.client.request('textDocument/documentSymbol', params(path))[0]['children']), 1000)
         self.assertLess(time.monotonic() - started, 15, 'an edit must rebuild bounded indexes once')
 
-    def timed(self, request):
-        """The least of three runs of a request: the noise of a shared machine
-        only adds time. perf_counter, since Windows' monotonic clock moves in
-        steps of about 16 ms, which is longer than a short request."""
-        times = []
-        for _ in range(3):
-            started = time.perf_counter()
-            request()
-            times.append(time.perf_counter() - started)
-        return min(times)
-
     def test_completion_words_and_alias_renames_grow_linearly(self):
         # Completion reads the place of a word from the tokens before it, and
         # a rename of an import alias checks every name of the file before
-        # and after: at four times the size each takes about four times as
-        # long, not sixteen.
+        # and after: each reads every token or edit a bounded number of
+        # times, so its work grows linearly with the file.
         (self.root / 'words.nra').write_text('let Words = module (\n'
                                              '    export let hello = func() -> int => 1;\n);\n')
 
@@ -92,36 +127,41 @@ class Scaling(unittest.TestCase):
                     '        \n' + '    }\n' * n + '};\n')
 
         def aliased(n):
+            # Names of one width, so that the file's length is linear in n.
             return ('import { hello as greet } from Words;\nlet f = func() -> int {\n' +
-                    ''.join(f'    let v{i} = greet();\n' for i in range(n)) + '    return 0;\n};\n')
+                    ''.join(f'    let v{i:05} = greet();\n' for i in range(n)) + '    return 0;\n};\n')
 
         def completion(n):
             path = self.root / f'nested{n}.nra'
             source = nested(n)
             self.client.open(path, source)
+            self.client.request('textDocument/documentSymbol', params(path))
             line = source.count('\n', 0, source.index('        \n'))
-            words = lambda: {item['label'] for item in self.client.request(
-                'textDocument/completion', params(path, line, 8))['items'] if item['kind'] == 14}
-            self.assertIn('break', words())
-            return self.timed(words)
+            items, work = counted(self.client, lambda: self.client.request(
+                'textDocument/completion', params(path, line, 8))['items'], ['completion-tokens-read'])
+            self.assertIn('break', {item['label'] for item in items if item['kind'] == 14})
+            return work
 
         def rename(n):
             path = self.root / f'aliased{n}.nra'
             self.client.open(path, aliased(n))
-            edits = lambda: self.client.request('textDocument/rename', {**params(path, 0, 18), 'newName': 'salute'})
-            self.assertEqual(sum(len(change['edits']) for change in edits()['documentChanges']), n + 1)
-            return self.timed(edits)
+            self.client.request('textDocument/documentSymbol', params(path))
+            result, work = counted(self.client, lambda: self.client.request(
+                'textDocument/rename', {**params(path, 0, 18), 'newName': 'salute'}),
+                ['rename-mapping-steps', 'analyses-run', 'documents-parsed', 'lowered-expressions'])
+            self.assertEqual(sum(len(change['edits']) for change in result['documentChanges']), n + 1)
+            return work
 
         for name, measure, n in (('completion', completion, 300), ('rename', rename, 500)):
             with self.subTest(request=name):
-                small, large = measure(n), measure(4 * n)
-                self.assertLess(large / max(small, 1e-3), 8, f'{name}: {small:.3f}s at {n}, {large:.3f}s at {4 * n}')
+                sizes = (n, 2 * n, 4 * n)
+                self.assert_linear(name, sizes, [measure(size) for size in sizes])
 
     def test_rename_grows_linearly_with_the_workspace(self):
         # A rename checks the files that can name the renamed declaration:
-        # for a local, its own file. With four times as many files that
-        # spell the name, a rename takes about four times as long (each
-        # analysis reads the workspace once), not sixteen.
+        # for a local, its own file. Each analysis reads the workspace once,
+        # so the rename's work grows linearly with the number of files that
+        # spell the name.
         def rename(n):
             workspace = self.root / f'files{n}'
             workspace.mkdir()
@@ -133,20 +173,30 @@ class Scaling(unittest.TestCase):
             try:
                 path = workspace / 'f0.nra'
                 client.open(path, path.read_text())
-                edits = lambda: client.request('textDocument/rename', {**params(path, 2, 12), 'newName': 'sum'})
-                self.assertEqual(sum(len(change['edits']) for change in edits()['documentChanges']), 2)
-                return self.timed(edits)
+                client.request('textDocument/documentSymbol', params(path))
+                result, work = counted(client, lambda: client.request(
+                    'textDocument/rename', {**params(path, 2, 12), 'newName': 'sum'}),
+                    ['analyses-run', 'documents-parsed', 'lowered-expressions', 'rename-mapping-steps'])
+                self.assertEqual(sum(len(change['edits']) for change in result['documentChanges']), 2)
+                return work
             finally:
                 client.close()
 
-        small, large = rename(50), rename(200)
-        self.assertLess(large / max(small, 1e-3), 8, f'{small:.3f}s at 50 files, {large:.3f}s at 200')
+        sizes = (50, 100, 200)
+        measured = [rename(n) for n in sizes]
+        self.assert_linear('workspace rename', sizes, measured)
+        # Only the local's own file is analyzed, however many files spell
+        # its name: an analysis of each of them would grow linearly too, but
+        # each analysis indexes the whole workspace again.
+        for key in ('analyses-run', 'lowered-expressions'):
+            self.assertEqual(len({count[key] for count in measured}), 1,
+                             f'workspace rename: {key} {[count[key] for count in measured]} at {sizes}')
 
     def test_a_library_request_reads_the_library_files_that_spell_the_name(self):
         # The references of a library export read the syntax of the library
         # files that spell its name and analyze none of them, so twenty more
-        # such files, each importing a large part of the library, add their
-        # reading, not twenty analyses: the first request takes about as long.
+        # such files, each importing a large part of the library, add the
+        # reading of those twenty files and no analysis.
         library = self.root / 'stdlib'
         shutil.copytree(REPOSITORY / 'stdlib', library)
         workspace = self.root / 'user'
@@ -161,14 +211,15 @@ class Scaling(unittest.TestCase):
             try:
                 client.open(path, source)
                 client.request('textDocument/hover', params(path, 1, 30))
-                started = time.perf_counter()
-                found = client.request('textDocument/references', {**params(path, 0, source.index('of_seconds')),
-                                                                   'context': {'includeDeclaration': True}})
-                return time.perf_counter() - started, {pathlib.Path(item['uri']).name for item in found}
+                found, work = counted(client, lambda: client.request(
+                    'textDocument/references', {**params(path, 0, source.index('of_seconds')),
+                                                'context': {'includeDeclaration': True}}),
+                    ['analyses-run', 'lowered-expressions', 'documents-parsed'])
+                return work, {pathlib.Path(item['uri']).name for item in found}
             finally:
                 client.close()
 
-        small, files = min(first_request() for _ in range(2))
+        small, files = first_request()
         self.assertLessEqual({'m.nra', 'duration.nra', 'pool.nra', 'fetch.nra'}, files)
         extra = library / 'std' / 'extra'
         extra.mkdir()
@@ -177,9 +228,14 @@ class Scaling(unittest.TestCase):
                 'import Std.Net.Tls.Acme as acme;\nimport Std.Time.Duration as durations;\n'
                 f'export let Waits{index} = module (\n'
                 f'    export let wait = func() -> durations.Duration => durations.of_seconds({index});\n);\n')
-        large, files = min(first_request() for _ in range(2))
+        large, files = first_request()
         self.assertLessEqual({f'waits{index}.nra' for index in range(20)}, files)
-        self.assertLess(large / max(small, 1e-3), 2, f'{small:.3f}s, then {large:.3f}s with 20 more files')
+        print(f'library references: {small} without, {large} with 20 more files')
+        self.assertEqual((large['analyses-run'], large['lowered-expressions']),
+                         (small['analyses-run'], small['lowered-expressions']),
+                         f'the 20 files were analyzed: {small}, then {large}')
+        self.assertLessEqual(large['documents-parsed'] - small['documents-parsed'], 20,
+                             f'more than the 20 files were read: {small}, then {large}')
 
     STATEMENT = {
         'let': 'let z = 1;', 'const': 'const z = 1;', 'last': 'last z = 1;', 'if': 'if (true) { }',
@@ -237,7 +293,10 @@ class Scaling(unittest.TestCase):
         def syntax_errors(text, name):
             written = self.root / name
             written.write_text(text)
-            stderr = subprocess.run([BINARY, 'check', str(written)], capture_output=True, text=True).stderr
+            # These checks count nothing that this test reads.
+            environment = {key: value for key, value in os.environ.items() if key != 'NEURA_TEST_WORK_COUNTS'}
+            stderr = subprocess.run([BINARY, 'check', str(written)], capture_output=True, text=True,
+                                    env=environment).stderr
             return set(re.findall(r'error\[(E02\d\d)\]', stderr)), stderr
 
         # The program's own syntax errors (a literal pattern) stay.

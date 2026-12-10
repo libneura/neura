@@ -9,6 +9,7 @@
 #include "neura/version.hpp"
 #include "protocol.hpp"
 #include "refactor.hpp"
+#include "util/work_counts.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -955,16 +956,32 @@ class Server {
         const auto moved_file = [&](const std::string &file) {
             return plan.moved && file == plan.moved->first ? plan.moved->second : file;
         };
+        // For each offset of a file up to the end of its last edit, how far
+        // the edits move it: the edits that end at or before it (an edit of
+        // nonzero length that starts there ends after it). The edits do not
+        // overlap, so their ends increase. Built once, so that mapping a
+        // place is a lookup, not a walk of the edits before it.
+        std::map<std::string, std::vector<std::ptrdiff_t>, std::less<>> shifts;
+        for (const auto &[file, edits] : by_file) {
+            auto &into = shifts[file];
+            std::ptrdiff_t delta = 0;
+            for (const auto *edit : edits) {
+                const auto end = edit->span.offset + edit->span.length;
+                work::add(work::Count::RenameMappingSteps,
+                          (end + 1 > into.size() ? end + 1 - into.size() : 0) + 1);
+                while (into.size() < end) into.push_back(delta);
+                delta += static_cast<std::ptrdiff_t>(edit->replacement.size()) -
+                         static_cast<std::ptrdiff_t>(edit->span.length);
+                if (into.size() == end) into.push_back(delta);
+                else into[end] = delta;
+            }
+        }
         using Place = std::pair<std::string, std::size_t>;
         const auto forward = [&](const std::string &file, std::size_t offset) -> Place {
+            work::add(work::Count::RenameMappingSteps);
             std::ptrdiff_t delta = 0;
-            if (const auto found = by_file.find(file); found != by_file.end())
-                for (const auto *edit : found->second) {
-                    if (edit->span.offset + edit->span.length > offset) break;
-                    if (edit->span.length && edit->span.offset == offset) break;
-                    delta += static_cast<std::ptrdiff_t>(edit->replacement.size()) -
-                             static_cast<std::ptrdiff_t>(edit->span.length);
-                }
+            if (const auto found = shifts.find(file); found != shifts.end() && !found->second.empty())
+                delta = found->second[std::min(offset, found->second.size() - 1)];
             return {moved_file(file), static_cast<std::size_t>(static_cast<std::ptrdiff_t>(offset) + delta)};
         };
         // Where the edited text holds the new name, and the text that an
@@ -1222,6 +1239,17 @@ class Server {
         }
         if (!initialized_)
             throw RequestError(-32002, "Server not initialized");
+        // For the scaling tests only (util/work_counts.hpp): the counts so
+        // far, by name. Without NEURA_TEST_WORK_COUNTS the method does not
+        // exist, and the server never advertises it.
+        if (method == "neura/test/workCounts" && work::enabled()) {
+            Json::Object counts;
+            for (std::size_t i = 0; i < static_cast<std::size_t>(work::Count::Size); ++i) {
+                const auto count = static_cast<work::Count>(i);
+                counts.emplace(work::name(count), Json(work::value(count)));
+            }
+            return Json(std::move(counts));
+        }
         if (method == "initialized" || method == "$/setTrace" || method == "textDocument/willSave" ||
             method == "workspace/didChangeWatchedFiles") {
             if (method == "workspace/didChangeWatchedFiles") {

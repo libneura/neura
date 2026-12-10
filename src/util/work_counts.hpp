@@ -6,14 +6,15 @@
 #include <string>
 
 // Exact counts of the units of work that the scaling tests bound
-// (tests/diagnostics/fix_scale.py). A test compares the counts at three
-// sizes, so a pass that became quadratic fails whatever the load on the
-// machine; wall time cannot tell that reliably.
+// (tests/diagnostics/fix_scale.py and tests/tooling/lsp_scaling.py). A test
+// compares the counts at three sizes, so a pass that became quadratic fails
+// whatever the load on the machine; wall time cannot tell that reliably.
 //
 // For the tests only, and not a supported interface: counting is on when
 // the environment variable NEURA_TEST_WORK_COUNTS names a file, which the
-// process writes the counts to when it exits. Off, each count is one test of
-// a flag.
+// process writes the counts to when it exits, and the language server then
+// also answers the request `neura/test/workCounts`. Off, each count is one
+// test of a flag.
 namespace neura::work {
 
 enum class Count : std::size_t {
@@ -25,6 +26,10 @@ enum class Count : std::size_t {
     LineCharactersMeasured, // Characters of a line measured into display cells to print a diagnostic.
     TypeKeyCharacters,      // Characters of type keys the purity analysis built.
     SpecializedTypeNodes,   // Type nodes specialization built or copied while substituting.
+    AnalysesRun,            // Programs the language server lowered for a file's analysis.
+    DocumentsParsed,        // Documents the language server read the syntax of.
+    CompletionTokensRead,   // Tokens a completion request read to place the word.
+    RenameMappingSteps,     // Places a rename's check mapped between texts, and the steps to index them.
     Size
 };
 

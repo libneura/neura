@@ -203,11 +203,12 @@ let CoreTests = module (
         test.assert_equal_string("string", box.fields[0].type_name());
     };
 
-    export let test_nil_has_ordinal_zero = func() -> void {
+    // An absent optional is described by its optional type, as a present one is.
+    export let test_absent_optional_has_its_optional_descriptor = func() -> void {
         last none: Circle = nil;
         last described = types.of_value(none);
-        test.assert_equal_int32(0, described.ordinal);
-        test.assert(described.kind == kinds.TypeKind.Nil);
+        test.assert(described.kind == kinds.TypeKind.Enum);
+        test.assert_equal_string("Circle?", described.name);
     };
 
     export let test_policies = func() -> void {

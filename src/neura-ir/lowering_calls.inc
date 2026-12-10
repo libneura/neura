@@ -1506,6 +1506,13 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         if (input.type.kind == TypeKind::Any)
             throw any_operation(hole.span, "formatting").note("an any is not formatted; match it first");
         types.push_back(input.type);
+        // A hole of a class or interface reference, `C` or `C?`, is turned
+        // into text after every hole is evaluated, by the static type's
+        // to_string (direct_interpolation): it keeps its value. Packing for
+        // the formatter widens it below.
+        const auto* optional = optional_payload(input.type);
+        if (class_reference(input.type) || (optional && optional->kind == TypeKind::Object && !is_primitive_reference(*optional)))
+            unpacked.push_back(input);
         // An optional hole, a C? included, is formatted as the optional's
         // text: nil when absent (Types.md, Optional types).
         std::string variant = "Text";
@@ -1536,7 +1543,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             text.operands.push_back(std::move(input));
             input = std::move(text);
         }
-        unpacked.push_back(input);
+        if (unpacked.size() < types.size()) unpacked.push_back(input);
         if (widened && *widened != input.type) {
             auto converted = node(IrOp::Convert, hole.span, *widened);
             converted.operands.push_back(std::move(input));
@@ -1589,9 +1596,9 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
 // its pieces joined (docs/lang/CoreLanguage.md, Interpolated strings): every
 // hole is evaluated into a constant local, once and in written order, and
 // then each is turned into text in written order, a string as it is, a
-// class or interface reference as `nil` or by its own to_string, which
-// dispatches on the hole's static type, and any other value by its value
-// text. A value type's hole already holds its text, made when the hole is
+// class or interface reference by its own to_string, which dispatches on
+// the hole's static type, an optional one, `C?`, as `nil` when absent and
+// otherwise as C's, and any other value by its value text. A value type's hole already holds its text, made when the hole is
 // evaluated, as the formatter's argument held it. The result is what
 // Std.Io.Console.vformat writes for the same holes, without a call that can
 // reach every class's to_string, so an interpolation is as pure and as
@@ -1650,27 +1657,28 @@ std::optional<IrNode> Lowering::direct_interpolation(const Expr& expr, std::vect
         value.symbol = locals[index];
         return value;
     };
+    // The to_string of a reference of type `type`, dispatched on the object.
+    const auto to_string_of = [&](const IrType& type, IrNode reference, const Span& span) {
+        auto to_string = value_member(type, "to_string", true);
+        if (to_string == no_symbol) to_string = member(root_class(), "to_string", true);
+        auto call = node(IrOp::VirtualCall, span, string_type);
+        call.symbol = to_string;
+        call.operands.push_back(std::move(reference));
+        return call;
+    };
     const auto text_of = [&](std::size_t index) -> IrNode {
         const auto& span = expr.operands[index].span;
         const auto type = symbol(locals[index]).type;
         if (type == string_type) return load(index);
-        if (class_reference(type)) {
-            auto to_string = value_member(type, "to_string", true);
-            if (to_string == no_symbol) to_string = member(root_class(), "to_string", true);
-            auto call = node(IrOp::VirtualCall, span, string_type);
-            call.symbol = to_string;
-            call.operands.push_back(load(index));
+        // A class or interface reference is never absent.
+        if (class_reference(type)) return to_string_of(type, load(index), span);
+        if (const auto* payload = optional_payload(type);
+            payload && payload->kind == TypeKind::Object && !is_primitive_reference(*payload)) {
             auto absent = node(IrOp::String, span, string_type);
             absent.text = "nil";
-            auto select = node(IrOp::SelectValue, span, string_type);
-            auto absent_test = node(IrOp::Binary, span, bool_type);
-            absent_test.text = "==";
-            absent_test.operands.push_back(load(index));
-            absent_test.operands.push_back(node(IrOp::Nil, span, type));
-            select.operands.push_back(std::move(absent_test));
-            select.body.push_back(std::move(absent));
-            select.alternative.push_back(std::move(call));
-            return select;
+            const auto present = *payload;
+            return on_present(load(index), span, context, string_type, std::move(absent),
+                              [&](IrNode value) { return to_string_of(present, std::move(value), span); });
         }
         auto value_text = node(IrOp::ValueText, span, string_type);
         value_text.operands.push_back(load(index));

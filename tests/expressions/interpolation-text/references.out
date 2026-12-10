@@ -1,0 +1,15 @@
+reference size 4 square
+optional reference nil size 5 nil
+optional int nil -3
+optional string nil x
+enum Green Red
+evaluate after optional
+evaluate after reference
+text of counter
+text of counter
+counter after optional counter after reference
+pure size 9 nil nil
+pure size 2 size 3 0
+worker 1: size 1 size 1 nil
+worker 2: size 2 nil 2
+worker 3: size 3 size 3 3

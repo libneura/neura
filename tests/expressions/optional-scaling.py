@@ -38,7 +38,7 @@ def check(name, lines, codes):
 # optional that the last loop made absent again.
 depth = 24
 lines = ["let Entry = class ( export last ready = true; );",
-         "let probe = func(n: int32, first: Entry?) -> bool {",
+         "const probe = func(n: int32, first: Entry?) -> bool {",
          "    let entry: Entry? = first;",
          "    let ready = false;"]
 for level in range(depth):
@@ -69,13 +69,13 @@ check("wide-constructor-unassigned", lines, ["E0446"])
 # R2 over a deep nest of branches that each assign the field before a method
 # call: the call is on a fully constructed instance on every path.
 depth = 40
-lines = [".Final let Deep = class (", "    export last name: string;", "    export let init = func(n: int) {"]
+lines = ["const Deep = class (", "    export last name: string;", "    export const init = func(n: int) {"]
 for level in range(depth):
     lines += ["    " * (level + 2) + f"if (n > {level}) {{"]
 lines += ["    " * (depth + 2) + "name = \"x\";"]
 for level in reversed(range(depth)):
     lines += ["    " * (level + 2) + "} else {", "    " * (level + 3) + "name = \"y\";", "    " * (level + 2) + "}"]
-lines += ["        let shown = banner();", "    };", "    export let banner = func() -> string => name;", ");"]
+lines += ["        let shown = banner();", "    };", "    export const banner = func() -> string => name;", ");"]
 check("deep-branches", lines, [])
 
 # R3 through a chain of 400 functions that each pass the instance on and
@@ -87,35 +87,35 @@ lines = ["let Base = class (", "    export let hook = func() -> int => 1;", "   
          "        let a = step0(instance);", "    };", ");"]
 for i in range(chain):
     callee = f"step{i + 1}(base)" if i + 1 < chain else "base.hook()"
-    lines += [f"let step{i} = func(base: Base) -> int => {callee};"]
+    lines += [f"const step{i} = func(base: Base) -> int => {callee};"]
 check("init-chain", lines, ["E0594"])
 ring = 60
 lines = ["let Base = class (", "    export let hook = func() -> int => 1;", "    export let init = func() {",
          "        let b = ring0(instance, 3);", "    };", ");"]
 for i in range(ring):
-    lines += [f"let ring{i} = func(base: Base, n: int) -> int => if (n > 0) ring{(i + 1) % ring}(base, n - 1) else 0;"]
+    lines += [f"const ring{i} = func(base: Base, n: int) -> int => if (n > 0) ring{(i + 1) % ring}(base, n - 1) else 0;"]
 check("init-ring", lines, [])
 # The same ring with one member that calls the overridable method is E0594.
-lines[-1] = f"let ring{ring - 1} = func(base: Base, n: int) -> int => if (n > 0) ring0(base, n - 1) else base.hook();"
+lines[-1] = f"const ring{ring - 1} = func(base: Base, n: int) -> int => if (n > 0) ring0(base, n - 1) else base.hook();"
 check("init-ring-calls", lines, ["E0594"])
 
 # Thirty optional layers are checked; fifty pass the nesting limit of
 # specialization (E0808) and are refused there, not left to run long.
 for layers, codes in ((30, []), (50, ["E0808"])):
-    lines = [f"let deep = func(value: int{'?' * layers}) -> bool => value == nil;"]
+    lines = [f"const deep = func(value: int{'?' * layers}) -> bool => value == nil;"]
     check(f"layers-{layers}", lines, codes)
 
 # A `?.` chain of 300 members through optional links.
 links = 300
 lines = ["let Node = class ( export let next: Node? = nil; export let value: int = 0; );",
-         "let far = func(start: Node?) -> int? => start" + "?.next" * links + "?.value;"]
+         "const far = func(start: Node?) -> int? => start" + "?.next" * links + "?.value;"]
 check("long-chain", lines, [])
 
 # Coverage of a match over a tuple of 14 optionals whose arms test one
 # element each for nil, then one arm for all present.
 width = 14
 types = ", ".join(["int?"] * width)
-lines = [f"let count = func(values: ({types})) -> int => match (values) {{"]
+lines = [f"const count = func(values: ({types})) -> int => match (values) {{"]
 for i in range(width):
     pattern = ", ".join("nil" if j == i else "_" for j in range(width))
     lines += [f"    ({pattern}) => {i},"]

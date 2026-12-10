@@ -322,8 +322,7 @@ export let Reconcile = module (
         // The component whose view holds the listener, or nil outside a component.
         export let component: ui.Component? = nil;
 
-        export let init = func(event: string, prevent_default: bool, stop_propagation: bool, callable: storage.Slot)
-            {
+        export let init = func(event: string, prevent_default: bool, stop_propagation: bool, callable: storage.Slot) {
             instance.event = event;
             instance.prevent_default = prevent_default;
             instance.stop_propagation = stop_propagation;

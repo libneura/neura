@@ -78,7 +78,8 @@ CASES = [
      None),
     ("header then implements", "let I = interface ();\nlet K = class (export x: int) implements I;\n", None),
     ("base then header", "let B = class ();\nlet K = class : B (x: int);\n", "E0202"),
-    ("hook clause only is a body", "let K = class ( | );\n", "E0215"),
+    ("hook clause only is a body", "let K = class ( | );\n", "E0295"),
+    ("hook clause after a header", "let K = class (export x: int) (\n    | get: instance;\n);\n", "E0295"),
     ("startup block only is a body", "let K = class (\n    static scope { }\n);\n", "E0218"),
 ]
 

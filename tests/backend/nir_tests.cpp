@@ -2257,6 +2257,166 @@ NEURA_TEST(nir, a_scoped_return_needs_the_any_minor_version_without_class_types)
     expect_nir_error(forged, "a return inside a scoped value requires NeuraIR format 1." + std::to_string(nir_any_minor));
 }
 
+// A class type is never absent in lowered NeuraIR (Types.md, Optional
+// types): an artifact that stores nil of one, as a function's result, into
+// a field or a global, or passes it as an argument, is refused as invalid
+// (E0706) before it is specialized, so nothing can put nil into a C slot
+// or a record of OPTN that says the slot is never nil. Comparing a
+// reference with nil by identity stays valid.
+NEURA_TEST(nir, nil_of_a_class_type_is_refused_outside_an_identity_comparison) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-never-absent-nil";
+    fs::create_directories(directory);
+    const auto source = directory / "flags.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+let Flag = class (export let on: bool = true;);
+let Holder = class (export let flag: Flag = new Flag(););
+let current: Flag = new Flag();
+
+let make = func() -> Flag {
+    return new Flag();
+};
+let take = func(flag: Flag) -> bool => flag.on;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let holder = new Holder();
+        holder.flag = make();
+        current = make();
+        console.print_line(take(current).to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto lowered = lower_files({source});
+    require_valid_lowered_ir(lowered, "before specialization");
+    const auto named = [&](const IrNode& node, std::string_view name) {
+        return node.symbol < lowered.symbols.size() && lowered.symbols[node.symbol].name == name;
+    };
+    const auto flag_type = [&](const IrNode& node) {
+        return node.type.kind == TypeKind::Object && node.type.symbol < lowered.symbols.size() &&
+               lowered.symbols[node.type.symbol].name == "Flag";
+    };
+    // Replaces the last operand of type Flag (the value, not the place) of
+    // the first node `pick`
+    // accepts with nil of type Flag, and expects the artifact refused.
+    const auto forge = [&](std::string_view what, const std::function<bool(const IrNode&)>& pick) {
+        auto program = read_nir(write_nir(lowered), "flags.nir");
+        bool done = false;
+        const std::function<void(IrNode&)> visit = [&](IrNode& node) {
+            if (done) return;
+            if (pick(node)) {
+                for (auto it = node.operands.rbegin(); it != node.operands.rend(); ++it) {
+                    auto& operand = *it;
+                    if (!flag_type(operand)) continue;
+                    IrNode nil;
+                    nil.op = IrOp::Nil;
+                    nil.type = operand.type;
+                    nil.span = operand.span;
+                    operand = std::move(nil);
+                    done = true;
+                    return;
+                }
+            }
+            for (auto& child : node.operands) visit(child);
+            for (auto& child : node.body) visit(child);
+            for (auto& child : node.alternative) visit(child);
+        };
+        for (auto& body : program.bodies)
+            for (auto& node : body.instructions) visit(node);
+        check(done, std::string(what) + ": the forge found its node");
+        const auto bytes = write_nir(program);
+        try {
+            require_valid_lowered_ir(read_nir(bytes, "forged.nir"), "before specialization");
+            fail(std::string(what) + ": nil of a class type was accepted");
+        } catch (const Diagnostic& error) {
+            check_equal(std::string(error.code()), std::string("E0706"), std::string(what) + ": " + error.what());
+            check(std::string(error.what()).find("never absent") != std::string::npos,
+                  std::string(what) + ": " + error.what());
+        }
+    };
+    forge("a function's result", [&](const IrNode& node) { return node.op == IrOp::Return; });
+    forge("a field store", [&](const IrNode& node) {
+        return (node.op == IrOp::Store || node.op == IrOp::Initialize) && !node.operands.empty() &&
+               node.operands.front().op == IrOp::Field && named(node.operands.front(), "flag");
+    });
+    forge("a global store", [&](const IrNode& node) {
+        return (node.op == IrOp::Store || node.op == IrOp::Initialize) &&
+               (named(node, "current") || (!node.operands.empty() && named(node.operands.front(), "current")));
+    });
+    forge("a call argument", [&](const IrNode& node) { return node.op == IrOp::Call && named(node, "take"); });
+    fs::remove_all(directory);
+}
+
+// The unwrap of an optional names its failure in NeuraIR (NirFormat.md):
+// lowering writes `absent-optional`, and specialization, which makes `C?`
+// one word, rewrites the unwrap of such an optional to `absent-reference`,
+// the nil reference's trap; any other optional keeps `absent-optional`. The
+// converter only emits the reason it is given, and an artifact that holds
+// `absent-reference` before specialization is refused (E0706).
+NEURA_TEST(nir, specialization_names_the_failure_of_an_unwrap) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-unwrap-reason";
+    fs::create_directories(directory);
+    const auto source = directory / "unwrap.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+let Box = class (export let size: int = 1;);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let box: Box? = new Box();
+        let count: int? = 2;
+        console.print_line(((box as Box).size + (count as int)).to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto failures = [](const IrProgram& program) {
+        std::multiset<std::string> texts;
+        const std::function<void(const IrNode&)> visit = [&](const IrNode& node) {
+            if (node.op == IrOp::Fail) texts.insert(node.text);
+            for (const auto& child : node.operands) visit(child);
+            for (const auto& child : node.body) visit(child);
+            for (const auto& child : node.alternative) visit(child);
+        };
+        for (const auto& body : program.bodies)
+            if (body.owner < program.symbols.size() && program.symbols[body.owner].name == "main")
+                for (const auto& node : body.instructions) visit(node);
+        return texts;
+    };
+    const auto lowered = lower_files({source});
+    check(failures(lowered) == std::multiset<std::string>{"absent-optional", "absent-optional"},
+          "lowering writes absent-optional for both unwraps");
+    auto specialized = lowered;
+    specialize(specialized);
+    check(failures(specialized) == std::multiset<std::string>{"absent-optional", "absent-reference"},
+          "specialization names the one-word unwrap absent-reference");
+    auto kept = lowered;
+    SpecializationLimits enums;
+    enums.one_word_optionals = false;
+    specialize(kept, enums);
+    check(failures(kept) == std::multiset<std::string>{"absent-optional", "absent-optional"},
+          "without one-word optionals both unwraps stay absent-optional");
+    auto forged = read_nir(write_nir(lowered), "unwrap.nir");
+    const std::function<void(IrNode&)> rename = [&](IrNode& node) {
+        if (node.op == IrOp::Fail && node.text == "absent-optional") node.text = "absent-reference";
+        for (auto& child : node.operands) rename(child);
+        for (auto& child : node.body) rename(child);
+        for (auto& child : node.alternative) rename(child);
+    };
+    for (auto& body : forged.bodies)
+        for (auto& node : body.instructions) rename(node);
+    try {
+        require_valid_lowered_ir(read_nir(write_nir(forged), "forged.nir"), "before specialization");
+        fail("an artifact holding absent-reference was accepted");
+    } catch (const Diagnostic& error) {
+        check_equal(std::string(error.code()), std::string("E0706"), error.what());
+    }
+    fs::remove_all(directory);
+}
+
 // Gap 11 and the check of an artifact's library files (docs/lang/Tooling.md,
 // E0707). Lowering attaches static.implements to a primitive's companion
 // function only when a program asks whether the primitive conforms to a

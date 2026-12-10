@@ -2739,12 +2739,11 @@ void FunctionCompiler::statement(const IrNode& node) {
             trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::StaleCollectionView);
         else if (node.text == "view-bounds")
             trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::Bounds);
+        else if (node.text == "absent-reference")
+            // The unwrap of a one-word optional (optional_layout.hpp).
+            trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::NilReference);
         else if (node.text == "absent-optional")
-            // A one-word optional is a reference by now: its absence is the
-            // nil reference's trap; any other optional has its own reason.
-            trap.reason = static_cast<std::uint32_t>(
-                !node.type_arguments.empty() && node.type_arguments.front().kind == TypeKind::Object
-                    ? nvr::TrapReason::NilReference : nvr::TrapReason::AbsentOptional);
+            trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::AbsentOptional);
         else
             trap.reason = iteration_failure;
         operation_at(node.span);

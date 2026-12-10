@@ -106,6 +106,13 @@ private:
         // Decided on the operand's type before it is rewritten.
         const Erased* operand_optional = item.operands.empty() ? nullptr : erased(item.operands.front().type);
         const Erased* own_optional = erased(item.type);
+        // The unwrap of a one-word optional traps as a nil reference does
+        // (NVR trap reason 7); any other optional's keeps "absent optional
+        // value" (reason 8). The reason is fixed here, where the
+        // representation is chosen, and the converter only emits it.
+        if (item.op == IrOp::Fail && item.text == "absent-optional" && !item.type_arguments.empty() &&
+            erased(item.type_arguments.front()))
+            item.text = "absent-reference";
         nodes(item.operands);
         nodes(item.body);
         nodes(item.alternative);

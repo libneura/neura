@@ -1074,7 +1074,7 @@ private:
             break;
         case IrOp::Fail:
             expect_operands(node, 0, "fail");
-            if (node.text == "absent-optional") {
+            if (node.text == "absent-optional" || node.text == "absent-reference") {
                 // The unwrap of an optional (`e as T`): its one type
                 // argument is the optional, or after specialization the
                 // one-word reference that represents it.
@@ -2447,11 +2447,47 @@ void throw_first(std::vector<VerificationIssue> issues, std::string_view stage) 
 
 void require_valid_ir(const IrProgram& program, std::string_view stage) { throw_first(verify_ir(program), stage); }
 
+namespace {
+
+// A class or interface type is never absent in lowered NeuraIR (Types.md,
+// Optional types): `nil` of such a type is only an operand of an identity
+// comparison, `===` or `!==`. Anywhere else it would put nil into a slot
+// that the program and the image's OPTN metadata take to be never nil.
+// The unwrap reason of a one-word optional exists only after specialization.
+void require_never_absent_nil(const IrProgram& program, std::string_view stage) {
+    const auto never_absent = [&](const IrType& type) {
+        if (type.kind != TypeKind::Object || is_primitive_reference(type) || type.symbol >= program.symbols.size())
+            return false;
+        const auto kind = program.symbols[type.symbol].kind;
+        return kind == SymbolKind::Class || kind == SymbolKind::Interface;
+    };
+    const std::function<void(const IrNode&, const IrNode*)> visit = [&](const IrNode& node, const IrNode* parent) {
+        if (node.op == IrOp::Nil && never_absent(node.type) &&
+            !(parent && parent->op == IrOp::Binary && (parent->text == "===" || parent->text == "!==")))
+            throw Diagnostic(node.span, "invalid NeuraIR " + std::string(stage) + ": nil of the class type " +
+                                            node.type.name + ", which is never absent")
+                .with_code("E0706");
+        if (node.op == IrOp::Fail && node.text == "absent-reference")
+            throw Diagnostic(node.span, "invalid NeuraIR " + std::string(stage) +
+                                            ": the unwrap of a one-word optional before specialization")
+                .with_code("E0706");
+        for (const auto& child : node.operands) visit(child, &node);
+        for (const auto& child : node.body) visit(child, &node);
+        for (const auto& child : node.alternative) visit(child, &node);
+    };
+    for (const auto& body : program.bodies)
+        for (const auto& node : body.instructions) visit(node, nullptr);
+    for (const auto& constant : program.static_constants) visit(constant.value, nullptr);
+}
+
+} // namespace
+
 void require_valid_lowered_ir(const IrProgram& program, std::string_view stage) {
     auto issues = verify_ir(program);
     if (issues.empty()) issues = verify_started_requests(program);
     if (issues.empty()) issues = verify_library_visibility(program);
     throw_first(std::move(issues), stage);
+    require_never_absent_nil(program, stage);
 }
 
 } // namespace neura

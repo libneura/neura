@@ -127,7 +127,7 @@ import Std.Crypto.Hash.Blake3 as blake3;
 
 // A map of string keys seeded with a 32-byte secret, such as
 // SecureRandom's fill_bytes(32).
-let seeded = func(secret: List<uint8>) -> map.Map<string, int> {
+const seeded = func(secret: List<uint8>) -> map.Map<string, int> {
     let hash = new func(key: string) -> uint32 {
         let digest = blake3.keyed_hash(secret, strings.get_bytes(key), 4);
         return (digest[0] as uint32) | ((digest[1] as uint32) << 8) | ((digest[2] as uint32) << 16) |

@@ -1,0 +1,10 @@
+// A lambda nested in a lambda of a 'mut' method cannot write the receiver either.
+const P = record (let x: int) (
+    export mut const grow = func() {
+        const outer = func() {
+            const inner = func() { x = 1; };
+            inner();
+        };
+        outer();
+    };
+);

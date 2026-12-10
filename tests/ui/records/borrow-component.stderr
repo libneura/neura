@@ -1,4 +1,4 @@
-error[E0428]: a borrow of a record's component is not supported yet
+error[E0428]: a borrow of a record's component that is not a record is not supported yet
  --> $DIR/borrow-component.nra:7:40
   |
 7 | const f = func() { let p = P(1, 2); g(&p.x); };

@@ -1,0 +1,10 @@
+// Two borrows of elements of one list in one call overlap, and so do an
+// element and a component of an element.
+const P = record (let x: int, let inner: Q);
+const Q = record (let n: int);
+const g = func(a: &P, b: &P) { };
+const h = func(a: &P, b: &Q) { };
+const f = func(xs: P[list]) {
+    h(&xs[0], &xs[1].inner);
+    g(&xs[0], &xs[1]);
+};

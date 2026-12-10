@@ -1,4 +1,4 @@
-// A component of a record is not borrowed yet.
+// A component borrow takes a record component; a component of another type is not borrowed.
 const P = record (let x: int, y: int) (
     export mut const bump = func() { x++; };
     export mut const take = func(o: &P) { x += o.x; };

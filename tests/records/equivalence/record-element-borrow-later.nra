@@ -1,0 +1,24 @@
+// The borrow of a list's element is taken where its argument stands, so a
+// later argument that appends to the list makes the callee's first access
+// through the borrow trap.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int);
+
+const read = func(p: &P, n: int) {
+    console.print_line("called with " + n.to_string());
+    console.print_line(p.x.to_string());
+};
+const extend = func(xs: P[list]) -> int {
+    xs.append(P(9));
+    return xs.length;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let xs: P[list] = new([P(1)]);
+        read(&xs[0], extend(xs));
+        return program.ExitCode.Ok;
+    };
+);

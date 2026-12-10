@@ -1,9 +1,0 @@
-error[E0274]: a 'mut' method of a generic record is not supported yet
- --> $DIR/mut-generic.nra:7:12
-  |
-7 |     export mut const clear = func() { };
-  |            ^^^ 'mut' on a method of 'B'
-  |
-  = help: return a changed copy, or declare the method in a record that is not generic
-
-For more information about this error, try `neura explain E0274`.

@@ -7633,4 +7633,116 @@ export const loose = func() -> int => 1;
     fs::remove_all(directory);
 }
 
+// A borrow of an element or of a record's component names its place, not a
+// binding. In .nir it is that place under a reference; the version a list's
+// borrow compares is taken when the borrow is made, at build, so a forged
+// module can change only the place and the borrow's type. The verifier
+// refuses each inconsistent one with its reason.
+NEURA_TEST(nir, element_borrow_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-view-forgeries";
+    fs::create_directories(directory);
+    const auto source = directory / "views.nra";
+    std::ofstream(source) << R"(const Q = record (let n: int);
+const P = record (let x: int, let inner: Q);
+const g = func(p: &P) { };
+const h = func(q: &Q) { };
+const k = func(v: &int) { };
+export const f = func(xs: P[list], flag: bool) {
+    let p = P(1, Q(2));
+    const fixed = P(3, Q(4));
+    let n = 0;
+    g(&xs[0]);
+    h(&p.inner);
+    h(&p.inner);
+    k(&n);
+    h(&xs[0].inner);
+};
+)";
+    const auto honest = lower_files({source});
+    const auto reread = read_nir(write_nir(honest), "views.nir");
+    check(verify_ir(reread).empty(), "the honest program verifies after .nir");
+    const auto views = [](IrProgram& program) {
+        std::vector<IrNode*> found;
+        const auto walk = [&](const auto& self, IrNode& node) -> void {
+            if (node.op == IrOp::ReferencePlace && node.symbol == no_symbol) found.push_back(&node);
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) self(self, child);
+        };
+        for (auto& body : program.bodies)
+            for (auto& node : body.instructions) walk(walk, node);
+        return found;
+    };
+    const auto named = [](const IrProgram& program, std::string_view name, SymbolKind kind) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == kind) return id;
+        return no_symbol;
+    };
+    const auto refused = [&](IrProgram forged, std::string_view label, std::string_view expected) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    auto counted = honest;
+    check(views(counted).size() == 4, "the program has four element or component borrows");
+    const auto unscoped = [](IrNode& node) -> IrNode& {
+        auto* place = &node;
+        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+        return *place;
+    };
+    {   // The element's index is not an integer.
+        auto forged = honest;
+        auto& index = unscoped(views(forged)[0]->operands.front()).operands[1];
+        index = IrNode{IrOp::Boolean, {TypeKind::Bool, "bool", no_symbol, {}}, index.span, no_symbol, "true", {}, {}, {}, {}};
+        refused(forged, "a bool index", "takes an element at an index that is not an integer");
+    }
+    {   // The container's elements are not the borrowed record.
+        auto forged = honest;
+        auto other = *views(forged)[1];
+        views(forged)[0]->type = other.type;
+        unscoped(views(forged)[0]->operands.front()).type = unscoped(other.operands.front()).type;
+        refused(forged, "an element of another type", "takes an element whose type is not its container's element type");
+    }
+    {   // The borrow's type holds another record than its place.
+        auto forged = honest;
+        views(forged)[0]->type = views(forged)[1]->type;
+        refused(forged, "a borrow type of another record", "must hold the record its borrow type names");
+    }
+    {   // The borrow names a binding as well as its place.
+        auto forged = honest;
+        views(forged)[1]->symbol = named(forged, "p", SymbolKind::Local);
+        refused(forged, "a view that names a binding", "names no binding");
+    }
+    {   // A component of a constant binding.
+        auto forged = honest;
+        auto& component = unscoped(views(forged)[2]->operands.front());
+        component.operands.front().symbol = named(forged, "fixed", SymbolKind::Local);
+        refused(forged, "a component of a constant", "takes a component of a binding that cannot be assigned");
+    }
+    {   // A scalar borrow of a record element.
+        auto forged = honest;
+        IrType scalar;
+        const auto walk = [&](const auto& self, const IrNode& node) -> void {
+            if (node.op == IrOp::ReferencePlace && node.symbol != no_symbol) scalar = node.type;
+            for (const auto* region : {&node.operands, &node.body, &node.alternative})
+                for (const auto& child : *region) self(self, child);
+        };
+        for (const auto& body : forged.bodies)
+            for (const auto& node : body.instructions) walk(walk, node);
+        views(forged)[0]->type = scalar;
+        refused(forged, "a scalar borrow of a record element", "must have a record's borrow type");
+    }
+    {   // An element of something that is not a collection.
+        auto forged = honest;
+        auto& element = unscoped(views(forged)[0]->operands.front());
+        auto flag = IrNode{IrOp::Load, {TypeKind::Bool, "bool", no_symbol, {}}, element.span,
+                           named(forged, "flag", SymbolKind::Parameter), {}, {}, {}, {}, {}};
+        element.operands.front() = flag;
+        refused(forged, "an element of a bool", "takes an element of something that is not an array or a list");
+    }
+    fs::remove_all(directory);
+}
+
 } // namespace neura::testing

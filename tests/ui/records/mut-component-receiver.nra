@@ -1,7 +1,12 @@
-// A 'mut' method on a record's component borrows part of a record, which is not supported yet.
+// A 'mut' call on a record's 'last' component would change the record that
+// component holds in place.
 const P = record (let x: int, y: int) (
     export mut const bump = func() { x++; };
     export mut const take = func(o: &P) { x += o.x; };
 );
-const R = record (let p: P);
-const f = func() { let r = R(P(1, 2)); r.p.bump(); };
+const R = record (p: P, let q: P);
+const f = func() {
+    let r = R(P(1, 2), P(3, 4));
+    r.q.bump();
+    r.p.bump();
+};

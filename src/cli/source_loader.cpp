@@ -1075,10 +1075,11 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
                 !symbol.type.name.starts_with('&'))
                 continue;
             // A record's borrow box belongs to the artifact that declares
-            // the record, which links it with the record.
+            // the record, which links it with the record, and the box of a
+            // type parameter's `&T` to the artifact of the generic code.
             const bool record = std::ranges::any_of(symbols, [&](const IrSymbol& field) {
                 return field.owner == id && field.kind == SymbolKind::Field && field.name == "$value" &&
-                       field.type.kind == TypeKind::Record;
+                       (field.type.kind == TypeKind::Record || field.type.kind == TypeKind::TypeParameter);
             });
             if (!record) references.insert(symbol.type.name.substr(1));
         }

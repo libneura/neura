@@ -36,14 +36,16 @@ bool Lowering::header_component_store(const IrNode& destination, const Context& 
 
 // A component can be assigned when every component on the path is `let` and
 // the place holding the outermost record is writable (E0402).
-void Lowering::check_record_place(const IrNode& destination, const Context* context) const {
+// `use` is what the place undergoes: "assigned", or "borrowed" for an `&R`
+// argument or a `mut` call's receiver.
+void Lowering::check_record_place(const IrNode& destination, const Context* context, std::string_view use) const {
     const IrNode* at = &destination;
     for (; record_component_place(*at); at = &at->operands.front()) {
         const auto& component = symbol(at->symbol);
         const auto& holder = at->operands.front();
         if (!component.constant) continue;
         auto error = at == &destination
-            ? Diagnostic(at->span, "a 'last' component of a record cannot be assigned").with_code("E0402")
+            ? Diagnostic(at->span, "a 'last' component of a record cannot be " + std::string(use)).with_code("E0402")
             : Diagnostic(destination.span, "'" + component.name + "' is a 'last' component, so the record it "
                                            "holds cannot be changed in place").with_code("E0402")
                   .label(at->span, "'" + component.name + "' is reached here");
@@ -54,8 +56,8 @@ void Lowering::check_record_place(const IrNode& destination, const Context* cont
     }
     const auto& root = *at;
     const auto writable_through = [&](std::string what) {
-        return Diagnostic(destination.span, "a record's component is assigned through a writable place, and " +
-                                                std::move(what)).with_code("E0402");
+        return Diagnostic(destination.span, "a record's component is " + std::string(use) +
+                                                " through a writable place, and " + std::move(what)).with_code("E0402");
     };
     switch (root.op) {
     case IrOp::Index:
@@ -81,7 +83,7 @@ void Lowering::check_record_place(const IrNode& destination, const Context* cont
         const std::string kind = root.op == IrOp::Field ? "field" : "binding";
         auto error = writable_through("'" + target.name + "' is a " +
                                       (last_binding(target) ? "'last' " : "constant ") + kind)
-                         .label(root.span, "cannot be assigned");
+                         .label(root.span, use == "assigned" ? "cannot be assigned" : "cannot be changed");
         if (!target.span.file.empty()) error.label(name_span(root.symbol), "declared here");
         if (const auto keyword = const_spans_.find(root.symbol);
             root.op == IrOp::Load && keyword != const_spans_.end() && user_source(keyword->second.file) &&
@@ -222,10 +224,6 @@ void Lowering::resolve_mut_method(SymbolId id, const Declaration& decl) {
     if (!decl.mut_word) return;
     const auto record = symbol(id).owner;
     resolve(record);
-    if (!symbol(record).generics.empty())
-        throw Diagnostic(*decl.mut_word, "a 'mut' method of a generic record is not supported yet").with_code("E0274")
-            .label("'mut' on a method of '" + symbol(record).name + "'")
-            .help("return a changed copy, or declare the method in a record that is not generic");
     if (implements_requirement(id))
         throw Diagnostic(*decl.mut_word, "a 'mut' method does not implement an interface's requirement")
             .with_code("E0274")
@@ -254,7 +252,7 @@ void Lowering::reject_stored_record_borrow(const IrType& type, const Span& span,
 // parameter borrows, or the receiver of the `mut` method being lowered
 // (E0402). An element and a record's component are places that a borrow
 // does not reach yet.
-void Lowering::check_mut_receiver(const IrNode& receiver, SymbolId method, const Context& context) const {
+void Lowering::check_mut_receiver(const IrNode& receiver, SymbolId method, const Context& context) {
     const auto called = [&](std::string what) {
         return Diagnostic(receiver.span, "the 'mut' method '" + symbol(method).name +
                                              "' is called on a writable place, and " + std::move(what))
@@ -267,15 +265,22 @@ void Lowering::check_mut_receiver(const IrNode& receiver, SymbolId method, const
             .label("a copy taken at the call")
             .help("declare the calling method 'mut' as well");
     case IrOp::Index:
-        throw called("calling it on an array or list element is not supported yet")
-            .label("an element")
-            .help("copy the element into a 'let' binding, call the method there, and assign the element back");
+        // An element of an array or a list, borrowed in place for the call.
+        if (receiver.operands.size() == 2 && (receiver.operands.front().type.kind == TypeKind::Array ||
+                                              receiver.operands.front().type.kind == TypeKind::List))
+            return;
+        break;
     case IrOp::Load:
     case IrOp::Field: {
-        if (record_component_place(receiver))
-            throw called("calling it on a record's component is not supported yet")
-                .label("a component of a record")
-                .help("copy the component into a 'let' binding, call the method there, and assign it back");
+        // A record's component: a place when its components are `let` and
+        // the place holding the outermost record is writable.
+        if (record_component_place(receiver)) {
+            check_record_place(receiver, &context, "borrowed");
+            const auto* root = &receiver;
+            while (record_component_place(*root)) root = &root->operands.front();
+            if (root->type.kind == TypeKind::Record) primitive_reference(root->type, receiver.span);
+            return;
+        }
         if (receiver.symbol == no_symbol) break;
         const auto& target = symbol(receiver.symbol);
         if (target.name.starts_with("$capture"))
@@ -320,6 +325,14 @@ std::optional<std::string> Lowering::borrowed_place(const IrNode& place) const {
         return borrowed_place(place.operands.front());
     case IrOp::Receiver:
         return std::string("instance");
+    case IrOp::Index: {
+        // Every element of one array or list is one place: two indices
+        // cannot be shown distinct.
+        if (place.operands.size() != 2) return std::nullopt;
+        auto container = borrowed_place(place.operands.front());
+        if (!container) return std::nullopt;
+        return *container + "[]";
+    }
     case IrOp::Load:
         if (place.symbol == no_symbol || (!place.operands.empty() && place.operands.front().type.kind != TypeKind::Module))
             return std::nullopt;
@@ -402,4 +415,51 @@ bool Lowering::implements_requirement(SymbolId method) const {
         for (const auto& base : symbol(current).interfaces) pending.push_back(base.symbol);
     }
     return false;
+}
+
+// A lambda in a `mut` method that reads or writes `instance`, a component or
+// a method of it (E0452). The receiver is the caller's place, and a lambda
+// would hold it beyond the borrow or see a copy that the method changes
+// afterwards; a local copy written before the lambda is what it captures.
+void Lowering::reject_captured_mut_receiver(SymbolId record, const Span& span, const Context& context) const {
+    if (symbol(record).type.kind != TypeKind::Record) return;
+    const auto* outer = &context;
+    while (outer->closure) outer = &outer->closure->enclosing;
+    if (outer->function == no_symbol || !mut_method(outer->function)) return;
+    auto written = source_text(span).value_or("instance");
+    if (written != "instance" && own_member(record, written) == no_symbol) written = "instance";
+    if (written != "instance" && symbol(own_member(record, written)).kind != SymbolKind::Field) written = "instance";
+    throw Diagnostic(span, "a lambda in the 'mut' method '" + symbol(outer->function).name +
+                               "' uses its receiver, which is the caller's borrowed place").with_code("E0452")
+        .label("'" + written + "' is used through the borrowed receiver here")
+        .note("a lambda in a 'mut' method cannot capture 'instance' or its components in this release")
+        .help("copy it into a local before the lambda, as in 'const s = " + written +
+              ";', and use the local in the lambda");
+}
+
+// Whether `place` is an element of an array or a list, or a record's
+// component, which the record borrow `type` takes in place (Types.md,
+// Records): the borrow is a view of the container or of the record's box.
+bool Lowering::record_view_place(const IrNode& place, const IrType& type) const {
+    if (!is_primitive_reference(type) || type.symbol == no_symbol) return false;
+    if (reference_field(type) == no_symbol) return false;
+    const auto held = borrowed_type(type);
+    if (held.kind != TypeKind::Record || place.type != held) return false;
+    if (record_component_place(place)) return true;
+    return place.op == IrOp::Index && place.operands.size() == 2 &&
+           (place.operands.front().type.kind == TypeKind::Array || place.operands.front().type.kind == TypeKind::List);
+}
+
+// The borrow of an element or a record's component (E0402 when a component
+// on the path is `last` or the outermost record's place is not writable).
+// A component borrows through the box of the record that holds it.
+IrNode Lowering::bind_record_view(IrNode place, const IrType& type, const Context* context) {
+    if (record_component_place(place)) {
+        check_record_place(place, context, "borrowed");
+        if (const auto& root = record_place_root(place); root.type.kind == TypeKind::Record)
+            primitive_reference(root.type, place.span);
+    }
+    auto result = node(IrOp::ReferencePlace, place.span, type);
+    result.operands.push_back(std::move(place));
+    return result;
 }

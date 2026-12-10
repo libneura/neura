@@ -1,0 +1,14 @@
+// A path rooted at an '&' parameter is not narrowed, a 'last' component
+// included: what the parameter borrows can be replaced through another
+// path, here an element assignment, during any call.
+const C = class (export let n: int);
+const P = record (maybe: C?);
+const replace = func(xs: P[list]) { xs[0] = P(nil); };
+
+const use = func(x: &P, xs: P[list]) -> int {
+    if (x.maybe != nil) {
+        replace(xs);
+        return x.maybe.n;
+    }
+    return 0;
+};

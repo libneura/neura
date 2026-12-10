@@ -1,0 +1,36 @@
+// Two borrows in one call of fields of two receivers that are one object
+// are not refused, and they are one place: a write through either is seen
+// through the other at once, for a record field and for an 'int' field.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int);
+const H = class (export let p: P, export let count: int);
+
+const move_record = func(a: &P, b: &P) -> int {
+    a.x = b.x + 1;
+    b.y = a.x * 10;
+    return a.y + b.x;
+};
+const move_int = func(a: &int, b: &int) -> int {
+    a = b + 1;
+    b = a * 10;
+    return a + b;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const a = new H(P(1, 2), 3);
+        const b = a;
+        console.print_line(move_record(&a.p, &b.p).to_string() + " " + a.p.to_string());
+        console.print_line(move_int(&a.count, &b.count).to_string() + " " + a.count.to_string());
+        let total = 0;
+        for (let i in 0 .. 3000) {
+            a.p = P(i, 0);
+            a.count = i;
+            total += move_record(&a.p, &b.p) + move_int(&a.count, &b.count) % 7;
+        }
+        console.print_line(total.to_string() + " " + b.p.to_string() + " " + b.count.to_string());
+        return program.ExitCode.Ok;
+    };
+);

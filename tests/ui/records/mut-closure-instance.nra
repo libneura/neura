@@ -1,0 +1,8 @@
+// A lambda in a 'mut' method cannot read 'instance' itself.
+const P = record (let x: int) (
+    export mut const grow = func() -> P {
+        const f = func() -> P => instance;
+        x++;
+        return f();
+    };
+);

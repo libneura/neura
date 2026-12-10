@@ -588,11 +588,15 @@ private:
     IrType type(const TypeSyntax& syntax, const Context& context);
     IrType written_type(const TypeSyntax& syntax, const Context& context);
     IrType primitive_reference(IrType referent, const Span& span);
+    bool mentions_type_parameter(const IrType& type) const;
+    IrType borrowed_type(const IrType& type) const;
+    IrType canonical_borrow(const IrType& type, const Span& span);
     SymbolId reference_field(const IrType& type) const;
     IrNode read_reference(IrNode handle);
     bool can_bind_reference(const IrNode& place, const IrType& type) const;
-    IrNode bind_reference(IrNode place, const IrType& type);
-    IrNode bind_written_reference(const Expr& source, IrNode place, const IrType& type);
+    IrNode bind_reference(IrNode place, const IrType& type, const Context* context = nullptr);
+    IrNode bind_written_reference(const Expr& source, IrNode place, const IrType& type,
+                                  const Context* context = nullptr);
     IrType callable_type(std::vector<IrType> signature, const Span& span);
     std::string closure_owner_name(SymbolId owner) const;
     SymbolId closure_layout(const Span& span, const Context& context);
@@ -612,6 +616,7 @@ private:
     IrNode closure_field(SymbolId field, const Span& span);
     IrNode capture(ClosureEnvironment& environment, SymbolId key, IrNode input, const Span& span);
     IrNode receiver(SymbolId id, const Span& span, Context& context);
+    void reject_captured_mut_receiver(SymbolId record, const Span& span, const Context& context) const;
     Substitution type_arguments(const std::vector<SymbolId>& params,
                                 const std::vector<TypeSyntax>& args,
                                 const Span& span, const Context& context);
@@ -721,14 +726,17 @@ private:
     bool record_component_place(const IrNode& place) const;
     IrNode& record_place_root(IrNode& place) const;
     bool header_component_store(const IrNode& destination, const Context& context) const;
-    void check_record_place(const IrNode& destination, const Context* context) const;
+    void check_record_place(const IrNode& destination, const Context* context,
+                            std::string_view use = "assigned") const;
     bool mut_method(SymbolId function) const;
     bool implements_requirement(SymbolId method) const;
     void reject_saved_mut_call(const IrNode& call, const Span& span, const char* how) const;
     std::optional<std::string> borrowed_place(const IrNode& place) const;
     void check_exclusive_borrows(const IrNode& call) const;
+    bool record_view_place(const IrNode& place, const IrType& type) const;
+    IrNode bind_record_view(IrNode place, const IrType& type, const Context* context);
     void resolve_mut_method(SymbolId id, const Declaration& decl);
-    void check_mut_receiver(const IrNode& receiver, SymbolId method, const Context& context) const;
+    void check_mut_receiver(const IrNode& receiver, SymbolId method, const Context& context);
     void declare_mut_method(SymbolId id, const Declaration& decl, SymbolId record);
     void reject_stored_record_borrow(const IrType& type, const Span& span, const char* what) const;
     void capture_record_root(IrNode& place, std::vector<IrNode>& instructions, Context& context);
@@ -2119,21 +2127,33 @@ IrType Lowering::primitive_reference(IrType referent, const Span& span) {
     // A record is borrowed as a primitive is (Types.md, Records): the box
     // holds the record's words. A `char` is one word, as a uint32 is
     // (docs/lang/Types.md, Characters).
-    const bool record = referent.kind == TypeKind::Record;
+    // `&T` of a type parameter has a box of its own in the generic code;
+    // specialization gives each instance the box of its type argument, which
+    // must then be one of these types.
+    const bool record = referent.kind == TypeKind::Record || referent.kind == TypeKind::TypeParameter;
     if (referent.kind != TypeKind::Integer && referent.kind != TypeKind::Float &&
         referent.kind != TypeKind::Bool && referent.kind != TypeKind::String && referent.kind != TypeKind::Char &&
         !record)
         throw Diagnostic(span, "a primitive reference needs a Boolean, numeric, character, string or record type")
             .with_code("E0428");
+    // The type of a box whose referent names a type parameter carries the
+    // referent, so that substituting the parameter substitutes the borrow;
+    // canonical_borrow then names the box of the substituted referent.
+    const auto with_referent = [&](IrType type) {
+        if (mentions_type_parameter(referent)) type.arguments = {referent};
+        return type;
+    };
     if (record) {
         for (const auto& [type, layout] : record_reference_layouts_)
-            if (type == referent) return symbol(layout).type;
+            if (type == referent) return with_referent(symbol(layout).type);
     } else if (const auto found = reference_layouts_.find(referent.name); found != reference_layouts_.end()) {
         return symbol(found->second).type;
     }
 
     const auto written = record ? describe(referent) : referent.name;
-    const Span built_in{"<reference:" + written + ">"};
+    // Two type parameters may share a name; each box's file is its own.
+    const Span built_in{"<reference:" + written +
+                        (mentions_type_parameter(referent) ? " " + std::to_string(program_.symbols.size()) : "") + ">"};
     const auto base = root_class();
     const auto file = add(SymbolKind::File, built_in.file, built_in);
     const auto layout = add(SymbolKind::Class, "$reference", built_in, file);
@@ -2163,7 +2183,26 @@ IrType Lowering::primitive_reference(IrType referent, const Span& span) {
     symbol(empty).has_body = true;
     symbol(empty).overload_group = initialize;
     program_.bodies.push_back({empty, {}});
-    return type;
+    return with_referent(type);
+}
+
+bool Lowering::mentions_type_parameter(const IrType& type) const {
+    return type.kind == TypeKind::TypeParameter || std::ranges::any_of(type.arguments, [&](const IrType& argument) {
+        return mentions_type_parameter(argument);
+    });
+}
+
+// What the borrow `type` holds: the referent its type carries in generic
+// code, which substitution keeps current, or its box's `$value`.
+IrType Lowering::borrowed_type(const IrType& type) const {
+    if (!type.arguments.empty()) return type.arguments.front();
+    return symbol(reference_field(type)).type;
+}
+
+// The box of what `type` borrows, after a substitution changed its referent.
+IrType Lowering::canonical_borrow(const IrType& type, const Span& span) {
+    if (!is_primitive_reference(type) || type.arguments.empty()) return type;
+    return primitive_reference(type.arguments.front(), span);
 }
 
 SymbolId Lowering::reference_field(const IrType& type) const {
@@ -2172,32 +2211,35 @@ SymbolId Lowering::reference_field(const IrType& type) const {
 
 IrNode Lowering::read_reference(IrNode handle) {
     const auto field = reference_field(handle.type);
-    auto result = node(IrOp::Field, handle.span, symbol(field).type);
+    auto result = node(IrOp::Field, handle.span, borrowed_type(handle.type));
     result.symbol = field;
     result.operands.push_back(std::move(handle));
     return result;
 }
 
 bool Lowering::can_bind_reference(const IrNode& place, const IrType& type) const {
-    return place.type == symbol(reference_field(type)).type &&
+    if (record_view_place(place, type)) return true;
+    return place.type == borrowed_type(type) &&
         (place.op == IrOp::Load || place.op == IrOp::Field) && place.symbol != no_symbol &&
         !record_component_place(place) &&
         !symbol(place.symbol).constant && !symbol(place.symbol).name.starts_with("$capture");
 }
 
-IrNode Lowering::bind_reference(IrNode place, const IrType& type) {
+IrNode Lowering::bind_reference(IrNode place, const IrType& written, const Context* context) {
+    const auto type = canonical_borrow(written, place.span);
     if (place.type == type) return place;
+    if (record_view_place(place, type)) return bind_record_view(std::move(place), type, context);
     if (!can_bind_reference(place, type) && place.op == IrOp::VirtualCall && place.symbol != no_symbol &&
         has_attribute(symbol(place.symbol), AttributeId::AccessorOf))
         accessor_reference(place, type);
     if (!can_bind_reference(place, type)) {
-        // A part of a record's words, or an element, is a place that a
+        // A component or an element that is not a record is a place that a
         // borrow does not reach yet (Status.md, Records).
-        const auto& referent = symbol(reference_field(type)).type;
+        const auto referent = borrowed_type(type);
         if (place.type == referent && (record_component_place(place) || place.op == IrOp::Index))
             throw Diagnostic(place.span, record_component_place(place)
-                                             ? "a borrow of a record's component is not supported yet"
-                                             : "a borrow of an array or list element is not supported yet")
+                                             ? "a borrow of a record's component that is not a record is not supported yet"
+                                             : "a borrow of an array or list element that is not a record is not supported yet")
                 .with_code("E0428")
                 .label(describe(type) + " would borrow this place in place")
                 .help("copy the value into a 'let' binding, pass that, and assign the result back");
@@ -2246,12 +2288,13 @@ Diagnostic reference_mark_not_place(const Expr& source) {
 // `place`, lowered from `source`, bound as a reference of type `type`: an
 // argument, a '&T' initializer or a returned value. A '&' before what is
 // not a place is E0293.
-IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const IrType& type) {
+IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const IrType& type,
+                                        const Context* context) {
     if (!source.reference_mark) {
         // A call returns a reference that no place holds; any other value
         // bound here is a place, which '&' marks (E0286).
         const bool place_bound = place.type != type || place.op == IrOp::Load || place.op == IrOp::Field;
-        auto result = bind_reference(std::move(place), type);
+        auto result = bind_reference(std::move(place), type, context);
         if (source.reference_position && place_bound) note_missing_reference_mark(source);
         return result;
     }
@@ -2261,7 +2304,7 @@ IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const 
     if (place.type == type && place.op != IrOp::Load && place.op != IrOp::Field)
         throw reference_mark_not_place(source);
     try {
-        return bind_reference(std::move(place), type);
+        return bind_reference(std::move(place), type, context);
     } catch (const Diagnostic& error) {
         if (error.code() != "E0428" || std::string_view(error.what()).ends_with("is not supported yet")) throw;
         throw reference_mark_not_place(source).note(error.what());
@@ -2470,6 +2513,7 @@ IrNode Lowering::receiver(SymbolId id, const Span& span, Context& context) {
         return result;
     }
     if (context.closure) {
+        reject_captured_mut_receiver(id, span, context);
         return capture(*context.closure, id, receiver(id, span, context.closure->enclosing), span);
     }
     auto result = node(IrOp::Receiver, span, symbol(id).type);
@@ -5080,7 +5124,7 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         // checked against its parameter's type yet (E0466, E0605).
         reject_erasure(argument.type, selected->types[i], input.span);
         if (is_primitive_reference(selected->types[i]))
-            argument = bind_written_reference(input, std::move(argument), selected->types[i]);
+            argument = bind_written_reference(input, std::move(argument), selected->types[i], &context);
         else if (selected->casts[i] != no_symbol) {
             // The parameter as its declaration writes it.
             const auto* declaration = entries_[selected->branch].declaration;
@@ -6404,7 +6448,7 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
         // are not what the '&' marks (E0293).
         try {
             auto result = expression(expr, context, expected, call_argument, use);
-            return bind_written_reference(expr, std::move(result), *expected);
+            return bind_written_reference(expr, std::move(result), *expected, &context);
         } catch (const Diagnostic& error) {
             if (error.code() != "E0428" || std::string_view(error.what()).ends_with("is not supported yet")) throw;
             note_reference_mark(expr, true);
@@ -6423,7 +6467,7 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     const IrType payload_expected = contextual_payload ? *lifted_payload : IrType{};
     auto result = expression(expr, context, contextual_payload ? &payload_expected : expected, call_argument, use);
     if (expected && is_primitive_reference(*expected))
-        return bind_written_reference(expr, std::move(result), *expected);
+        return bind_written_reference(expr, std::move(result), *expected, &context);
     if (result.op == IrOp::Reference && result.symbol != no_symbol &&
         symbol(result.symbol).kind == SymbolKind::Variant) {
         const auto& variant = symbol(result.symbol);

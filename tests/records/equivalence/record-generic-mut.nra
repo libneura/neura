@@ -1,0 +1,54 @@
+// A generic record's 'mut' methods change the caller's place at every
+// instance, and '&T' of a type parameter borrows a primitive's place: a
+// generic function assigns through it, and passes it on.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Cell = record<T> (let value: T, let changes: int) (
+    export mut const put = func(next: T) {
+        value = next;
+        changes++;
+    };
+    export mut const put_twice = func(next: T) {
+        put(next);
+        instance.put(next);
+    };
+);
+const Pair = record<A, B> (let first: Cell<A>, let second: B);
+
+const set = func<T>(x: &T, v: T) { x = v; };
+const set_twice = func<T>(x: &T, v: T) {
+    set(&x, v);
+    set(&x, v);
+};
+const refill = func<T>(c: &Cell<T>, v: T) { c.put(v); };
+const H = class (export let cell: Cell<string>);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let n = 1;
+        set(&n, 5);
+        set_twice(&n, 6);
+        let s = "a";
+        set(&s, "b");
+        console.print_line(n.to_string() + " " + s);
+        let c = Cell<int>(1, 0);
+        c.put(2);
+        c.put_twice(3);
+        refill(&c, 4);
+        console.print_line(c.to_string());
+        const h = new H(Cell<string>("x", 0));
+        h.cell.put("y");
+        refill(&h.cell, "z");
+        console.print_line(h.cell.to_string());
+        let pair = Pair<float64, string>(Cell<float64>(1.5, 0), "s");
+        pair.first.put(2.5);
+        refill(&pair.first, 3.5);
+        console.print_line(pair.to_string());
+        let cells: Cell<int>[list] = new([Cell<int>(0, 0)]);
+        cells[0].put(9);
+        refill(&cells[0], 10);
+        console.print_line(cells[0].to_string());
+        return program.ExitCode.Ok;
+    };
+);

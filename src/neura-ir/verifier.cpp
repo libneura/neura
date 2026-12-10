@@ -413,6 +413,16 @@ private:
         return "%" + std::to_string(id) + (valid(id) ? " '" + symbol(id).name + "'" : "");
     }
 
+    // The file of a borrow box names what it borrows; a box of a type
+    // parameter's `&T` adds a number, since two parameters may share a name.
+    static bool reference_file(const std::string& file, const IrType& type) {
+        const auto named = "<reference:" + type.name.substr(1);
+        if (file == named + ">") return true;
+        if (!file.starts_with(named + " ") || !file.ends_with(">") || file.size() <= named.size() + 2) return false;
+        const auto number = std::string_view(file).substr(named.size() + 1, file.size() - named.size() - 2);
+        return std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; });
+    }
+
     void check_type_references(const IrType& type, const Span& span) {
         if (type.symbol != no_symbol && !valid(type.symbol)) {
             report(span, "type " + describe(type) + " refers to missing symbol %" +
@@ -420,9 +430,11 @@ private:
         }
         if (is_primitive_reference(type) &&
             (!valid(type.symbol) || symbol(type.symbol).kind != SymbolKind::Class ||
-             symbol(type.symbol).name != "$reference" || symbol(type.symbol).type != type ||
+             symbol(type.symbol).name != "$reference" || type.arguments.size() > 1 ||
+             // In generic code a borrow's type carries its referent.
+             symbol(type.symbol).type != IrType{type.kind, type.name, type.symbol, {}} ||
              !valid(symbol(type.symbol).owner) || symbol(symbol(type.symbol).owner).kind != SymbolKind::File ||
-             symbol(symbol(type.symbol).owner).name != "<reference:" + type.name.substr(1) + ">")) {
+             !reference_file(symbol(symbol(type.symbol).owner).name, type))) {
             report(span, "a primitive reference must name its compiler-provided layout");
         }
         if (type.kind == TypeKind::Tuple &&
@@ -767,13 +779,15 @@ private:
                 check_record(id, entry, attribute.value.symbol);
                 break;
             case AttributeId::FunctionMut: {
-                // A `mut` method of a record that is not generic: its type is
-                // the box that borrows the record, and once records are
-                // erased that box is the type of its first parameter.
+                // A `mut` method of a record: its type is the box that
+                // borrows the record, and once records are erased that box
+                // is the type of its first parameter. A generic record's
+                // method stays as written; its instances are erased.
                 const auto& box = attribute.value.type;
                 const auto held = is_primitive_reference(box) && valid(box.symbol)
                     ? record_box_value(box.symbol) : std::optional<IrType>{};
-                const bool method = !program_.records_erased
+                const bool generic = valid(entry.owner) && !symbol(entry.owner).generics.empty();
+                const bool method = !program_.records_erased || generic
                     ? valid(entry.owner) && has_attribute(symbol(entry.owner), AttributeId::ClassRecord) &&
                           held && held->kind == TypeKind::Record && held->symbol == entry.owner
                     : held && held->kind == TypeKind::Record && !entry.parameters.empty() &&
@@ -1483,6 +1497,58 @@ private:
         return std::nullopt;
     }
 
+    // A borrow of an element of an array or a list, or of a record's
+    // component: a view of its container or of the record that holds it
+    // (Types.md, Records), named by its place rather than by a symbol.
+    static const IrNode& unscoped(const IrNode& node) {
+        const auto* place = &node;
+        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+        return *place;
+    }
+
+    bool record_view(const IrNode& node) const {
+        const auto& place = unscoped(node.operands.front());
+        return place.op == IrOp::Index || place.op == IrOp::Project ||
+               (place.op == IrOp::Field && place.operands.size() == 1 &&
+                (place.operands.front().type.kind == TypeKind::Record || place.operands.front().type.kind == TypeKind::Tuple));
+    }
+
+    void check_record_view(const IrNode& node) {
+        const auto& place = unscoped(node.operands.front());
+        const auto refuse = [&](const std::string& reason) {
+            report(node.span, "an element or component borrow " + reason);
+        };
+        const auto boxed = is_primitive_reference(node.type) && valid(node.type.symbol)
+            ? record_box_value(node.type.symbol) : std::optional<IrType>{};
+        if (!boxed || (boxed->kind != TypeKind::Record && boxed->kind != TypeKind::Tuple))
+            return refuse("must have a record's borrow type");
+        if (node.symbol != no_symbol) return refuse("names no binding");
+        if (place.type != *boxed) return refuse("must hold the record its borrow type names");
+        const auto* root = &place;
+        while ((root->op == IrOp::Field || root->op == IrOp::Project) && root->operands.size() == 1 &&
+               (root->operands.front().type.kind == TypeKind::Record ||
+                root->operands.front().type.kind == TypeKind::Tuple))
+            root = &root->operands.front();
+        if (root->op == IrOp::Index) {
+            if (root->operands.size() != 2) return refuse("has an element without a container and an index");
+            const auto& container = root->operands.front().type;
+            if ((container.kind != TypeKind::Array && container.kind != TypeKind::List) ||
+                container.arguments.size() != 1)
+                return refuse("takes an element of something that is not an array or a list");
+            if (container.arguments.front() != root->type)
+                return refuse("takes an element whose type is not its container's element type");
+            if (root->operands[1].type.kind != TypeKind::Integer)
+                return refuse("takes an element at an index that is not an integer");
+            return;
+        }
+        if (root == &place) return refuse("is neither an element nor a component of a record");
+        if (root->op != IrOp::Load && root->op != IrOp::Field && root->op != IrOp::Receiver)
+            return refuse("takes a component of a value that is not a place");
+        if (root->op == IrOp::Load && valid(root->symbol) &&
+            (symbol(root->symbol).constant || symbol(root->symbol).name.starts_with("$capture")))
+            return refuse("takes a component of a binding that cannot be assigned");
+    }
+
     void check_store(const IrNode& node, Context& context) {
         if (!expect_operands(node, 2, "store")) {
             return;
@@ -1552,6 +1618,10 @@ private:
         }
         switch (node.op) {
         case IrOp::ReferencePlace: {
+            if (node.operands.size() == 1 && record_view(node)) {
+                check_record_view(node);
+                break;
+            }
             if (!expect_operands(node, 1, "reference binding") ||
                 !check_symbol_kind(node, {SymbolKind::Local, SymbolKind::Parameter, SymbolKind::Global,
                                           SymbolKind::Field}, "reference binding")) break;

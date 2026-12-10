@@ -288,7 +288,7 @@ private:
         for (auto scope = id; scope != no_symbol && scope < original_symbols_;
              scope = program_.symbols[scope].owner) {
             const auto& item = program_.symbols[scope];
-            if (!item.generics.empty() || item.kind == SymbolKind::TypeParameter) {
+            if (!item.generics.empty() || item.kind == SymbolKind::TypeParameter || generic_borrow(scope)) {
                 return true;
             }
             // Class static members are shared across all instances and
@@ -619,6 +619,12 @@ private:
         if (is_function_value(result) && std::ranges::all_of(result.arguments, concrete)) {
             return callable_type(result, where);
         }
+        if (result.kind == TypeKind::Object && generic_borrow(result.symbol)) {
+            const auto referent = result.arguments.empty() ? type(symbol(box_value(result.symbol)).type, context, where)
+                                                           : result.arguments.front();
+            if (concrete(referent)) return borrow_box(referent, where, context);
+            return result;
+        }
         if ((result.kind == TypeKind::Object || result.kind == TypeKind::Enum || result.kind == TypeKind::Record) &&
             result.symbol < original_symbols_ &&
             !program_.symbols[result.symbol].generics.empty() && !result.arguments.empty() &&
@@ -632,6 +638,145 @@ private:
     SymbolId add(IrSymbol item) {
         program_.symbols.push_back(std::move(item));
         return program_.symbols.size() - 1;
+    }
+
+    // The `$value` field of the borrow box `layout`, if it is one.
+    SymbolId box_value(SymbolId layout) const {
+        if (layout >= program_.symbols.size() || program_.symbols[layout].kind != SymbolKind::Class ||
+            !is_primitive_reference(program_.symbols[layout].type))
+            return no_symbol;
+        if (const auto found = box_values_.find(layout); found != box_values_.end()) return found->second;
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (program_.symbols[id].owner == layout && program_.symbols[id].kind == SymbolKind::Field &&
+                program_.symbols[id].name == "$value") {
+                box_values_.emplace(layout, id);
+                return id;
+            }
+        return no_symbol;
+    }
+
+    // The box of `&T` in generic code, whose record or type parameter is
+    // not concrete; each instance has the box of its type argument.
+    bool generic_borrow(SymbolId layout) const {
+        const auto value = box_value(layout);
+        return value != no_symbol && !concrete(program_.symbols[value].type);
+    }
+
+    // The box that borrows `referent`: the one lowering made, or a new one
+    // like it, so that one type has one box.
+    IrType borrow_box(const IrType& referent, const Span& where, const Context& context) {
+        const auto wanted = key(referent);
+        if (const auto found = borrow_boxes_.find(wanted); found != borrow_boxes_.end())
+            return program_.symbols[found->second].type;
+        for (SymbolId id = 0; id < original_symbols_; ++id) {
+            const auto value = box_value(id);
+            if (value == no_symbol || generic_borrow(id)) continue;
+            Context plain{nullptr, nullptr, no_symbol, no_symbol, no_symbol, context.origin, false};
+            const auto held = program_.symbols[value].type;
+            if (key(held) == wanted || key(type(held, plain, where)) == wanted) {
+                borrow_boxes_.emplace(wanted, id);
+                return program_.symbols[id].type;
+            }
+        }
+        if (referent.kind != TypeKind::Integer && referent.kind != TypeKind::Float &&
+            referent.kind != TypeKind::Bool && referent.kind != TypeKind::String &&
+            referent.kind != TypeKind::Record) {
+            auto error = Diagnostic(where, "'&' borrows a Boolean, numeric, string or record type, and " +
+                                               type_text(referent) + " is none of them").with_code("E0428");
+            if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
+            throw error;
+        }
+        return make_borrow_box(referent);
+    }
+
+    // A box like the ones lowering makes (lowering.cpp, primitive_reference).
+    IrType make_borrow_box(const IrType& referent) {
+        const auto written = type_text(referent);
+        const Span built_in{"<reference:" + written + ">"};
+        SymbolId base = no_symbol;
+        for (SymbolId id = 0; id < original_symbols_ && base == no_symbol; ++id)
+            if (box_value(id) != no_symbol) base = program_.symbols[id].base;
+        IrSymbol file{};
+        file.kind = SymbolKind::File;
+        file.name = built_in.file;
+        file.span = built_in;
+        const auto file_id = add(std::move(file));
+        IrSymbol layout{};
+        layout.kind = SymbolKind::Class;
+        layout.name = "$reference";
+        layout.span = built_in;
+        layout.owner = file_id;
+        layout.base = base;
+        const auto layout_id = add(std::move(layout));
+        const IrType type{TypeKind::Object, "&" + written, layout_id, {}};
+        program_.symbols[layout_id].type = type;
+        IrSymbol value{};
+        value.kind = SymbolKind::Field;
+        value.name = "$value";
+        value.span = built_in;
+        value.owner = layout_id;
+        value.type = referent;
+        const auto value_id = add(std::move(value));
+        box_values_[layout_id] = value_id;
+        const auto constructor = [&](bool initial) {
+            IrSymbol function{};
+            function.kind = SymbolKind::Function;
+            function.name = "init";
+            function.span = built_in;
+            function.owner = layout_id;
+            function.has_body = true;
+            const auto id = add(std::move(function));
+            std::vector<IrNode> body;
+            if (initial) {
+                IrSymbol parameter{};
+                parameter.kind = SymbolKind::Parameter;
+                parameter.name = "$initial";
+                parameter.span = built_in;
+                parameter.owner = id;
+                parameter.type = referent;
+                const auto parameter_id = add(std::move(parameter));
+                program_.symbols[id].parameters.push_back(parameter_id);
+                auto load = node_at(IrOp::Load, referent, built_in);
+                load.symbol = parameter_id;
+                auto receiver = node_at(IrOp::Receiver, type, built_in);
+                receiver.symbol = layout_id;
+                auto field = node_at(IrOp::Field, referent, built_in);
+                field.symbol = value_id;
+                field.operands.push_back(std::move(receiver));
+                auto store = node_at(IrOp::Store, IrType{TypeKind::Void, "void", no_symbol, {}}, built_in);
+                store.operands.push_back(std::move(field));
+                store.operands.push_back(std::move(load));
+                body.push_back(std::move(store));
+            }
+            program_.bodies.push_back({id, std::move(body)});
+            return id;
+        };
+        const auto initialized = constructor(true);
+        const auto empty = constructor(false);
+        program_.symbols[empty].overload_group = initialized;
+        borrow_boxes_.emplace(key(referent), layout_id);
+        return type;
+    }
+
+    // `x = v` through `&T` in generic code replaces what `x` borrows: at an
+    // instance whose `T` is a record that is E0402, as it is in code that
+    // names the record (Types.md, Records): through a borrow a function
+    // assigns a record's `let` components, and the place's owner replaces it.
+    void check_generic_borrow_store(const IrNode& node, const IrNode& result, const Context& context) {
+        const auto& destination = node.operands.front();
+        if (destination.op != IrOp::Field || destination.operands.size() != 1 ||
+            !generic_borrow(destination.operands.front().type.symbol) ||
+            symbol(destination.symbol).type.kind != TypeKind::TypeParameter)
+            return;
+        const auto& stored = result.operands.front().type;
+        if (stored.kind != TypeKind::Record) return;
+        auto error = Diagnostic(destination.span, "a record that '&' borrows is not replaced whole through the borrow")
+                         .with_code("E0402")
+                         .label("this replaces the " + type_text(stored) + " that the '&' parameter borrows");
+        if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
+        throw error.note("through a borrow, a function assigns the record's 'let' components; the owner of the "
+                         "place replaces the record")
+            .help("assign the components one by one, or return the new record and let the caller assign it");
     }
 
     // A copy's attributes (attributes.hpp): types are substituted like the
@@ -1164,6 +1309,7 @@ private:
                         .label(*problem).help("proxy an interface whose requirements are non-generic instance methods");
             }
         }
+        if (node.op == IrOp::Store && node.operands.size() == 2) check_generic_borrow_store(node, result, context);
         if (node.op == IrOp::CallClosure) {
             result.op = IrOp::VirtualCall;
             result.symbol = callable_methods_.at(result.operands.front().type.symbol);
@@ -1234,12 +1380,21 @@ private:
         case IrOp::Field:
             if (owned_by_generic_class(node.symbol) && !result.operands.empty()) {
                 result.symbol = member_of(node.symbol, result.operands.front().type.symbol);
+            } else if (generic_borrow(symbol(node.symbol).owner) && !result.operands.empty()) {
+                // `$value` of `&T`: the field of the box its instance has.
+                if (const auto value = box_value(result.operands.front().type.symbol); value != no_symbol)
+                    result.symbol = value;
             }
             break;
         case IrOp::ReferencePlace: {
             const auto* place = &result.operands.front();
             while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
-            result.symbol = place->symbol;
+            // A borrow of an element or of a record's component names no
+            // binding; its place is what it borrows.
+            const bool view = place->op == IrOp::Index ||
+                (place->op == IrOp::Field && place->operands.size() == 1 &&
+                 place->operands.front().type.kind == TypeKind::Record);
+            result.symbol = view ? no_symbol : place->symbol;
             break;
         }
         case IrOp::Receiver:
@@ -1518,6 +1673,9 @@ private:
     std::map<SymbolId, std::vector<SymbolId>> members_;
     std::map<SymbolId, std::size_t> body_of_;
     std::map<std::string, SymbolId> instances_;
+    // Borrow boxes: each box's `$value`, and the box of each borrowed type.
+    mutable std::map<SymbolId, SymbolId> box_values_;
+    std::map<std::string, SymbolId> borrow_boxes_;
     std::map<SymbolId, std::size_t> instance_depth_;
     // The parts of each instance's type: itself and its type arguments at
     // any depth, an instance among them by its own count.
@@ -1914,6 +2072,24 @@ void require_concrete_value_members(const IrProgram& program) {
 
 } // namespace
 
+// The boxes of `&T` in generic code have served their instances, which use
+// the box of each type argument; their constructors run nowhere.
+void erase_generic_borrow_boxes(IrProgram& program) {
+    std::set<SymbolId> generic;
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        const auto& field = program.symbols[id];
+        if (field.kind != SymbolKind::Field || field.name != "$value" || field.owner >= program.symbols.size() ||
+            program.symbols[field.owner].kind != SymbolKind::Class ||
+            !is_primitive_reference(program.symbols[field.owner].type) || concrete(field.type))
+            continue;
+        generic.insert(field.owner);
+    }
+    if (generic.empty()) return;
+    std::erase_if(program.bodies, [&](const IrBody& body) {
+        return body.owner < program.symbols.size() && generic.contains(program.symbols[body.owner].owner);
+    });
+}
+
 void specialize(IrProgram& program, const SpecializationLimits& limits) {
     erase_laws(program);
     // Std.Reflect (docs/design/Reflect030.md): calls of the trusted
@@ -1923,6 +2099,7 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     specializer.run();
     const auto origins = specializer.origins();
     program.instantiation_sites = specializer.instantiation_sites();
+    erase_generic_borrow_boxes(program);
     take_unit_as_void(program);
     // typeof (docs/design/Expressions030.md) needs the concrete types and
     // the program's classes, which exist only now. It and reflection run

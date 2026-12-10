@@ -680,6 +680,13 @@ void Lowering::unify(const IrType& parameter, const IrType& argument, const std:
             .label(solution->source, "gives " + describe(solution->type))
             .help("write the type arguments; no common type is computed");
     }
+    // `&T` takes the place of a T, or another borrow of one.
+    if (is_primitive_reference(parameter) && parameter.arguments.size() == 1 &&
+        !(is_primitive_reference(argument) && argument.arguments.size() == 1)) {
+        unify(parameter.arguments.front(), is_primitive_reference(argument) ? borrowed_type(argument) : argument,
+              generics, inference, source);
+        return;
+    }
     if (parameter.arguments.empty()) return;
     const auto pairwise = [&](const IrType& actual) {
         for (std::size_t i = 0; i < parameter.arguments.size(); ++i)
@@ -906,7 +913,7 @@ IrNode Lowering::argument_value(const Expr& expr, std::size_t index, const IrTyp
         if (std::ranges::none_of(found->second, [](const auto& item) { return item.has_value(); }))
             inferred_.erase(found);
         if (is_primitive_reference(expected))
-            return bind_written_reference(expr.operands[index], std::move(lowered), expected);
+            return bind_written_reference(expr.operands[index], std::move(lowered), expected, &context);
         // Lowered without the parameter's type, such as an extension call's
         // receiver: the conversion to it is checked here (E0466, E0605).
         reject_erasure(lowered.type, expected, expr.operands[index].span);
@@ -1175,7 +1182,7 @@ bool Lowering::accepts_receiver(SymbolId function, const IrType& type) {
     if (params.empty()) return false;
     auto expected = symbol(params.front()).type;
     if (is_primitive_reference(expected)) return reference_field(expected) != no_symbol &&
-        symbol(reference_field(expected)).type == type;
+        borrowed_type(expected) == type;
     const auto& generics = symbol(function).generics;
     if (mentions(expected, generics)) {
         Inference inference;

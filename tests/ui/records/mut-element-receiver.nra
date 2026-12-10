@@ -1,6 +1,10 @@
-// A 'mut' method on a list element borrows the element, which is not supported yet.
+// A 'mut' call on a list element and an '&' argument of another element of
+// the same list overlap: two indices cannot be shown distinct.
 const P = record (let x: int, y: int) (
     export mut const bump = func() { x++; };
     export mut const take = func(o: &P) { x += o.x; };
 );
-const f = func(xs: P[list]) { xs[0].bump(); };
+const f = func(xs: P[list]) {
+    xs[0].bump();
+    xs[0].take(&xs[1]);
+};

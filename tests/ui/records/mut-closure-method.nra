@@ -1,0 +1,8 @@
+// A lambda in a 'mut' method cannot call the receiver's methods, which read it.
+const P = record (let x: int) (
+    export const twice = func() -> int => x * 2;
+    export mut const grow = func() -> int {
+        const f = func() -> int => twice();
+        return f();
+    };
+);

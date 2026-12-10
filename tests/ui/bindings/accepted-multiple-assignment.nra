@@ -49,8 +49,8 @@ let f = func(xs: int[list], ys: int[]) -> string {
     for (i, j = 0, 9; i < j; i, j = i + 1, j - 1) {
         steps = steps + 1;
     }
-    let near: Counter = nil;
-    let far: Tally = nil;
+    let near: Counter = new;
+    let far: Tally = new;
     near, far = tallies();
     near, _ = tallies();
     return $"{a} {b} {total} {other} {moved} {c.count} {c.label} {xs[0]} {xs[1]} {ys[0]} {u} {v} {i} {j} {steps} " +

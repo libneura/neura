@@ -13,9 +13,9 @@ let corners = func() -> (Corner, Corner) {
 };
 
 let f = func() -> int {
-    let near: Point = nil;
-    let far: Corner = nil;
-    let any: class = nil;
+    let near: Point = new;
+    let far: Corner = new;
+    let any: class = near;
     near, far = corners();
     any, _ = corners();
     _, near = corners();

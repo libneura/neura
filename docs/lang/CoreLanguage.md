@@ -204,11 +204,11 @@ The listed destructuring of 0.3.0, `let (a, b) = x, y;`, is retired: it is [E022
 
 The statement runs in three phases:
 
-1. **Places**, from left to right: the receivers and indices of each place are evaluated and kept. An element place keeps its collection and its index, never the address of an element. The object that holds a field place is checked here: a nil one traps.
+1. **Places**, from left to right: the receivers and indices of each place are evaluated and kept. An element place keeps its collection and its index, never the address of an element. The object that holds a field place is of a class type, which never holds nil ([Optional types](Types.md#optional-types)), so it is not checked: a place reached through an optional, `opt.x` with `opt: C?`, is `E0592` until a test narrows `opt`, as in a single assignment, and `opt?.x` is not a place (`E0233`).
 2. **Values**, from left to right.
 3. **Stores**, from left to right: each place is stored, or its setter called, with its value. An element's index is checked against its collection's length at its store, not before.
 
-A trap in the first or second phase leaves every place as it was. A trap at the store of place *k* leaves the stores of places 1 to *k* − 1 done and the others not. A nil object traps in the first phase, before any value is evaluated, whether a field of it is read to reach the place or it holds the place itself: `g.level, n.level = x, y;` with a nil `n` stores nothing and evaluates neither value.
+A trap in the first or second phase leaves every place as it was. A trap at the store of place *k* leaves the stores of places 1 to *k* − 1 done and the others not. Each store forgets what a test proved of its place, as a single assignment's does: after `a, b = nil, 1;` a read through `a`, an optional tested before, is `E0592` again.
 
 Since every value is computed before any store, `a, b = b, a;` swaps two bindings and `xs[i], xs[j] = xs[j], xs[i];` two elements, also when `i == j`. A function a value calls sees the places as they were: in `xs[0], xs[1] = 10, shrink(xs);`, where `shrink` removes the list's first element, both indices are those of the list after `shrink` ran, and a store past its new end traps.
 

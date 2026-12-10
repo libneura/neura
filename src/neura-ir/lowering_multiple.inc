@@ -195,33 +195,12 @@ bool Lowering::fixed_operand(const IrNode& operand) const {
     }
 }
 
-// For each of `objects` in order, a branch that reads its class hash when it
-// is nil, which faults at once and has no other effect. This is the check a
-// `using` makes of its resource, so nil narrowing knows its nil arm cannot
-// continue.
-void Lowering::nil_objects_check(std::vector<IrNode>& body, std::vector<IrNode> objects) {
-    for (auto& object : objects) {
-        const auto at = object.span;
-        auto absent = node(IrOp::Binary, at, bool_type);
-        absent.text = "==";
-        absent.operands.push_back(object);
-        absent.operands.push_back(node(IrOp::Nil, at, object.type));
-        auto fault = node(IrOp::ClassHash, at, uint32_type);
-        fault.operands.push_back(std::move(object));
-        auto faults = node(IrOp::Discard, at);
-        faults.operands.push_back(std::move(fault));
-        auto check = node(IrOp::Branch, at);
-        check.operands.push_back(std::move(absent));
-        check.body.push_back(std::move(faults));
-        body.push_back(std::move(check));
-    }
-}
-
 // `a, b = x, y;` and `a, b = pair;`, in three phases. (1) Each place, left to
 // right: its receivers and indices are evaluated and kept, so that an
 // element place keeps its collection and its index, never an element's
-// address. The objects that hold field places are checked for nil at its end.
-// (2) Each value, left to right, into a temporary. (3) Each store or setter
+// address. An object that holds a field place is of a class type, which never
+// holds nil (Types.md, Optional types): a place through an optional is E0592,
+// as in a single assignment, so no object is checked here. (2) Each value, left to right, into a temporary. (3) Each store or setter
 // call, left to right; an element's index is checked against its
 // collection's length at its store. A trap in (1) or (2) leaves every place
 // as it was; a trap at store k leaves the stores before it done. `_` takes
@@ -245,10 +224,6 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
     // The temporaries of bindings read in (1) since an operand that may run
     // code was evaluated.
     std::map<SymbolId, IrNode> loaded;
-    // The objects that hold field places, checked for nil after (1), and the
-    // constant bindings among them.
-    std::vector<IrNode> objects;
-    std::set<SymbolId> constants;
     for (std::size_t index = 0; index < places; ++index) {
         const auto& target = stmt.expressions[index];
         if (target.kind == ExprKind::Name && target.text == "_") continue;
@@ -273,19 +248,11 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
             destination.operands.clear();
             loaded.clear();
         } else if (destination.op == IrOp::Index || destination.op == IrOp::Field) {
-            bool checked_object = false;
-            for (std::size_t at = 0; at < destination.operands.size(); ++at) {
-                auto& operand = destination.operands[at];
-                if (fixed_operand(operand)) {
-                    // A constant binding keeps its value, so it is checked
-                    // once in the statement.
-                    if (at == 0 && operand.op == IrOp::Load && constants.insert(operand.symbol).second)
-                        checked_object = true;
-                    continue;
-                }
+            for (auto& operand : destination.operands) {
+                if (fixed_operand(operand)) continue;
                 // A binding read again before anything else ran has the
-                // value it had: its temporary, and its nil check, serve
-                // again, so `r.a, r.b, r.c` keeps and checks `r` once.
+                // value it had: its temporary serves again, so `r.a, r.b,
+                // r.c` keeps `r` once.
                 const bool plain = operand.op == IrOp::Load && operand.operands.empty() && operand.symbol != no_symbol;
                 if (plain) {
                     if (const auto found = loaded.find(operand.symbol); found != loaded.end()) {
@@ -298,16 +265,10 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
                 const auto read = operand.symbol;
                 operand = save_temporary(std::move(operand), result.body, context, "$place");
                 if (plain) loaded.emplace(read, operand);
-                if (at == 0) checked_object = true;
             }
-            if (destination.op == IrOp::Field && checked_object && class_reference(destination.operands.front().type))
-                objects.push_back(destination.operands.front());
         }
         destinations[index] = std::move(destination);
     }
-    // A nil object that holds a field place traps before any value is
-    // evaluated, as a nil reference does: the first nil one, in order.
-    nil_objects_check(result.body, std::move(objects));
     std::vector<std::optional<IrNode>> sources(places);
     if (values == places) {
         for (std::size_t index = 0; index < places; ++index) {

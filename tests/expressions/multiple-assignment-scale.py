@@ -6,7 +6,7 @@ Generates each program here, so no large input is checked in, and checks:
 
   * that `neura check` accepts a declaration of n names, a multiple
     assignment of n locals, of n elements of a list, of n fields of one
-    object and of a field of each of n objects (each checked for nil), and
+    object and of a field of each of n objects, and
     rejects n distinct places followed by a repeated one (E0598), at n =
     2,000 and 8,000, and that the larger takes less than eight times as
     long as the smaller: linear work takes about four times as long, and

@@ -1,0 +1,9 @@
+// An element of a list of optionals holds no field place until it is
+// tested (E0592), as in a single assignment.
+let Gauge = class (
+    export let level: int = 0;
+);
+
+const f = func(gauge: Gauge, gauges: Gauge?[list]) {
+    gauge.level, gauges[0].level = 1, 2;
+};

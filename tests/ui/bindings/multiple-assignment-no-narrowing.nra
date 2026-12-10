@@ -1,0 +1,11 @@
+// Assigning a value of the class to an optional binding does not narrow
+// it, in a multiple assignment as in a single one: a read through it is
+// still E0592.
+let Gauge = class (
+    export let level: int = 0;
+);
+const f = func(a: Gauge?) -> int {
+    let b = 0;
+    a, b = new Gauge(), 1;
+    return a.level;
+};

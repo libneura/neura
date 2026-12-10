@@ -352,6 +352,7 @@ reflect-json-bridge-check 1
 ui-classes 1
 expressions-nil-warnings 1
 expressions-nil-narrowing 1
+expressions-optional-steps 2
 backend-reference-primitive 1
 tooling-refactor_protocol 1
 platform-process 1

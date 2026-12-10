@@ -7009,11 +7009,24 @@ void Lowering::resolve_destructure(const Statement& stmt, SymbolId file) {
 
 IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produces_value,
                              const IrType* expected, bool call_argument, ValueUse use) {
-    if (stmt.match_is || std::ranges::any_of(stmt.arms, &MatchArm::general))
+    // A `nil` arm without a guard on an optional is its None arm: the match
+    // stays a plain dispatch on the tag, as `Optional.None =>` is, and costs
+    // no more (Types.md, Optional types).
+    const auto nil_arm = [](const MatchArm& arm) {
+        return arm.pattern && arm.pattern->kind == PatternSyntax::Kind::Nil && !arm.guard;
+    };
+    if (stmt.match_is || std::ranges::any_of(stmt.arms, [&](const MatchArm& arm) { return arm.general && !nil_arm(arm); }))
         return general_match(stmt, context, produces_value, expected, call_argument, use);
     auto subject = value(stmt.expressions.front(), context);
     const auto enum_type = subject.type;
-    if (enum_type.kind == TypeKind::Tuple)
+    // A `nil` arm beside another that matches absence (a second `nil`, or
+    // None) keeps the general match, which reports the unreachable arm.
+    const auto absent_arms = std::ranges::count_if(stmt.arms, [&](const MatchArm& arm) {
+        return nil_arm(arm) || arm.variant == "None" || arm.variant.ends_with(".None");
+    });
+    if (enum_type.kind == TypeKind::Tuple ||
+        (std::ranges::any_of(stmt.arms, nil_arm) &&
+         (enum_type.kind != TypeKind::Enum || !optional_payload(enum_type) || absent_arms > 1)))
         return general_match(stmt, context, produces_value, expected, call_argument, use, std::move(subject));
     if (enum_type.kind != TypeKind::Enum)
         throw Diagnostic(subject.span, "match requires an enum value").with_code("E0411");
@@ -7044,7 +7057,9 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         if (wildcard)
             throw Diagnostic(arm.span, "a wildcard match arm must be last").with_code("E0412");
         wildcard = arm.variant == "_";
-        const auto variant = wildcard ? no_symbol : arm_variant(arm.variant, arm.span, context, enum_type);
+        const auto variant = wildcard       ? no_symbol
+                             : nil_arm(arm) ? library_variant(enum_type.symbol, "None", arm.span)
+                                            : arm_variant(arm.variant, arm.span, context, enum_type);
         if (!wildcard && (symbol(variant).kind != SymbolKind::Variant || symbol(variant).owner != enum_type.symbol))
             throw Diagnostic(arm.span, "match arm must name a variant of " + describe(enum_type)).with_code("E0412");
         if (const auto separator = arm.variant.rfind('.'); !wildcard && separator != std::string::npos) {

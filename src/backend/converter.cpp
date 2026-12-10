@@ -4712,7 +4712,24 @@ Values FunctionCompiler::bound_host_call(const IrNode& node) {
     return slot_values(result, c_.value_layout(node.type, node.span).size());
 }
 
+// A select of two integer or bool constants, such as the tag of a one-word
+// optional (optional_layout.hpp), is a choice in the current graph, not a
+// branch to two blocks: it costs no step.
+bool constant_arms(const IrNode& select) {
+    const auto constant = [](const std::vector<IrNode>& arms) {
+        return arms.size() == 1 && (arms.front().op == IrOp::Integer || arms.front().op == IrOp::Boolean);
+    };
+    return select.op == IrOp::SelectValue && select.operands.size() == 1 && constant(select.body) &&
+           constant(select.alternative) && (select.type.kind == TypeKind::Integer || select.type.kind == TypeKind::Bool);
+}
+
 Values FunctionCompiler::select_values(const IrNode& node) {
+    if (constant_arms(node)) {
+        const auto condition = expression(node.operands.front());
+        const auto yes = expression(node.body.front());
+        const auto no = expression(node.alternative.front());
+        return {choose(condition, yes, no)};
+    }
     auto condition = expression(node.operands.front());
     const auto when_true = new_block();
     const auto when_false = new_block();
@@ -4741,7 +4758,7 @@ Values FunctionCompiler::select_values(const IrNode& node) {
 // when each select's type is the destination's, so that no fit beyond each
 // arm's to its select is needed; every other store keeps select_values.
 bool FunctionCompiler::assigns_in_arms(const IrNode& select, const IrType& destination) const {
-    if (select.op != IrOp::SelectValue) return false;
+    if (select.op != IrOp::SelectValue || constant_arms(select)) return false;
     if (select.type != destination) return false;
     for (const auto* arms : {&select.body, &select.alternative}) {
         if (arms->size() != 1) return false;

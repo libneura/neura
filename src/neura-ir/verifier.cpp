@@ -2463,7 +2463,8 @@ void require_never_absent_nil(const IrProgram& program, std::string_view stage) 
     };
     const std::function<void(const IrNode&, const IrNode*)> visit = [&](const IrNode& node, const IrNode* parent) {
         if (node.op == IrOp::Nil && never_absent(node.type) &&
-            !(parent && parent->op == IrOp::Binary && (parent->text == "===" || parent->text == "!==")))
+            !(parent && parent->op == IrOp::Binary &&
+              (parent->text == "===" || parent->text == "!==" || parent->text == "==" || parent->text == "!=")))
             throw Diagnostic(node.span, "invalid NeuraIR " + std::string(stage) + ": nil of the class type " +
                                             node.type.name + ", which is never absent")
                 .with_code("E0706");

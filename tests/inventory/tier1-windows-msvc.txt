@@ -101,6 +101,7 @@ expressions-nil-loop-scaling
 expressions-optional-layout
 expressions-optional-scaling
 expressions-nil-narrowing
+expressions-optional-steps
 expressions-nil-override-defaults
 expressions-nil-summary-kinds
 expressions-nil-table

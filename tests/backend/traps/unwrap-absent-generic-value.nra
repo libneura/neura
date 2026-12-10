@@ -5,8 +5,8 @@ import Std.Program as program;
 
 // The same generic unwrap instantiated at int has the value row's reason,
 // which specialization fixes: an absent int? is not a nil reference.
-let take = func<T>(o: T?) -> T => o as T;
-let read = func(absent: int?) -> int => take<int>(absent);
+const take = func<T>(o: T?) -> T => o as T;
+const read = func(absent: int?) -> int => take<int>(absent);
 let Box = class ( export let size: int = 1; );
 
 let UnwrapAbsentGenericValue = module:program.Entry (

@@ -18,23 +18,23 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **PeakEwma** · [`export let PeakEwma = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L33)
-  P2C over Peak EWMA cost. Tagged `.Final`, `.NotThreadSafe`.
-- **PeakEwma.PeakEwma** · [`export let init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration, source: RandomSource, time: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L52)
+- **PeakEwma** · [`export const PeakEwma = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L33)
+  P2C over Peak EWMA cost. Tagged `.NotThreadSafe`.
+- **PeakEwma.PeakEwma** · [`export const init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration, source: RandomSource, time: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L52)
   A balancer over a copy of `targets`. Every estimate starts at `default_rtt` stamped with the clock's reading at construction (zero if the clock fails then). Traps with "invalid argument: <name>" unless `decay` is positive and `default_rtt` is not negative.
-- **PeakEwma.PeakEwma** · [`export let pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L76)
+- **PeakEwma.PeakEwma** · [`export const pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L76)
   The lower-cost of two random distinct endpoints.
-- **PeakEwma.PeakEwma** · [`export let report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L99)
+- **PeakEwma.PeakEwma** · [`export const report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L99)
   Ends the pending request and observes its latency.
-- **PeakEwma.PeakEwma** · [`export let cost = func(index: int) -> Result<float64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L111)
+- **PeakEwma.PeakEwma** · [`export const cost = func(index: int) -> Result<float64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L111)
   The cost of endpoint `index` now: the decayed estimate times (pending + 1). Tagged `.NoDiscard`.
-- **PeakEwma.PeakEwma** · [`export let estimate = func(index: int) -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L117)
+- **PeakEwma.PeakEwma** · [`export const estimate = func(index: int) -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L117)
   The latency estimate of endpoint `index` in nanoseconds, as of its last update.
-- **PeakEwma.PeakEwma** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L120)
+- **PeakEwma.PeakEwma** · [`export const size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L120)
   The number of endpoints.
-- **PeakEwma.PeakEwma** · [`export let pending = func(index: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L123)
+- **PeakEwma.PeakEwma** · [`export const pending = func(index: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L123)
   The pending requests of endpoint `index`.
-- **PeakEwma.PeakEwma** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L126)
+- **PeakEwma.PeakEwma** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L126)
   Text such as "PeakEwma(3 endpoints)".
 - **PeakEwma** · [`export let of = func<Endpoint>(endpoints: Endpoint[list], tau: durations.Duration, default_rtt: durations.Duration, random: RandomSource, clock: Clock) -> PeakEwma<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L158)
   A Peak EWMA balancer over a copy of `endpoints` with decay time `tau` and initial estimate `default_rtt`. Tagged `.NoDiscard`.

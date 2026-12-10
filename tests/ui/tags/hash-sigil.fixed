@@ -10,9 +10,9 @@ let Values = module (
     export let period = 1;
 );
 
-let State = enum (.Likely Ready, Waiting);
+const State = enum (.Likely Ready, Waiting);
 
-let read = func(.Note("input") value: int32) -> int32 {
+const read = func(.Note("input") value: int32) -> int32 {
     .Note("local")
     let result = value;
     return result;

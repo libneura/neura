@@ -29,8 +29,8 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let PeakEwma = module (
     /// @brief P2C over Peak EWMA cost.
-    .[Final, NotThreadSafe]
-    export let PeakEwma = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
+    .[NotThreadSafe]
+    export const PeakEwma = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
         /// @brief The endpoints, copied at construction.
         last endpoints: Endpoint[list] = new;
         /// @brief Pending requests per endpoint.
@@ -49,7 +49,7 @@ export let PeakEwma = module (
         /// @brief A balancer over a copy of `targets`. Every estimate starts at `default_rtt` stamped with the clock's
         /// reading at construction (zero if the clock fails then). Traps with "invalid argument: <name>" unless
         /// `decay` is positive and `default_rtt` is not negative.
-        export let init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration,
+        export const init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration,
             source: RandomSource, time: Clock) {
             if (decay.to_nanos() <= 0) {
                 trap_with_message("invalid argument: decay");
@@ -73,7 +73,7 @@ export let PeakEwma = module (
         };
 
         /// @brief The lower-cost of two random distinct endpoints.
-        export let pick = func -> Result<balancers.Selection<Endpoint>> {
+        export const pick = func -> Result<balancers.Selection<Endpoint>> {
             last count = endpoints.length;
             if (count == 0) {
                 return Result<balancers.Selection<Endpoint>>.Err(errors.custom(balancers.NoEndpointsCode,
@@ -96,7 +96,7 @@ export let PeakEwma = module (
         };
 
         /// @brief Ends the pending request and observes its latency.
-        export let report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
+        export const report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
             -> Result<Unit> {
             last now = now_nanos()?;
             if (waiting[selection.index] > 0) {
@@ -108,31 +108,31 @@ export let PeakEwma = module (
 
         /// @brief The cost of endpoint `index` now: the decayed estimate times (pending + 1).
         .NoDiscard
-        export let cost = func(index: int) -> Result<float64> {
+        export const cost = func(index: int) -> Result<float64> {
             last now = now_nanos()?;
             return Result<float64>.Ok(cost_at(index, now));
         };
 
         /// @brief The latency estimate of endpoint `index` in nanoseconds, as of its last update.
-        export let estimate = func(index: int) -> float64 => estimates[index];
+        export const estimate = func(index: int) -> float64 => estimates[index];
 
         /// @brief The number of endpoints.
-        export let size = func -> int => endpoints.length;
+        export const size = func -> int => endpoints.length;
 
         /// @brief The pending requests of endpoint `index`.
-        export let pending = func(index: int) -> int => waiting[index];
+        export const pending = func(index: int) -> int => waiting[index];
 
         /// @brief Text such as "PeakEwma(3 endpoints)".
-        export override let to_string = func -> string => "PeakEwma(" + endpoints.length.to_string() + " endpoints)";
+        export override const to_string = func -> string => "PeakEwma(" + endpoints.length.to_string() + " endpoints)";
 
         /// @brief Decays the estimate to `now` and returns the cost.
-        let cost_at = func(index: int, now: int64) -> float64 {
+        const cost_at = func(index: int, now: int64) -> float64 {
             observe(index, 0.0, now);
             return estimates[index] * ((waiting[index] + 1) as float64);
         };
 
         /// @brief The Peak EWMA update with sample `sample` at `now`.
-        let observe = func(index: int, sample: float64, now: int64) {
+        const observe = func(index: int, sample: float64, now: int64) {
             if (sample > estimates[index]) {
                 estimates[index] = sample;
             } else {
@@ -146,7 +146,7 @@ export let PeakEwma = module (
         };
 
         /// @brief The clock's monotonic reading in nanoseconds.
-        let now_nanos = func -> Result<int64> {
+        const now_nanos = func -> Result<int64> {
             last reading = clock.monotonic()?;
             return Result<int64>.Ok(reading.to_nanos());
         };

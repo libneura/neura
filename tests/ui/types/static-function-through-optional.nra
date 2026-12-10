@@ -1,6 +1,6 @@
 // A static function through a qualifier of an optional type is E0592, as any
 // member is, though a static does not need the value: write the class name.
 let Counter = class (
-    export static let reset = func {};
+    export static const reset = func {};
 );
-let call = func(counter: Counter?) => counter.reset();
+const call = func(counter: Counter?) => counter.reset();

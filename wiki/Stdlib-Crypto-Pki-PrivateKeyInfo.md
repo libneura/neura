@@ -9,8 +9,8 @@ Import `Std.Crypto.Pki.PrivateKeyInfo` to use this module. The [package specific
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **PrivateKeyInfo** · [`export let PrivateKeyInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L33)
-  A OneAsymmetricKey: version 0 (v1) or 1 (v2, which may carry the public key). Tagged `.Final`. Since 0.3.0.
+- **PrivateKeyInfo** · [`export const PrivateKeyInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L33)
+  A OneAsymmetricKey: version 0 (v1) or 1 (v2, which may carry the public key). Since 0.3.0.
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L35)
   0 for v1 (PrivateKeyInfo), 1 for v2.
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export last algorithm: AlgorithmIdentifier`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L36)
@@ -20,15 +20,15 @@ The following public declarations are taken from the module source; each links t
   The DER of the [0] attributes, or empty.
 - **PrivateKeyInfo.PrivateKeyInfo** · [`export last public_key: uint8[list]?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L42)
   The [1] publicKey bytes (v2 only).
-- **PrivateKeyInfo.PrivateKeyInfo** · [`export let init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes, attribute_der: uint8[list], public_bytes: uint8[list]?)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L44)
-- **PrivateKeyInfo.PrivateKeyInfo** · [`export let encode = func -> secret_bytes.SecretBytes`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L54)
+- **PrivateKeyInfo.PrivateKeyInfo** · [`export const init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes, attribute_der: uint8[list], public_bytes: uint8[list]?)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L44)
+- **PrivateKeyInfo.PrivateKeyInfo** · [`export const encode = func -> secret_bytes.SecretBytes`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L54)
   The DER encoding, held as a secret.
-- **PrivateKeyInfo.PrivateKeyInfo** · [`export let wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L74)
+- **PrivateKeyInfo.PrivateKeyInfo** · [`export const wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L74)
   Overwrites the private key bytes.
-- **PrivateKeyInfo.PrivateKeyInfo** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L77)
+- **PrivateKeyInfo.PrivateKeyInfo** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L77)
   A fixed placeholder for the private key.
-- **PrivateKeyInfo** · [`export let EncryptedPrivateKeyInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L82)
-  An EncryptedPrivateKeyInfo with PBES2 parameters read out. Not secret: compared by DER. Tagged `.Final`. Since 0.3.0.
+- **PrivateKeyInfo** · [`export const EncryptedPrivateKeyInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L82)
+  An EncryptedPrivateKeyInfo with PBES2 parameters read out. Not secret: compared by DER. Since 0.3.0.
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L83)
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export last salt: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L84)
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export last iterations: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L85)
@@ -43,12 +43,12 @@ The following public declarations are taken from the module source; each links t
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export last tag_length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L95)
   The GCM tag length (the ICVlen), 0 for CBC.
 - **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export last encrypted_data: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L96)
-- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export let init = func(encoded: uint8[list], salt_bytes: uint8[list], count: int, length: int, prf_id: Oid, cipher_id: Oid, iv_bytes: uint8[list], icv: int, data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L98)
-- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export let decrypt = func(password: uint8[list]) -> Result<PrivateKeyInfo>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L113)
+- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export const init = func(encoded: uint8[list], salt_bytes: uint8[list], count: int, length: int, prf_id: Oid, cipher_id: Oid, iv_bytes: uint8[list], icv: int, data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L98)
+- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export const decrypt = func(password: uint8[list]) -> Result<PrivateKeyInfo>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L113)
   Decrypts with the password (its UTF-8 bytes, as RFC 8018 recommends). Tagged `.NoDiscard`.
-- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L150)
-- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L165)
-- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L168)
+- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L150)
+- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L165)
+- **PrivateKeyInfo.EncryptedPrivateKeyInfo** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L168)
   "EncryptedPrivateKeyInfo(<cipher>, <iterations> iterations)".
 - **PrivateKeyInfo** · [`export let parse = func(bytes: uint8[list]) -> Result<PrivateKeyInfo>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/private-key-info.nra#L208)
   Parses a OneAsymmetricKey. A v1 key with a public key, or a version other than 0 or 1, fails. Tagged `.NoDiscard`. Since 0.3.0.

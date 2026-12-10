@@ -42,8 +42,8 @@ Reflexivity, `{==}`, does not split on whether a `for?` binder is `nil`. A claim
 
 <!-- example: check -->
 ```neura
-.[Immutable, Final]
-let Flag = class ( export last enabled: bool = true; );
+.[Immutable]
+const Flag = class ( export last enabled: bool = true; );
 
 let Flags = module (
     .Pure

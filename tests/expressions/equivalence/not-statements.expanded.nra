@@ -9,7 +9,7 @@ let Circle = class : Shape (
     export let radius: int = 1;
 );
 
-let describe = func(shape: Shape, a: bool, b: bool) -> string {
+const describe = func(shape: Shape, a: bool, b: bool) -> string {
     let parts = "";
     if (!a) {
         parts = parts + " not a";
@@ -22,7 +22,7 @@ let describe = func(shape: Shape, a: bool, b: bool) -> string {
     return parts + " " + check(!(shape is Circle)).to_string();
 };
 
-let check = func(value: bool) -> bool {
+const check = func(value: bool) -> bool {
     return !value;
 };
 

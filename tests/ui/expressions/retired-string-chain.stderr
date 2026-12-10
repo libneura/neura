@@ -1,50 +1,50 @@
 error[E0287]: a string chain is retired; join strings with '+'
- --> $DIR/retired-string-chain.nra:8:54
+ --> $DIR/retired-string-chain.nra:8:56
   |
-8 | let pick = func(name: Optional<string>) -> string => "<" .. name ?? "anonymous" .. ">";
-  |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ these strings are joined with '..'
-  |
-  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
-help: join with '+'
-  |
-8 | let pick = func(name: Optional<string>) -> string => "<" + (name ?? "anonymous") + ">";
-  |                                                          ~ +                   + ~
-
-error[E0287]: a string chain is retired; join strings with '+'
- --> $DIR/retired-string-chain.nra:9:63
-  |
-9 | let wrap = func(a: string, b: string, c: string) -> string => "[" .. (a .. b) .. c;
-  |                                                               ^^^^^^^^^^^^^^^^^^^^ these strings are joined with '..'
+8 | const pick = func(name: Optional<string>) -> string => "<" .. name ?? "anonymous" .. ">";
+  |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ these strings are joined with '..'
   |
   = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
 help: join with '+'
   |
-9 | let wrap = func(a: string, b: string, c: string) -> string => "[" + (a .. b) + c;
-  |                                                                   ~          ~
+8 | const pick = func(name: Optional<string>) -> string => "<" + (name ?? "anonymous") + ">";
+  |                                                            ~ +                   + ~
 
 error[E0287]: a string chain is retired; join strings with '+'
- --> $DIR/retired-string-chain.nra:9:70
+ --> $DIR/retired-string-chain.nra:9:65
   |
-9 | let wrap = func(a: string, b: string, c: string) -> string => "[" .. (a .. b) .. c;
-  |                                                                      ^^^^^^^^ these strings are joined with '..'
+9 | const wrap = func(a: string, b: string, c: string) -> string => "[" .. (a .. b) .. c;
+  |                                                                 ^^^^^^^^^^^^^^^^^^^^ these strings are joined with '..'
   |
   = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
 help: join with '+'
   |
-9 | let wrap = func(a: string, b: string, c: string) -> string => "[" .. (a + b) .. c;
-  |                                                                         ~
+9 | const wrap = func(a: string, b: string, c: string) -> string => "[" + (a .. b) + c;
+  |                                                                     ~          ~
 
 error[E0287]: a string chain is retired; join strings with '+'
-  --> $DIR/retired-string-chain.nra:11:47
+ --> $DIR/retired-string-chain.nra:9:72
+  |
+9 | const wrap = func(a: string, b: string, c: string) -> string => "[" .. (a .. b) .. c;
+  |                                                                        ^^^^^^^^ these strings are joined with '..'
+  |
+  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
+help: join with '+'
+  |
+9 | const wrap = func(a: string, b: string, c: string) -> string => "[" .. (a + b) .. c;
+  |                                                                           ~
+
+error[E0287]: a string chain is retired; join strings with '+'
+  --> $DIR/retired-string-chain.nra:11:49
    |
-11 | let call = func(a: string) -> string => shout(a .. // a comment
-   |                                               ^^^^^^^^^^^^^^^^^... these strings are joined with '..'
+11 | const call = func(a: string) -> string => shout(a .. // a comment
+   |                                                 ^^^^^^^^^^^^^^^^^... these strings are joined with '..'
    |
    = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
 help: join with '+'
    |
-11 | let call = func(a: string) -> string => shout(a + // a comment
-   |                                                 ~
+11 | const call = func(a: string) -> string => shout(a + // a comment
+   |                                                   ~
 
 error[E0287]: the statement 'place ..= text;' is retired; append with '+='
   --> $DIR/retired-string-chain.nra:15:10
@@ -71,16 +71,16 @@ help: append with '+='
    |          ~~
 
 error[E0287]: a string chain is retired; join strings with '+'
-  --> $DIR/retired-string-chain.nra:19:46
+  --> $DIR/retired-string-chain.nra:19:48
    |
-19 | let holed = func(a: string) -> string => $"<{a .. "x"}>";
-   |                                              ^^^^^^^^ these strings are joined with '..'
+19 | const holed = func(a: string) -> string => $"<{a .. "x"}>";
+   |                                                ^^^^^^^^ these strings are joined with '..'
    |
    = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
 help: join with '+'
    |
-19 | let holed = func(a: string) -> string => $"<{a + "x"}>";
-   |                                                ~
+19 | const holed = func(a: string) -> string => $"<{a + "x"}>";
+   |                                                  ~
 
 error[E0287]: a string chain is retired; join strings with '+'
   --> $DIR/retired-string-chain.nra:22:9

@@ -1,8 +1,8 @@
 error[E0493]: operation is not defined for any
- --> $DIR/any-optional-interpolation-specification.nra:2:43
+ --> $DIR/any-optional-interpolation-specification.nra:2:45
   |
-2 | let read = func(v: any?) -> string => $"[{v:>5}]";
-  |                                           ^ formatting is not defined for any?
+2 | const read = func(v: any?) -> string => $"[{v:>5}]";
+  |                                             ^ formatting is not defined for any?
   |
   = note: an any? is not formatted; match it first
   = help: match the value first, with 'match.is'

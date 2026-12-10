@@ -2,7 +2,7 @@ import Std.Program as program;
 import Std.Test as test;
 import Std.Core.Variadic as variadic;
 
-let sum = func(first: int, rest: ...int) -> int {
+const sum = func(first: int, rest: ...int) -> int {
     let total = first;
     for (let value in rest) {
         total += value;
@@ -10,14 +10,14 @@ let sum = func(first: int, rest: ...int) -> int {
     return total;
 };
 
-let inspect = func(items: ...) -> variadic.Argument[list] {
+const inspect = func(items: ...) -> variadic.Argument[list] {
     last result: variadic.Argument[list] = new;
     for (let item in items) {
         result.append(item);
     }
     return result;
 };
-let touch = func(history: int[], digit: int) -> int => history[0]++ + digit;
+const touch = func(history: int[], digit: int) -> int => history[0]++ + digit;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

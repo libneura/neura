@@ -27,27 +27,27 @@ export let CacheControl = module (
 
     /// @brief One cache directive: a lowercase name and an optional argument (quoted-string arguments are
     /// stored unquoted).
-    .[Final, Immutable, ThreadSafe]
-    export let Directive = class (
+    .[Immutable, ThreadSafe]
+    export const Directive = class (
         /// @brief The directive name in lowercase.
         export last name: string;
         /// @brief The argument, unquoted, or None when the directive has none.
         export last argument: string?;
 
         /// @brief Stores a name (lowercased) and an argument.
-        export let init = func(directive_name: string, value: string?) {
+        export const init = func(directive_name: string, value: string?) {
             name = strings.to_ascii_lower(directive_name);
             argument = value;
         };
 
         /// @brief The directive as it is written in a field value.
-        export override let to_string = func -> string => match (argument) {
+        export override const to_string = func -> string => match (argument) {
             Optional.Some(text) => name + "=" + write_argument(name, text),
             Optional.None => name,
         };
 
         /// @brief Equal names and arguments.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Directive) {
                 return false;
             }
@@ -55,25 +55,25 @@ export let CacheControl = module (
         };
 
         /// @brief The hash of the written form.
-        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
     );
 
     /// @brief An ordered list of cache directives with typed accessors for the RFC 9111 directives.
-    .[Final, NotThreadSafe]
-    export let CacheControl = class (
+    .[NotThreadSafe]
+    export const CacheControl = class (
         /// @brief The directives in order.
         last directives: Directive[list] = new;
         /// @brief Whether a parsed element did not fit the grammar.
         let malformed: bool = false;
 
         /// @brief An empty list of directives.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Appends a directive. Traps with "invalid argument: directive name" unless `name` is a token,
         /// and with "invalid argument: directive argument" when the argument holds CR, LF, NUL or another
         /// control byte except tab.
-        export let add = func(name: string, argument: string?) {
+        export const add = func(name: string, argument: string?) {
             if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: directive name");
             }
@@ -89,21 +89,21 @@ export let CacheControl = module (
         };
 
         /// @brief The number of directives.
-        export let size = func -> int => directives.length;
+        export const size = func -> int => directives.length;
 
         /// @brief Directive `index`.
-        export let at = func(index: int) -> Directive => directives[index];
+        export const at = func(index: int) -> Directive => directives[index];
 
         /// @brief Whether a parsed element did not fit the grammar (the directive was kept or dropped as the
         /// module description says).
-        export let is_malformed = func -> bool => malformed;
+        export const is_malformed = func -> bool => malformed;
 
         /// @brief Whether `name` (any case) is present.
-        export let has = func(name: string) -> bool => find(strings.to_ascii_lower(name)) >= 0;
+        export const has = func(name: string) -> bool => find(strings.to_ascii_lower(name)) >= 0;
 
         /// @brief The argument of the first `name` directive; None when absent or without an argument.
         .NoDiscard
-        export let argument = func(name: string) -> string? {
+        export const argument = func(name: string) -> string? {
             last at = find(strings.to_ascii_lower(name));
             return if (at < 0) Optional<string>.None
                 else directives[at].argument;
@@ -112,20 +112,20 @@ export let CacheControl = module (
         /// @brief `max-age` (request, section 5.2.1.1; response, section 5.2.2.1) in seconds; an invalid
         /// argument reads as 0.
         .NoDiscard
-        export let max_age = func -> int64? => strict_delta("max-age");
+        export const max_age = func -> int64? => strict_delta("max-age");
 
         /// @brief `s-maxage` (section 5.2.2.10) in seconds; an invalid argument reads as 0.
         .NoDiscard
-        export let s_maxage = func -> int64? => strict_delta("s-maxage");
+        export const s_maxage = func -> int64? => strict_delta("s-maxage");
 
         /// @brief `min-fresh` (section 5.2.1.3) in seconds; None when absent or invalid.
         .NoDiscard
-        export let min_fresh = func -> int64? => lenient_delta("min-fresh");
+        export const min_fresh = func -> int64? => lenient_delta("min-fresh");
 
         /// @brief `max-stale` (section 5.2.1.2) in seconds: 2147483648 (any staleness) without an argument,
         /// None when absent or when the argument is invalid.
         .NoDiscard
-        export let max_stale = func -> int64? {
+        export const max_stale = func -> int64? {
             last at = find("max-stale");
             if (at < 0) {
                 return Optional<int64>.None;
@@ -139,51 +139,51 @@ export let CacheControl = module (
         /// @brief `stale-while-revalidate` (RFC 5861, kept as an extension) in seconds; None when absent or
         /// invalid.
         .NoDiscard
-        export let stale_while_revalidate = func -> int64? => lenient_delta("stale-while-revalidate");
+        export const stale_while_revalidate = func -> int64? => lenient_delta("stale-while-revalidate");
 
         /// @brief `stale-if-error` (RFC 5861, kept as an extension) in seconds; None when absent or invalid.
         .NoDiscard
-        export let stale_if_error = func -> int64? => lenient_delta("stale-if-error");
+        export const stale_if_error = func -> int64? => lenient_delta("stale-if-error");
 
         /// @brief `no-cache`, qualified or not (sections 5.2.1.4, 5.2.2.4).
-        export let no_cache = func -> bool => has("no-cache");
+        export const no_cache = func -> bool => has("no-cache");
 
         /// @brief The field names of a qualified `no-cache` (section 5.2.2.4); empty when unqualified or
         /// absent.
         .NoDiscard
-        export let no_cache_fields = func -> string[list] => field_names("no-cache");
+        export const no_cache_fields = func -> string[list] => field_names("no-cache");
 
         /// @brief `no-store` (sections 5.2.1.5, 5.2.2.5).
-        export let no_store = func -> bool => has("no-store");
+        export const no_store = func -> bool => has("no-store");
 
         /// @brief `no-transform` (sections 5.2.1.6, 5.2.2.6).
-        export let no_transform = func -> bool => has("no-transform");
+        export const no_transform = func -> bool => has("no-transform");
 
         /// @brief `only-if-cached` (section 5.2.1.7).
-        export let only_if_cached = func -> bool => has("only-if-cached");
+        export const only_if_cached = func -> bool => has("only-if-cached");
 
         /// @brief `must-revalidate` (section 5.2.2.2).
-        export let must_revalidate = func -> bool => has("must-revalidate");
+        export const must_revalidate = func -> bool => has("must-revalidate");
 
         /// @brief `proxy-revalidate` (section 5.2.2.8).
-        export let proxy_revalidate = func -> bool => has("proxy-revalidate");
+        export const proxy_revalidate = func -> bool => has("proxy-revalidate");
 
         /// @brief `must-understand` (section 5.2.2.3).
-        export let must_understand = func -> bool => has("must-understand");
+        export const must_understand = func -> bool => has("must-understand");
 
         /// @brief `public` (section 5.2.2.9).
-        export let is_public = func -> bool => has("public");
+        export const is_public = func -> bool => has("public");
 
         /// @brief `private`, qualified or not (section 5.2.2.7).
-        export let is_private = func -> bool => has("private");
+        export const is_private = func -> bool => has("private");
 
         /// @brief The field names of a qualified `private` (section 5.2.2.7); empty when unqualified or absent.
         .NoDiscard
-        export let private_fields = func -> string[list] => field_names("private");
+        export const private_fields = func -> string[list] => field_names("private");
 
         /// @brief The directives that RFC 9111 section 5.2 does not define, in order.
         .NoDiscard
-        export let extensions = func -> Directive[list] {
+        export const extensions = func -> Directive[list] {
             last found: Directive[list] = new;
             for (let d in directives) {
                 if (!is_known(d.name)) {
@@ -195,7 +195,7 @@ export let CacheControl = module (
 
         /// @brief The directives as a field value: joined with ", ", arguments as tokens where possible and as
         /// quoted-strings otherwise (always quoted for the field lists of `no-cache` and `private`).
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last parts: string[list] = new;
             for (let d in directives) {
                 parts.append(d.to_string());
@@ -204,7 +204,7 @@ export let CacheControl = module (
         };
 
         /// @brief Equal when both hold equal directives in the same order.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is list: CacheControl) {
                 return false;
             }
@@ -218,7 +218,7 @@ export let CacheControl = module (
         };
 
         /// @brief Combines the directives' hashes in order.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let d in directives) {
                 hash = hashing.combine(hash, d.hash_code());
@@ -227,17 +227,17 @@ export let CacheControl = module (
         };
 
         /// @brief Records that a parsed element did not fit the grammar.
-        export let mark_malformed = func {
+        export const mark_malformed = func {
             malformed = true;
         };
 
         /// @brief Appends an already-built directive (used by the parser).
-        export let append_directive = func(d: Directive) {
+        export const append_directive = func(d: Directive) {
             directives.append(d);
         };
 
         /// @brief The index of the first directive named `key` (lowercase), or -1.
-        let find = func(key: string) -> int {
+        const find = func(key: string) -> int {
             for (let i = 0; i < directives.length; i++) {
                 if (directives[i].name == key) {
                     return i;
@@ -247,7 +247,7 @@ export let CacheControl = module (
         };
 
         /// @brief A delta-seconds directive whose invalid argument reads as 0.
-        let strict_delta = func(key: string) -> int64? {
+        const strict_delta = func(key: string) -> int64? {
             last at = find(key);
             if (at < 0) {
                 return Optional<int64>.None;
@@ -263,7 +263,7 @@ export let CacheControl = module (
         };
 
         /// @brief A delta-seconds directive that reads as absent when its argument is invalid.
-        let lenient_delta = func(key: string) -> int64? {
+        const lenient_delta = func(key: string) -> int64? {
             last at = find(key);
             if (at < 0) {
                 return Optional<int64>.None;
@@ -275,7 +275,7 @@ export let CacheControl = module (
         };
 
         /// @brief The comma-separated field names in the argument of `key`, trimmed.
-        let field_names = func(key: string) -> string[list] {
+        const field_names = func(key: string) -> string[list] {
             last names: string[list] = new;
             match (argument(key)) {
                 Optional.Some(text) => {

@@ -40,18 +40,12 @@ export let ExpressionInterpreter = module:program.Entry (
         };
     );
 
-    let TokenKind = enum (
+    const TokenKind = enum (
         Number, Name, Plus, Minus, Star, Slash, Percent, Less, Greater, EqualEqual, Assign, LeftParen,
         RightParen, Comma, Semicolon, End
     );
 
-    let Token = class (
-        export last kind: TokenKind;
-        export last text: string;
-        export last value: int64;
-
-        export let init = func(kind: TokenKind, text: string, value: int64) => set;
-    );
+    let Token = class (export kind: TokenKind, export text: string, export value: int64);
 
     let Environment = class (
         export last variables = hash_map.create<string, int64>();
@@ -74,7 +68,10 @@ export let ExpressionInterpreter = module:program.Entry (
     let NumberNode = class:Node (
         export last value: int64;
 
-        export let init = func(value: int64) => set;
+        export let init = func(value: int64) {
+            super.init();
+            instance.value = value;
+        };
 
         export override let evaluate = func(env: Environment) -> int64 => value;
 
@@ -88,7 +85,10 @@ export let ExpressionInterpreter = module:program.Entry (
     let VariableNode = class:Node (
         export last name: string;
 
-        export let init = func(name: string) => set;
+        export let init = func(name: string) {
+            super.init();
+            instance.name = name;
+        };
 
         export override let evaluate = func(env: Environment) -> int64 => env.read(name);
 
@@ -102,7 +102,10 @@ export let ExpressionInterpreter = module:program.Entry (
     let NegateNode = class:Node (
         export last operand: Node;
 
-        export let init = func(operand: Node) => set;
+        export let init = func(operand: Node) {
+            super.init();
+            instance.operand = operand;
+        };
 
         export override let evaluate = func(env: Environment) -> int64 =>
             (Modulus - operand.evaluate(env)) % Modulus;
@@ -121,7 +124,12 @@ export let ExpressionInterpreter = module:program.Entry (
         export last left: Node;
         export last right: Node;
 
-        export let init = func(operator: string, left: Node, right: Node) => set;
+        export let init = func(operator: string, left: Node, right: Node) {
+            super.init();
+            instance.operator = operator;
+            instance.left = left;
+            instance.right = right;
+        };
 
         export override let render = func(out: builders.StringBuilder) {
             out.append("(");
@@ -236,7 +244,11 @@ export let ExpressionInterpreter = module:program.Entry (
         export last name: string;
         export last arguments: Node[list];
 
-        export let init = func(name: string, arguments: Node[list]) => set;
+        export let init = func(name: string, arguments: Node[list]) {
+            super.init();
+            instance.name = name;
+            instance.arguments = arguments;
+        };
 
         export override let render = func(out: builders.StringBuilder) {
             out.append(name);
@@ -307,12 +319,7 @@ export let ExpressionInterpreter = module:program.Entry (
         };
     );
 
-    let Statement = class (
-        export last target: string;
-        export last expression: Node;
-
-        export let init = func(target: string, expression: Node) => set;
-    );
+    let Statement = class (export target: string, export expression: Node);
 
     let binary = func(kind: TokenKind, left: Node, right: Node) -> Node {
         if (kind == TokenKind.Plus) {

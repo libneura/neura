@@ -35,8 +35,8 @@ export let GcraLimiter = module (
     export const ContentionCode = "resilience.rate_store_contention";
 
     /// @brief A GCRA limiter over a rate store.
-    .[Final, NotThreadSafe]
-    export let GcraLimiter = class implements limiters.RateLimiter (
+    .[NotThreadSafe]
+    export const GcraLimiter = class implements limiters.RateLimiter (
         /// @brief The emission interval in nanoseconds.
         last interval: int64;
         /// @brief The burst size.
@@ -51,7 +51,7 @@ export let GcraLimiter = module (
         /// @brief A limiter of `rate` requests per `period` with bursts of `burst`, over `state`. Traps with
         /// "invalid argument: <name>" unless `rate`, `burst`, and `max_attempts` are positive and `period / rate` is
         /// at least one nanosecond.
-        export let init = func(rate: int, period: durations.Duration, burst_size: int, state: stores.RateStore,
+        export const init = func(rate: int, period: durations.Duration, burst_size: int, state: stores.RateStore,
             source: Clock, max_attempts: int) {
             if (rate < 1) {
                 trap_with_message("invalid argument: rate");
@@ -73,15 +73,15 @@ export let GcraLimiter = module (
         };
 
         /// @brief The emission interval `T`.
-        export let emission_interval = func -> durations.Duration => durations.of_nanos(interval);
+        export const emission_interval = func -> durations.Duration => durations.of_nanos(interval);
 
         /// @brief The tolerance `tau = T * (burst - 1)`.
-        export let burst_tolerance = func -> durations.Duration =>
+        export const burst_tolerance = func -> durations.Duration =>
             durations.of_nanos(interval * ((burst - 1) as int64));
 
         /// @brief Takes `permits` for `key`. `permits` must be from 1 through the burst, else the call traps with
         /// "invalid argument: permits".
-        export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision> {
+        export const try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision> {
             if (permits < 1 || permits > burst) {
                 trap_with_message("invalid argument: permits");
             }
@@ -114,7 +114,7 @@ export let GcraLimiter = module (
         };
 
         /// @brief Text such as "GcraLimiter(interval PT0.1S, burst 3)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "GcraLimiter(interval " + durations.of_nanos(interval).to_string() + ", burst " + burst.to_string() + ")";
     );
 

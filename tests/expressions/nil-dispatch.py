@@ -45,22 +45,20 @@ let NilProvider = class implements Provider (
 
 let Base = class (
     export let make = func() -> Entry? => new Entry();
-    .Final
-    export let final_method = func() -> Entry? => nil;
+    export const final_method = func() -> Entry? => nil;
 );
-.Final
-let Derived = class:Base (
-    export override let make = func() -> Entry? => nil;
+const Derived = class:Base (
+    export override const make = func() -> Entry? => nil;
 );
 
-let wrap_iface = func(p: Provider) -> Entry? => p.get();
-let wrap_base = func(p: Base) -> Entry? => p.make();
-let wrap_final_class = func(p: Derived) -> Entry? => p.make();
-let wrap_final_method = func(p: Base) -> Entry? => p.final_method();
-let via_open_interface = func(p: Provider) -> bool => (wrap_iface(p) as Entry).ready;
-let via_open_class = func(p: Base) -> bool => (wrap_base(p) as Entry).ready;
-let via_final_class = func(p: Derived) -> bool => (wrap_final_class(p) as Entry).ready;
-let via_final_method = func(p: Base) -> bool => (wrap_final_method(p) as Entry).ready;
+const wrap_iface = func(p: Provider) -> Entry? => p.get();
+const wrap_base = func(p: Base) -> Entry? => p.make();
+const wrap_final_class = func(p: Derived) -> Entry? => p.make();
+const wrap_final_method = func(p: Base) -> Entry? => p.final_method();
+const via_open_interface = func(p: Provider) -> bool => (wrap_iface(p) as Entry).ready;
+const via_open_class = func(p: Base) -> bool => (wrap_base(p) as Entry).ready;
+const via_final_class = func(p: Derived) -> bool => (wrap_final_class(p) as Entry).ready;
+const via_final_method = func(p: Base) -> bool => (wrap_final_method(p) as Entry).ready;
 """, encoding="utf-8")
     ir = run("emit-ir", "--no-optimize", source).stdout
     for name in ("wrap_iface", "wrap_base"):

@@ -10,8 +10,8 @@ import Std.Core.Result as result;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
 
-let Mode = enum (Fast, Slow);
-let User = record (id: int64, name: string, mode: Mode, note: string?);
+const Mode = enum (Fast, Slow);
+const User = record (id: int64, name: string, mode: Mode, note: string?);
 let UserJson = derive json.Codec<User> {
     field User.name: "display";
 };

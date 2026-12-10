@@ -26,7 +26,7 @@ let App = module : program.Entry (
 """
 
 generic_class_program = imports + """
-let forward = func<T>(handle: methods.MethodHandle, value: T) {
+const forward = func<T>(handle: methods.MethodHandle, value: T) {
     handle.invoke(value);
 };
 

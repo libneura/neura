@@ -9,7 +9,7 @@ let Holder = class (
         alias = &backing;
     };
 );
-let run = func {
+const run = func {
     let count = 1;
     let other = 2;
     other = &count;

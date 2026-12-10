@@ -16,31 +16,31 @@ export let Arithmetic = module (
     .Since("0.3.0")
     export let Additive = interface<T> (
         /// @brief The additive identity.
-        static let zero = func() -> T;
+        static const zero = func() -> T;
         /// @brief The sum of the operands.
-        static let add = func(left: T, right: T) -> T;
+        static const add = func(left: T, right: T) -> T;
     );
 
     /// @brief A type with a one and a multiplication: every sized integer and float.
     .Since("0.3.0")
     export let Multiplicative = interface<T> (
         /// @brief The multiplicative identity.
-        static let one = func() -> T;
+        static const one = func() -> T;
         /// @brief The product of the operands.
-        static let multiply = func(left: T, right: T) -> T;
+        static const multiply = func(left: T, right: T) -> T;
     );
 
     /// @brief A type with a total order: every sized integer and bool. Floats have no total compare here.
     .Since("0.3.0")
     export let Ordered = interface<T> (
         /// @brief Orders the left operand before, with, or after the right one.
-        static let compare = func(a: T, b: T) -> Ordering;
+        static const compare = func(a: T, b: T) -> Ordering;
     );
 
     /// @brief A type that parses from text: every sized integer and float, and bool.
     .Since("0.3.0")
     export let Parseable = interface<T> (
         /// @brief The value the text spells, or the reason it spells none.
-        static let parse = func(text: string) -> Result<T>;
+        static const parse = func(text: string) -> Result<T>;
     );
 );

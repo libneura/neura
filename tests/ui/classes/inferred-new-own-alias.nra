@@ -7,6 +7,6 @@ import Acme.Kit as kit;
 let Hidden = class ( );
 export let Open = Hidden;
 
-let run = func -> int32 {
+const run = func -> int32 {
     return kit.take_hidden(new);
 };

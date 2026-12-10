@@ -4,7 +4,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Enums = module:program.Entry (
-    export let Light = enum (Red, Yellow, Green);
+    export const Light = enum (Red, Yellow, Green);
 
     let next = func(current: Light) -> Light {
         if (current == Light.Red) {
@@ -23,10 +23,7 @@ let Enums = module:program.Entry (
         };
     );
 
-    let Holder = class<T> (
-        export let item: T;
-        export let init = func(item: T) => set;
-    );
+    let Holder = class<T> (export let item: T);
 
     export override let main = func(args: string[]) -> program.ExitCode {
         let signal = new Signal();

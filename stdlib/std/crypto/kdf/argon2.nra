@@ -12,8 +12,8 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let Argon2 = module (
     /// @brief The cost parameters of an Argon2id hash.
-    .[Final, Immutable, Since("0.3.0")]
-    export let Argon2Params = class (
+    .[Immutable, Since("0.3.0")]
+    export const Argon2Params = class (
         /// @brief Memory in KiB (m), at least 8 per lane and below 16 GiB (16,777,216 KiB), the most one list of
         /// words holds.
         export last memory_kib: int;
@@ -25,7 +25,7 @@ export let Argon2 = module (
         export last tag_length: int;
 
         /// @brief Stores the parameters; a value out of range traps with "invalid argument: Argon2 <name>".
-        export let init = func(memory: int, passes: int, lanes: int, length: int) {
+        export const init = func(memory: int, passes: int, lanes: int, length: int) {
             if (lanes < 1 || lanes > 16777215) {
                 trap_with_message("invalid argument: Argon2 parallelism");
             }
@@ -44,7 +44,7 @@ export let Argon2 = module (
             tag_length = length;
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is params: Argon2Params) {
                 return false;
             }
@@ -52,11 +52,11 @@ export let Argon2 = module (
                 && parallelism == params.parallelism && tag_length == params.tag_length;
         };
 
-        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             hashing.combine(17, memory_kib.hash_code()), iterations.hash_code()), parallelism.hash_code()),
             tag_length.hash_code());
 
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             $"Argon2Params(m={memory_kib}, t={iterations}, p={parallelism}, length={tag_length})";
     );
 

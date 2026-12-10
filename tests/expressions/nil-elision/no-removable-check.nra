@@ -13,9 +13,9 @@ let Holder = class (
     export last node: Node = new Node();
 );
 
-let pick = func(holder: Holder) -> Node => holder.node;
+const pick = func(holder: Holder) -> Node => holder.node;
 
-let read = func(item: Node) -> int => item.value;  // trap: contract
+const read = func(item: Node) -> int => item.value;  // trap: contract
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

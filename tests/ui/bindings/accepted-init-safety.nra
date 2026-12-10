@@ -1,7 +1,7 @@
 // What an open class's constructor may do once every field is assigned:
 // call a .Final method, pass 'instance' to a known function that only reads
 // its fields, and anything at all in a .Final class.
-let tag_of = func(item: Base) -> string => item.tag;
+const tag_of = func(item: Base) -> string => item.tag;
 let Base = class (
     export let tag: string;
     export let init = func() {
@@ -9,17 +9,15 @@ let Base = class (
         let copy = tag_of(instance);
         tag = copy + shown();
     };
-    .Final
-    export let shown = func() -> string => "[" + tag + "]";
+    export const shown = func() -> string => "[" + tag + "]";
     export let describe = func() -> string => tag;
 );
-.Final
-let Closed = class (
+const Closed = class (
     export let tag: string;
-    export let init = func() {
+    export const init = func() {
         tag = "c";
         tag = describe();
         let keep = func() -> string => instance.tag;
     };
-    export let describe = func() -> string => tag;
+    export const describe = func() -> string => tag;
 );

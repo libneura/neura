@@ -60,7 +60,7 @@ sealed let Shape = class (
     override export let sides = func -> int => 4;
 );
 synchronized let Counter = class ();
-extension export let shout = func(text: string) -> string => text;
+extension export const shout = func(text: string) -> string => text;
 sealed let Kept = class ();
 """
         self.assertEqual(self.formatted(source), """export static let made: int = 0;
@@ -68,7 +68,7 @@ sealed let Shape = class (
     export override let sides = func -> int => 4;
 );
 synchronized let Counter = class ();
-export extension let shout = func(text: string) -> string => text;
+export extension const shout = func(text: string) -> string => text;
 sealed let Kept = class ();
 """)
 
@@ -108,7 +108,7 @@ import "lib.nir".Helpers;
         # its subject stays a prefix operator. A comment or a line break
         # after it is kept.
         self.assertEqual(self.formatted("let a = f( !b )!is  T;\n"), "let a = f(!b) !is T;\n")
-        self.assertIn("if (x !is t: T) {", self.formatted("let f = func(x: S) {\n    if (x!is t:T) {\n        return;\n    }\n};\n"))
+        self.assertIn("if (x !is t: T) {", self.formatted("const f = func(x: S) {\n    if (x!is t:T) {\n        return;\n    }\n};\n"))
         formatted = self.formatted("let a = x !is // why\n    T;\n")
         self.assertIn("x !is // why\n", formatted)
         self.assertIn("T;", formatted)
@@ -120,9 +120,9 @@ import "lib.nir".Helpers;
         # group, a doubled `!` and an indexed list literal included, as the
         # retired `not` cases did before the rewrite.
         source = """let Shape=class();let Circle=class:Shape();
-let f=func(a:bool,b:bool,s:Shape)->bool=>! a||! (a&&b)||! !b||!a||s !is   Circle;
-let g=func(a:bool)->bool=>! [a][0];
-let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
+const f=func(a:bool,b:bool,s:Shape)->bool=>! a||! (a&&b)||! !b||!a||s !is   Circle;
+const g=func(a:bool)->bool=>! [a][0];
+const h=func(x:bool)->bool=>!(x)&&!![x][0];"""
         formatted = self.formatted(source)
         self.assertIn('=> !a || !(a && b) || !!b || !a || s !is Circle;', formatted)
         self.assertIn('=> ![a][0];', formatted)
@@ -138,21 +138,21 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
                          "let a = if (c) x else if (d) [y][0] else (z);\n")
         self.assertEqual(self.formatted("let r=if (c)({0 .. 3}) else ({1 .. 4});\n"),
                          "let r = if (c) ({0 .. 3}) else ({1 .. 4});\n")
-        formatted = self.formatted("let f = func(c: bool) -> int {\n    return if (c) // why\n        1\n        else 2;\n};\n")
+        formatted = self.formatted("const f = func(c: bool) -> int {\n    return if (c) // why\n        1\n        else 2;\n};\n")
         self.assertIn("return if (c) // why\n", formatted)
         self.assertIn("else 2;", formatted)
 
     def test_return_unless(self):
         # docs/lang/CoreLanguage.md, Return forms: the guard's '(' is spaced
         # as an `if`'s is, and so is a value after its ')'.
-        self.assertEqual(self.formatted("let f=func(x:int)->int{return unless(x>3)1;return unless(x>4)(2);return 0;};\n"),
-                         "let f = func(x: int) -> int {\n    return unless (x > 3) 1;\n    return unless (x > 4) (2);\n    return 0;\n};\n")
+        self.assertEqual(self.formatted("const f=func(x:int)->int{return unless(x>3)1;return unless(x>4)(2);return 0;};\n"),
+                         "const f = func(x: int) -> int {\n    return unless (x > 3) 1;\n    return unless (x > 4) (2);\n    return 0;\n};\n")
 
     def test_using_const(self):
         # docs/lang/CoreLanguage.md, Resources: `using (const name: T = value)`
         # is spaced as a `const` declaration is.
-        self.assertEqual(self.formatted("let f=func()->Result<int>{using(const a:Resource=open()){a.flush();}return r;};\n"),
-                         "let f = func() -> Result<int> {\n    using (const a: Resource = open()) {\n        a.flush();\n    }\n    return r;\n};\n")
+        self.assertEqual(self.formatted("const f=func()->Result<int>{using(const a:Resource=open()){a.flush();}return r;};\n"),
+                         "const f = func() -> Result<int> {\n    using (const a: Resource = open()) {\n        a.flush();\n    }\n    return r;\n};\n")
 
     def test_with_copy(self):
         # docs/lang/Types.md, Records: `with(source) { ... }` is laid
@@ -163,8 +163,8 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
     def test_loop(self):
         # docs/lang/CoreLanguage.md, Loops: `loop` is spaced as `while` is,
         # and a `while` after its block begins a statement of its own.
-        self.assertEqual(self.formatted("let f=func()->void{loop{break;}while(false){}};\n"),
-                         "let f = func() -> void {\n    loop {\n        break;\n    }\n    while (false) {}\n};\n")
+        self.assertEqual(self.formatted("const f=func()->void{loop{break;}while(false){}};\n"),
+                         "const f = func() -> void {\n    loop {\n        break;\n    }\n    while (false) {}\n};\n")
 
     def test_byte_literal(self):
         # docs/lang/CoreLanguage.md, Byte literals: a byte literal is one
@@ -184,14 +184,14 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
         # wrapped tuple keeps its layout and its comment, brackets stay an
         # array's, and the result formats to itself.
         source = ("let one:(int32,)=(1,);\nlet pair:(int32,string)=(1,\"a\");\nlet old:int32[]=[1,2];\n"
-                  "let f=func(p:(int32,string))->(string,int32){\n  let (a,b)=p;\n  const (c,d)=p;\n"
-                  "  return (b,a);\n};\nlet m=func(p:(int32,))->int32=>match(p){(x,)=>x,};\n"
+                  "const f=func(p:(int32,string))->(string,int32){\n  let (a,b)=p;\n  const (c,d)=p;\n"
+                  "  return (b,a);\n};\nconst m=func(p:(int32,))->int32=>match(p){(x,)=>x,};\n"
                   "let w=(\n  1, // first\n  2,\n);\nlet g=(1);\n")
         expected = ("let one: (int32,) = (1,);\nlet pair: (int32, string) = (1, \"a\");\n"
                     "let old: int32[] = [1, 2];\n"
-                    "let f = func(p: (int32, string)) -> (string, int32) {\n    let (a, b) = p;\n"
+                    "const f = func(p: (int32, string)) -> (string, int32) {\n    let (a, b) = p;\n"
                     "    const (c, d) = p;\n    return (b, a);\n};\n"
-                    "let m = func(p: (int32,)) -> int32 => match (p) {\n    (x,) => x,\n};\n"
+                    "const m = func(p: (int32,)) -> int32 => match (p) {\n    (x,) => x,\n};\n"
                     "let w = (\n    1, // first\n    2,\n);\nlet g = (1);\n")
         self.assertEqual(self.formatted(source), expected)
         self.assertEqual(self.formatted(expected), expected)
@@ -211,14 +211,14 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
         # of its 'return' stays at the statement's indent, also after a '}'
         # (where the retired 'else -> b;' stood); one written further in is a
         # wrapped line. A parenthesised arm inside parentheses keeps its space.
-        source = ("let f = func(c: bool, d: bool) -> int {\n"
+        source = ("const f = func(c: bool, d: bool) -> int {\n"
                   "    return if (c) match (d) {\n        _ => 1,\n    }\n"
                   "    else if (d) 3\n    else 4;\n};\n"
-                  "let g = func(c: bool) -> int {\n    return if (c) 1\n        else 2;\n};\n"
-                  "let h = func(c: bool, l: bool) -> bool => if (c) l else (if (c) (!l) else l);\n")
+                  "const g = func(c: bool) -> int {\n    return if (c) 1\n        else 2;\n};\n"
+                  "const h = func(c: bool, l: bool) -> bool => if (c) l else (if (c) (!l) else l);\n")
         self.assertEqual(self.formatted(source), source)
-        self.assertEqual(self.formatted("let g=func(c:bool)->int{\n  return if(c)1\n  else 2;\n};\n"),
-                         "let g = func(c: bool) -> int {\n    return if (c) 1\n    else 2;\n};\n")
+        self.assertEqual(self.formatted("const g=func(c:bool)->int{\n  return if(c)1\n  else 2;\n};\n"),
+                         "const g = func(c: bool) -> int {\n    return if (c) 1\n    else 2;\n};\n")
 
     def test_modifiers_split_by_a_comment_stay_in_place(self):
         source = "static // made at startup\nexport let made: int = 0;\n"
@@ -230,34 +230,34 @@ let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
         # docs/design/Matching030.md, Grammar: `a?.b` and `r?` without
         # spaces, `a ?? b` with spaces, single spaces around a guard, and
         # `match.is (x) {` written as `match (x) {` is.
-        source = '''let read=func(pet:Pet)->string=>pet  ?.  owner?.name??"x";
-let run=func(text:string)->Result<int>{
+        source = '''const read=func(pet:Pet)->string=>pet  ?.  owner?.name??"x";
+const run=func(text:string)->Result<int>{
 let x=parse(text) ? ;
 let y=if (ready) 1 else 2;
 return Result<int>.Ok(x+y);
 };
-let area=func(shape:Shape)->int=>match(shape){
+const area=func(shape:Shape)->int=>match(shape){
 Shape.Line(n)  if  n>0=>n,
 Shape.Box{size:(w,h),label}=>w*h,
 _=>0,
 };
-let kind=func(v:class)->int=>match . is(v){
+const kind=func(v:class)->int=>match . is(v){
 shape:Shape if shape.sides>4=>1,
 _=>0,
 };
 '''
-        expected = '''let read = func(pet: Pet) -> string => pet?.owner?.name ?? "x";
-let run = func(text: string) -> Result<int> {
+        expected = '''const read = func(pet: Pet) -> string => pet?.owner?.name ?? "x";
+const run = func(text: string) -> Result<int> {
     let x = parse(text)?;
     let y = if (ready) 1 else 2;
     return Result<int>.Ok(x + y);
 };
-let area = func(shape: Shape) -> int => match (shape) {
+const area = func(shape: Shape) -> int => match (shape) {
     Shape.Line(n) if n > 0 => n,
     Shape.Box { size: (w, h), label } => w * h,
     _ => 0,
 };
-let kind = func(v: class) -> int => match.is (v) {
+const kind = func(v: class) -> int => match.is (v) {
     shape: Shape if shape.sides > 4 => 1,
     _ => 0,
 };
@@ -270,12 +270,12 @@ let kind = func(v: class) -> int => match.is (v) {
         # its call, joined when split; `using (const name = value) {` with one
         # space before `(`, while a call `using(x)` keeps none; `iterator(`
         # and `iterator<T>(` with none; `yield` and one space.
-        source = """let squares=iterator<T>(items:T[list])->T{
+        source = """const squares=iterator<T>(items:T[list])->T{
 for(let item:T in items){
 yield(item);
 }
 };
-let run=func(log:Log)->Result<int>{
+const run=func(log:Log)->Result<int>{
 defer
 log.end();
 using(const source=open()){
@@ -284,12 +284,12 @@ using(source);
 return Result<int>.Ok(0);
 };
 """
-        expected = """let squares = iterator<T>(items: T[list]) -> T {
+        expected = """const squares = iterator<T>(items: T[list]) -> T {
     for (let item: T in items) {
         yield (item);
     }
 };
-let run = func(log: Log) -> Result<int> {
+const run = func(log: Log) -> Result<int> {
     defer log.end();
     using (const source = open()) {
         using(source);
@@ -305,7 +305,7 @@ let run = func(log: Log) -> Result<int> {
 /// Documentation has @param [in] name and \\return text.
 ///
 /// More **Markdown** and `code`.
-let describe=func(name:string)->string{ // trailing function comment
+const describe=func(name:string)->string{ // trailing function comment
 let url="https://example.test/a//b"; /// ordinary inline comment
 return name+url; // final comment
 };
@@ -323,22 +323,21 @@ let other=1;
         self.assertIn('/// This comment is deliberately detached.\n\nlet other', formatted)
 
     def test_class_accessors_tags_and_member_separation(self):
-        source = '''.Final
-let Gauge=class(export let level:int=0;|get:level;|set:{if(value<0){return;}level=value;};export let reset=func(){level=0;};export let read=func()->int=>level;);'''
+        source = '''const Gauge=class(export let level:int=0;|get:level;|set:{if(value<0){return;}level=value;};export const reset=func(){level=0;};export const read=func()->int=>level;);'''
         formatted = self.formatted(source)
-        self.assertIn('.Final\nlet Gauge = class (\n', formatted)
+        self.assertIn('const Gauge = class (\n', formatted)
         self.assertIn('    export let level: int = 0;\n        | get: level;\n        | set: {\n', formatted)
-        self.assertIn('        };\n\n    export let reset', formatted)
-        self.assertIn('    };\n\n    export let read', formatted)
+        self.assertIn('        };\n\n    export const reset', formatted)
+        self.assertIn('    };\n\n    export const read', formatted)
 
     def test_dot_tags_keep_their_layout(self):
         source = """.Note("declaration")
-.[Final, Since("0.3.1")]
-let Cell = class (
+.[Since("0.3.1")]
+const Cell = class (
     export let value = 1;
 );
-let State = enum (.Likely Ready, .Unlikely Waiting);
-let read = func(.Note("parameter") item: Cell) -> int32 {
+const State = enum (.Likely Ready, .Unlikely Waiting);
+const read = func(.Note("parameter") item: Cell) -> int32 {
     .Note("local")
     let result = item
         .value;
@@ -369,9 +368,9 @@ let read = func(.Note("parameter") item: Cell) -> int32 {
         self.assertEqual(self.formatted(source), source)
 
     def test_generics_shifts_references_and_unary_operators(self):
-        source = '''let map=func<T:Renderable>(value:List<List<T>>)->List<T> =>value[0];
-let adjust=func(value:int,other:int)->int{return(value<<2)>>1- -other;};
-let reference=func(value:&int)->&int=>value;'''
+        source = '''const map=func<T:Renderable>(value:List<List<T>>)->List<T> =>value[0];
+const adjust=func(value:int,other:int)->int{return(value<<2)>>1- -other;};
+const reference=func(value:&int)->&int=>value;'''
         formatted = self.formatted(source)
         self.assertIn('func<T: Renderable>(value: List<List<T>>) -> List<T>', formatted)
         self.assertIn('(value << 2) >> 1 - -other', formatted)
@@ -380,7 +379,7 @@ let reference=func(value:&int)->&int=>value;'''
 
     def test_expression_operators_of_0_3_0(self):
         # docs/design/Expressions030.md, Tooling: one space around `!==`.
-        source = """let f=func(a:int,b:int)->bool=>a!==b||!(a===b);"""
+        source = """const f=func(a:int,b:int)->bool=>a!==b||!(a===b);"""
         formatted = self.formatted(source)
         self.assertIn('=> a !== b || !(a === b);', formatted)
         # One space around `..=`, and around the colon of its step.
@@ -390,9 +389,9 @@ let reference=func(value:&int)->&int=>value;'''
         self.assertIn('let u = 0 .. (5);', formatted)
         self.assertIn('let v = 0 ..= (5);', formatted)
         self.assertIn('let w = 1 !== (2);', formatted)
-        formatted = self.formatted('let s=func(a:string)->string=>a.."b"..("c"..a);')
+        formatted = self.formatted('const s=func(a:string)->string=>a.."b"..("c"..a);')
         self.assertIn('=> a .. "b" .. ("c" .. a);', formatted)
-        formatted = self.formatted('let f=func(a:string){let s="";s..=a.."!";s..=(a);};')
+        formatted = self.formatted('const f=func(a:string){let s="";s..=a.."!";s..=(a);};')
         self.assertIn('s ..= a .. "!";', formatted)
         self.assertIn('s ..= (a);', formatted)
         # docs/design/Expressions030.md, Escapes: every escape stays as written.
@@ -402,7 +401,7 @@ let reference=func(value:&int)->&int=>value;'''
         # docs/lang/CoreLanguage.md, Return forms: a guarded return keeps its
         # value on the guard's line, a 'match' too; a returned 'if'
         # expression stays on one line.
-        formatted = self.formatted('let f=func(x:int)->int{return unless(x>9)1;return unless(x>2)match(x){_=>1,};'
+        formatted = self.formatted('const f=func(x:int)->int{return unless(x>9)1;return unless(x>2)match(x){_=>1,};'
                                    'return if(x>0)1 else  2;};')
         self.assertIn('    return unless (x > 9) 1;', formatted)
         self.assertIn('    return unless (x > 2) match (x) {', formatted)
@@ -412,8 +411,8 @@ let reference=func(value:&int)->&int=>value;'''
         # docs/lang/CoreLanguage.md, Operators: prefix '!' against its
         # operand, and '!is' as one operator.
         source = """let Shape=class();let Circle=class:Shape();
-let f=func(a:bool,b:bool,s:Shape)->bool=>!a||!(a&&b)||!!b||!a||s !is   Circle;
-let g=func(a:bool)->bool=>![a][0];"""
+const f=func(a:bool,b:bool,s:Shape)->bool=>!a||!(a&&b)||!!b||!a||s !is   Circle;
+const g=func(a:bool)->bool=>![a][0];"""
         formatted = self.formatted(source)
         self.assertIn('=> !a || !(a && b) || !!b || !a || s !is Circle;', formatted)
         self.assertIn('=> ![a][0];', formatted)
@@ -421,7 +420,7 @@ let g=func(a:bool)->bool=>![a][0];"""
     def test_narrowing_colon_spacing(self):
         # docs/design/Expressions030.md, Tooling: `x is y: T`, and an `is` test in an `if` expression.
         source = """let Shape=class();let Circle=class:Shape(export let radius:int=1;);
-let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(if (c) s is Circle else c){return 1;}return 2;};"""
+const f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(if (c) s is Circle else c){return 1;}return 2;};"""
         formatted = self.formatted(source)
         self.assertIn('    if (s is c2: Circle && c2.radius > 0) {\n', formatted)
         self.assertIn('    if (s !is c3: Circle) {\n', formatted)
@@ -440,13 +439,13 @@ let t=[b'\t',b'\\',b'\'',b'\x41',b'\xff'];let n=b'a'..b'z';let y=t[0]+b'B';let s
         self.assertIn("""let s = $"{b'}'}";""", formatted)
 
     def test_if_initializer_uses_inline_semicolon(self):
-        source = 'let run=func{if(let ready=true;ready){return;}else if(let other=false;other){return;}};'
+        source = 'const run=func{if(let ready=true;ready){return;}else if(let other=false;other){return;}};'
         formatted = self.formatted(source)
         self.assertIn('if (let ready = true; ready) {', formatted)
         self.assertIn('} else if (let other = false; other) {', formatted)
 
     def test_if_initializer_tags_stay_inline(self):
-        source = ('let run=func{if(.Note("m") let p=1;p>0){return;}'
+        source = ('const run=func{if(.Note("m") let p=1;p>0){return;}'
                   'else if(.[Note("n"), Unit("ms")] let q=2;q>0){return;}};')
         formatted = self.formatted(source)
         self.assertIn('    if (.Note("m") let p = 1; p > 0) {\n', formatted)
@@ -461,15 +460,15 @@ let t=[b'\t',b'\\',b'\'',b'\x41',b'\xff'];let n=b'a'..b'z';let y=t[0]+b'B';let s
         self.assertIn('} while (value > 0);', formatted)
 
     def test_enum_payloads_and_inline_tags(self):
-        source = '''let Shape=enum(.Likely Empty,Point{x:int,y:int},Line(int,int));
-let make=func->Shape=>Shape.Point{x:1,y:2};'''
+        source = '''const Shape=enum(.Likely Empty,Point{x:int,y:int},Line(int,int));
+const make=func->Shape=>Shape.Point{x:1,y:2};'''
         formatted = self.formatted(source)
         self.assertIn('enum (.Likely Empty, Point { x: int, y: int }, Line(int, int))', formatted)
         self.assertIn('Shape.Point { x: 1, y: 2 }', formatted)
 
     def test_named_match_pattern_does_not_flatten_body(self):
-        source = '''let Shape=enum(Point{x:int,y:int},Empty);
-let handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}},Shape.Empty=>{return;}}};'''
+        source = '''const Shape=enum(Point{x:int,y:int},Empty);
+const handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}},Shape.Empty=>{return;}}};'''
         formatted = self.formatted(source)
         self.assertIn('Shape.Point { x, y } => {\n', formatted)
         self.assertIn('            if (x > y) {\n                return;', formatted)
@@ -574,21 +573,17 @@ let handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}},S
                 self.assertNotEqual(result.returncode, 0)
 
     def test_grouped_parameters_and_shorthand_keep_the_authors_grouping(self):
-        source = """let Point=class(
-    export last x:int;
-    export last y:int;
-    export let init=func(x,y:int)=>set;
-);
-let distance=func(a,b:float64,label:string)->string{return label;};
-let split=func(a:float64,b:float64,label:string)->string{return label;};
-let commented=func(
+        source = """let Point=class(export x: int, export y: int);
+const distance=func(a,b:float64,label:string)->string{return label;};
+const split=func(a:float64,b:float64,label:string)->string{return label;};
+const commented=func(
 // the corners
 a,   b: float64, // after a group
 .Note("text") label : string
 )->string{return label;};
 """
         formatted = self.formatted(source)
-        self.assertIn("func(x, y: int) => set;", formatted)
+        self.assertIn("let Point = class (export x: int, export y: int);", formatted)
         self.assertIn("func(a, b: float64, label: string) -> string {", formatted)
         self.assertIn("func(a: float64, b: float64, label: string) -> string {", formatted)
         self.assertIn("// the corners", formatted)
@@ -607,7 +602,7 @@ a,   b: float64, // after a group
         # docs/design/Calls030.md, Grammar: a label is written 'name: value',
         # a default 'name: Type = value', and an interpolated string is
         # copied byte for byte. Labels are never added, removed or reordered.
-        source = '''let schedule=func(job:string,retries:int=-3,urgent:bool=false,ratio:float64=-0.5)->string=>job;
+        source = '''const schedule=func(job:string,retries:int=-3,urgent:bool=false,ratio:float64=-0.5)->string=>job;
 let first=schedule(urgent : true,job:"backup");
 let second=schedule("x",retries:if (ok) 1 else 2);
 let text=$"{ job }:{retries:>4}  {{x}} {$"{a}"}";
@@ -629,24 +624,91 @@ let r=f(new(0..10:2));
         # enum with named payloads, one component per line with a trailing
         # comma, or on one line when it was written on one line. A call of a
         # function named record keeps its spacing.
-        source = '''let P=record(x:int,y:int);
-let Q=record (
+        source = '''const P=record(x:int,y:int);
+const Q=record (
   // first
   id:int64,
   /// the name
   .Deprecated("no") name:string
 );
-let total=record(first);
+const total=record(first);
 '''
-        self.assertEqual(self.formatted(source), '''let P = record (x: int, y: int);
-let Q = record (
+        self.assertEqual(self.formatted(source), '''const P = record (x: int, y: int);
+const Q = record (
     // first
     id: int64,
     /// the name
     .Deprecated("no") name: string,
 );
-let total = record(first);
+const total = record(first);
 ''')
+
+    def test_class_headers(self):
+        # docs/lang/Types.md, Class headers: a header is laid out as a
+        # record's components are, one component per line with a trailing
+        # comma when written over several lines, and on one line, without a
+        # trailing comma, when written on one line.
+        source = '''let G=class(
+x:int,
+y:int
+);
+let C=class(a:int,b:int,);
+let D=class(
+  /// doc on a
+  .SerialName("a")   export a:int, // after a
+  // comment before b
+  let b:string="x; y"
+)(
+export let f=func->int=>a;
+);
+let S=class(a:int,
+    b:int);
+'''
+        self.assertEqual(self.formatted(source), '''let G = class (
+    x: int,
+    y: int,
+);
+let C = class (a: int, b: int);
+let D = class (
+    /// doc on a
+    .SerialName("a") export a: int, // after a
+    // comment before b
+    let b: string = "x; y",
+) (
+    export let f = func -> int => a;
+);
+let S = class (
+    a: int,
+    b: int,
+);
+''')
+
+    def test_class_header_fix_output_is_formatted(self):
+        # The header that `neura check --fix` writes for E0296 is laid out as
+        # `neura fmt` lays it out.
+        if arguments.standalone:
+            return
+        source = '''/// Documented class.
+export let Documented = class<T> (
+    /// The value.
+    .SerialName("v") export value: T,
+    let count: int,
+) (
+    export let show = func -> string => $"{count}";
+);
+
+let Plain = class (export x: int, export let y: int = 4);
+'''
+        with tempfile.TemporaryDirectory() as temporary:
+            path = pathlib.Path(temporary) / "fix.nra"
+            path.write_text(source, encoding="utf-8")
+            result = subprocess.run([str(arguments.binary.resolve()), "check", "--fix", str(path)],
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            fixed = path.read_text(encoding="utf-8")
+        self.assertIn("export let Documented = class<T> (\n    /// The value.\n", fixed)
+        self.assertIn("let Plain = class (export x: int, export let y: int = 4);", fixed)
+        self.assertEqual(self.formatted(fixed), fixed)
 
     def test_copies(self):
         # docs/design/Records030.md, Formatter: a copy written on one line stays
@@ -714,18 +776,18 @@ let after = derive < 2;
         # A '(' or '[' written against an operand opens a call, an index or a
         # parameter list; after an operator or a keyword it groups and is
         # spaced like any operand (docs/style/CodingStyle.md, section 3).
-        source = '''let f=func(a:int,b:int)->bool=>a==(b+1)&&(a<<2)>(b)||!(a>b);
-let g=func(v:int)->int{return (v>>1)|(v<<(3-v));};
-let h=func(x:int[list],y:int)->int=>x[0]+[1,2][y]-(-y);
+        source = '''const f=func(a:int,b:int)->bool=>a==(b+1)&&(a<<2)>(b)||!(a>b);
+const g=func(v:int)->int{return (v>>1)|(v<<(3-v));};
+const h=func(x:int[list],y:int)->int=>x[0]+[1,2][y]-(-y);
 let grid=[["a","b"],["c"]];
 let t=f<int>(1)(2)[0];
 let s=new(0);
 '''
-        self.assertEqual(self.formatted(source), '''let f = func(a: int, b: int) -> bool => a == (b + 1) && (a << 2) > (b) || !(a > b);
-let g = func(v: int) -> int {
+        self.assertEqual(self.formatted(source), '''const f = func(a: int, b: int) -> bool => a == (b + 1) && (a << 2) > (b) || !(a > b);
+const g = func(v: int) -> int {
     return (v >> 1) | (v << (3 - v));
 };
-let h = func(x: int[list], y: int) -> int => x[0] + [1, 2][y] - (-y);
+const h = func(x: int[list], y: int) -> int => x[0] + [1, 2][y] - (-y);
 let grid = [["a", "b"], ["c"]];
 let t = f<int>(1)(2)[0];
 let s = new(0);
@@ -736,8 +798,8 @@ let s = new(0);
         # section 6), also after a member that spans several lines, and a
         # group that an earlier formatter split is joined again.
         source = '''let M=module(
-.[Final,Immutable,Since("0.3.0")]
-export let C=class(export last x:int;);
+.[Immutable,Since("0.3.0")]
+export const C=class(export last x:int;);
 .[Since("0.3.0"),NoDiscard]
 export let f=func(a:int)->int=>a;
 .[
@@ -747,8 +809,8 @@ export let g=func(a:int)->int=>a;
 );
 '''
         self.assertEqual(self.formatted(source), '''let M = module (
-    .[Final, Immutable, Since("0.3.0")]
-    export let C = class (
+    .[Immutable, Since("0.3.0")]
+    export const C = class (
         export last x: int;
     );
 
@@ -764,8 +826,8 @@ export let g=func(a:int)->int=>a;
         # before the comments above the next member; one-line members, such
         # as a one-line enum, need none.
         source = '''let M = module (
-    let E = enum (A, B);
-    let Pair = enum<T> (Both(T, T), Neither);
+    const E = enum (A, B);
+    const Pair = enum<T> (Both(T, T), Neither);
     // about f
     let f = func -> int => 1;
     let g = func {
@@ -779,8 +841,8 @@ export let g=func(a:int)->int=>a;
 );
 '''
         self.assertEqual(self.formatted(source), '''let M = module (
-    let E = enum (A, B);
-    let Pair = enum<T> (Both(T, T), Neither);
+    const E = enum (A, B);
+    const Pair = enum<T> (Both(T, T), Neither);
     // about f
     let f = func -> int => 1;
     let g = func {
@@ -800,7 +862,7 @@ export let g=func(a:int)->int=>a;
         # block starts its own line, a ',' in a statement never ends a line,
         # a braced range stays inline, and a member named scope is called as
         # any member is.
-        source = '''let run = func(arena: Arena) {
+        source = '''const run = func(arena: Arena) {
     do { step(); } while (more());
     while (more()) { step(); }
     let (left, right): (Point, Point) = make("a"), new;
@@ -810,7 +872,7 @@ export let g=func(a:int)->int=>a;
     match (pick()) { Shape.Line(n) => { step(); }, _ => {}, }
 };
 '''
-        self.assertEqual(self.formatted(source), '''let run = func(arena: Arena) {
+        self.assertEqual(self.formatted(source), '''const run = func(arena: Arena) {
     do {
         step();
     } while (more());
@@ -838,9 +900,9 @@ export let g=func(a:int)->int=>a;
         # or brace, or than the statement's first line. A closing delimiter
         # written on its own line after an opening one that ends its line
         # stays there.
-        source = '''let f = func(a: int, b: int) -> string =>
+        source = '''const f = func(a: int, b: int) -> string =>
                 a.to_string() + b.to_string();
-let g = func(first: int,
+const g = func(first: int,
                          second: int) -> int {
     return combine(
         first,   // the first
@@ -855,14 +917,14 @@ let C = class (
     export let.as int16 = func -> int16 => value as int16
         or as int64 = func -> int64 => value;
 );
-let h = func(values: int[list]) -> int {
+const h = func(values: int[list]) -> int {
     return values.length
         + 1;
 };
 '''
-        self.assertEqual(self.formatted(source), '''let f = func(a: int, b: int) -> string =>
+        self.assertEqual(self.formatted(source), '''const f = func(a: int, b: int) -> string =>
     a.to_string() + b.to_string();
-let g = func(first: int,
+const g = func(first: int,
     second: int) -> int {
     return combine(
         first, // the first
@@ -877,7 +939,7 @@ let C = class (
     export let.as int16 = func -> int16 => value as int16
         or as int64 = func -> int64 => value;
 );
-let h = func(values: int[list]) -> int {
+const h = func(values: int[list]) -> int {
     return values.length
         + 1;
 };

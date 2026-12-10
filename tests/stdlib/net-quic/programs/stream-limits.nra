@@ -22,17 +22,17 @@ import Std.Net.Quic.QuicStream as streams;
 import Std.Net.Quic.SessionTicket as tickets;
 import Std.Net.Tls.TlsConfig as tls;
 
-let describe = func(failure: errors.Error) -> string => match (failure) {
+const describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Custom(detail) => detail.code() + ": " + errors.message(failure),
     _ => errors.message(failure),
 };
 
-let opened = func(outcome: result.Result<streams.QuicStream>) -> string => match (outcome) {
+const opened = func(outcome: result.Result<streams.QuicStream>) -> string => match (outcome) {
     result.Result.Ok(stream) => "stream " + stream.id.to_string(),
     result.Result.Err(failure) => describe(failure),
 };
 
-let quic_config = func(built: result.Result<tls.TlsConfig>) -> config.QuicConfig =>
+const quic_config = func(built: result.Result<tls.TlsConfig>) -> config.QuicConfig =>
     result.expect<config.QuicConfig>(config.create(result.expect<tls.TlsConfig>(built, "TLS configuration"),
         connections.StackStreamLimit, connections.StackStreamLimit, 0u64, durations.of_seconds(30), 1200,
         config.CongestionAlgorithm.NewReno, false), "QUIC configuration");

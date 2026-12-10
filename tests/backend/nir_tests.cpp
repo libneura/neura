@@ -1187,7 +1187,7 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
             export let echo = func(x: int) -> int => x
                 or func(x: string) -> string => x;
             export let count = func(values: ...int) -> int => values.length;
-            export let Counter = singleton ();
+            export const Counter = singleton ();
         );
     )";
     const auto make_unit = [&](std::string file, std::string_view source) {
@@ -1239,7 +1239,7 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
 NEURA_TEST(nir, closure_names_are_local_to_their_lexical_owner) {
     const std::string source = R"(
         let increment: func(int) -> int = func(value: int) -> int => value + 1;
-        let calculate = func(seed: int) -> int {
+        const calculate = func(seed: int) -> int {
             let outer = func(value: int) -> int {
                 let inner = func(delta: int) -> int => seed + value + delta;
                 return inner(3);
@@ -1253,7 +1253,7 @@ NEURA_TEST(nir, closure_names_are_local_to_their_lexical_owner) {
     )";
     const std::string prior = R"(
         let double: func(int) -> int = func(value: int) -> int => value * 2;
-        let unrelated = func(seed: int) -> int {
+        const unrelated = func(seed: int) -> int {
             let other = func(value: int) -> int => seed + value;
             return other(1);
         };
@@ -2281,10 +2281,10 @@ let Flag = class (export let on: bool = true;);
 let Holder = class (export let flag: Flag = new Flag(););
 let current: Flag = new Flag();
 
-let make = func() -> Flag {
+const make = func() -> Flag {
     return new Flag();
 };
-let take = func(flag: Flag) -> bool => flag.on;
+const take = func(flag: Flag) -> bool => flag.on;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -2375,10 +2375,10 @@ let Box = class implements Shape (
     export let size = func() -> int => 7;
 );
 
-let by_class = func<T: Box>(x: T) -> T => x;
-let by_interface = func<T: Shape>(x: T) -> T => x;
-let unbounded = func<T>(x: T) -> T => x;
-let same = func<T: Box>(x: T, y: T) -> bool => x === y;
+const by_class = func<T: Box>(x: T) -> T => x;
+const by_interface = func<T: Shape>(x: T) -> T => x;
+const unbounded = func<T>(x: T) -> T => x;
+const same = func<T: Box>(x: T, y: T) -> bool => x === y;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -2519,7 +2519,7 @@ NEURA_TEST(nir, an_artifact_may_add_only_conformance_facts_the_library_could_sta
 import Std.Program as program;
 import * from Std.Core.Arithmetic;
 
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let i = 0; i < items.length; i++) {
         total = T.add(total, items[i]);
@@ -2635,7 +2635,7 @@ import Std.Program as program;
 import Std.Core.Shadow as shadow;
 import * from Std.Core.Arithmetic;
 
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let i = 0; i < items.length; i++) {
         total = T.add(total, items[i]);
@@ -2852,7 +2852,7 @@ let page_view = html(title: string) {
     <h1>{title}</h1>
 };
 
-let page = func(params: routing.Params) -> ui.Component =>
+const page = func(params: routing.Params) -> ui.Component =>
     ui.component<string>(new ui.State<string>("part"), new func(title: string) -> ui.View => page_view(title));
 
 export let Main = module:program.Entry (
@@ -3063,17 +3063,17 @@ import Std.Program as program;
 import Std.Core.Countdown as countdown;
 import * from Std.Core.Result;
 
-let local = iterator(count: int) -> int {
+const local = iterator(count: int) -> int {
     for (let i = 0; i < count; i++) {
         yield i;
     }
 };
 
-let show = func(text: string) -> void {
+const show = func(text: string) -> void {
     console.print_line(text);
 };
 
-let twice = func(value: int) -> Result<int> {
+const twice = func(value: int) -> Result<int> {
     defer show("deferred");
     using (const guard = new countdown.Guard()) {
         return Result<int>.Ok(value * 2 + guard.closes);
@@ -3710,8 +3710,8 @@ NEURA_TEST(nir, a_library_copy_without_metadata_the_installed_library_lacks_is_r
             export let echo = func(x: int) -> int => x
                 or func(x: string) -> string => x;
             export let count = func(values: ...int) -> int => values.length;
-            export let Counter = singleton ();
-            export let Mode = enum (Slow { speed: int }, Fast);
+            export const Counter = singleton ();
+            export const Mode = enum (Slow { speed: int }, Fast);
         );
     )";
     const auto unit = [&](std::string path) {
@@ -3762,7 +3762,7 @@ NEURA_TEST(nir, payload_names_are_written_when_the_version_can_carry_them) {
     fs::create_directories(directory);
     const auto with_law = directory / "hidden.nra";
     std::ofstream(with_law) << R"(let HiddenNames = module (
-    let Mode = enum (Slow { speed: int }, Fast);
+    const Mode = enum (Slow { speed: int }, Fast);
     let pick = func(fast: bool) -> Mode => if (fast) Mode.Fast else Mode.Slow { speed: 3 };
     export let DoubleInversion = law (
         for flag: bool;
@@ -3863,10 +3863,10 @@ import Std.Time.Stopwatch as stopwatches;
 import Std.Time.Clock as clocks;
 import * from Std.Core.Optional;
 
-let work = func(x: int) -> int => x + 1;
+const work = func(x: int) -> int => x + 1;
 
 // A program enum with a variant named Some, as the library's Optional has.
-let Choice = enum<T> (Empty, Some(T));
+const Choice = enum<T> (Empty, Some(T));
 
 let Timed = class : stopwatches.Stopwatch (
     export let init = func(clock: clocks.Clock) {
@@ -5409,7 +5409,7 @@ import Std.Program as program;
 import Std.Ui as ui;
 import LIB as lib;
 
-let first = func(listener: listeners.TcpListener) -> bool => match (listener.accept()) {
+const first = func(listener: listeners.TcpListener) -> bool => match (listener.accept()) {
     result.Result.Ok(_) => true,
     result.Result.Err(_) => false,
 };
@@ -5645,10 +5645,10 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
 
     export let Thing = Hidden.Thing;
 
-    export let Shade = enum (Light, Dark);
+    export const Shade = enum (Light, Dark);
 
     .Internal
-    export let Tint = enum (Light, Dark);
+    export const Tint = enum (Light, Dark);
 );
 )nra";
     std::ofstream(library / "std" / "zz" / "based.nra", std::ios::binary) << R"nra(export let Based = module (
@@ -5656,16 +5656,14 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
         let n: int;
 
         .Internal
-        export let init = func(n: int) => set;
+        export let init = func(n: int) {
+            instance.n = n;
+        };
 
         export let value = func -> int => n;
     );
 
-    export let Open = class (
-        let n: int;
-
-        export let init = func(n: int) => set;
-
+    export let Open = class (let n: int) (
         export let value = func -> int => n;
     );
 
@@ -5761,9 +5759,9 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
          "export let D = class:based.Open (\n        export let init = func(n: int) {\n            super.init(n);\n"
          "        };\n    );\n",
          "return new D(5).value();", to_base, "a program names the" + tagged + "'Based.Base.init'", {}},
-        {"an => set constructor",
-         "export let D = class:based.Pub0 (\n        let k: int;\n\n        export let init = func(k: int) => set;\n"
-         "    );\n",
+        {"the constructor written for an => set constructor",
+         "export let D = class:based.Pub0 (\n        let k: int;\n\n        export let init = func(k: int) {\n"
+         "            super.init();\n            instance.k = k;\n        };\n    );\n",
          "return new D(3).value();", to_hid0, "a program names the" + tagged + "'Based.Hid0.init'", {}},
         {"a base initialization that names no constructor",
          "export let D = class:based.Pub0 (\n        export let init = func {\n            super.init();\n"
@@ -6631,7 +6629,7 @@ NEURA_TEST(nir, reflection_describes_values_of_library_internal_types_by_what_is
     export let Open = class implements Secret (
         export let tag = func -> int32 => 3;
     );
-    let Mode = enum (One, Two);
+    const Mode = enum (One, Two);
     export let hidden = func -> Shown => new Hidden();
     export let mode = func -> Mode => Mode.Two;
 );

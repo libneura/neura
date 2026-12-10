@@ -7,12 +7,12 @@ import Std.Program as program;
 import App.Joins as joins;
 import extensions from App.Joins;
 
-let note = func(text: string) -> string {
+const note = func(text: string) -> string {
     console.print_line("evaluate " + text);
     return text;
 };
 
-let pair = func(label: string) -> joins.Pair {
+const pair = func(label: string) -> joins.Pair {
     console.print_line("evaluate receiver " + label);
     return new joins.Pair(label);
 };

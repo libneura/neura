@@ -5,7 +5,7 @@ import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 import Std.Concurrent.WorkerGroup as groups;
 
-let handle = func(job: int) -> void {
+const handle = func(job: int) -> void {
     console.print_line("handled job " + job.to_string());
 };
 
@@ -17,7 +17,7 @@ let Tally = class (
 );
 
 // Overload: ten jobs arrive at once, the queue holds three, and the workers cannot run before the body waits.
-let shed_overload = func -> void {
+const shed_overload = func -> void {
     let tally = new Tally();
     groups.with_workers<int>(2, 3, handle, func(group: groups.WorkerGroup<int>) -> void {
         for (let job: int = 1; job <= 10; job++) {
@@ -33,7 +33,7 @@ let shed_overload = func -> void {
 };
 
 // submit waits for room, and close_and_drain returns only when everything submitted has been handled.
-let drain_on_close = func -> void {
+const drain_on_close = func -> void {
     groups.with_workers<int>(2, 2, handle, func(group: groups.WorkerGroup<int>) -> void {
         for (let job: int = 21; job <= 26; job++) {
             console.print_line("submit " + job.to_string() + " -> " + group.submit(job).to_string());
@@ -46,7 +46,7 @@ let drain_on_close = func -> void {
 };
 
 // A job that waits at a gate nobody opens, so cancellation finds the worker parked in the job.
-let blocked = func(gate: channels.Receiver<int>) -> func(int) -> void {
+const blocked = func(gate: channels.Receiver<int>) -> func(int) -> void {
     return new func(job: int) -> void {
         console.print_line("job " + job.to_string() + " starts");
         gate.receive();
@@ -54,7 +54,7 @@ let blocked = func(gate: channels.Receiver<int>) -> func(int) -> void {
     };
 };
 
-let serve = func(gate: channels.Receiver<int>, started: channels.Sender<int>) -> void {
+const serve = func(gate: channels.Receiver<int>, started: channels.Sender<int>) -> void {
     groups.with_workers<int>(1, 4, blocked(gate), func(group: groups.WorkerGroup<int>) -> void {
         for (let job: int = 31; job <= 34; job++) {
             group.submit(job);
@@ -67,7 +67,7 @@ let serve = func(gate: channels.Receiver<int>, started: channels.Sender<int>) ->
     console.print_line("serve: with_workers returned");
 };
 
-let stop_on_cancellation = func -> void {
+const stop_on_cancellation = func -> void {
     let (gate_out, gate, gate_closer) = channels.open<int>(0);
     let (started_out, started, started_closer) = channels.open<int>(1);
     scope (outer) {

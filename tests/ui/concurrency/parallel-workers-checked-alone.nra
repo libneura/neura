@@ -12,13 +12,13 @@ let Plain = class (
     export let size: int = 1;
 );
 
-let named = func(n: int) -> int => new Named().to_string().byte_length + n;
+const named = func(n: int) -> int => new Named().to_string().byte_length + n;
 
-let plain = func(n: int) -> int => new Plain().to_string().byte_length + n;
+const plain = func(n: int) -> int => new Plain().to_string().byte_length + n;
 
 let limits = parallel.limits(100000000, 100000);
 
-let run = func(starts: int[]) -> int {
+const run = func(starts: int[]) -> int {
     last first = parallel.map<int, int>(starts, named, limits);
     last second = parallel.map<int, int>(starts, plain, limits);
     return first.length + second.length;

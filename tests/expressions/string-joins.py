@@ -34,7 +34,7 @@ TIERS = [['--tier=0'], ['--tier=1'], ['--tier=2'], ['--jit=on' if os.name != 'nt
 HEADER = """import Std.Io.Console as console;
 import Std.Program as program;
 
-let note = func(text: string) -> string {
+const note = func(text: string) -> string {
     console.print_line("eval " + text);
     return text;
 };
@@ -64,12 +64,12 @@ let Box = class (
 
 let box: Box = new;
 
-let pick = func() -> Box {
+const pick = func() -> Box {
     console.print_line("receiver");
     return box;
 };
 
-let position = func() -> int {
+const position = func() -> int {
     console.print_line("index");
     return 1;
 };
@@ -136,7 +136,7 @@ xyvw
 # `text` is 200 bytes. The join of `text + text + note("c")` needs one block
 # of 401 bytes after `note("c")` has run.
 HEAP = HEADER + """
-let grow = func(count: int) -> string {
+const grow = func(count: int) -> string {
     let text = "";
     let i = 0;
     while (i < count) {
@@ -153,11 +153,11 @@ let grow = func(count: int) -> string {
 STEPS = """import Std.Io.Console as console;
 import Std.Program as program;
 
-let join = func(a: string, b: string) -> string => a + (b + a);
+const join = func(a: string, b: string) -> string => a + (b + a);
 """ + MAIN.replace('BODY', """        console.print_line(if (join(LEFT, RIGHT) == "") "empty" else "joined");""")
 
-IR = """let joined = func(a: string, b: string, c: string) -> string => (a + b) + ("x" + "y") + (c + "z");
-let literal = func() -> string => "x" + "y";
+IR = """const joined = func(a: string, b: string, c: string) -> string => (a + b) + ("x" + "y") + (c + "z");
+const literal = func() -> string => "x" + "y";
 """
 
 STATIC = """import Std.Io.Console as console;
@@ -269,10 +269,10 @@ class StringJoinTests(unittest.TestCase):
 
     def test_a_non_string_operand_keeps_its_diagnostic(self):
         cases = [
-            ('let f = func(a: string) -> string => a + 1;', 'E0403', ':1:42'),
-            ('let f = func(a: string) -> string => a + "x" + 1;', 'E0403', ':1:48'),
-            ('let f = func(a: string) -> string => a .. 1;', 'E1100', ':1:43'),
-            ('let f = func(a: string) -> string { let s = a; s += 1; return s; };', 'E0403', ':1:53'),
+            ('const f = func(a: string) -> string => a + 1;', 'E0403', ':1:44'),
+            ('const f = func(a: string) -> string => a + "x" + 1;', 'E0403', ':1:50'),
+            ('const f = func(a: string) -> string => a .. 1;', 'E1100', ':1:45'),
+            ('const f = func(a: string) -> string { let s = a; s += 1; return s; };', 'E0403', ':1:55'),
         ]
         with tempfile.TemporaryDirectory() as scratch:
             for index, (text, code, where) in enumerate(cases):

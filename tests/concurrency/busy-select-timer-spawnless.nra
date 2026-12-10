@@ -11,7 +11,7 @@ import Std.Time.Duration as durations;
 import Std.Core.Result as result;
 import Std.Concurrent.Timer as timers;
 
-let spin_until_fired = func(timer: timers.Timer) -> bool {
+const spin_until_fired = func(timer: timers.Timer) -> bool {
     let spins = 0;
     while (spins < 5000000) {
         select {

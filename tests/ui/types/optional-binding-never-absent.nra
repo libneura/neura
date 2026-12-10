@@ -1,6 +1,6 @@
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
-let test = func(c: Shape) -> int {
+const test = func(c: Shape) -> int {
     if (c is circle: Circle?) {
         return 1;
     }

@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix="nil-conditions-", dir=Path.cwd()) as di
             assert result.stdout.splitlines() == [b"50", b"3"], result.stdout
 
     template = """let Item = class ( export let value: int = 7; );
-let read = func(val: Item?) -> int {
+const read = func(val: Item?) -> int {
     if (CONDITION) {
         return val.value;
     }
@@ -61,10 +61,10 @@ let read = func(val: Item?) -> int {
         start = line.index("[")
         end = line.index("]")
         source.write_text(
-            """let State = enum (Off, On);
-let Error = enum (Failed(int));
+            """const State = enum (Off, On);
+const Error = enum (Failed(int));
 let Item = class ( export let value: int = 7; );
-let condition = func(item: Item, dynamic: any, text: string) -> bool {
+const condition = func(item: Item, dynamic: any, text: string) -> bool {
 """
             + line.replace("[", "").replace("]", "") + "\n    return false;\n};\n",
             encoding="utf-8",

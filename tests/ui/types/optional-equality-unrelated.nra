@@ -1,2 +1,2 @@
 // An optional is compared with an optional of a related type or with nil.
-let same = func(a: int?, b: string?) -> bool => a == b;
+const same = func(a: int?, b: string?) -> bool => a == b;

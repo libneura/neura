@@ -2,10 +2,10 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Channel as channels;
-let show = func(values: int[]) {
+const show = func(values: int[]) {
     console.println("deferred {}", values[0]);
 };
-let consume = func(receiver: channels.Receiver<int>) {
+const consume = func(receiver: channels.Receiver<int>) {
     match (receiver.receive()) {
         channels.Received.Value(_) => {},
         _ => {},

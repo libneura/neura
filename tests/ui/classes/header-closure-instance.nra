@@ -1,0 +1,6 @@
+// In a class with a header, a closure that a field initializer stores can be called while `instance` is partly
+// built, so `instance.f` in its body uses `instance`, which is E0593, even for a component.
+const Meter = class (export base: int) (
+    export let doubled: int = instance.base * 2;
+    export let read: func() -> int = new func() -> int => instance.base;
+);

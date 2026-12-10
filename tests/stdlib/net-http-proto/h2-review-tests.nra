@@ -17,8 +17,8 @@ import Std.Net.Realtime.Ws.Message as ws_message;
 // Std.Net.Http.H2 against scripted peers, for the RFC 9113 review fixes. A peer's bytes come in
 // chunks, one per receive, so a test decides which frames a connection has read at each step.
 let H2ReviewTests = module (
-    .[Final, NotThreadSafe]
-    let Scripted = class implements Transport<uint8[list], uint8[list]> (
+    .[NotThreadSafe]
+    const Scripted = class implements Transport<uint8[list], uint8[list]> (
         let chunks: uint8[list][list] = new;
         let next: int = 0;
         let failing: bool = false;
@@ -26,12 +26,12 @@ let H2ReviewTests = module (
         export let closed: bool = false;
 
         // The chunks, then the end; or, when `fail_after`, an I/O error in place of the end.
-        export let init = func(parts: uint8[list][list], fail_after: bool) {
+        export const init = func(parts: uint8[list][list], fail_after: bool) {
             chunks = parts;
             failing = fail_after;
         };
 
-        export let receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<uint8[list]?> {
             if (next < chunks.length) {
                 next++;
                 return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
@@ -42,14 +42,14 @@ let H2ReviewTests = module (
             return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
         };
 
-        export let send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: uint8[list]) -> Result<Unit> {
             for (let b in data) {
                 sent.append(b);
             }
             return Result<Unit>.Ok(Unit.Value);
         };
 
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             closed = true;
             return Result<Unit>.Ok(Unit.Value);
         };
@@ -57,21 +57,21 @@ let H2ReviewTests = module (
 
     // A client that went away: it sent `parts`, then its data ends, or with `reset_at_end` the connection is reset;
     // this end's sends from the `fail_from`th on find the connection reset.
-    .[Final, NotThreadSafe]
-    let Gone = class implements Transport<uint8[list], uint8[list]> (
+    .[NotThreadSafe]
+    const Gone = class implements Transport<uint8[list], uint8[list]> (
         let chunks: uint8[list][list] = new;
         let next: int = 0;
         let reset_at_end: bool = false;
         let fail_from: int = 0;
         let sends: int = 0;
 
-        export let init = func(parts: uint8[list][list], reset: bool, failing_send: int) {
+        export const init = func(parts: uint8[list][list], reset: bool, failing_send: int) {
             chunks = parts;
             reset_at_end = reset;
             fail_from = failing_send;
         };
 
-        export let receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<uint8[list]?> {
             if (next < chunks.length) {
                 next++;
                 return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
@@ -82,7 +82,7 @@ let H2ReviewTests = module (
             return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
         };
 
-        export let send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: uint8[list]) -> Result<Unit> {
             sends++;
             if (sends >= fail_from) {
                 return Result<Unit>.Err(connection_reset());
@@ -90,7 +90,7 @@ let H2ReviewTests = module (
             return Result<Unit>.Ok(Unit.Value);
         };
 
-        export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+        export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
     );
 
     let connection_reset = func -> errors.Error => errors.Error.Io {
@@ -784,18 +784,18 @@ let H2ReviewTests = module (
 
     // Item 3: a client blocked in send_data keeps granting window while it can buffer, so an echoing server
     // does not deadlock it.
-    .[Final, NotThreadSafe]
-    let Gated = class implements Transport<uint8[list], uint8[list]> (
+    .[NotThreadSafe]
+    const Gated = class implements Transport<uint8[list], uint8[list]> (
         let chunks: uint8[list][list] = new;
         let next: int = 0;
         export let sent: uint8[list] = new;
 
         // The second chunk arrives only once a WINDOW_UPDATE for stream 1 was sent; until then, the end.
-        export let init = func(parts: uint8[list][list]) {
+        export const init = func(parts: uint8[list][list]) {
             chunks = parts;
         };
 
-        export let receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<uint8[list]?> {
             if (next >= chunks.length || (next == 1 && count(sent, 8, 1) == 0)) {
                 return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
             }
@@ -803,14 +803,14 @@ let H2ReviewTests = module (
             return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
         };
 
-        export let send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: uint8[list]) -> Result<Unit> {
             for (let b in data) {
                 sent.append(b);
             }
             return Result<Unit>.Ok(Unit.Value);
         };
 
-        export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+        export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
     );
 
     export let test_an_echoing_server_does_not_deadlock_an_upload = func() -> void {

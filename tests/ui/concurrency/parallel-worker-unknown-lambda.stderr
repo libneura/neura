@@ -1,5 +1,5 @@
 error[E0601]: the worker of a parallel map must compute in isolation: it reaches 'to_string', which uses an object's identity
-  --> $DIR/parallel-worker-unknown-lambda.nra:19:74
+  --> $DIR/parallel-worker-unknown-lambda.nra:19:76
    |
 19 | ...int[], worker: func(int) -> int) -> int[] => parallel.map<int, int>(starts, worker, limits);
    |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe

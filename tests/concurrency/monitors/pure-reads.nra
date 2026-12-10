@@ -24,21 +24,21 @@ synchronized let Counter = class (
 );
 
 .Pure
-let called = func(counter: Counter) -> string => "<" + counter.to_string() + ">";
+const called = func(counter: Counter) -> string => "<" + counter.to_string() + ">";
 
 .Pure
-let interpolated = func(counter: Counter) -> string => $"<{counter}>";
+const interpolated = func(counter: Counter) -> string => $"<{counter}>";
 
 .Pure
-let total = func(counter: Counter) -> int64 => counter.total();
+const total = func(counter: Counter) -> int64 => counter.total();
 
-let wait = func(answers: channels.Receiver<int>) -> int => match (answers.receive()) {
+const wait = func(answers: channels.Receiver<int>) -> int => match (answers.receive()) {
     channels.Received.Value(round) => round,
     channels.Received.Closed => -1,
     channels.Received.Cancelled => -1,
 };
 
-let writer = func(counter: Counter, requests: channels.Receiver<int>, answers: channels.Sender<int>) {
+const writer = func(counter: Counter, requests: channels.Receiver<int>, answers: channels.Sender<int>) {
     for (let i = 0; i < 9; i++) {
         let round = wait(requests);
         counter.add();
@@ -52,7 +52,7 @@ let writer = func(counter: Counter, requests: channels.Receiver<int>, answers: c
     }
 };
 
-let reader = func(counter: Counter, requests: channels.Sender<int>, answers: channels.Receiver<int>) {
+const reader = func(counter: Counter, requests: channels.Sender<int>, answers: channels.Receiver<int>) {
     for (let round = 0; round < 3; round++) {
         let before = called(counter);
         requests.send(round);

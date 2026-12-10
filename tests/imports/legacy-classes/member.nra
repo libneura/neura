@@ -2,4 +2,4 @@
 // without a test is E0592.
 import "old-node.nir".OldNode as old;
 
-let read = func() -> int => old.after(new old.Node(1)).value;
+const read = func() -> int => old.after(new old.Node(1)).value;

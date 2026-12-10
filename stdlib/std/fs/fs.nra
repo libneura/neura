@@ -16,12 +16,12 @@ import * from Std.Core.Unit;
 .Since("0.1.0")
 export let Fs = module (
     /// @brief Distinguishes regular files, directories, and other entries.
-    export let FileKind = enum (File, Directory, Other);
+    export const FileKind = enum (File, Directory, Other);
 
     /// @brief What metadata reports about an entry. A link is followed; an entry that is neither a file nor a
     /// directory is of kind Other. The fields are read-only.
-    .[Final, Immutable, ThreadSafe]
-    export let FileMetadata = class (
+    .[Immutable, ThreadSafe]
+    export const FileMetadata = class (
         /// @brief The classification reported by the filesystem provider.
         export last kind: FileKind;
         /// @brief The reported size in bytes.
@@ -30,7 +30,7 @@ export let Fs = module (
         export last modified: instant.Instant?;
 
         /// @brief Stores the entry's kind, size, and modification time.
-        export let init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant? = nil) {
+        export const init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant? = nil) {
             kind = entry_kind;
             size = byte_size;
             modified = modified_at;
@@ -38,7 +38,7 @@ export let Fs = module (
 
         /// @brief Tests equality of the kind, size, and modification time.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is metadata: FileMetadata) {
                 return false;
             }
@@ -48,23 +48,23 @@ export let Fs = module (
 
         /// @brief Combines the hashes of the kind, size, and modification time.
         .Pure
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(kind.hash_code(), size.hash_code()),
                 if (modified == nil) 0 else (modified as instant.Instant).hash_code());
 
         /// @brief Formats the metadata as Kind(size, modified), with nil for an absent timestamp.
         .Pure
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             kind.to_string() + "(" + size.to_string() + ", " +
             (if (modified == nil) "nil" else (modified as instant.Instant).to_string()) + ")";
     );
 
     /// @brief Carries the provider's entry kind, byte size and timestamp fields, or an error code.
-    let StatOutcome = enum (Ok((int, int64, int64, int)), Error(uint32));
+    const StatOutcome = enum (Ok((int, int64, int64, int)), Error(uint32));
     /// @brief Carries the provider's directory entry names or an error code.
-    let NamesOutcome = enum (Ok(string[list]), Error(uint32));
+    const NamesOutcome = enum (Ok(string[list]), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
-    let DoneOutcome = enum (Ok, Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief Requests entry metadata, optionally resolving the final link.
     let stat_path = func(path: string, follow_links: bool) -> StatOutcome host("neura.fs.stat", 1);
     /// @brief Requests the provider's unsorted directory entry names.

@@ -24,31 +24,31 @@ The following public declarations are taken from the module source; each links t
   The `tracestate` header name.
 - **TraceContext** · [`export const BaggageHeader = "baggage"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L29)
   The `baggage` header name.
-- **TraceContext** · [`export let TraceContext = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L33)
-  The propagated context of one request. Tagged `.Final`.
-- **TraceContext.TraceContext** · [`export last parent: parents.TraceParent?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L35)
+- **TraceContext** · [`export const TraceContext = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L32)
+  The propagated context of one request.
+- **TraceContext.TraceContext** · [`export last parent: parents.TraceParent?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L34)
   The parent span, absent when the request carried no valid `traceparent`.
-- **TraceContext.TraceContext** · [`export last state: states.TraceState`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L37)
+- **TraceContext.TraceContext** · [`export last state: states.TraceState`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L36)
   The vendor state (empty without a valid parent).
-- **TraceContext.TraceContext** · [`export last baggage: baggages.Baggage`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L39)
+- **TraceContext.TraceContext** · [`export last baggage: baggages.Baggage`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L38)
   The application baggage.
-- **TraceContext.TraceContext** · [`export let init = func(trace_parent: parents.TraceParent?, trace_state: states.TraceState, items: baggages.Baggage)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L42)
+- **TraceContext.TraceContext** · [`export const init = func(trace_parent: parents.TraceParent?, trace_state: states.TraceState, items: baggages.Baggage)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L41)
   A context with every part given.
-- **TraceContext.TraceContext** · [`export let has_parent = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L51)
+- **TraceContext.TraceContext** · [`export const has_parent = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L50)
   Whether a valid parent was received. Tagged `.NoDiscard`.
-- **TraceContext.TraceContext** · [`export let next_hop = func(random: RandomSource, sample_new: bool) -> TraceContext`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L60)
+- **TraceContext.TraceContext** · [`export const next_hop = func(random: RandomSource, sample_new: bool) -> TraceContext`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L59)
   The context to send on: with a parent, the same trace with a new random span id as parent id and the state kept; without one, a new trace (sampled when `sample_new`) with an empty state. The baggage is kept either way. Tagged `.NoDiscard`.
-- **TraceContext.TraceContext** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L68)
+- **TraceContext.TraceContext** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L67)
   Equal when the parent, state and baggage are.
-- **TraceContext.TraceContext** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L76)
+- **TraceContext.TraceContext** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L75)
   Combines the parts' hashes.
-- **TraceContext.TraceContext** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L79)
+- **TraceContext.TraceContext** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L78)
   Text such as "TraceContext(00-...-01, rojo=1, Baggage(2 members))".
-- **TraceContext** · [`export let empty = func -> TraceContext`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L88)
+- **TraceContext** · [`export let empty = func -> TraceContext`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L87)
   An empty context: no parent, state or baggage. Tagged `.NoDiscard`.
-- **TraceContext** · [`export let extract = func<Req>(request: Req, get_header: func(Req, string) -> string?) -> TraceContext`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L93)
+- **TraceContext** · [`export let extract = func<Req>(request: Req, get_header: func(Req, string) -> string?) -> TraceContext`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L92)
   The context carried by `request`, read through `get_header` as described for the module. Tagged `.NoDiscard`.
-- **TraceContext** · [`export let inject = func<Req>(context: TraceContext, request: Req, with_header: func(Req, string, string) -> Req) -> Req`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L143)
+- **TraceContext** · [`export let inject = func<Req>(context: TraceContext, request: Req, with_header: func(Req, string, string) -> Req) -> Req`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L142)
   `request` with the context's headers written through `with_header`: `traceparent` (removed, by an empty value, when there is no parent), `tracestate` (removed when the state is empty) and `baggage` (removed when the baggage is empty). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

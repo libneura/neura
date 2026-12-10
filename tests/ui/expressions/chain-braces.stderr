@@ -1,16 +1,16 @@
 error[E0263]: braces group a range, not a string chain
- --> $DIR/chain-braces.nra:3:54
+ --> $DIR/chain-braces.nra:3:56
   |
-3 | let braced = func(a: string, b: string) -> string => {a .. b};
-  |                                                      ^^^^^^^^ the first operand is a string
+3 | const braced = func(a: string, b: string) -> string => {a .. b};
+  |                                                        ^^^^^^^^ the first operand is a string
   |
   = help: write the chain without braces, or parenthesize it: '(a .. b)'
 
 error[E0287]: a string chain is retired; join strings with '+'
- --> $DIR/chain-braces.nra:3:54
+ --> $DIR/chain-braces.nra:3:56
   |
-3 | let braced = func(a: string, b: string) -> string => {a .. b};
-  |                                                      ^^^^^^^^ these strings are joined with '..'
+3 | const braced = func(a: string, b: string) -> string => {a .. b};
+  |                                                        ^^^^^^^^ these strings are joined with '..'
   |
   = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
   = note: no fix: braces group a range, not a string chain

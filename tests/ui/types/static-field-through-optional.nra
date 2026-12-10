@@ -3,4 +3,4 @@
 let Counter = class (
     export static let total: int = 0;
 );
-let field = func(counter: Counter?) -> int => counter.total;
+const field = func(counter: Counter?) -> int => counter.total;

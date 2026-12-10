@@ -4,14 +4,14 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Base = class (
-    static let helper = func() -> int => 1;
+    static const helper = func() -> int => 1;
     static let counter: int = 10;
     export let init = func() {};
     export let base_view = func() -> int => helper() + counter;
 );
 
 let Derived = class : Base (
-    static let helper = func() -> int => 2;
+    static const helper = func() -> int => 2;
     static let counter: int = 20;
     export let init = func() { super.init(); };
     export let derived_view = func() -> int => helper() + counter;

@@ -63,11 +63,11 @@ export let ReplayFilter = module (
     const TagLength: int = 32;
 
     /// @brief Restricts construction to `create` and `restore`.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief The double-hashing Bloom filter with two generations.
-    .[Final, NotThreadSafe]
-    export let ReplayFilter = class (
+    .[NotThreadSafe]
+    export const ReplayFilter = class (
         /// @brief The number of bits per generation.
         export last bits: int64;
         /// @brief The number of probes per token.
@@ -94,7 +94,7 @@ export let ReplayFilter = module (
 
         /// @brief A filter whose newer generation is `age` old and which refuses for `refusal` nanoseconds from
         /// `now`, a monotonic reading.
-        export let init = func(seal: Seal, bit_count: int64, probe_count: int, secret: uint8[list], source: Clock,
+        export const init = func(seal: Seal, bit_count: int64, probe_count: int, secret: uint8[list], source: Clock,
             window: int64, now: int64, age: int64, refusal: int64, newer: uint64[list], older: uint64[list]) {
             bits = bit_count;
             hashes = probe_count;
@@ -114,7 +114,7 @@ export let ReplayFilter = module (
 
         /// @brief The probe positions of `token`, in probe order (see the module documentation).
         .NoDiscard
-        export let positions = func(token: uint8[list]) -> int64[list] {
+        export const positions = func(token: uint8[list]) -> int64[list] {
             let input: uint8[list] = new;
             for (let b in seed) {
                 input.append(b);
@@ -139,7 +139,7 @@ export let ReplayFilter = module (
         /// data), Ok(false) when it may have been, during the startup refusal, and after `snapshot` (refuse it).
         /// Err only when the clock fails.
         .NoDiscard
-        export let check_and_insert = func(token: uint8[list]) -> Result<bool> {
+        export const check_and_insert = func(token: uint8[list]) -> Result<bool> {
             last now = rotate()?;
             last probes = positions(token);
             last seen = all_set(current, probes) || all_set(previous, probes);
@@ -153,7 +153,7 @@ export let ReplayFilter = module (
         /// @brief True when `token` may have been recorded within the window, during the startup refusal, and
         /// after `snapshot`, without recording it. Err only when the clock fails.
         .NoDiscard
-        export let may_contain = func(token: uint8[list]) -> Result<bool> {
+        export const may_contain = func(token: uint8[list]) -> Result<bool> {
             last now = rotate()?;
             last probes = positions(token);
             return Result<bool>.Ok(all_set(current, probes) || all_set(previous, probes) || refusing(now) || stopped);
@@ -162,7 +162,7 @@ export let ReplayFilter = module (
         /// @brief The filter's state as bytes for `restore` after a restart (see the module documentation); from
         /// then on the filter refuses every token. Err only when the clock fails.
         .[NoDiscard, Since("0.3.1")]
-        export let snapshot = func -> Result<uint8[list]> {
+        export const snapshot = func -> Result<uint8[list]> {
             last now = rotate()?;
             last taken = clock.now()?;
             stopped = true;
@@ -190,14 +190,14 @@ export let ReplayFilter = module (
         };
 
         /// @brief Text such as "ReplayFilter(4096 bits, 4 hashes)". The seed is not shown.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "ReplayFilter(" + bits.to_string() + " bits, " + hashes.to_string() + " hashes)";
 
         /// @brief True while the startup refusal runs at the monotonic reading `now`.
-        let refusing = func(now: int64) -> bool => now - refusal_start < refusal_nanos;
+        const refusing = func(now: int64) -> bool => now - refusal_start < refusal_nanos;
 
         /// @brief Moves to a new generation when the window has passed, and returns the monotonic reading.
-        let rotate = func -> Result<int64> {
+        const rotate = func -> Result<int64> {
             last now = (clock.monotonic()?).to_nanos();
             // `elapsed - window_nanos`, not `2 * window_nanos`, which overflows for a window over 2^62 ns.
             last elapsed = now - started;

@@ -9,8 +9,8 @@
 .Since("0.3.0")
 export let RouteTree = module (
     /// @brief One node: the routes ending here and the children below.
-    .[Final, NotThreadSafe]
-    export let Node = class (
+    .[NotThreadSafe]
+    export const Node = class (
         /// @brief The segment texts of the literal children.
         last literal_keys: string[list] = new;
         /// @brief The literal children, parallel to `literal_keys`.
@@ -23,11 +23,11 @@ export let RouteTree = module (
         last routes: int[list] = new;
 
         /// @brief An empty node.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief The literal child for `segment`, created when absent.
-        export let literal = func(segment: string) -> Node {
+        export const literal = func(segment: string) -> Node {
             for (let i = 0; i < literal_keys.length; i++) {
                 if (literal_keys[i] == segment) {
                     return literal_children[i];
@@ -40,7 +40,7 @@ export let RouteTree = module (
         };
 
         /// @brief The parameter child, created when absent.
-        export let parameter = func -> Node {
+        export const parameter = func -> Node {
             if (parameter_child.length == 0) {
                 parameter_child.append(new Node());
             }
@@ -48,7 +48,7 @@ export let RouteTree = module (
         };
 
         /// @brief Stores a route; returns the index of an existing route with the same method, or -1.
-        export let put = func(method: string, route: int) -> int {
+        export const put = func(method: string, route: int) -> int {
             for (let i = 0; i < methods.length; i++) {
                 if (methods[i] == method) {
                     return routes[i];
@@ -60,7 +60,7 @@ export let RouteTree = module (
         };
 
         /// @brief The route index stored for `method`, or -1.
-        export let route_for = func(method: string) -> int {
+        export const route_for = func(method: string) -> int {
             for (let i = 0; i < methods.length; i++) {
                 if (methods[i] == method) {
                     return routes[i];
@@ -71,7 +71,7 @@ export let RouteTree = module (
 
         /// @brief The route index of the deepest match for `method` from segment `depth`, appending the
         /// parameter values on the way; -1 when nothing matches (the values list is then as on entry).
-        export let find = func(segments: string[list], depth: int, method: string, values: string[list]) -> int {
+        export const find = func(segments: string[list], depth: int, method: string, values: string[list]) -> int {
             if (depth == segments.length) {
                 return route_for(method);
             }
@@ -98,7 +98,7 @@ export let RouteTree = module (
 
         /// @brief Appends to `found` every method of every route whose pattern matches the segments from
         /// `depth`, without duplicates.
-        export let collect_methods = func(segments: string[list], depth: int, found: string[list]) {
+        export const collect_methods = func(segments: string[list], depth: int, found: string[list]) {
             if (depth == segments.length) {
                 for (let m in methods) {
                     let present = false;
@@ -125,7 +125,7 @@ export let RouteTree = module (
         };
 
         /// @brief The number of routes stored at and below this node.
-        export let count = func -> int {
+        export const count = func -> int {
             let total = routes.length;
             for (let child in literal_children) {
                 total += child.count();
@@ -137,7 +137,7 @@ export let RouteTree = module (
         };
 
         /// @brief The text "Node(N routes)".
-        export override let to_string = func -> string => "Node(" + count().to_string() + " routes)";
+        export override const to_string = func -> string => "Node(" + count().to_string() + " routes)";
     );
 
     /// @brief Inserts a route along `pattern_segments`, where a segment `{}` stands for a parameter; returns

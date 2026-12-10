@@ -11,26 +11,26 @@ import * from Std.Core.Unit;
 
 let closes: int = 0;
 
-.[Final, Immutable]
-let Stream = class implements closeable.Closeable (
+.[Immutable]
+const Stream = class implements closeable.Closeable (
     export last name: string;
-    export let init = func(label: string) { name = label; };
-    export let size = func -> int => name.byte_length;
-    export let close = func -> Result<Unit> {
+    export const init = func(label: string) { name = label; };
+    export const size = func -> int => name.byte_length;
+    export const close = func -> Result<Unit> {
         closes = closes + 1;
         console.print_line("close " + name);
         return Result<Unit>.Ok(Unit.Value);
     };
 );
 
-let check = func(stream: Stream, fail: bool) -> Result<int> {
+const check = func(stream: Stream, fail: bool) -> Result<int> {
     if (fail) {
         return Result<int>.Err(error.custom("check", stream.name + " failed"));
     }
     return Result<int>.Ok(stream.size());
 };
 
-let falls = func() -> Result<int> {
+const falls = func() -> Result<int> {
     let total = 0;
     using (const stream = new Stream("falls")) {
         total = stream.size();
@@ -38,7 +38,7 @@ let falls = func() -> Result<int> {
     return Result<int>.Ok(total);
 };
 
-let propagates = func() -> Result<int> {
+const propagates = func() -> Result<int> {
     using (const stream = new Stream("propagates")) {
         let size = check(stream, true)?;
         console.print_line("not reached " + size.to_string());
@@ -46,7 +46,7 @@ let propagates = func() -> Result<int> {
     return Result<int>.Ok(0);
 };
 
-let returns = func(ok: bool) -> Result<int> {
+const returns = func(ok: bool) -> Result<int> {
     using (const stream = new Stream(if (ok) "returns ok" else "returns err")) {
         if (ok) {
             return Result<int>.Ok(check(stream, false)?);
@@ -55,7 +55,7 @@ let returns = func(ok: bool) -> Result<int> {
     }
 };
 
-let loops = func() -> Result<int> {
+const loops = func() -> Result<int> {
     let count = 0;
     for (const i in 0..4) {
         using (const stream = new Stream("loop " + i.to_string())) {
@@ -71,7 +71,7 @@ let loops = func() -> Result<int> {
     return Result<int>.Ok(count);
 };
 
-let show = func(label: string, outcome: Result<int>) -> void {
+const show = func(label: string, outcome: Result<int>) -> void {
     match (outcome) {
         Result.Ok(value) => {
             console.print_line(label + ": ok " + value.to_string());

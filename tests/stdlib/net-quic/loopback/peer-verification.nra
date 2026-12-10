@@ -31,18 +31,18 @@ import Std.Text.Strings as strings;
 import Std.Net.Quic.SessionTicket as tickets;
 import Std.Net.Tls.TlsConfig as tls;
 
-let describe = func(failure: errors.Error) -> string => match (failure) {
+const describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Io { kind, message: _, path: _ } => errors.io_kind_name(kind),
     errors.Error.Custom(detail) => detail.code() + ": " + errors.message(failure),
     _ => errors.message(failure),
 };
 
-let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig =>
+const quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig =>
     result.expect<config.QuicConfig>(config.create(settings, connections.StackStreamLimit,
         connections.StackStreamLimit, 0u64, durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false),
         "QUIC configuration");
 
-let base = func -> tls.TlsConfigBuilder {
+const base = func -> tls.TlsConfigBuilder {
     let builder = tls.builder();
     builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
     builder.set_alpn(new(["spike"]));
@@ -50,7 +50,7 @@ let base = func -> tls.TlsConfigBuilder {
     return builder;
 };
 
-let server_settings = func(certificate: string, key: string, client_ca: string) -> config.QuicConfig {
+const server_settings = func(certificate: string, key: string, client_ca: string) -> config.QuicConfig {
     let builder = base();
     builder.set_certificate(certificate, key);
     if (client_ca.byte_length > 0) {
@@ -59,7 +59,7 @@ let server_settings = func(certificate: string, key: string, client_ca: string) 
     return quic_config(result.expect<tls.TlsConfig>(builder.build_server(), "server TLS"));
 };
 
-let client_settings = func(ca: string, server_name: string, certificate: string, key: string) -> config.QuicConfig {
+const client_settings = func(ca: string, server_name: string, certificate: string, key: string) -> config.QuicConfig {
     let builder = base();
     builder.set_ca_file(ca);
     builder.set_server_name(server_name);
@@ -71,7 +71,7 @@ let client_settings = func(ca: string, server_name: string, certificate: string,
 
 // Accepts `rounds` connections, each within two seconds, and reports whether
 // a stream with "hi" arrived on it.
-let serve = func(endpoint: endpoints.QuicEndpoint, rounds: int, lines: channels.Sender<string>) {
+const serve = func(endpoint: endpoints.QuicEndpoint, rounds: int, lines: channels.Sender<string>) {
     for (let round = 0; round < rounds; round++) {
         match (endpoint.accept_within(durations.of_seconds(2))) {
             result.Result.Ok(connection) => {
@@ -99,7 +99,7 @@ let serve = func(endpoint: endpoints.QuicEndpoint, rounds: int, lines: channels.
 };
 
 // Connects, sends "hi" on a new stream and reads the reply: the client's view.
-let attempt = func(label: string, target: socket_addr.SocketAddr, settings: config.QuicConfig) {
+const attempt = func(label: string, target: socket_addr.SocketAddr, settings: config.QuicConfig) {
     match (connections.connect(target, settings, optional.Optional<tickets.SessionTicket>.None, new)) {
         result.Result.Ok(connection) => {
             let outcome = "";
@@ -132,7 +132,7 @@ let attempt = func(label: string, target: socket_addr.SocketAddr, settings: conf
     }
 };
 
-let report_server = func(lines: channels.Receiver<string>) {
+const report_server = func(lines: channels.Receiver<string>) {
     match (lines.receive()) {
         channels.Received.Value(line) => {
             console.print_line("  " + line);

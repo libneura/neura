@@ -2,11 +2,11 @@
 // (docs/design/Records030.md, Primitive conformance and the contracts):
 // four for each sized integer, three for each float, two for bool.
 import * from Std.Core.Arithmetic;
-let additive = func<T: Additive<T>>(a: T) -> T => T.add(a, T.zero());
-let multiplicative = func<T: Multiplicative<T>>(a: T) -> T => T.multiply(a, T.one());
-let ordered = func<T: Ordered<T>>(a: T) -> bool => T.compare(a, a) == T.compare(a, a);
-let parseable = func<T: Parseable<T>>(text: string) -> bool => true;
-let check = func() {
+const additive = func<T: Additive<T>>(a: T) -> T => T.add(a, T.zero());
+const multiplicative = func<T: Multiplicative<T>>(a: T) -> T => T.multiply(a, T.one());
+const ordered = func<T: Ordered<T>>(a: T) -> bool => T.compare(a, a) == T.compare(a, a);
+const parseable = func<T: Parseable<T>>(text: string) -> bool => true;
+const check = func() {
     additive<int8>(1);
     multiplicative<int8>(1);
     ordered<int8>(1);

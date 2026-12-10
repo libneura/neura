@@ -2,7 +2,7 @@
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 import Std.Concurrent.Channel as channels;
-let make = func() {
+const make = func() {
     scope {
         let (out, input, closer) = channels.open<any>(4);
     }

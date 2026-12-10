@@ -1,0 +1,30 @@
+// The explicit constructor that `neura check --fix` writes for a shorthand
+// in a class with a base (E0296 offers no header there): it calls the
+// base's constructor first, so the base's fields are set before the class's.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Base = class (
+    export let origin: string = "unset";
+
+    export let init = func {
+        origin = "base";
+    };
+);
+
+let Derived = class:Base (
+    export last label: string;
+
+    export let init = func(label: string) {
+        super.init();
+        instance.label = label;
+    };
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let item = new Derived("derived");
+        console.print_line(item.origin + " " + item.label);
+        return program.ExitCode.Ok;
+    };
+);

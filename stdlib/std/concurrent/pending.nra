@@ -17,8 +17,8 @@ export let Pending = module (
     /// `Std.Net.TcpPending` and `Std.Net.Quic.QuicPending`: its constructor and `of` are internal and take a seal no
     /// program can import, and reflection keeps only its name (`ReflectPolicy.Strip`), so no program can build one
     /// around a handle it chose.
-    .[Final, NotThreadSafe]
-    export let Pending = class<T> implements closeable.Closeable, reflect_policy.Strip (
+    .[NotThreadSafe]
+    export const Pending = class<T> implements closeable.Closeable, reflect_policy.Strip (
         let id: uint64;
         last finish: func() -> T;
         let kept: T[list];
@@ -29,7 +29,7 @@ export let Pending = module (
         /// @brief A Pending of a request a starting host binding started, whose result `collect` makes from the
         /// request's outcome. Only the library holds the seal; see `of`.
         .[Hidden, Internal]
-        export let init = func(seal: started.Seal, request: uint64, collect: func() -> T) {
+        export const init = func(seal: started.Seal, request: uint64, collect: func() -> T) {
             id = request;
             finish = collect;
             kept = new;
@@ -38,7 +38,7 @@ export let Pending = module (
         /// @brief Parks until the request has completed, then returns its result. Later calls return the same
         /// result. Not cancellable itself: cancelling the task cancels the request, whose result is then its
         /// completion or the operation's Cancelled error. Fails after `abandon` or `close`.
-        export let wait = func -> T {
+        export const wait = func -> T {
             if (kept.length > 0) {
                 return kept[0];
             }
@@ -53,7 +53,7 @@ export let Pending = module (
 
         /// @brief Asks the host to cancel the request if it has not completed, and returns at once. A later
         /// `wait` returns the completion, if the operation finished first, or its Cancelled error.
-        export let cancel = func {
+        export const cancel = func {
             if (id != 0) {
                 request_cancel(id);
             }
@@ -62,7 +62,7 @@ export let Pending = module (
         /// @brief Gives the request up when no result is kept: it is cancelled if its service can be, and its
         /// answer is dropped. A later `wait` fails. Nothing happens once a result is kept. The request keeps its
         /// `--max-pending-requests` slot until the answer to the cancel is delivered at a later scheduling point.
-        export let abandon = func {
+        export const abandon = func {
             if (id != 0) {
                 request_drop(id);
                 id = 0;
@@ -76,12 +76,12 @@ export let Pending = module (
         /// @brief Runs `hook` when `abandon` (or `close`) gives the request up, never when a result is kept. For
         /// the library's own started operations that must learn of it, such as `Std.Net.TcpPending.start_write`.
         .[Hidden, Internal]
-        export let when_abandoned = func(hook: func() -> void) {
+        export const when_abandoned = func(hook: func() -> void) {
             abandon_hooks.append(hook);
         };
 
         /// @brief `abandon`, for `using`. Always Ok.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             abandon();
             return Result<Unit>.Ok(Unit.Value);
         };
@@ -89,14 +89,14 @@ export let Pending = module (
         /// @brief What a select waits on for this request: its handle, or 0 once a result is kept or the request
         /// was abandoned, which makes the arm ready at once. Used by the select statement.
         .Hidden
-        export let select_handle = func -> uint64 => id;
+        export const select_handle = func -> uint64 => id;
 
         /// @brief The result of a wait that a select committed. Used by the select statement.
         .Hidden
-        export let wait_selected = func(code: uint32) -> T => wait();
+        export const wait_selected = func(code: uint32) -> T => wait();
 
         /// @brief Names the pending request.
-        export override let to_string = func -> string => "Pending";
+        export override const to_string = func -> string => "Pending";
     );
 
     /// @brief A Pending of a request a starting host binding started, whose result `collect` makes from the

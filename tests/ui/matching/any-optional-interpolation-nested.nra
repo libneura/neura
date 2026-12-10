@@ -1,2 +1,2 @@
 // An any? hole inside a nested interpolated string is refused.
-let read = func(v: any?) -> string => $"outer {$"inner {v}"}";
+const read = func(v: any?) -> string => $"outer {$"inner {v}"}";

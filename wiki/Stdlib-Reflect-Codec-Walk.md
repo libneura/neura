@@ -11,7 +11,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Walk** · [`export let WalkControl = enum (Continue, SkipChildren, Stop, Cycle)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/codec/walk.nra#L13)
+- **Walk** · [`export const WalkControl = enum (Continue, SkipChildren, Stop, Cycle)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/codec/walk.nra#L13)
   What a visitor asks for after seeing a value, and how a walk ended. Since 0.3.0.
 - **Walk** · [`export let ReflectVisitor = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/codec/walk.nra#L17)
   A read-only visitor. `path` is the JSON-like path of the value (`$`, `$.name`, `$[2]`). Since 0.3.0.

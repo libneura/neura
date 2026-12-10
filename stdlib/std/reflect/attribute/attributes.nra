@@ -14,7 +14,7 @@ export let Attributes = module (
 
     /// @brief The kind of declaration an attribute was written on.
     .Since("0.3.0")
-    export let AttributeTarget = enum (Type, Field, Variant, Method, Parameter);
+    export const AttributeTarget = enum (Type, Field, Variant, Method, Parameter);
 
     /// @brief The tags of a type.
     .Since("0.3.0")

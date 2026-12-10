@@ -10,14 +10,11 @@ import Std.Core.Result as result;
 import Std.Core.Error as error;
 import Std.Core.Variadic as variadic;
 
-let Point = class (
-    export last x: int;
-    export let init = func(x: int) => set;
-);
+let Point = class (export x: int);
 
 // Every kind of pool: integers of two widths, a float, a Boolean, text, a list, an object, a nested enum, and a
 // tuple that holds text.
-let Token = enum (
+const Token = enum (
     Empty,
     Number(int),
     Wide(int64, int),
@@ -31,7 +28,7 @@ let Token = enum (
     Range { span: (int, int), label: string },
 );
 
-let describe = func(token: Token) -> string => match (token) {
+const describe = func(token: Token) -> string => match (token) {
     Token.Empty => "empty",
     Token.Number(value) => "number " + value.to_string(),
     Token.Wide(big, small) => "wide " + big.to_string() + " " + small.to_string(),
@@ -45,7 +42,7 @@ let describe = func(token: Token) -> string => match (token) {
     Token.Range { label, span } => "range " + label + " " + span[0].to_string() + ".." + span[1].to_string(),
 };
 
-let make = func(i: int) -> Token {
+const make = func(i: int) -> Token {
     if (i == 0) {
         return Token.Empty;
     }
@@ -105,18 +102,18 @@ let Words = class implements Source (
     export let next = func() -> Token => Token.Words("w", "v", 2);
 );
 
-let parse = func(text: string) -> result.Result<int> {
+const parse = func(text: string) -> result.Result<int> {
     if (text == "seven") {
         return result.Result<int>.Ok(7);
     }
     return result.Result<int>.Err(error.Error.Parse { kind: error.ParseErrorKind.Syntax, offset: 0, message: text });
 };
 
-let identity = func<T>(value: T) -> T => value;
+const identity = func<T>(value: T) -> T => value;
 
-let apply = func(change: func(Token) -> Token, token: Token) -> Token => change(token);
+const apply = func(change: func(Token) -> Token, token: Token) -> Token => change(token);
 
-let packed = func(items: ...) -> string {
+const packed = func(items: ...) -> string {
     let text = "";
     for (let argument in items) {
         text = text + match (argument) {

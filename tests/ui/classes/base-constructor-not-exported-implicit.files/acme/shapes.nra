@@ -6,6 +6,6 @@ let Shapes = module (
             v = 8;
         };
 
-        export static let make = func() -> Closed => new Closed();
+        export static const make = func() -> Closed => new Closed();
     );
 );

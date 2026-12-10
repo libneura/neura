@@ -20,9 +20,9 @@ import Std.Core.Error as error;
 import Std.Core.Result as result;
 import Std.Core.Failure as failure;
 
-export let Validation = enum (Ok, Empty, TooLong { limit: int });
+export const Validation = enum (Ok, Empty, TooLong { limit: int });
 
-let validate = func(words: string[], limit: int) -> Validation {
+const validate = func(words: string[], limit: int) -> Validation {
     if (words.length == 0) {
         return Validation.Empty;
     }
@@ -33,14 +33,14 @@ let validate = func(words: string[], limit: int) -> Validation {
 };
 
 .NoDiscard
-let checked_ratio = func(numerator: int, denominator: int) -> result.Result<int> {
+const checked_ratio = func(numerator: int, denominator: int) -> result.Result<int> {
     if (denominator == 0) {
         return result.Result<int>.Err(error.custom("math.zero", "division by zero"));
     }
     return result.Result<int>.Ok(numerator / denominator);
 };
 
-let must_be_positive = func(value: int) {
+const must_be_positive = func(value: int) {
     if (value <= 0) {
         failure.trap("value must be positive");   // a deliberate trap: status 134
     }
@@ -229,10 +229,10 @@ Every message and code below was produced by `neura check --error-format=short` 
 | Diagnostic | Cause and fix |
 | --- | --- |
 | `E0900` `unknown tag .Deprecate` | Misspelled; the fix suggests the registered name (`neura tags` lists them). |
-| `E0901` `.Final does not apply to a function` | Each tag applies to certain declarations; see [tags.md](tags.md). |
+| `E0901` `.Inline does not apply to a class` | Each tag applies to certain declarations; see [tags.md](tags.md). |
 | `E0908` `.Memoize is reserved: the compiler does not do what it promises yet` | Reserved tags are errors; the message says what to write instead. |
 | `E0909` `expected a declaration after tags` | Tags cannot precede a statement, a destructuring declaration, or `_`. |
-| `E0912` `class 'D' extends the final class 'B'` | `#Final` classes cannot be extended. |
+| `E0912` `class 'D' extends the final class 'B'` | `const` classes cannot be extended. |
 | `E0916` `.NoDiscard on function 'f', which returns nothing` | Remove the tag from a `void` function. |
 | `E0917` `.Pure function 'f' is not pure: it assigns the binding 'counter'` | A pure function writes no global state, makes no host request, and calls only pure functions. |
 | `E0918` `field 'x' of .Immutable class 'P' can be assigned after construction` | Declare every field of an `.Immutable` class `last` (or `const`). |

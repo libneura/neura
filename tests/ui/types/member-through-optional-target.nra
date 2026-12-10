@@ -5,6 +5,6 @@ let Box = class (
     export let grow = func() -> int => size + 1;
     export let items = func() -> int[list] => new([1, 2]);
 );
-let assign = func(box: Box?) {
+const assign = func(box: Box?) {
     box.size = 3;
 };

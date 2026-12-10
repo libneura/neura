@@ -20,19 +20,19 @@ The following public declarations are taken from the module source; each links t
 
 - **TcpDnsTransport** · [`export const DnsPort: int = 53`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L28)
   The DNS port.
-- **TcpDnsTransport** · [`export let TcpDnsTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L32)
-  A DNS transport over one TCP connection per exchange. Tagged `.Final`, `.NotThreadSafe`.
+- **TcpDnsTransport** · [`export const TcpDnsTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L32)
+  A DNS transport over one TCP connection per exchange. Tagged `.NotThreadSafe`.
 - **TcpDnsTransport.TcpDnsTransport** · [`export last server: SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L34)
   The server.
 - **TcpDnsTransport.TcpDnsTransport** · [`export last timeout: durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L36)
   The longest an exchange may take, connecting included (zero: no limit).
-- **TcpDnsTransport.TcpDnsTransport** · [`export let init = func(address: SocketAddr, limit: durations.Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L41)
+- **TcpDnsTransport.TcpDnsTransport** · [`export const init = func(address: SocketAddr, limit: durations.Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L41)
   A transport to `address` with a timeout, measured on the system clock.
-- **TcpDnsTransport.TcpDnsTransport** · [`export let is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L54)
+- **TcpDnsTransport.TcpDnsTransport** · [`export const is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L54)
   A stream transport.
-- **TcpDnsTransport.TcpDnsTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L57)
+- **TcpDnsTransport.TcpDnsTransport** · [`export const exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L57)
   Connects, sends the framed query, reads the framed response and closes.
-- **TcpDnsTransport.TcpDnsTransport** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L81)
+- **TcpDnsTransport.TcpDnsTransport** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L81)
   Text such as "TcpDnsTransport(192.0.2.53:53)".
 - **TcpDnsTransport** · [`export let exchange_on = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/tcp-dns-transport.nra#L86)
   Encodes `query`, writes it framed, and reads and decodes one framed response. Tagged `.NoDiscard`.

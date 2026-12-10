@@ -1,8 +1,8 @@
 error[E0403]: cannot convert Shape? to any
- --> $DIR/optional-cast-into-any.nra:3:40
+ --> $DIR/optional-cast-into-any.nra:3:42
   |
-3 | let packed = func(o: Shape?) -> any => o as any;
-  |                                        ^^^^^^^^ an optional is not packed into any
+3 | const packed = func(o: Shape?) -> any => o as any;
+  |                                          ^^^^^^^^ an optional is not packed into any
   |
   = help: give a value for absence with '??', test it first, or expect 'any?'
 

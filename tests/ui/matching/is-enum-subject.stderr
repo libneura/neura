@@ -1,8 +1,8 @@
 error[E0411]: match.is cannot test a value of type Light
-  --> $DIR/is-enum-subject.nra:15:55
+  --> $DIR/is-enum-subject.nra:15:57
    |
-15 | let classify = func(value: Light) -> int => match.is (value) {
-   |                                                       ^^^^^ the subject has type Light
+15 | const classify = func(value: Light) -> int => match.is (value) {
+   |                                                         ^^^^^ the subject has type Light
    |
    = help: use 'match' for an enum
 

@@ -27,8 +27,7 @@ export let SessionTicket = module (
     export const QuicEarlyDataSentinel: int64 = 4294967295;
 
     /// @brief A received session ticket.
-    .Final
-    export let SessionTicket = class (
+    export const SessionTicket = class (
         /// @brief The opaque ticket.
         last ticket: uint8[list];
         /// @brief The server name the ticket was issued for.
@@ -45,7 +44,7 @@ export let SessionTicket = module (
         export last early_data: bool;
 
         /// @brief Use `create`, which checks the values.
-        export let init = func(opaque: uint8[list], name: string, protocol: string, at: instants.Instant,
+        export const init = func(opaque: uint8[list], name: string, protocol: string, at: instants.Instant,
             lifetime: int64, add: int64, allows_early_data: bool) {
             let copy: uint8[list] = new;
             for (let b in opaque) {
@@ -62,7 +61,7 @@ export let SessionTicket = module (
 
         /// @brief The ticket bytes. A copy.
         .NoDiscard
-        export let ticket_bytes = func -> uint8[list] {
+        export const ticket_bytes = func -> uint8[list] {
             let out: uint8[list] = new;
             for (let b in ticket) {
                 out.append(b);
@@ -73,13 +72,13 @@ export let SessionTicket = module (
         /// @brief The ticket's age at `now` in milliseconds (negative when `now` is before receipt), clamped to the
         /// range of a `Duration` (about 292 years either way) instead of trapping.
         .Pure
-        export let age_millis = func(now: instants.Instant) -> int64 =>
+        export const age_millis = func(now: instants.Instant) -> int64 =>
             now.saturating_duration_since(received).to_millis();
 
         /// @brief True when the ticket may be used at `now`: its age is from 0 up to (not including) the
         /// lifetime.
         .Pure
-        export let is_usable_at = func(now: instants.Instant) -> bool {
+        export const is_usable_at = func(now: instants.Instant) -> bool {
             last age = age_millis(now);
             // `age / 1000 < lifetime` is `age < lifetime * 1000` without the product, which can overflow for a
             // ticket built through `init`.
@@ -89,7 +88,7 @@ export let SessionTicket = module (
         /// @brief The `obfuscated_ticket_age` at `now`: (age in milliseconds + ticket_age_add) mod 2^32. A
         /// negative age traps with "invalid argument: ticket age".
         .Pure
-        export let obfuscated_age = func(now: instants.Instant) -> int64 {
+        export const obfuscated_age = func(now: instants.Instant) -> int64 {
             last age = age_millis(now);
             if (age < 0) {
                 trap_with_message("invalid argument: ticket age");
@@ -98,7 +97,7 @@ export let SessionTicket = module (
         };
 
         /// @brief Equal when every field is.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: SessionTicket) {
                 return false;
             }
@@ -108,11 +107,11 @@ export let SessionTicket = module (
         };
 
         /// @brief A hash consistent with equals.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(ticket.length as uint32, server_name.hash_code()), received.hash_code());
 
         /// @brief Text such as "SessionTicket(example.com, h3, 7200 s, 0-RTT, ticket redacted)".
-        export override let to_string = func -> string => "SessionTicket(" + server_name + ", " + alpn + ", "
+        export override const to_string = func -> string => "SessionTicket(" + server_name + ", " + alpn + ", "
             + lifetime_seconds.to_string() + " s" + (if (early_data) ", 0-RTT" else "") + ", ticket redacted)";
     );
 

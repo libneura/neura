@@ -32,8 +32,8 @@ export let DotTransport = module (
     export const DefaultLimitSeconds: int = 30;
 
     /// @brief A DoT transport: one TLS connection per exchange.
-    .[Final, NotThreadSafe]
-    export let DotTransport = class implements transports.DnsTransport (
+    .[NotThreadSafe]
+    export const DotTransport = class implements transports.DnsTransport (
         /// @brief The server.
         export last server: SocketAddr;
         /// @brief The TLS client configuration.
@@ -45,7 +45,7 @@ export let DotTransport = module (
         last clock: Clock;
 
         /// @brief A transport to `address` with a client configuration and the default limit.
-        export let init = func(address: SocketAddr, client: TlsConfig) {
+        export const init = func(address: SocketAddr, client: TlsConfig) {
             server = address;
             config = client;
             limit = durations.of_seconds(DefaultLimitSeconds as int64);
@@ -60,10 +60,10 @@ export let DotTransport = module (
         };
 
         /// @brief A stream transport.
-        export let is_stream = func -> bool => true;
+        export const is_stream = func -> bool => true;
 
         /// @brief Connects with TLS, sends the framed query, reads the framed response and closes.
-        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
+        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
             last stream = new tls.TlsConnector(server, config).connect()?;
             last deadline = new transports.ExchangeDeadline(limit, clock);
             last label = server.to_string();
@@ -85,6 +85,6 @@ export let DotTransport = module (
         };
 
         /// @brief Text such as "DotTransport(192.0.2.53:853)".
-        export override let to_string = func -> string => "DotTransport(" + server.to_string() + ")";
+        export override const to_string = func -> string => "DotTransport(" + server.to_string() + ")";
     );
 );

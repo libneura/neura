@@ -6,4 +6,4 @@ let Settings = class (
     export static let box: Box?;
     export static let count: int = 3;
 );
-let read = func() -> bool => Settings.path == nil && Settings.box == nil;
+const read = func() -> bool => Settings.path == nil && Settings.box == nil;

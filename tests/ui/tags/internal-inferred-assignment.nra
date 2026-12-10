@@ -2,7 +2,7 @@
 // a value the library gave (E0911).
 import Acme.Kit as kit;
 
-let run = func -> int32 {
+const run = func -> int32 {
     let held = kit.give();
     held = new;
     return kit.take(held);

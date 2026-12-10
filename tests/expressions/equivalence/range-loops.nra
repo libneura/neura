@@ -21,11 +21,11 @@ let Limit = class (
     export let stop: int = 0;
 );
 
-let compare = func(label: string, counted: string, built: string) -> void {
+const compare = func(label: string, counted: string, built: string) -> void {
     console.print_line(label + ":" + counted + (if (counted == built) "" else " MISMATCH" + built));
 };
 
-let first_square_above = func(limit: int) -> int {
+const first_square_above = func(limit: int) -> int {
     for (let value in 0 ..= limit) {
         if (value * value > limit) {
             return value;
@@ -34,7 +34,7 @@ let first_square_above = func(limit: int) -> int {
     return -1;
 };
 
-let up_to = func(fallback: int, limit: Limit? = nil) -> string {
+const up_to = func(fallback: int, limit: Limit? = nil) -> string {
     let text = "";
     for (let value in 0 ..= limit?.stop ?? fallback) {
         text = text + " " + value.to_string();

@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **AcceptedConnection** · [`export let ConnectionKind = enum (Tcp, Tls)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L34)
+- **AcceptedConnection** · [`export const ConnectionKind = enum (Tcp, Tls)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L34)
   The stream a connection becomes: TCP for `TcpStream.adopt`, TLS for `TlsStream.adopt`.
 - **AcceptedConnection** · [`export const DefaultMaxUnadopted: int = 64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L37)
   The default of `TcpListener.max_unadopted`.
@@ -27,8 +27,8 @@ The following public declarations are taken from the module source; each links t
   The code of the Custom error of an accept at the listener's limit: "net.unadopted_limit".
 - **AcceptedConnection** · [`export const KindCode: string = "net.handoff_kind"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L43)
   The code of the Custom error of an adoption as the wrong kind of stream: "net.handoff_kind".
-- **AcceptedConnection** · [`export let AcceptedConnection = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L48)
-  An accepted connection waiting for the task that will serve it. Made by `TcpListener.accept_handle` and `TlsAcceptor.accept_handle`; its constructor is internal. Tagged `.Final`, `.Immutable`.
+- **AcceptedConnection** · [`export const AcceptedConnection = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L48)
+  An accepted connection waiting for the task that will serve it. Made by `TcpListener.accept_handle` and `TlsAcceptor.accept_handle`; its constructor is internal. Tagged `.Immutable`.
 - **AcceptedConnection.AcceptedConnection** · [`export last kind: ConnectionKind`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L50)
   The kind of stream it becomes.
 - **AcceptedConnection.AcceptedConnection** · [`export last label: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L56)
@@ -49,9 +49,9 @@ The following public declarations are taken from the module source; each links t
   For TLS, the client CA file, empty when no client certificate is required.
 - **AcceptedConnection.AcceptedConnection** · [`export last kernel_offload: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L73)
   For TLS, whether the handshake requests kernel TLS.
-- **AcceptedConnection.AcceptedConnection** · [`export let close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L109)
+- **AcceptedConnection.AcceptedConnection** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L109)
   Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt` does, and then closes nothing: a connection another task adopted stays that task's. Tagged `.NoDiscard`.
-- **AcceptedConnection.AcceptedConnection** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L119)
+- **AcceptedConnection.AcceptedConnection** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L119)
   "AcceptedConnection(Tcp, from PEER)" or "AcceptedConnection(Tls, from PEER)", or the kind alone when the host reported no peer.
 <!-- END SOURCE API -->
 

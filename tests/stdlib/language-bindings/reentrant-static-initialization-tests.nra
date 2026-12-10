@@ -10,7 +10,7 @@ let stored_during_reentry = 0;
 let Reentrant = class (
     export static let value: int = store_pending();
 
-    static let store_pending = func -> int {
+    static const store_pending = func -> int {
         reads++;
         value = 3;
         stored_during_reentry = value;

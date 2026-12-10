@@ -4,8 +4,8 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Tag = record (name: string);
-let Item = record (tag: Tag, label: string?, count: int?, previous: Tag?, layered: int??);
+const Tag = record (name: string);
+const Item = record (tag: Tag, label: string?, count: int?, previous: Tag?, layered: int??);
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

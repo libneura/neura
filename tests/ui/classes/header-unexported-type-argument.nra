@@ -1,0 +1,6 @@
+// A class with a header that its module does not export cannot be named
+// outside the module as a type argument either (E0304). The library is
+// acme/shapes.nra (in header-unexported-type-argument.files).
+import Acme.Shapes as shapes;
+
+const boxes = func(items: shapes.Hidden[list]) -> int => items.length;

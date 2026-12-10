@@ -44,11 +44,11 @@ import Std.Net.Tls.TlsStream as tls_streams;
 let FLOOD = 256;
 let FLOOD_SIZE = 65536;
 
-let method_path = func(name: string) -> calls.MethodPath => new calls.MethodPath("test.v1.Deadline", name);
+const method_path = func(name: string) -> calls.MethodPath => new calls.MethodPath("test.v1.Deadline", name);
 
-let code_of = func(problem: errors.Error) -> int => statuses.number(statuses.of_error(problem).code);
+const code_of = func(problem: errors.Error) -> int => statuses.number(statuses.of_error(problem).code);
 
-let text_of = func(problem: errors.Error) -> string => statuses.of_error(problem).message;
+const text_of = func(problem: errors.Error) -> string => statuses.of_error(problem).message;
 
 // What one call ended with: the status code (0 for OK), the response messages, the request messages sent, and the
 // status message.
@@ -66,17 +66,17 @@ let Outcome = class (
     };
 );
 
-let failed = func(problem: errors.Error, received: int, written: int) -> Outcome
+const failed = func(problem: errors.Error, received: int, written: int) -> Outcome
     => new Outcome(code_of(problem), received, written, text_of(problem));
 
-let filled = func(size: int) -> uint8[list] => strings.to_bytes(strings.repeat("x", size));
+const filled = func(size: int) -> uint8[list] => strings.to_bytes(strings.repeat("x", size));
 
-let now_millis = func -> int64 => match (system_clock.create().monotonic()) {
+const now_millis = func -> int64 => match (system_clock.create().monotonic()) {
     result.Result.Ok(reading) => reading.to_millis(),
     result.Result.Err(_) => -1,
 };
 
-let channel_to = func(address: string, ca: string) -> result.Result<grpc.GrpcChannel> {
+const channel_to = func(address: string, ca: string) -> result.Result<grpc.GrpcChannel> {
     if (ca.byte_length == 0) {
         last colon = strings.last_index_of(address, ":");
         last port = int64s.parse(strings.slice_from(address, colon + 1))?;
@@ -92,9 +92,9 @@ let channel_to = func(address: string, ca: string) -> result.Result<grpc.GrpcCha
     return grpc.connect_with(address, builder.build_client()?, "proto");
 };
 
-let is_flood = func(name: string) -> bool => name == "tcp-send" || name == "tls-send";
+const is_flood = func(name: string) -> bool => name == "tcp-send" || name == "tls-send";
 
-let run_case = func(name: string, channel: grpc.GrpcChannel, budget: duration.Duration, payload: uint8[list])
+const run_case = func(name: string, channel: grpc.GrpcChannel, budget: duration.Duration, payload: uint8[list])
     -> Outcome {
     last within = optional.Optional<duration.Duration>.Some(budget);
     if (name == "prompt" || name == "unary-stall") {
@@ -115,7 +115,7 @@ let run_case = func(name: string, channel: grpc.GrpcChannel, budget: duration.Du
 
 // Sends what the case sends (send: one message; tcp-send and tls-send: up to FLOOD messages, until one fails),
 // ends the requests and reads the responses.
-let finish = func(name: string, call: grpc.ClientCall, payload: uint8[list]) -> Outcome {
+const finish = func(name: string, call: grpc.ClientCall, payload: uint8[list]) -> Outcome {
     let sent = 0;
     last count = if (is_flood(name)) FLOOD else if (name == "send") 1 else 0;
     while (sent < count) {
@@ -152,10 +152,10 @@ let finish = func(name: string, call: grpc.ClientCall, payload: uint8[list]) -> 
 };
 
 // The stream's write timeout in whole seconds.
-let write_seconds = func(stream: tls_streams.TlsStream) -> string => (stream.write_timeout().to_millis() / 1000).to_string();
+const write_seconds = func(stream: tls_streams.TlsStream) -> string => (stream.write_timeout().to_millis() / 1000).to_string();
 
 // keep-timeout: the write timeout of the client's TLS stream after a call without a deadline and after one with.
-let keep_timeout = func(address: string, ca: string) -> result.Result<string> {
+const keep_timeout = func(address: string, ca: string) -> result.Result<string> {
     last builder = config.builder();
     builder.set_alpn(new(["h2"]));
     builder.set_ca_file(ca);
@@ -178,7 +178,7 @@ let keep_timeout = func(address: string, ca: string) -> result.Result<string> {
 
 // keep-timeout-tcp: the write timeout of the client's TCP stream after a call with a deadline, and once the program
 // has set one, after a call without a deadline and after one with.
-let keep_timeout_tcp = func(address: string) -> result.Result<string> {
+const keep_timeout_tcp = func(address: string) -> result.Result<string> {
     last colon = strings.last_index_of(address, ":");
     last port = int64s.parse(strings.slice_from(address, colon + 1))?;
     last stream = tcp_streams.connect(strings.slice(address, 0, colon), port as int, duration.of_seconds(5))?;

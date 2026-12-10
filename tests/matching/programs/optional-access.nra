@@ -20,21 +20,21 @@ let Pet = class (
     };
 );
 
-let next = func(text: string) -> string {
+const next = func(text: string) -> string {
     console.print_line("next " + text);
     return text;
 };
-let fallback = func(text: string) -> string {
+const fallback = func(text: string) -> string {
     console.print_line("fallback " + text);
     return text;
 };
 
-let show = func(name: string?) -> string => match (name) {
+const show = func(name: string?) -> string => match (name) {
     Optional.None => "None",
     Optional.Some(text) => "Some(" + text + ")",
 };
 
-let owner_name = func(pet: Pet? = nil) -> string => pet?.owner?.name ?? "nobody";
+const owner_name = func(pet: Pet? = nil) -> string => pet?.owner?.name ?? "nobody";
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -72,7 +72,7 @@ export let Hpack = module (
     let malformed = func(text: string) -> Error => custom(CompressionErrorCode, text);
 
     /// @brief A decoded integer and the offset after it, or why it is malformed.
-    let IntegerRead = enum (Value(int, int), Malformed(string));
+    const IntegerRead = enum (Value(int, int), Malformed(string));
 
     /// @brief The integer with a `prefix`-bit prefix at `at` (section 5.1).
     let read_integer = func(block: uint8[list], at: int, prefix: int) -> IntegerRead {
@@ -122,11 +122,11 @@ export let Hpack = module (
 
     /// @brief One decoded string: its text, its length in octets, whether it is UTF-8, and the offset after it;
     /// or a string over the limit with the offset after it; or why it is malformed.
-    let StringRead = enum (Text(string, int, bool, int), Oversized(int), Malformed(string));
+    const StringRead = enum (Text(string, int, bool, int), Oversized(int), Malformed(string));
 
     /// @brief An HPACK decoder with its dynamic table (section 2.3.2).
-    .[Final, NotThreadSafe]
-    export let Decoder = class (
+    .[NotThreadSafe]
+    export const Decoder = class (
         /// @brief The table size this end advertised (SETTINGS_HEADER_TABLE_SIZE): the most a size update may set.
         export last advertised: int;
         /// @brief The table's current maximum size, as the last size update set it.
@@ -157,7 +157,7 @@ export let Hpack = module (
 
         /// @brief A decoder whose table may grow to `table_size` octets. A negative size traps with "invalid
         /// argument: table size".
-        export let init = func(table_size: int) {
+        export const init = func(table_size: int) {
             if (table_size < 0) {
                 trap_with_message("invalid argument: table size");
             }
@@ -169,17 +169,17 @@ export let Hpack = module (
         };
 
         /// @brief The number of entries in the dynamic table.
-        export let entries = func -> int => names.length - oldest;
+        export const entries = func -> int => names.length - oldest;
 
         /// @brief The dynamic table's size in octets (section 4.1).
-        export let table_octets = func -> int => used;
+        export const table_octets = func -> int => used;
 
         /// @brief The dynamic table's current maximum size.
-        export let table_limit = func -> int => limit;
+        export const table_limit = func -> int => limit;
 
         /// @brief The name and value of dynamic entry `position`, 1 being the newest. A position outside the
         /// table traps with "invalid argument: position".
-        export let entry = func(position: int) -> (string, string) {
+        export const entry = func(position: int) -> (string, string) {
             if (position < 1 || position > entries()) {
                 trap_with_message("invalid argument: position");
             }
@@ -189,7 +189,7 @@ export let Hpack = module (
         /// @brief The fields of one complete header block, in order. `list_limit` bounds the decoded list as
         /// SETTINGS_MAX_HEADER_LIST_SIZE does. The module documentation lists the errors.
         .NoDiscard
-        export let decode = func(block: uint8[list], list_limit: int) -> Result<(string, string)[list]> {
+        export const decode = func(block: uint8[list], list_limit: int) -> Result<(string, string)[list]> {
             last fields: (string, string)[list] = new;
             // A string longer than this cannot be part of an accepted list, and its entry would empty any table
             // this decoder allows.
@@ -348,7 +348,7 @@ export let Hpack = module (
         };
 
         /// @brief The string literal at `at` (section 5.2).
-        let read_string = func(block: uint8[list], at: int, string_limit: int) -> StringRead {
+        const read_string = func(block: uint8[list], at: int, string_limit: int) -> StringRead {
             if (at >= block.length) {
                 return StringRead.Malformed("truncated string");
             }
@@ -390,7 +390,7 @@ export let Hpack = module (
         /// maximum empties it and is not added. A name or value that is not UTF-8 is stored as empty text, marked
         /// unusable, with its length as received, so sizes and indices stay in step and a field that uses that
         /// name or value fails too; a field that uses only the entry's good name does not.
-        let insert = func(name: string, value: string, name_octets: int, value_octets: int, name_good: bool,
+        const insert = func(name: string, value: string, name_octets: int, value_octets: int, name_good: bool,
             value_good: bool) {
             last size = (name_octets as int64) + (value_octets as int64) + (EntryOverhead as int64);
             if (size > (limit as int64)) {
@@ -408,7 +408,7 @@ export let Hpack = module (
         };
 
         /// @brief Evicts the oldest entries until `room` more octets fit within the limit.
-        let evict = func(room: int) {
+        const evict = func(room: int) {
             while (oldest < names.length && used + room > limit) {
                 used -= name_sizes[oldest] + value_sizes[oldest] + EntryOverhead;
                 oldest++;
@@ -419,7 +419,7 @@ export let Hpack = module (
         };
 
         /// @brief Evicts every entry.
-        let empty = func {
+        const empty = func {
             names = new;
             values = new;
             name_sizes = new;
@@ -431,7 +431,7 @@ export let Hpack = module (
         };
 
         /// @brief Drops the evicted entries from the lists.
-        let compact = func {
+        const compact = func {
             last kept_names: string[list] = new;
             last kept_values: string[list] = new;
             last kept_name_sizes: int[list] = new;
@@ -456,13 +456,13 @@ export let Hpack = module (
         };
 
         /// @brief "Hpack.Decoder(ENTRIES entries, USED/LIMIT octets)".
-        export override let to_string = func -> string => "Hpack.Decoder(" + entries().to_string() + " entries, "
+        export override const to_string = func -> string => "Hpack.Decoder(" + entries().to_string() + " entries, "
             + used.to_string() + "/" + limit.to_string() + " octets)";
     );
 
     /// @brief An HPACK encoder that never inserts into the peer's table.
-    .[Final, NotThreadSafe]
-    export let Encoder = class (
+    .[NotThreadSafe]
+    export const Encoder = class (
         /// @brief Whether a block has been encoded, so the size update to 0 was sent.
         let started: bool = false;
         /// @brief The Huffman tables.
@@ -473,7 +473,7 @@ export let Hpack = module (
         last fixed_values: string[list];
 
         /// @brief An encoder for one connection.
-        export let init = func {
+        export const init = func {
             code = new huffman.Code();
             fixed_names = static_names();
             fixed_values = static_values();
@@ -482,7 +482,7 @@ export let Hpack = module (
         /// @brief The header block of `fields`, in order. Names are sent as given: the caller lowercases and
         /// checks them.
         .NoDiscard
-        export let encode = func(fields: (string, string)[list]) -> uint8[list] {
+        export const encode = func(fields: (string, string)[list]) -> uint8[list] {
             last out: uint8[list] = new;
             if (!started) {
                 started = true;
@@ -519,7 +519,7 @@ export let Hpack = module (
         };
 
         /// @brief Appends a string literal, Huffman-coded when that is shorter (section 5.2).
-        let write_string = func(out: uint8[list], text: string) {
+        const write_string = func(out: uint8[list], text: string) {
             last octets = strings.to_bytes(text);
             last coded = code.encoded_length(octets);
             if (coded < octets.length) {
@@ -534,6 +534,6 @@ export let Hpack = module (
         };
 
         /// @brief "Hpack.Encoder".
-        export override let to_string = func -> string => "Hpack.Encoder";
+        export override const to_string = func -> string => "Hpack.Encoder";
     );
 );

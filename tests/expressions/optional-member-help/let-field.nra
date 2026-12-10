@@ -5,7 +5,7 @@ let Owner = class (
 let Pet = class (
     export let owner: Owner? = nil;
 );
-let name = func(pet: Pet) -> string {
+const name = func(pet: Pet) -> string {
     if (pet.owner != nil) {
         return pet.owner.name;
     }

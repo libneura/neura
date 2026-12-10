@@ -1,6 +1,6 @@
 // A retired tag where no modifier word can stand, on a record's field: the
 // diagnostic names the tag as written, '.Sealed', not the word 'sealed'.
-let Point = record (
+const Point = record (
     .Sealed x: int,
     y: int
 );

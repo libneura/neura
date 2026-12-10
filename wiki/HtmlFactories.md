@@ -37,7 +37,7 @@ Every expression in a template runs while the view is built, so it must not chan
 ```neura
 import Std.Ui as ui;
 
-let total = func(counts: int32[]) -> int32 {
+const total = func(counts: int32[]) -> int32 {
     let sum: int32 = 0;
     for (let count in counts) {
         sum += count;

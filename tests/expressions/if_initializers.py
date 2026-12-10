@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix="if-initializers-", dir=Path.cwd()) as d
         source = "    " + marked
         column = source.index("[") + 1
         (work / "rejected.nra").write_text(
-            "let check_header = func() {\n" + source.replace("[", "", 1).replace("]", "", 1) + "\n};\n",
+            "const check_header = func() {\n" + source.replace("[", "", 1).replace("]", "", 1) + "\n};\n",
             encoding="utf-8",
         )
         short = neura("check", "--error-format=short", "rejected.nra", success=False)

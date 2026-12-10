@@ -23,7 +23,7 @@ import * from Std.Core.Optional;
 export let IpAddr = module (
     /// @brief An IPv4 or an IPv6 address.
     .Since("0.3.0")
-    export let IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr));
+    export const IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr));
 
     /// @brief Parses an IPv6 address (with optional zone) when the text contains `:`, otherwise a strict
     /// dotted-decimal IPv4 address; the error is that of the parser chosen.

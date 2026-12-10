@@ -202,6 +202,143 @@ std::vector<TagSyntax> Lowering::record_tags(const Declaration& decl) const {
     return tags;
 }
 
+// The tags of a declaration, and the final tag that `const` stands for
+// (CoreLanguage.md, Closed and open declarations): a class declared `const`
+// is final, and so is a function member declared `const` of an interface
+// (one with a body: an abstract requirement declared `const` is E0583), of a
+// class that is not final itself, or of a module that is not `const`.
+// In a final class, a singleton or a `const` module the member is closed by
+// its owner, so `const` adds nothing there; a constructor, a destructor, a
+// static function and an extension function are never overridden, so
+// `const` adds nothing to them either. The tag comes first, where `.Final`
+// was written before the tags it replaces.
+std::vector<TagSyntax> Lowering::declared_tags(const Declaration& decl, SymbolId lexical) const {
+    if (decl.record) return record_tags(decl);
+    if (!decl.constant || decl.last) return decl.tags;
+    const auto owner = symbol(lexical).kind;
+    const bool closes = decl.kind == DeclKind::Class ? !decl.singleton
+        : decl.kind == DeclKind::Function && !decl.static_member && !decl.extension && decl.name != "init" &&
+              decl.name != "deinit" &&
+              ((owner == SymbolKind::Interface && decl.has_body) || (owner == SymbolKind::Class && !has_tag(symbol(lexical), TagId::Final) &&
+                symbol(lexical).singleton_instance == no_symbol) ||
+               (owner == SymbolKind::Module && !symbol(lexical).constant));
+    if (!closes) return decl.tags;
+    std::vector<TagSyntax> tags;
+    tags.reserve(decl.tags.size() + 1);
+    TagSyntax closed{};
+    closed.span = decl.introducer;
+    closed.name_span = decl.introducer;
+    closed.name = "Final";
+    closed.word = true;
+    tags.push_back(std::move(closed));
+    tags.insert(tags.end(), decl.tags.begin(), decl.tags.end());
+    return tags;
+}
+
+// Declarations that must be closed, and interfaces, which are open
+// (CoreLanguage.md, Closed and open declarations). A function at file
+// level, a static function, an extension function, a function member of a
+// final class or of a `const` module (its constructor and destructor
+// included), and an enum, a record or a singleton are written `const`:
+// `let` there is E0582, whose fix writes `const`. An interface and an
+// interface's abstract requirement are written `let`: `const` there is
+// E0583, whose fix writes `let`. A `let` function of an open class or module
+// stays open, and nothing here closes it. Both are retired forms, read from
+// the syntax alone before any declaration (check_closed_declarations): an
+// error in one declaration does not hide them in another, so one run
+// reports every site. `owner` is the declaration that holds `decl` as a
+// member, or nullptr at file level.
+void Lowering::check_closed_declaration(const Declaration& decl, const Declaration* owner) {
+    if (decl.generated || decl.introducer.length == 0) return;
+    // 'last' assigns a value once; it never introduces a function or a type.
+    // A local function value (`last f = func ...` in a block) is a value and
+    // never reaches here. There is no fix: whether 'const' or 'let' was
+    // meant is the author's choice for a method, and the hint names both.
+    const bool definition = decl.kind == DeclKind::Function || decl.kind == DeclKind::Class ||
+                            decl.kind == DeclKind::Module || decl.kind == DeclKind::Enum ||
+                            decl.kind == DeclKind::Interface;
+    if (decl.last && definition && !decl.cast_target) {
+        report_retired_form(Diagnostic(decl.introducer, "'last' does not introduce a definition").with_code("E0582")
+                                .label("'last' declares a value assigned once")
+                                .note("a function, method or type is declared 'const' (closed) or 'let' (open)")
+                                .help("write 'const', or 'let' for a method that may be overridden or a type "
+                                      "that may be extended"));
+        return;
+    }
+    if (decl.kind == DeclKind::Interface) {
+        if (!decl.constant || decl.last) return;
+        // The fix rewrites the introducer the declaration was lowered with:
+        // one edit at its own position, decided here and nowhere else.
+        report_retired_form(Diagnostic(decl.introducer, "an interface must be declared 'let'").with_code("E0583")
+                                .label("'const' would close the interface")
+                                .note("an interface is open: classes implement it and interfaces extend it")
+                                .suggest("declare the interface 'let'", decl.introducer, "let",
+                                         Applicability::MachineApplicable));
+        return;
+    }
+    const bool interface_member = owner && owner->kind == DeclKind::Interface;
+    if (interface_member && decl.kind == DeclKind::Function && decl.constant && !decl.has_body &&
+        !decl.static_member && !decl.cast_target) {
+        report_retired_form(Diagnostic(decl.introducer, "an interface's requirement must be declared 'let'")
+                                .with_code("E0583")
+                                .label("'const' would close it, so no class could implement it")
+                                .note("a requirement without a body is open: each class that implements the "
+                                      "interface gives it one")
+                                .suggest("declare the requirement 'let'", decl.introducer, "let",
+                                         Applicability::MachineApplicable));
+        return;
+    }
+    if (decl.constant) return;
+    const bool owner_class = owner && owner->kind == DeclKind::Class;
+    const bool final_owner = owner_class && !owner->singleton &&
+        ((owner->constant && !owner->last) || owner->record ||
+         std::ranges::any_of(owner->tags, [](const TagSyntax& tag) { return tag.name == "Final"; }));
+    std::string what;
+    std::string reason;
+    if (decl.kind == DeclKind::Enum) {
+        what = "an enum";
+    } else if (decl.kind == DeclKind::Class && decl.record) {
+        what = "a record";
+    } else if (decl.kind == DeclKind::Class && decl.singleton) {
+        what = "a singleton";
+    } else if (decl.kind == DeclKind::Function && !decl.cast_target) {
+        if (decl.extension) {
+            what = "an extension function";
+            reason = "it is called by its receiver's type, never overridden";
+        } else if (decl.static_member) {
+            what = "a static function";
+            reason = "a static function is never overridden";
+        } else if (!owner) {
+            what = "a function at file level";
+            reason = "a function at file level is never overridden";
+        } else if (owner->kind == DeclKind::Module && owner->constant && !owner->last) {
+            what = "a function of a 'const' module";
+            reason = "no module extends a 'const' module";
+        } else if (final_owner) {
+            what = decl.name == "init" || decl.name == "deinit" ? "a constructor or destructor of a 'const' class"
+                                                                : "a method of a 'const' class";
+            reason = "no class extends a 'const' class";
+        } else if (owner_class && owner->singleton) {
+            what = decl.name == "init" || decl.name == "deinit" ? "a constructor or destructor of a singleton"
+                                                                : "a method of a singleton";
+            reason = "a singleton is never extended, so nothing overrides its methods";
+        }
+    }
+    if (what.empty()) return;
+    auto error = Diagnostic(decl.introducer, what + " must be declared 'const'").with_code("E0582")
+                     .label("'let' would leave it open");
+    error.note(reason.empty() ? what + " is closed: nothing extends or overrides it" : reason);
+    error.suggest("declare it 'const'", decl.introducer, "const", Applicability::MachineApplicable);
+    report_retired_form(std::move(error));
+}
+
+// Every declaration of the files and their members, before any is declared.
+void Lowering::check_closed_declarations(const Declaration& decl, const Declaration* owner) {
+    check_closed_declaration(decl, owner);
+    if (decl.kind != DeclKind::Class && decl.kind != DeclKind::Module && decl.kind != DeclKind::Interface) return;
+    for (const auto& member : decl.members) check_closed_declarations(member, &decl);
+}
+
 // Why a field of type `type` cannot be held by a record, or nothing when it
 // can (Records030.md, the record-eligible types). `inner` names the part of
 // the type that fails, when it is not the type itself.
@@ -496,4 +633,104 @@ IrNode Lowering::copy(const Expr& expr, Context& context) {
     }
     body.push_back(std::move(allocation));
     return result;
+}
+
+// The constructor of a class header (Types.md, Class headers): exported,
+// `const` in a `const` class, with one parameter per component, whose body
+// stores each parameter in its field, in order. It is declared after the
+// header's fields; an `init` of the body is a second constructor (E0302).
+void Lowering::declare_header_constructor(SymbolId id, const Declaration& decl) {
+    const auto& open = *decl.header_open;
+    for (const auto& member : decl.members) {
+        if (member.kind != DeclKind::Function || member.name != "init" || member.static_member || member.cast_target)
+            continue;
+        throw Diagnostic(member.name_span.value_or(member.span), "'init' is declared again").with_code("E0302")
+            .label("a second constructor")
+            .label(open, "the header declares the class's one constructor")
+            .help("a class with a header has no other 'init': give the class an explicit 'init' instead of a "
+                  "header to construct it in other ways");
+    }
+    auto& constructor = generated_declarations_.emplace_back();
+    constructor.kind = DeclKind::Function;
+    constructor.name = "init";
+    constructor.name_span = open;
+    constructor.span = open;
+    constructor.introducer = open;
+    constructor.exported = true;
+    constructor.constant = decl.constant && !decl.last;
+    constructor.has_body = true;
+    constructor.expression_body = true;
+    constructor.generated = true;
+    constructor.header = true;
+    constructor.type = record_syntax::type(open, "void");
+    constructor.parameters = decl.components;
+    for (const auto& parameter : decl.components) {
+        Statement store{};
+        store.kind = StmtKind::Assignment;
+        store.assignment_operator = "=";
+        store.span = parameter.span;
+        store.expressions.push_back(record_syntax::field(parameter.span, "$instance", parameter.name));
+        store.expressions.push_back(record_syntax::name(parameter.span, parameter.name));
+        constructor.body.push_back(std::move(store));
+    }
+    header_constructors_.emplace(id, declare(constructor, id, SymbolKind::Field));
+}
+
+// After the class's members are lowered: the constructor of a header runs
+// the class's instance initializers after it stores the components, so a
+// field initializer of the body reads the components (Types.md, Class
+// headers). Its body takes them, in order, each field initializer as a
+// store to the field, and the class keeps only the absent values that
+// optional `let` fields start with. A constant field so stored
+// is a deferred `last` field, which receives its value by the
+// constructor's store: the class is the one whose `init` assigns the
+// components and then those fields.
+void Lowering::lower_header_constructor(SymbolId id, std::vector<IrNode>& initializers) {
+    if (initializers.empty()) return;
+    const auto constructor = header_constructors_.at(id);
+    // The class's members were lowered last, the constructor among them.
+    const auto found = std::find_if(program_.bodies.rbegin(), program_.bodies.rend(),
+                                    [&](const IrBody& item) { return item.owner == constructor; });
+    if (found == program_.bodies.rend()) return;
+    const auto body = std::prev(found.base());
+    // An initializer's temporaries (of `??`, an interpolated string, ...)
+    // were declared for the class's initializer body; the constructor's body
+    // now holds them.
+    const std::function<void(IrNode&)> adopt = [&](IrNode& node) {
+        if (node.op == IrOp::Initialize && node.symbol < program_.symbols.size() &&
+            symbol(node.symbol).kind == SymbolKind::Local && symbol(node.symbol).owner == id)
+            symbol(node.symbol).owner = constructor;
+        for (auto* nodes : {&node.operands, &node.body, &node.alternative})
+            for (auto& child : *nodes) adopt(child);
+    };
+    // An optional `let` field without an initializer, a component among
+    // them, starts absent before any constructor runs, as in a class whose
+    // `init` is written out: that store stays with the class's initializers,
+    // so it never follows, and replaces, the component's store.
+    std::vector<IrNode> absent;
+    for (auto& initializer : initializers) {
+        if (initializer.op == IrOp::Initialize && initializer.symbol < entries_.size() &&
+            entries_[initializer.symbol].starts_absent) {
+            absent.push_back(std::move(initializer));
+            continue;
+        }
+        adopt(initializer);
+        if (initializer.op != IrOp::Initialize || symbol(initializer.symbol).kind != SymbolKind::Field) {
+            body->instructions.push_back(std::move(initializer));
+            continue;
+        }
+        const auto span = initializer.span;
+        if (symbol(initializer.symbol).constant)
+            set_attribute(symbol(initializer.symbol), AttributeId::BindingLast, attribute_bool(true));
+        auto receiver = node(IrOp::Receiver, span, symbol(id).type);
+        receiver.symbol = id;
+        auto field = node(IrOp::Field, span, symbol(initializer.symbol).type);
+        field.symbol = initializer.symbol;
+        field.operands.push_back(std::move(receiver));
+        auto store = node(IrOp::Store, span);
+        store.operands.push_back(std::move(field));
+        store.operands.push_back(std::move(initializer.operands.front()));
+        body->instructions.push_back(std::move(store));
+    }
+    initializers = std::move(absent);
 }

@@ -1,4 +1,4 @@
 // An operand of an equality is lifted exactly as an initializer of the
 // other operand's type would be: one layer. `let n: int?? = 5;` is refused,
 // and so is `n == 5`; the help names the type to compare with.
-let is_five = func(n: int??) -> bool => n == 5;
+const is_five = func(n: int??) -> bool => n == 5;

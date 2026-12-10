@@ -43,15 +43,15 @@ let Box = class implements Holder<string> (
     export let item: string = "boxed";
 );
 
-let receiver = func(counter: Counter) -> Counter {
+const receiver = func(counter: Counter) -> Counter {
     console.print_line("receiver");
     return counter;
 };
-let operand = func(value: int) -> int {
+const operand = func(value: int) -> int {
     console.print_line("operand");
     return value;
 };
-let label = func<T: Named>(value: T) -> string => value.name;
+const label = func<T: Named>(value: T) -> string => value.name;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

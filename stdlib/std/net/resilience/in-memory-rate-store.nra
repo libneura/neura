@@ -39,26 +39,26 @@ export let InMemoryRateStore = module (
     };
 
     /// @brief A key's value and its place in the expiry order.
-    .[Final, NotThreadSafe]
-    let Slot = class (
+    .[NotThreadSafe]
+    const Slot = class (
         /// @brief The value written.
         export last value: int64;
         /// @brief The wall time in nanoseconds since the epoch at which it expires, and the write's sequence number.
         export last order: (int64, int64);
 
         /// @brief A slot.
-        export let init = func(held: int64, expires: int64, sequence: int64) {
+        export const init = func(held: int64, expires: int64, sequence: int64) {
             value = held;
             order = (expires, sequence);
         };
 
         /// @brief Text such as "Slot(1700000000000000000)".
-        export override let to_string = func -> string => "Slot(" + value.to_string() + ")";
+        export override const to_string = func -> string => "Slot(" + value.to_string() + ")";
     );
 
     /// @brief A rate store over ordered maps.
-    .[Final, NotThreadSafe]
-    export let InMemoryRateStore = class implements stores.RateStore (
+    .[NotThreadSafe]
+    export const InMemoryRateStore = class implements stores.RateStore (
         /// @brief The wall clock that times out writes.
         last clock: Clock;
         /// @brief The most keys kept.
@@ -73,7 +73,7 @@ export let InMemoryRateStore = module (
 
         /// @brief An empty store over the host's wall clock keeping at most `DefaultMaxKeys` keys, or over `source`
         /// keeping at most `most`; below 1 traps with "invalid argument: max keys".
-        export let init = func {
+        export const init = func {
             clock = system_clocks.create();
             max_keys = DefaultMaxKeys;
         } or func(source: Clock, most: int) {
@@ -85,7 +85,7 @@ export let InMemoryRateStore = module (
         };
 
         /// @brief The value of `key`, or None when it is absent or expired.
-        export let get = func(key: string) -> Result<int64?> {
+        export const get = func(key: string) -> Result<int64?> {
             last now = wall_nanos()?;
             match (slots.get(key)) {
                 optional.Optional.Some(slot) => {
@@ -102,7 +102,7 @@ export let InMemoryRateStore = module (
 
         /// @brief Stores `value` for `ttl` when the key holds `expected`. A key that has expired matches both None
         /// and the value it held, so a caller that read it just before it expired does not see a lost race.
-        export let compare_and_set = func(key: string, expected: int64?, value: int64,
+        export const compare_and_set = func(key: string, expected: int64?, value: int64,
             ttl: durations.Duration) -> Result<bool> {
             last now = wall_nanos()?;
             let current: Slot? = nil;
@@ -139,7 +139,7 @@ export let InMemoryRateStore = module (
 
         /// @brief Removes every key whose value is at or before `epoch_nanos` (for `GcraLimiter` such a key behaves
         /// like an absent one) and returns how many it removed. It visits every key.
-        export let remove_expired = func(epoch_nanos: int64) -> int {
+        export const remove_expired = func(epoch_nanos: int64) -> int {
             last order = by_expiry;
             return slots.remove_if(func(key: string, slot: Slot) -> bool {
                 if (slot.value > epoch_nanos) {
@@ -151,25 +151,25 @@ export let InMemoryRateStore = module (
         };
 
         /// @brief The number of keys, expired ones included until they are dropped.
-        export let size = func -> int => slots.size();
+        export const size = func -> int => slots.size();
 
         /// @brief Removes every key.
-        export let clear = func {
+        export const clear = func {
             slots.clear();
             by_expiry.clear();
         };
 
         /// @brief Text such as "InMemoryRateStore(3 keys)".
-        export override let to_string = func -> string => "InMemoryRateStore(" + slots.size().to_string() + " keys)";
+        export override const to_string = func -> string => "InMemoryRateStore(" + slots.size().to_string() + " keys)";
 
         /// @brief The clock's wall time in nanoseconds since the epoch.
-        let wall_nanos = func -> Result<int64> {
+        const wall_nanos = func -> Result<int64> {
             last wall = clock.now()?;
             return Result<int64>.Ok(wall.duration_since(instant.Epoch).to_nanos());
         };
 
         /// @brief `now` plus `ttl` nanoseconds, at most the greatest int64; `now` when `ttl` is not positive.
-        let expiry = func(now: int64, ttl: int64) -> int64 {
+        const expiry = func(now: int64, ttl: int64) -> int64 {
             if (ttl <= 0) {
                 return now;
             }
@@ -177,13 +177,13 @@ export let InMemoryRateStore = module (
         };
 
         /// @brief Removes `key`, which holds `slot`.
-        let drop = func(key: string, slot: Slot) {
+        const drop = func(key: string, slot: Slot) {
             slots.delete(key);
             by_expiry.delete(slot.order);
         };
 
         /// @brief Removes the key that expires first.
-        let drop_first = func {
+        const drop_first = func {
             last entry = by_expiry.remove_first();
             slots.delete(entry[1]);
         };

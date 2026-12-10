@@ -17,18 +17,18 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Poly1305** · [`export let Poly1305 = class implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L17)
-  Poly1305 under a 32-byte one-time key (r, then s). A key must never authenticate two messages; the AEADs of Std.Crypto.Symmetric derive a fresh one per nonce. Tagged `.Final`. Since 0.3.0.
-- **Poly1305.Poly1305** · [`export let init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L33)
+- **Poly1305** · [`export const Poly1305 = class implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L17)
+  Poly1305 under a 32-byte one-time key (r, then s). A key must never authenticate two messages; the AEADs of Std.Crypto.Symmetric derive a fresh one per nonce. Since 0.3.0.
+- **Poly1305.Poly1305** · [`export const init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L33)
   Takes the 32-byte one-time key; any other length traps.
-- **Poly1305.Poly1305** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L49)
+- **Poly1305.Poly1305** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L49)
   `Algorithm.Poly1305`.
-- **Poly1305.Poly1305** · [`export let tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L51)
+- **Poly1305.Poly1305** · [`export const tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L51)
   16.
-- **Poly1305.Poly1305** · [`export let update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L53)
-- **Poly1305.Poly1305** · [`export let finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L109)
-- **Poly1305.Poly1305** · [`export let verify = func(tag: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L169)
-- **Poly1305.Poly1305** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L171)
+- **Poly1305.Poly1305** · [`export const update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L53)
+- **Poly1305.Poly1305** · [`export const finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L109)
+- **Poly1305.Poly1305** · [`export const verify = func(tag: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L169)
+- **Poly1305.Poly1305** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L171)
 - **Poly1305** · [`export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/poly1305.nra#L176)
   The 16-byte Poly1305 tag of the message under the one-time key. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->

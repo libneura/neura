@@ -23,7 +23,7 @@ let Bigger = class:Heap (
         extra = extra + 1;
     };
 );
-let main_value = func() -> int {
+const main_value = func() -> int {
     last h = new Bigger(3);
     return h.count();
 };

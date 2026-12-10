@@ -1,0 +1,39 @@
+// A class header declares the same fields and the same constructor as the
+// class written out with an explicit 'init' (header.expanded.nra): the
+// images are the same. The stored fields come first, a field with an
+// initializer may follow them, and defaults, generics, tags and
+// 'implements' keep their places.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Named = interface (
+    let name = func -> string;
+);
+
+let Point = class (export x: int, export y: int);
+
+let Tally = class (export key: string, export let total: int = 0) implements Named (
+    export let count: int = 0;
+    export let name = func -> string => key;
+    export let add = func(amount: int) {
+        total += amount;
+        count += 1;
+    };
+);
+
+let Box = class<T> (export value: T);
+
+let Tagged = class (.SerialName("id") export number: int64);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = new Point(3, 4);
+        let t = new Tally("apples");
+        t.add(5);
+        t.add(7);
+        let b = new Box<string>("boxed");
+        let g = new Tagged(9);
+        console.print_line($"{p.x + p.y} {t.name()} {t.total} {t.count} {b.value} {g.number}");
+        return program.ExitCode.Ok;
+    };
+);

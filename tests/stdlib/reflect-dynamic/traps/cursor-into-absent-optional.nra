@@ -6,7 +6,7 @@ import Std.Reflect.Member.ValueCursor as cursors;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
 let Holder = class (
     export let owner: Point? = nil;

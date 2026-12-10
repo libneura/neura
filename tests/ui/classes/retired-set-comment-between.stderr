@@ -1,0 +1,34 @@
+error[E0296]: the constructor shorthand '=> set' is retired
+  --> $DIR/retired-set-comment-between.nra:10:55
+   |
+10 |     export let init = func(value: int, count: int) => set;
+   |                                                       ^^^ retired shorthand
+   |
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+   = note: the explicit 'init' keeps the class as it is: a comment stands between the members that the header replaces
+help: write the constructor's assignments
+
+error[E0296]: the constructor shorthand '=> set' is retired
+  --> $DIR/retired-set-comment-between.nra:15:77
+   |
+15 | ...class ( export last a: int; export let init = func(a: int) => set; export let b: int = 2; );
+   |                                                                  ^^^ retired shorthand
+   |
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+   = note: the explicit 'init' keeps the class as it is: a comment or other text shares the lines of the field 'a'
+help: write the constructor's assignments
+   |
+15 | ...t last a: int; export let init = func(a: int) { instance.a = a; }; export let b: int = 2; );
+   |                                                  ~~~~~~~~~~~~~~~~~~~
+
+error[E0296]: the constructor shorthand '=> set' is retired
+  --> $DIR/retired-set-comment-between.nra:19:39
+   |
+19 |     export let init = func(a: int) => set or func() {
+   |                                       ^^^ retired shorthand
+   |
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+   = note: the explicit 'init' keeps the class as it is: a header declares one constructor
+help: write the constructor's assignments
+
+For more information about this error, try `neura explain E0296`.

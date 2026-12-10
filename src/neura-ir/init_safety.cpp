@@ -21,7 +21,7 @@ struct Violation {
     std::string what;
     std::vector<std::pair<Span, std::string>> chain;
     // The overridable method of a class that the operation runs, which
-    // marking `.Final` makes safe, or no_symbol.
+    // declaring `const` makes safe, or no_symbol.
     SymbolId method = no_symbol;
 };
 
@@ -83,7 +83,7 @@ private:
     }
 
     // A member that a subclass, an implementation or a derived module can
-    // replace: one that is not #Final in a type that is not #Final. A static
+    // replace: one that is not `const` in a type that is not `const`. A static
     // member is final: a call to it names its class, so no subclass replaces it.
     // So is a private member (dispatch.hpp): a call that names it runs it, and
     // a subclass's function of the same name is another member.
@@ -354,10 +354,10 @@ void check_init_safety(const IrProgram& program, std::size_t first_body,
         if (found->method != no_symbol) {
             const auto& method = program.symbols[found->method];
             error.help("make '" + program.symbols[method.owner].name + "." + method.name +
-                       "' private or .Final, make '" + name +
-                       "' .Final, or pass 'instance' after construction");
+                       "' private or declare it 'const', declare '" + name +
+                       "' 'const', or pass 'instance' after construction");
         } else {
-            error.help("mark '" + name + "' .Final so that it has no subclasses, or pass 'instance' to this code "
+            error.help("declare '" + name + "' 'const' so that it has no subclasses, or pass 'instance' to this code "
                        "after construction, from the caller");
         }
         throw error;

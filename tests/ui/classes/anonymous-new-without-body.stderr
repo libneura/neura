@@ -3,7 +3,7 @@ error[E0533]: this 'new' cannot tell which field initializers of class(x: int32)
   |
 3 | let point: class (export let x: int = 1;) = new;
   |     ----- 'point' is declared here with type class(x: int32)
-4 | let reset = func() {
+4 | const reset = func() {
 5 |     point = new;
   |             ^^^ constructs a fields-only anonymous class
   |

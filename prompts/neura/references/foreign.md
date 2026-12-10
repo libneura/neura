@@ -9,7 +9,7 @@ Neura reaches native code two ways: `Std.DynamicForeign`, modeled on Java's Fore
 import Std.Io.Console as console;
 import c("stdlib.h") as clib;             // functions the C library already provides
 
-let show = func {
+const show = func {
     console.print_line(clib.abs(-9).to_string());
 };
 ```
@@ -45,7 +45,7 @@ import Std.Core.Result as result;
 import Std.DynamicForeign.MemorySegment as segments;
 import Std.DynamicForeign.ForeignValue as values;
 
-let string_length = func(text: string) -> int64 {
+const string_length = func(text: string) -> int64 {
     let arena = arenas.of_confined();
     let libc = result.expect<lookups.SymbolLookup>(lookups.library_lookup("libc.so.6", arena), "load libc");
     let symbol = optional.expect<segments.MemorySegment>(libc.find("strlen"), "find strlen");

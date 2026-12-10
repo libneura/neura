@@ -17,49 +17,49 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **BigDecimal** · [`export let RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, HalfEven)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L24)
+- **BigDecimal** · [`export const RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, HalfEven)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L24)
   Java's rounding modes: Up and Down round away from and toward zero, Ceiling and Floor toward positive and negative infinity, and the Half modes round to the nearest neighbour with ties away from zero, toward zero, or to the even neighbour.
-- **BigDecimal** · [`export let BigDecimal = class implements Comparable<BigDecimal>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L28)
-  An immutable decimal represented by an unscaled integer times ten raised to the negative scale. Tagged `.Final`, `.NoDiscard`.
+- **BigDecimal** · [`export const BigDecimal = class implements Comparable<BigDecimal>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L28)
+  An immutable decimal represented by an unscaled integer times ten raised to the negative scale. Tagged `.NoDiscard`.
 - **BigDecimal.BigDecimal** · [`export last unscaled: BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L30)
   The integer coefficient, the unscaled value.
 - **BigDecimal.BigDecimal** · [`export last scale: int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L32)
   The number of digits after the decimal point; negative for a multiple of a power of ten.
-- **BigDecimal.BigDecimal** · [`export let init = func(unscaled_part: BigInteger, scale_part: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L35)
+- **BigDecimal.BigDecimal** · [`export const init = func(unscaled_part: BigInteger, scale_part: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L35)
   The value unscaled * 10^(-scale).
-- **BigDecimal.BigDecimal** · [`export let sign = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L42)
+- **BigDecimal.BigDecimal** · [`export const sign = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L42)
   Returns minus one, zero, or one according to the coefficient's sign. Tagged `.Pure`.
-- **BigDecimal.BigDecimal** · [`export let negate = func -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L45)
+- **BigDecimal.BigDecimal** · [`export const negate = func -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L45)
   Reverses the sign and preserves the scale.
-- **BigDecimal.BigDecimal** · [`export let abs = func -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L48)
+- **BigDecimal.BigDecimal** · [`export const abs = func -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L48)
   Returns the absolute value and preserves the scale.
-- **BigDecimal.BigDecimal** · [`export let add = func(other: BigDecimal) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L51)
+- **BigDecimal.BigDecimal** · [`export const add = func(other: BigDecimal) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L51)
   Exact; the result has the larger scale.
-- **BigDecimal.BigDecimal** · [`export let subtract = func(other: BigDecimal) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L64)
+- **BigDecimal.BigDecimal** · [`export const subtract = func(other: BigDecimal) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L64)
   Exact; the result has the larger scale.
-- **BigDecimal.BigDecimal** · [`export let multiply = func(other: BigDecimal) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L68)
+- **BigDecimal.BigDecimal** · [`export const multiply = func(other: BigDecimal) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L68)
   Exact; the result's scale is the sum of the scales. Tagged `.Pure`.
-- **BigDecimal.BigDecimal** · [`export let divide = func(other: BigDecimal, result_scale: int, mode: RoundingMode) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L73)
+- **BigDecimal.BigDecimal** · [`export const divide = func(other: BigDecimal, result_scale: int, mode: RoundingMode) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L73)
   this / other rounded to `result_scale` digits after the point with `mode`. A zero divisor traps (reason 1) in the BigInteger division.
-- **BigDecimal.BigDecimal** · [`export let set_scale = func(new_scale: int, mode: RoundingMode) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L92)
+- **BigDecimal.BigDecimal** · [`export const set_scale = func(new_scale: int, mode: RoundingMode) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L92)
   The same value with `new_scale` digits after the point, rounded with `mode` when digits are dropped.
-- **BigDecimal.BigDecimal** · [`export let round = func(precision: int, mode: RoundingMode) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L102)
+- **BigDecimal.BigDecimal** · [`export const round = func(precision: int, mode: RoundingMode) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L102)
   The value rounded to `precision` significant digits with `mode`. A precision of 0 returns the value unchanged; a negative precision traps.
-- **BigDecimal.BigDecimal** · [`export let strip_trailing_zeros = func -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L122)
+- **BigDecimal.BigDecimal** · [`export const strip_trailing_zeros = func -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L122)
   The numerically equal value with no trailing zeros in the unscaled value; zero has scale 0.
-- **BigDecimal.BigDecimal** · [`export let pow = func(exponent: int) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L151)
+- **BigDecimal.BigDecimal** · [`export const pow = func(exponent: int) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L151)
   this^exponent exactly, with scale * exponent. pow(0) is 1 with scale 0; a negative exponent traps. Tagged `.Pure`.
-- **BigDecimal.BigDecimal** · [`export let to_big_integer = func(mode: RoundingMode) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L159)
+- **BigDecimal.BigDecimal** · [`export const to_big_integer = func(mode: RoundingMode) -> BigInteger`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L159)
   The integer part rounded with `mode`.
-- **BigDecimal.BigDecimal** · [`export let to_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L163)
+- **BigDecimal.BigDecimal** · [`export const to_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L163)
   The nearest float64, ties to even; infinities beyond the range and signed zeros below it.
-- **BigDecimal.BigDecimal** · [`export let compare_to = func(other: BigDecimal) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L197)
+- **BigDecimal.BigDecimal** · [`export const compare_to = func(other: BigDecimal) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L197)
   Compares numerical values independently of scale without aligning widely separated scales. Tagged `.Pure`.
-- **BigDecimal.BigDecimal** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L224)
+- **BigDecimal.BigDecimal** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L224)
   Numeric equality: 2.0 equals 2.00. Reading the argument can run its class hook.
-- **BigDecimal.BigDecimal** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L232)
+- **BigDecimal.BigDecimal** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L232)
   From 17, combines the hashes of the stripped form's unscaled value and scale.
-- **BigDecimal.BigDecimal** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L240)
+- **BigDecimal.BigDecimal** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L240)
   Plain notation: exactly `scale` digits after the point when the scale is positive, and -scale appended zeros when it is negative. Zero with a negative scale prints as 0.
 - **BigDecimal** · [`export let of_int64 = func(value: int64) -> BigDecimal`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-decimal.nra#L259)
   Constructs an exact decimal from an int64 at scale zero. Tagged `.Pure`, `.ThreadSafe`.

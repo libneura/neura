@@ -1465,7 +1465,7 @@ class Server {
                                           declared->second.source.substr(parameter.type.span.offset,
                                                                          parameter.type.span.length);
                 markdown.insert(markdown.size() - 3, "// generated\nexport let init = func(" + parameters +
-                                ") => set;\nexport let equals = func(other: class) -> bool;\n"
+                                ");\nexport let equals = func(other: class) -> bool;\n"
                                 "export let hash_code = func() -> uint32;\nexport let to_string = func() -> string;\n");
             }
             if (!symbol->documentation.empty())

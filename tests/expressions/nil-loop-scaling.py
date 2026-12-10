@@ -10,7 +10,7 @@ import tempfile
 
 lines = [
     "let Entry = class ( export last ready = true; );",
-    "let probe = func(n: int32) -> bool {",
+    "const probe = func(n: int32) -> bool {",
     "    let entry: Entry = new;",
     "    let ready = false;",
 ]

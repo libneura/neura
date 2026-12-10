@@ -1,0 +1,11 @@
+// Overriding a method declared 'const' (E0913): in an open class, 'const'
+// closes the method and 'let' leaves it open.
+let Shape = class (
+    export let name = func -> string => "shape";
+    export const sides = func -> int => 0;
+);
+
+let Square = class : Shape (
+    export override let name = func -> string => "square";
+    export override let sides = func -> int => 4;
+);

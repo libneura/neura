@@ -161,7 +161,7 @@ struct TagDeclarationSpans {
     Span name;
 };
 
-// The checks that need every symbol resolved: #Final and #Sealed against
+// The checks that need every symbol resolved: `const` and `sealed` against
 // bases, implementations, and overrides (E0912-E0914), deprecated overrides
 // (W0001), and #NoDiscard on functions without a result (E0916). `first`
 // is the first symbol this compilation declared; symbols before it come from

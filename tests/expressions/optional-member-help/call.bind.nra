@@ -1,8 +1,8 @@
 let Owner = class (
     export let name: string = "";
 );
-let find = func(key: int) -> Owner? => nil;
-let name = func(key: int) -> string {
+const find = func(key: int) -> Owner? => nil;
+const name = func(key: int) -> string {
     const value = find(key);
     if (value != nil) {
         return value.name;

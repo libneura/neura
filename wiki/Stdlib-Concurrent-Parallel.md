@@ -19,15 +19,15 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Parallel** · [`export let ItemLimits = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L14)
-  The limits each item of a map runs under, the same under any number of workers. An item that exceeds one traps as that item. The fields are read-only. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+- **Parallel** · [`export const ItemLimits = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L14)
+  The limits each item of a map runs under, the same under any number of workers. An item that exceeds one traps as that item. The fields are read-only. Tagged `.Immutable`, `.ThreadSafe`.
 - **Parallel.ItemLimits** · [`export last max_steps: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L16)
   The most steps one item may execute.
 - **Parallel.ItemLimits** · [`export last max_heap_cells: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L19)
   The most heap cells one item may hold at once, the copies of the program's constants it can read included.
-- **Parallel.ItemLimits** · [`export let init = func(steps: int64, heap_cells: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L22)
+- **Parallel.ItemLimits** · [`export const init = func(steps: int64, heap_cells: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L22)
   Limits of the given steps and heap cells, both positive.
-- **Parallel.ItemLimits** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L34)
+- **Parallel.ItemLimits** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L34)
   Formats the limits with both bounds.
 - **Parallel** · [`export let limits = func(steps: int64, heap_cells: int64) -> ItemLimits`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L40)
   Limits of the given steps and heap cells for each item. Tagged `.Pure`, `.ThreadSafe`.

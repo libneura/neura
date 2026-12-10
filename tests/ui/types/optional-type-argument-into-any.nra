@@ -2,7 +2,7 @@
 // be absent, and an any is never absent.
 import Std.Program as program;
 let Box = class ( export let n: int = 1; );
-let pack = func<T>(x: T) -> any => x;
+const pack = func<T>(x: T) -> any => x;
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let box: Box? = nil;

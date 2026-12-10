@@ -4,15 +4,15 @@ let Base = class (
     export let size: int = 1;
 );
 let Derived = class : Base ( );
-let Pair = record (left: int?, right: string?);
+const Pair = record (left: int?, right: string?);
 
 // An initializer, an argument, a return, a result written with `=>`.
 let count: int? = 5;
 let absent: int? = nil;
-let take = func(value: int?) -> int? => value;
+const take = func(value: int?) -> int? => value;
 let given = take(7);
 let missing = take(nil);
-let make = func(flag: bool) -> string? {
+const make = func(flag: bool) -> string? {
     if (flag) {
         return "set";
     }
@@ -20,7 +20,7 @@ let make = func(flag: bool) -> string? {
 };
 
 // An assignment, a collection element, a record field in a construction.
-let assign = func() -> int? {
+const assign = func() -> int? {
     let value: int? = nil;
     value = 3;
     return value;
@@ -29,7 +29,7 @@ let items: int?[] = [1, nil, 3];
 let pair = new Pair(4, nil);
 
 // An arm of an `if` expression whose expected type is optional.
-let choose = func(flag: bool) -> int? => if (flag) 1 else nil;
+const choose = func(flag: bool) -> int? => if (flag) 1 else nil;
 
 // A `T?` where `T??` is expected gains one layer; a `D?` where `B?` is
 // expected keeps its absence.
@@ -41,6 +41,6 @@ let no_base: Base? = nil;
 
 // An operator's operands are typed against the payload, and its result is
 // lifted once.
-let product = func(a: int, b: int) -> int? => a * b + 1;
-let negated = func(a: int) -> int? => -a;
-let both = func(a: bool, b: bool) -> bool? => a && !b;
+const product = func(a: int, b: int) -> int? => a * b + 1;
+const negated = func(a: int) -> int? => -a;
+const both = func(a: bool, b: bool) -> bool? => a && !b;

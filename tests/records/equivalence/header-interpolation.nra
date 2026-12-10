@@ -1,0 +1,19 @@
+// A header's constructor runs the body's field initializers after it stores
+// the components. An interpolated string in an initializer needs
+// temporaries, which belong to the constructor that runs it.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Point = class (export x: int, export y: int) (
+    export let shown: string = $"({x}, {y})";
+    export let framed: string = $"[{shown} sum {x + y}]";
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let point = new Point(3, -4);
+        console.print_line(point.shown);
+        console.print_line(point.framed);
+        return program.ExitCode.Ok;
+    };
+);

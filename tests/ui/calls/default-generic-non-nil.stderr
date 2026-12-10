@@ -1,7 +1,7 @@
 error[E0226]: parameter 'cell' takes no default
- --> $DIR/default-generic-non-nil.nra:3:37
+ --> $DIR/default-generic-non-nil.nra:3:39
   |
-3 | let invalid = func<T>(cell: Cell<T> = true) -> bool => false;
-  |                                     ^^^^^^ only an optional type takes a default, nil, when its type mentions a type parameter
+3 | const invalid = func<T>(cell: Cell<T> = true) -> bool => false;
+  |                                       ^^^^^^ only an optional type takes a default, nil, when its type mentions a type parameter
 
 For more information about this error, try `neura explain E0226`.

@@ -1,0 +1,2 @@
+// A header cut off at the end of the file.
+let Point = class (x: int, y:

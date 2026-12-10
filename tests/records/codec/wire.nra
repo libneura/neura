@@ -5,17 +5,17 @@ import Std.Program as program;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
 
-let Key = record (id: uint64);
-let Entry = record (key: Key?, low: int64, note: string?);
-let Variant = enum<T> (Stop, Pair(T, T), Named { key: Key });
-let Envelope = record (entry: Entry?, payload: Variant<int>, tuple: (bool, float64));
-let Number = record (real: float64);
+const Key = record (id: uint64);
+const Entry = record (key: Key?, low: int64, note: string?);
+const Variant = enum<T> (Stop, Pair(T, T), Named { key: Key });
+const Envelope = record (entry: Entry?, payload: Variant<int>, tuple: (bool, float64));
+const Number = record (real: float64);
 let EntryJson = derive json.Codec<Entry>;
 let VariantJson = derive json.Codec<Variant<int>>;
 let EnvelopeJson = derive json.Codec<Envelope>;
 let NumberJson = derive json.Codec<Number>;
 
-let result_line = func<T>(value: Result<T>) {
+const result_line = func<T>(value: Result<T>) {
     match (value) {
         Result.Ok(_) => { console.print_line("ok"); },
         Result.Err(e) => {

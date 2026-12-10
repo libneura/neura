@@ -11,7 +11,7 @@ let Circle = class : Shape (
     export let radius: int = 1;
 );
 
-let radius = func(shape: Shape) -> int {
+const radius = func(shape: Shape) -> int {
     if (shape !is circle: Circle) {
         return -1;
     }
@@ -19,7 +19,7 @@ let radius = func(shape: Shape) -> int {
     return doubled + circle.radius;
 };
 
-let both = func(shape: Shape) -> string {
+const both = func(shape: Shape) -> string {
     if (shape !is circle: Circle) {
         return "none";
     } else {
@@ -28,7 +28,7 @@ let both = func(shape: Shape) -> string {
     return "after " + circle.radius.to_string();
 };
 
-let loop_ = func(shapes: Shape[]) -> int {
+const loop_ = func(shapes: Shape[]) -> int {
     let total = 0;
     for (let shape: Shape in shapes) {
         if (shape !is circle: Circle) {

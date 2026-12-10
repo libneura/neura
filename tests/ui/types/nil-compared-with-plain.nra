@@ -3,4 +3,4 @@
 let Box = class (
     export let size: int = 1;
 );
-let missing = func(box: Box) -> bool => box == nil;
+const missing = func(box: Box) -> bool => box == nil;

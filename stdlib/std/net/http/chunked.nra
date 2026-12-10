@@ -31,8 +31,8 @@ export let Chunked = module (
     /// After the last chunk and the trailer section, the decoder is done and further bytes, including those of the
     /// feed that finished it, are kept as the remainder (the next message on the connection). After an error every
     /// `feed` returns the same error.
-    .[Final, NotThreadSafe]
-    export let ChunkedDecoder = class (
+    .[NotThreadSafe]
+    export const ChunkedDecoder = class (
         /// @brief The limits applied.
         last limits: wire.Limits;
         /// @brief The current state: SizeLine, Data, DataCr, DataLf, Trailer or Done.
@@ -61,7 +61,7 @@ export let Chunked = module (
         let failed_message: string = "";
 
         /// @brief A decoder with the default limits.
-        export let init = func {
+        export const init = func {
             limits = new wire.Limits();
         }
         /// @brief A decoder with the given limits.
@@ -71,7 +71,7 @@ export let Chunked = module (
 
         /// @brief Decodes the next bytes of the body; Ok holds the data they completed, possibly empty.
         .NoDiscard
-        export let feed = func(bytes: uint8[list]) -> Result<uint8[list]> {
+        export const feed = func(bytes: uint8[list]) -> Result<uint8[list]> {
             if (failed_status != 0) {
                 return Result<uint8[list]>.Err(wire.rejection(failed_status, failed_message));
             }
@@ -168,17 +168,17 @@ export let Chunked = module (
         };
 
         /// @brief Whether the last chunk and the trailer section have been read.
-        export let is_done = func -> bool => state == Done;
+        export const is_done = func -> bool => state == Done;
 
         /// @brief The trailer fields; empty until done.
-        export let trailers = func -> http_headers.Headers => fields;
+        export const trailers = func -> http_headers.Headers => fields;
 
         /// @brief The data bytes decoded so far.
-        export let data_length = func -> int64 => total - remaining;
+        export const data_length = func -> int64 => total - remaining;
 
         /// @brief The bytes received after the body, as a new list.
         .NoDiscard
-        export let remainder = func -> uint8[list] {
+        export const remainder = func -> uint8[list] {
             last out: uint8[list] = new;
             for (let b in rest) {
                 out.append(b);
@@ -187,25 +187,25 @@ export let Chunked = module (
         };
 
         /// @brief The decoder's progress as text.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             $"ChunkedDecoder{{state={state}, data={total - remaining}, done={state == Done}, failed={failed_status}}}";
 
         /// @brief Records a failure and returns it.
-        let fail = func(status: int, message: string) -> Result<uint8[list]> {
+        const fail = func(status: int, message: string) -> Result<uint8[list]> {
             failed_status = status;
             failed_message = message;
             return Result<uint8[list]>.Err(wire.rejection(status, message));
         };
 
         /// @brief Records a failure; returns its status.
-        let note = func(status: int, message: string) -> int {
+        const note = func(status: int, message: string) -> int {
             failed_status = status;
             failed_message = message;
             return status;
         };
 
         /// @brief Interprets a complete chunk-size line; returns 0 or the failure status.
-        let size_line = func -> int {
+        const size_line = func -> int {
             last length = line.length;
             last allowed = limits.max_body_bytes - total;
             let size: int64 = 0;
@@ -241,7 +241,7 @@ export let Chunked = module (
         };
 
         /// @brief Parses the completed trailer section; returns 0 or the failure status.
-        let finish_trailer = func -> int {
+        const finish_trailer = func -> int {
             last section: uint8[list] = new;
             for (let k = 0; k < trailer_line; k++) {
                 section.append(trailer[k]);

@@ -6,15 +6,15 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 
-let mix = func(value: int) -> int => (value * 31 + 7) % 1009;
+const mix = func(value: int) -> int => (value * 31 + 7) % 1009;
 
-let deliver = func(out: channels.Sender<int>, value: int) -> int {
+const deliver = func(out: channels.Sender<int>, value: int) -> int {
     let mixed = mix(value);
     out.send(mixed);
     return mixed + 1;
 };
 
-let produce = func(out: channels.Sender<int>, count: int) -> int {
+const produce = func(out: channels.Sender<int>, count: int) -> int {
     let total = 0;
     for (let i: int = 0; i < count; i++) {
         total = total + deliver(out, i);
@@ -22,13 +22,13 @@ let produce = func(out: channels.Sender<int>, count: int) -> int {
     return total;
 };
 
-let value_of = func(r: channels.Received<int>) -> int => match (r) {
+const value_of = func(r: channels.Received<int>) -> int => match (r) {
     channels.Received.Value(value) => mix(value),
     channels.Received.Closed => -1,
     channels.Received.Cancelled => -2,
 };
 
-let consume = func(incoming: channels.Receiver<int>, count: int) -> int {
+const consume = func(incoming: channels.Receiver<int>, count: int) -> int {
     let total = 0;
     for (let i: int = 0; i < count; i++) {
         total = total + value_of(incoming.receive());

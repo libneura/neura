@@ -6,7 +6,7 @@ Bindings and function parameters put the type after the name.
 <!-- example: check -->
 ```neura
 let count: int32 = 1;
-let advance = func(count: int32) -> int32 {
+const advance = func(count: int32) -> int32 {
     return count + 1;
 };
 ```
@@ -56,7 +56,7 @@ Prefix a Boolean, integer, float, or string type with `&` to declare a non-null 
 
 <!-- example: check -->
 ```neura
-let increment = func(value: &int) {
+const increment = func(value: &int) {
     value += 1;
 };
 
@@ -104,7 +104,7 @@ with the fix that writes parentheses (0.3.1).
 
 <!-- example: check -->
 ```neura
-let measure = func() -> (int, float) {
+const measure = func() -> (int, float) {
     return (42, 0.5);
 };
 
@@ -208,6 +208,79 @@ let entry = new LogEntry();
 entry.level = "INFO";
 ```
 
+### Class headers
+
+A class may have a header: a parenthesized list of components after `class` and its generics, the same grammar as a [record's](#records). Each component declares a field and a parameter of the class's one constructor, in order. The body follows the header and is optional, and `implements` stands between them.
+
+<!-- example: check -->
+```neura
+let Named = interface (
+    let name = func -> string;
+);
+
+export let Session = class (export id: int64, let user: string = "guest") implements Named (
+    export let name = func -> string => user;
+);
+
+let Point = class (export x: int, export y: int);
+
+let session = new Session(7);
+let origin = new Point(0, 0);
+```
+
+| Rule | Detail |
+| --- | --- |
+| A component is a field. | `[export] [let] name: type [= default]`, preceded by tags and a documentation comment as a member is. It is `last` unless written `let`, and unexported unless written `export`, as any member is. Any other word before the name, such as `const`, `static` or `last` (`last a: int` and `export last a: int` alike), is [E0202](../diagnostics/E0202.md). A component is not named `last`, a keyword, `init`, which is the constructor, or `instance`, which the constructor's parameter of that name would hide ([E0311](../diagnostics/E0311.md)). |
+| The header declares the one constructor. | It is exported: it can be called wherever the class can be named. It is `const` in a `const` class. A class that needs a narrower constructor writes an explicit `init` instead of a header. |
+| The components are stored before the body's field initializers run. | `new` evaluates its arguments, and the defaults of the components it does not give, left to right; the constructor stores the components in order; then the field initializers of the body run, in the order they are declared. |
+| A class with a header has no other `init`. | A second `init` is [E0302](../diagnostics/E0302.md). |
+| A class with a base has no header. | Its constructor is an explicit `init` that calls `super.init(...)` first ([E0202](../diagnostics/E0202.md)). |
+| A default is a literal constant. | As for a function's parameter, a default names no binding and no other component in this revision ([E0485](../diagnostics/E0485.md)). It is evaluated at the call. |
+
+After `class` and its generics, the first `(` group is a header exactly when it begins as a component does, with any tags, then `export` or `let` or neither, then a name, and has no `;` at its top level; otherwise it is the body. So `class ()` is an empty body, and `class (let x: int = 1)` is a header with one `let` component. A `;` inside a string, an island or a nested block is not at the top level. A body whose members all end with `;` is never read as a header. Neither is a group that begins with the `|` of a hook clause, the `static scope` of a startup block, or a word no component takes, such as `override`, `const` or the `let.` of an accessor, so an unfinished member such as `class (override let f = func => 1)` is reported as a body's missing `;`. Such words followed by a name and `:`, as in `class (const x: int)`, or a keyword followed by `:`, begin a header, whose component is reported as above.
+
+The constructor stores the components in written order, then runs the body's field initializers in written order. A field initializer of the body may read the components and the body's fields declared before it; reading a field declared after it, using `instance` or calling a method is [E0593](../diagnostics/E0593.md), as on any partly built instance ([Object lifecycle](ObjectLifecycle.md#definite-initialization)). The body of a closure an initializer creates follows the same rule, called at once or stored in a field, and a reference component is bound before the initializers run. The order differs from a class with an explicit `init`, whose field initializers run before the body of `init` ([Object lifecycle](ObjectLifecycle.md#construction)): a header class whose field initializers read its components has no twin with an explicit `init` and the same initializers. It is the class whose `init` stores the components and then gives each of those fields its value.
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Range = class (export low: int, export high: int) (
+    export let width: int = high - low;
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(new Range(3, 10).width.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+7
+```
+
+A header is the short form for the plain case: its constructor can be called wherever the class can be named, carries no tags and calls no base constructor. A class whose constructor needs a tag, such as `.Internal`, `.Deprecated` or `.Experimental`, or that has a base writes `init`. A tag before `class` is the class's and a tag on a component is its field's, so a header has no position for its constructor's tags; and a header has no place for the base constructor's arguments.
+
+<!-- example: check -->
+```neura
+let Base = class ();
+
+let Derived = class : Base (
+    export last x: int;
+
+    .Experimental
+    export let init = func(x: int) {
+        super.init();
+        instance.x = x;
+    };
+);
+```
+
+The constructor shorthand `init = func(x, y: int) => set;` is retired ([E0296](../diagnostics/E0296.md)). `neura check --fix` writes the header in its place, or the explicit `init` with one assignment per parameter where a header would change the class: a base, a tagged constructor, a constructor that is not exported, fields in another order or with an initializer, an accessor or tag of their own, or a comment the rewrite would move. The explicit `init` keeps the constructor's tags and, in a class with a base, calls `super.init()` first. A shorthand without parameters stores nothing: the fix removes it, and the class has the constructor of a class without `init`. The fix never widens or narrows who can construct the class.
+
 ### Class inheritance
 
 Class inheritance parallels module inheritance: put a colon and the base class after `class`.
@@ -238,7 +311,7 @@ let Limits = class (
     export static const Max = 100;
     export static let calls: int = 0;
 
-    export static let record = func -> int => ++calls;
+    export static const record = func -> int => ++calls;
 
     export static let Label = class (
         export let text = "limits";
@@ -329,10 +402,10 @@ state.
 
 <!-- example: check -->
 ```neura
-export let counter = singleton (
+export const counter = singleton (
     let index = 0;
 
-    export let next = func -> int => index++;
+    export const next = func -> int => index++;
 );
 ```
 
@@ -383,7 +456,7 @@ A literal that fits a parameter's type matches it contextually, which ranks abov
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let describe = func(value: uint8) -> string => "uint8 " + value.to_string()
+const describe = func(value: uint8) -> string => "uint8 " + value.to_string()
     or func(value: int?) -> string => "int? " + (value ?? 0).to_string();
 
 let Main = module:program.Entry (
@@ -406,9 +479,9 @@ Inference takes a parameter's optional layer from the argument: a parameter `T?`
 <!-- example: check -->
 ```neura
 let Box = class ( export let size: int = 1; );
-let wrap = func<T>(value: T?) -> T? => value;
-let first_or = func<T>(value: T?, fallback: T) -> T => value ?? fallback;
-let size = func(box: Box, maybe: Box?) -> int => first_or(maybe, box).size + (wrap(box) ?? box).size;
+const wrap = func<T>(value: T?) -> T? => value;
+const first_or = func<T>(value: T?, fallback: T) -> T => value ?? fallback;
+const size = func(box: Box, maybe: Box?) -> int => first_or(maybe, box).size + (wrap(box) ?? box).size;
 ```
 
 `nil` has no type of its own. In the same places, where an optional type is expected, it is that type's absent value; anywhere else it is [E0425](../diagnostics/E0425.md).
@@ -419,7 +492,7 @@ A member of an optional is not read with `.` ([E0592](../diagnostics/E0592.md)):
 
 <!-- example: check -->
 ```neura
-let take = func(value: int?) -> int? => value;
+const take = func(value: int?) -> int? => value;
 let given = take(7);
 let missing: string? = nil;
 let items: int?[] = [1, nil, 3];
@@ -432,7 +505,7 @@ In a `match` on an optional, `nil` is the pattern of the absent value of the out
 ```neura
 import * from Std.Core.Optional;
 let Box = class ( export let size: int = 1; );
-let describe = func(box: Box??) -> int => match (box) {
+const describe = func(box: Box??) -> int => match (box) {
     nil => 0,
     Optional.Some(nil) => 1,
     Optional.Some(Optional.Some(present)) => present.size + 1,
@@ -451,7 +524,7 @@ A field is narrowed when it is `last` or `const` and is read through a path that
 ```neura
 let Endpoint = class ( export let port: int = 443; );
 let Config = class ( export last endpoint: Endpoint? = nil; );
-let port = func(config: Config) -> int {
+const port = func(config: Config) -> int {
     if (config.endpoint == nil) {
         return 0;
     }
@@ -479,8 +552,8 @@ Bind the value to a local and test the local; the local stays narrowed until it 
 ```neura
 let Endpoint = class ( export let port: int = 443; );
 let Config = class ( export let endpoint: Endpoint? = nil; );
-let refresh = func(config: Config) {};
-let port = func(config: Config) -> int {
+const refresh = func(config: Config) {};
+const port = func(config: Config) -> int {
     const endpoint = config.endpoint;
     if (endpoint != nil) {
         refresh(config);
@@ -496,7 +569,7 @@ let Node = class (
     export let value: int = 0;
     export let next: Node? = nil;
 );
-let sum = func(first: Node?) -> int {
+const sum = func(first: Node?) -> int {
     let total = 0;
     let node = first;
     while (node != nil) {
@@ -531,9 +604,9 @@ Any other cast through an optional layer is [E0403](../diagnostics/E0403.md): `C
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let radius = func(shape: Shape?) -> int => (shape as Circle).radius;
-let circle = func(shape: Shape?) -> Circle? => shape as Circle?;
-let describe = func(shape: Shape?) -> string => match.is (shape) {
+const radius = func(shape: Shape?) -> int => (shape as Circle).radius;
+const circle = func(shape: Shape?) -> Circle? => shape as Circle?;
+const describe = func(shape: Shape?) -> string => match.is (shape) {
     Circle => "a circle",
     nil => "nothing",
     _ => "another shape",
@@ -557,7 +630,7 @@ let Reading = class (
         or as int64 = func -> int64 => value as int64;
 );
 
-let accept = func(value: int64) -> int64 => value;
+const accept = func(value: int64) -> int64 => value;
 let reading = new Reading(7);
 let explicit = reading as int64;
 let implicit = accept(reading);
@@ -576,7 +649,7 @@ Function arguments can use one visible conversion when their type is otherwise i
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let describe = func(value: class?) -> string => match.is (value) {
+const describe = func(value: class?) -> string => match.is (value) {
     Circle => "a circle",
     shape: Shape if shape.sides > 4 => "a large shape",
     Shape => "a shape",
@@ -596,14 +669,14 @@ let describe = func(value: class?) -> string => match.is (value) {
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let describe = func(shape: Shape) -> string {
+const describe = func(shape: Shape) -> string {
     if (shape is circle: Circle && circle.radius > 0) {
         return "circle of radius " + circle.radius.to_string();
     }
     return "a shape";
 };
 
-let radius = func(shape: Shape) -> int {
+const radius = func(shape: Shape) -> int {
     if (shape !is circle: Circle) {
         return 0;
     }
@@ -696,7 +769,7 @@ The members use the grammar of a class declaration's body, and each ends with `;
 
 <!-- example: check -->
 ```neura
-let describe = func(point: class (export let x: int; export let y: int;)) -> string {
+const describe = func(point: class (export let x: int; export let y: int;)) -> string {
     return point.x.to_string() + "," + point.y.to_string();
 };
 
@@ -762,9 +835,9 @@ component := tag* name ":" type
 
 `record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, and only when `implements`, or `(` followed by any tags and then a name and `:`, follows it; everywhere else `record` is a [reserved word](CoreLanguage.md#reserved-words) that names only a member, so `names.record()`, `names.record("B")` and `names.record < limit` keep their meaning, and a member named `record` called with a named argument is a call: `let x = names.record(count: limit);`.
 
-Each component becomes an `export last` field, in order, and the record has exactly one constructor, `export let init = func(id: int64, name: string) => set;`, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage.md#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](../diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
+Each component becomes an `export last` field, in order, and the record has exactly one constructor, the one its header declares, as for a [class header](#class-headers), which evaluates the arguments and stores the components in order, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage.md#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](../diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
 
-A record behaves as a class tagged [`#Final`](Tags.md) and [`#Immutable`](#immutable-classes): extending it is [E0912](../diagnostics/E0912.md), its instances are shared between tasks, and writing either tag changes nothing. It is a reference type: `nil` is a value of every record type, `==` compares identity, `is` and `as` work as for classes, and `destroy` of a record is [E0514](../diagnostics/E0514.md), since copies share their children. A record may implement interfaces whose requirements its fields, its generated members or interface defaults satisfy.
+A record behaves as a class declared [`const`](CoreLanguage.md#closed-and-open-declarations) and tagged [`#Immutable`](#immutable-classes): extending it is [E0912](../diagnostics/E0912.md), its instances are shared between tasks, and writing the tag changes nothing. It is a reference type: `nil` is a value of every record type, `==` compares identity, `is` and `as` work as for classes, and `destroy` of a record is [E0514](../diagnostics/E0514.md), since copies share their children. A record may implement interfaces whose requirements its fields, its generated members or interface defaults satisfy.
 
 A field's type must be one a record can hold ([E0571](../diagnostics/E0571.md)): `bool`, the integer and floating-point types, `string`, a record (including the record being declared), a tuple of eligible values, or an enum whose payloads are all eligible. This includes `Optional<Node>` when `Node` is a record.
 
@@ -780,8 +853,8 @@ Field equality, hashing and text are those of [the standard library](Stdlib.md#5
 
 <!-- example: check -->
 ```neura
-let Point = record (x: int, y: int);
-let Path = record (start: Point, end: Point, label: string);
+const Point = record (x: int, y: int);
+const Path = record (start: Point, end: Point, label: string);
 
 let a = new Path(new Point(1, 2), new Point(3, 4), "diagonal");
 let b = new Path(new Point(1, 2), new Point(3, 4), "diagonal");
@@ -800,7 +873,7 @@ The source is evaluated once. A nil source traps as a field read through nil doe
 
 <!-- example: check -->
 ```neura
-let User = record (id: int64, name: string, active: bool);
+const User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
 let renamed = with(user) { name: "Grace" };
 let unchanged = with(user) { };
@@ -812,9 +885,9 @@ An enum declares a closed set of named variants. Variants are written qualified 
 
 <!-- example: check -->
 ```neura
-export let Light = enum (Red, Yellow, Green);
+export const Light = enum (Red, Yellow, Green);
 
-let next = func(current: Light) -> Light {
+const next = func(current: Light) -> Light {
     if (current == Light.Red) {
         return Light.Green;
     }
@@ -828,7 +901,7 @@ Generic enums declare parameters after `enum`. Qualify a value constructor with 
 
 <!-- example: check -->
 ```neura
-let Optional = enum<T> (None, Some(T));
+const Optional = enum<T> (None, Some(T));
 let IntOptional = Optional<int>;
 let value: IntOptional = IntOptional.Some(4);
 ```
@@ -848,9 +921,9 @@ enums, so a tree needs no link class:
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Tree = enum (Empty, Leaf(int), Branch { left: Tree, right: Tree });
+const Tree = enum (Empty, Leaf(int), Branch { left: Tree, right: Tree });
 
-let sum = func(tree: Tree) -> int => match (tree) {
+const sum = func(tree: Tree) -> int => match (tree) {
     Tree.Empty => 0,
     Tree.Leaf(value) => value,
     Tree.Branch { left, right } => sum(left) + sum(right),
@@ -895,16 +968,16 @@ Coverage is computed over variants and tuples. A guarded arm covers nothing, so 
 
 <!-- example: check -->
 ```neura
-let Light = enum (Red, Yellow, Green);
-let Tree = enum (Leaf(int), Node(Tree, Tree));
+const Light = enum (Red, Yellow, Green);
+const Tree = enum (Leaf(int), Node(Tree, Tree));
 
-let leftmost = func(tree: Tree) -> int => match (tree) {
+const leftmost = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(Tree.Leaf(value), _) if value >= 0 => value,
     Tree.Node(left, _) => leftmost(left),
 };
 
-let pair = func(a: Light, b: Light) -> int => match ((a, b)) {
+const pair = func(a: Light, b: Light) -> int => match ((a, b)) {
     (Light.Red, _) => 1,
     (_, Light.Red) => 2,
     _ => 3,
@@ -979,7 +1052,7 @@ The only operations on an `any` are to copy, pass, return and store it, `is`, an
 
 <!-- example: check -->
 ```neura
-let count_integers = func(values: ...any) -> int {
+const count_integers = func(values: ...any) -> int {
     let integers = 0;
     for (let value: any in values) {
         if (value is int64) {
@@ -1005,7 +1078,7 @@ A file or module can declare a JSON codec for an acyclic record or enum. The res
 <!-- example: check -->
 ```neura
 import Std.Encoding.Json as json;
-let Account = record (id: uint64, label: string);
+const Account = record (id: uint64, label: string);
 let AccountJson = derive json.Codec<Account> {
     field Account.label: "display_name";
 };
@@ -1052,7 +1125,7 @@ A value given to another task through `spawn` (the callee value, a method's rece
 
 <!-- example: check -->
 ```neura
-let total = func(items: int[]) -> int => items.length;
+const total = func(items: int[]) -> int => items.length;
 ```
 
 `spawn total(items)` is rejected at `items` with `a value of type int32[] is not transferable, so it cannot be given to a spawned task`. A channel opened as `channels.open<result.Result<int>>(1)` is rejected with `a value of type Result<int32> is not transferable, so it cannot be a channel's element type`. An error is sent as its transferable copy, `Std.Core.Error.PortableError` ([Standard library](StandardLibrary.md)). A task returns its result to the task that joins it whatever the result's type, because nothing else can reach what the finished task built.

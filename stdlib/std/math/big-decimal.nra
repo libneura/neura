@@ -21,34 +21,34 @@ export let BigDecimal = module (
     /// @brief Java's rounding modes: Up and Down round away from and toward zero, Ceiling and Floor toward
     /// positive and negative infinity, and the Half modes round to the nearest neighbour with ties away from
     /// zero, toward zero, or to the even neighbour.
-    export let RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, HalfEven);
+    export const RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, HalfEven);
 
     /// @brief An immutable decimal represented by an unscaled integer times ten raised to the negative scale.
-    .[Final, NoDiscard]
-    export let BigDecimal = class implements Comparable<BigDecimal> (
+    .[NoDiscard]
+    export const BigDecimal = class implements Comparable<BigDecimal> (
         /// @brief The integer coefficient, the unscaled value.
         export last unscaled: BigInteger;
         /// @brief The number of digits after the decimal point; negative for a multiple of a power of ten.
         export last scale: int;
 
         /// @brief The value unscaled * 10^(-scale).
-        export let init = func(unscaled_part: BigInteger, scale_part: int) {
+        export const init = func(unscaled_part: BigInteger, scale_part: int) {
             unscaled = unscaled_part;
             scale = scale_part;
         };
 
         /// @brief Returns minus one, zero, or one according to the coefficient's sign.
         .Pure
-        export let sign = func -> int => unscaled.sign();
+        export const sign = func -> int => unscaled.sign();
 
         /// @brief Reverses the sign and preserves the scale.
-        export let negate = func -> BigDecimal => new(unscaled.negate(), scale);
+        export const negate = func -> BigDecimal => new(unscaled.negate(), scale);
 
         /// @brief Returns the absolute value and preserves the scale.
-        export let abs = func -> BigDecimal => new(unscaled.abs(), scale);
+        export const abs = func -> BigDecimal => new(unscaled.abs(), scale);
 
         /// @brief Exact; the result has the larger scale.
-        export let add = func(other: BigDecimal) -> BigDecimal {
+        export const add = func(other: BigDecimal) -> BigDecimal {
             if (scale == other.scale) {
                 return new(unscaled.add(other.unscaled), scale);
             }
@@ -61,16 +61,16 @@ export let BigDecimal = module (
         };
 
         /// @brief Exact; the result has the larger scale.
-        export let subtract = func(other: BigDecimal) -> BigDecimal => add(other.negate());
+        export const subtract = func(other: BigDecimal) -> BigDecimal => add(other.negate());
 
         /// @brief Exact; the result's scale is the sum of the scales.
         .Pure
-        export let multiply = func(other: BigDecimal) -> BigDecimal =>
+        export const multiply = func(other: BigDecimal) -> BigDecimal =>
             new(unscaled.multiply(other.unscaled), scale + other.scale);
 
         /// @brief this / other rounded to `result_scale` digits after the point with `mode`. A zero divisor
         /// traps (reason 1) in the BigInteger division.
-        export let divide = func(other: BigDecimal, result_scale: int, mode: RoundingMode) -> BigDecimal {
+        export const divide = func(other: BigDecimal, result_scale: int, mode: RoundingMode) -> BigDecimal {
             if (other.unscaled.is_zero()) {
                 let _ = unscaled.divide(other.unscaled);
             }
@@ -89,7 +89,7 @@ export let BigDecimal = module (
 
         /// @brief The same value with `new_scale` digits after the point, rounded with `mode` when digits are
         /// dropped.
-        export let set_scale = func(new_scale: int, mode: RoundingMode) -> BigDecimal {
+        export const set_scale = func(new_scale: int, mode: RoundingMode) -> BigDecimal {
             if (new_scale >= scale) {
                 return new(times_power_of_ten(unscaled, (new_scale as int64) - (scale as int64)), new_scale);
             }
@@ -99,7 +99,7 @@ export let BigDecimal = module (
 
         /// @brief The value rounded to `precision` significant digits with `mode`. A precision of 0 returns the
         /// value unchanged; a negative precision traps.
-        export let round = func(precision: int, mode: RoundingMode) -> BigDecimal {
+        export const round = func(precision: int, mode: RoundingMode) -> BigDecimal {
             if (precision < 0) {
                 trap_with_message("invalid argument: negative precision");
             }
@@ -119,7 +119,7 @@ export let BigDecimal = module (
         };
 
         /// @brief The numerically equal value with no trailing zeros in the unscaled value; zero has scale 0.
-        export let strip_trailing_zeros = func -> BigDecimal {
+        export const strip_trailing_zeros = func -> BigDecimal {
             if (unscaled.is_zero()) {
                 return new(big_integer.of_int64(0), 0);
             }
@@ -148,7 +148,7 @@ export let BigDecimal = module (
         /// @brief this^exponent exactly, with scale * exponent. pow(0) is 1 with scale 0; a negative exponent
         /// traps.
         .Pure
-        export let pow = func(exponent: int) -> BigDecimal {
+        export const pow = func(exponent: int) -> BigDecimal {
             if (exponent < 0) {
                 trap_with_message("invalid argument: negative exponent");
             }
@@ -156,11 +156,11 @@ export let BigDecimal = module (
         };
 
         /// @brief The integer part rounded with `mode`.
-        export let to_big_integer = func(mode: RoundingMode) -> BigInteger =>
+        export const to_big_integer = func(mode: RoundingMode) -> BigInteger =>
             set_scale(0, mode).unscaled;
 
         /// @brief The nearest float64, ties to even; infinities beyond the range and signed zeros below it.
-        export let to_float64 = func -> float64 {
+        export const to_float64 = func -> float64 {
             last s = unscaled.sign();
             if (s == 0) {
                 return 0.0;
@@ -194,7 +194,7 @@ export let BigDecimal = module (
 
         /// @brief Compares numerical values independently of scale without aligning widely separated scales.
         .Pure
-        export let compare_to = func(other: BigDecimal) -> Ordering {
+        export const compare_to = func(other: BigDecimal) -> Ordering {
             last sa = unscaled.sign();
             last sb = other.unscaled.sign();
             if (sa != sb) {
@@ -221,7 +221,7 @@ export let BigDecimal = module (
 
         /// @brief Numeric equality: 2.0 equals 2.00.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: BigDecimal) {
                 return false;
             }
@@ -229,7 +229,7 @@ export let BigDecimal = module (
         };
 
         /// @brief From 17, combines the hashes of the stripped form's unscaled value and scale.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             last stripped = strip_trailing_zeros();
             last h = hashing.combine(17, stripped.unscaled.hash_code());
             return hashing.combine(h, stripped.scale.hash_code());
@@ -237,7 +237,7 @@ export let BigDecimal = module (
 
         /// @brief Plain notation: exactly `scale` digits after the point when the scale is positive, and -scale
         /// appended zeros when it is negative. Zero with a negative scale prints as 0.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last digits = unscaled.abs().to_string();
             let text = "";
             if (unscaled.sign() < 0) {

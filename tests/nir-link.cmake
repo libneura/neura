@@ -51,7 +51,7 @@ let Shared = module (
         export let.as int = func -> int => value;
     );
 
-    export let single = singleton (
+    export const single = singleton (
         export let value: int = 7;
     );
 
@@ -94,7 +94,7 @@ let Derived = class:shared.Counter (
     };
 );
 
-let print = func(value: int) {
+const print = func(value: int) {
     console.print_line(value.to_string());
 };
 
@@ -186,7 +186,7 @@ neura(check "${artifacts}/plain-app.nra")
 # source.
 file(WRITE "${source}/defaults.nra" [=[
 let Defaults = module (
-    export let Mode = enum (Fast, Careful);
+    export const Mode = enum (Fast, Careful);
     export let schedule = func(job: string, retries: int = 3, mode: Mode = Mode.Careful, ratio: float32 = 0.5) -> string {
         return job + " " + retries.to_string() + " " + (mode as int).to_string() + " " + ratio.to_string();
     };
@@ -227,7 +227,7 @@ reject("defaults-label.nra:2:[0-9]+: error\\[E0482\\]: no parameter named 'retry
 # records function.extension, and an importer enables it.
 file(WRITE "${source}/texts.nra" [=[
 let Texts = module (
-    export extension let shout = func(text: string, marks: int = 1) -> string => text + "!";
+    export extension const shout = func(text: string, marks: int = 1) -> string => text + "!";
 );
 ]=])
 neura(emit-ir "${source}/texts.nra" -o "${artifacts}/texts.nir")
@@ -441,9 +441,9 @@ if(NOT output STREQUAL "set level 3\nset level 4\nknobs 4\n")
 endif()
 file(WRITE "${artifacts}/knobs-read-only.nra" [=[
 import "knobs.nir".Knobs as knobs;
-let rename = func() { knobs.settings.name = "x"; };
+const rename = func() { knobs.settings.name = "x"; };
 ]=])
-reject("knobs-read-only.nra:2:23: error\\[E0510\\]: 'name' is read-only outside its class"
+reject("knobs-read-only.nra:2:25: error\\[E0510\\]: 'name' is read-only outside its class"
     check "${artifacts}/knobs-read-only.nra")
 
 # A fields-only anonymous class is one class across a module and the program
@@ -579,12 +579,13 @@ let Tagged = module (
     .Internal
     export let secret = func() -> int => 4;
     export let open = func() -> int => secret();
-    .Final
-    export let Sealed = class ();
+    export const Sealed = class ();
     export let Locked = class (
         export last x: int;
         .Internal
-        export let init = func(x: int) => set;
+        export let init = func(x: int) {
+            instance.x = x;
+        };
     );
     export let locked = func() -> Locked => new Locked(5);
 );

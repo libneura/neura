@@ -17,23 +17,23 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Fs** · [`export let FileKind = enum (File, Directory, Other)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L19)
+- **Fs** · [`export const FileKind = enum (File, Directory, Other)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L19)
   Distinguishes regular files, directories, and other entries.
-- **Fs** · [`export let FileMetadata = class`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L24)
-  What metadata reports about an entry. A link is followed; an entry that is neither a file nor a directory is of kind Other. The fields are read-only. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+- **Fs** · [`export const FileMetadata = class`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L24)
+  What metadata reports about an entry. A link is followed; an entry that is neither a file nor a directory is of kind Other. The fields are read-only. Tagged `.Immutable`, `.ThreadSafe`.
 - **Fs.FileMetadata** · [`export last kind: FileKind`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L26)
   The classification reported by the filesystem provider.
 - **Fs.FileMetadata** · [`export last size: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L28)
   The reported size in bytes.
 - **Fs.FileMetadata** · [`export last modified: instant.Instant?`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L30)
   The last modification instant, or nil when unavailable.
-- **Fs.FileMetadata** · [`export let init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant? = nil)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L33)
+- **Fs.FileMetadata** · [`export const init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant? = nil)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L33)
   Stores the entry's kind, size, and modification time.
-- **Fs.FileMetadata** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L41)
+- **Fs.FileMetadata** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L41)
   Tests equality of the kind, size, and modification time. Reading the argument can run its class hook.
-- **Fs.FileMetadata** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L51)
+- **Fs.FileMetadata** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L51)
   Combines the hashes of the kind, size, and modification time. Tagged `.Pure`.
-- **Fs.FileMetadata** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L57)
+- **Fs.FileMetadata** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L57)
   Formats the metadata as Kind(size, modified), with nil for an absent timestamp. Tagged `.Pure`.
 - **Fs** · [`export const CopyBufferSize: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L84)
   Bytes per read and write of copy_file and read_bytes.

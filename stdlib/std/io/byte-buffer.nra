@@ -8,8 +8,8 @@ import * from Std.Core.Unit;
 .Since("0.1.0")
 export let ByteBuffer = module (
     /// @brief A growable in-memory byte sink that can create independent readers.
-    .[Final, NotThreadSafe]
-    export let ByteBuffer = class (
+    .[NotThreadSafe]
+    export const ByteBuffer = class (
         /// @brief Stores all bytes written since construction or the last clear.
         let data: uint8[list] = new;
 
@@ -19,17 +19,17 @@ export let ByteBuffer = module (
             | get: data.length;
 
         /// @brief Appends every byte; never fails.
-        export let write = func(input: uint8[list]) -> Result<Unit> {
+        export const write = func(input: uint8[list]) -> Result<Unit> {
             bytes.append_range(data, input, 0, input.length);
             return bytes.ok();
         };
 
         /// @brief A copy of the bytes written so far.
         .Pure
-        export let to_list = func -> uint8[list] => bytes.copy_range(data, 0, data.length);
+        export const to_list = func -> uint8[list] => bytes.copy_range(data, 0, data.length);
 
         /// @brief Discards all accumulated bytes.
-        export let clear = func {
+        export const clear = func {
             last empty: uint8[list] = new;
             data = empty;
         };
@@ -37,7 +37,7 @@ export let ByteBuffer = module (
         /// @brief Only the current byte sequence participates. Readers hold their own copies and do not affect
         /// the buffer's equality or hash.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is buffer: ByteBuffer) {
                 return false;
             }
@@ -46,15 +46,15 @@ export let ByteBuffer = module (
 
         /// @brief Hashes the current byte sequence.
         .Pure
-        export override let hash_code = func -> uint32 => data.hash_code();
+        export override const hash_code = func -> uint32 => data.hash_code();
 
         /// @brief Returns the built-in list representation of the bytes.
         .Pure
-        export override let to_string = func -> string => data.to_string();
+        export override const to_string = func -> string => data.to_string();
 
         /// @brief A byte source over a copy of the current contents. A maximum count below 1 traps.
         .[NoDiscard, Pure]
-        export let reader = func -> func(int) -> Result<uint8[list]> {
+        export const reader = func -> func(int) -> Result<uint8[list]> {
             last snapshot = to_list();
             last position = cell.of<int>(0);
             return new func(max: int) -> Result<uint8[list]> {

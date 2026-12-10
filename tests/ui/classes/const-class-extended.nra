@@ -1,0 +1,8 @@
+// Extending a class declared 'const' (E0912): 'const' closes the class.
+const Point = class (
+    export let x: int = 0;
+);
+
+let Point3 = class : Point (
+    export let z: int = 0;
+);

@@ -1,8 +1,8 @@
 error[E0570]: invalid record declaration
- --> $DIR/empty-implements.nra:5:34
+ --> $DIR/empty-implements.nra:5:36
   |
-5 | let P = record implements Named ();
-  |                                  ^ a record needs at least one component
+5 | const P = record implements Named ();
+  |                                    ^ a record needs at least one component
   |
   = help: remove it, or declare a class instead of a record
 

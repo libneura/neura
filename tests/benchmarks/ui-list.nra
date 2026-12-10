@@ -13,12 +13,7 @@ import Std.Core.Result as result;
 import Std.Ui as ui;
 
 .Immutable
-let Row = class (
-    export last key: string;
-    export last count: int32;
-
-    export let init = func(key: string, count: int32) => set;
-);
+let Row = class (export key: string, export count: int32);
 
 let row_view = html(key: string, count: int32) {
     <span data-key={key}>{count}</span>

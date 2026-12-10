@@ -19,16 +19,16 @@ let Size = class (
 );
 
 .Pure
-let describe = func<T>(x: T) -> string => $"<{x}>";
+const describe = func<T>(x: T) -> string => $"<{x}>";
 
-let in_lambda = func<T>(items: T[]) -> string[] =>
+const in_lambda = func<T>(items: T[]) -> string[] =>
     parallel.map<T, string>(items, func(y: T) -> string => $"[{y}]", parallel.limits(100000000, 100000));
 
 .Pure
-let in_array = func<T>(x: T) -> string => $"{[x, x]}";
+const in_array = func<T>(x: T) -> string => $"{[x, x]}";
 
 .Pure
-let in_tuple = func<T>(x: T) -> string => $"{(x, 1)}";
+const in_tuple = func<T>(x: T) -> string => $"{(x, 1)}";
 
 let Box = class<T> (
     export last value: T;
@@ -39,9 +39,9 @@ let Box = class<T> (
     export let show = func -> string => $"box {value}";
 );
 
-let number_label = func(n: int) -> string => describe<int>(n) + " " + in_array<int>(n);
+const number_label = func(n: int) -> string => describe<int>(n) + " " + in_array<int>(n);
 
-let size_label = func(n: int) -> string => describe<Size>(new Size(n)) + " " + in_tuple<Size>(new Size(n));
+const size_label = func(n: int) -> string => describe<Size>(new Size(n)) + " " + in_tuple<Size>(new Size(n));
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -8,13 +8,13 @@ let Point = class (
 
 let later: func() -> void = func() {};
 
-let keep = func(value: &int64) {
+const keep = func(value: &int64) {
     later = new func() {
         value = 42;
     };
 };
 
-let run = func(owner: UniquePointer<Point>) {
+const run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
         keep(&point.x);
     });

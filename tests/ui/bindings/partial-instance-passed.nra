@@ -1,5 +1,5 @@
 // Passing 'instance' before every field is assigned lets other code read it.
-let show = func(greeter: Greeter) -> string => greeter.label;
+const show = func(greeter: Greeter) -> string => greeter.label;
 let Greeter = class (
     export let label: string;
     export let init = func(text: string) {

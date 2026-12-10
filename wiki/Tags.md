@@ -107,7 +107,7 @@ The compiler validates the tags of every declaration while it lowers the program
 | Each argument exists and is in its place; each required argument is given; none is given twice. | `E0902`, `E0903`, `E0904` |
 | Each argument has the type of its parameter. | `E0905` |
 | A tag that does not repeat is given once. | `E0906` |
-| No two tags contradict each other: `Inline` and `NoInline`, `Final` and `sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
+| No two tags contradict each other: `Inline` and `NoInline`, `const` and `sealed`, `Hot` and `Cold`, `Likely` and `Unlikely`, `Stable` and `Experimental`, `ThreadSafe` and `NotThreadSafe`, `Immutable` and `NotThreadSafe`, `synchronized` and `NotThreadSafe`, `Blocking` and `NonBlocking`, `Unroll` and `NoUnroll`, or an `Allow` and a `Deny` of the same warning. | `E0907` |
 | The tag is not reserved. | `E0908` |
 | An `Allow` or `Deny` names a warning that exists. | `E0915` |
 
@@ -143,7 +143,7 @@ A use of a deprecated declaration of the standard library warns in a user progra
 
 ### Internal
 
-`#Internal` limits a declaration to its library. In the standard library that is the whole standard library, as for modules with an `Internal` path component ([Modules](Modules#standard-library-imports)). Elsewhere, the library is the directory of the declaring file with its subdirectories: in the project layout of [Project structure](ProjectStructure), the declaring module, its sibling modules, and their children. A use from a file outside that directory tree is error `E0911`, with a label at the tag. A constructor is used by `new`, by `super.init(...)`, by an `=> set` constructor, which calls its direct base's constructor with no arguments, and by a class without a constructor, whose implicit constructor does the same. Such a class uses only its direct base's constructor, once, at the base in its header, whether or not it is ever constructed: a library's class without a constructor is the library's use of its base's, so a program may construct it and derive from it. An `#Internal` `init` therefore makes a class constructible only inside its library: a program gets an instance from the library's functions. A `new` that writes no class uses the class that its place expects, and a copy `with(...)` the record of its source. An override uses the method it replaces, and an implementation the requirement it implements, so an interface with an internal requirement is implemented only inside its library. A program may hold a value of an internal class that the library gave it, in a binding or parameter whose type is inferred, hand it back, and reach its members through the value: each member is limited by its own `export` and its own tags, as a member of a class that is not exported is. An alias that the library itself exports is a name of its own: with `export let Open = Secret;` in the library, a program writes `Open` where it could not write `Secret`, and `new`, with or without the name, constructs the class. A binding outside the library names nothing more than the class's own name does. `#Internal` composes with `export`: an exported internal member is visible to the other modules of its library and hidden from the programs that use the library. Inside one file the tag has no effect, since a file is always inside its own library.
+`#Internal` limits a declaration to its library. In the standard library that is the whole standard library, as for modules with an `Internal` path component ([Modules](Modules#standard-library-imports)). Elsewhere, the library is the directory of the declaring file with its subdirectories: in the project layout of [Project structure](ProjectStructure), the declaring module, its sibling modules, and their children. A use from a file outside that directory tree is error `E0911`, with a label at the tag. A constructor is used by `new`, by `super.init(...)`, and by a class without a constructor, whose implicit constructor does the same. Such a class uses only its direct base's constructor, once, at the base in its header, whether or not it is ever constructed: a library's class without a constructor is the library's use of its base's, so a program may construct it and derive from it. An `#Internal` `init` therefore makes a class constructible only inside its library: a program gets an instance from the library's functions. A `new` that writes no class uses the class that its place expects, and a copy `with(...)` the record of its source. An override uses the method it replaces, and an implementation the requirement it implements, so an interface with an internal requirement is implemented only inside its library. A program may hold a value of an internal class that the library gave it, in a binding or parameter whose type is inferred, hand it back, and reach its members through the value: each member is limited by its own `export` and its own tags, as a member of a class that is not exported is. An alias that the library itself exports is a name of its own: with `export let Open = Secret;` in the library, a program writes `Open` where it could not write `Secret`, and `new`, with or without the name, constructs the class. A binding outside the library names nothing more than the class's own name does. `#Internal` composes with `export`: an exported internal member is visible to the other modules of its library and hidden from the programs that use the library. Inside one file the tag has no effect, since a file is always inside its own library.
 
 `Std.Reflect` applies the standard library's `.Internal`: a tagged type is not in a program's reflection universe, and a tagged field, constructor or method is listed as not exported, so the dynamic layer cannot read, write, construct or call it ([Reflection universe](https://github.com/libneura/neura/blob/main/docs/design/Reflect030.md#the-descriptor-model)). It does not apply a project's `.Internal` limit. That limit depends on the directory where a use is written, and a reflective access has no such place.
 
@@ -158,18 +158,18 @@ A use of a deprecated declaration of the standard library warns in a user progra
 <!-- example: warning: W0003 -->
 ```neura
 .NoDiscard(reason: "the result says whether the write happened")
-let write = func(text: string) -> bool {
+const write = func(text: string) -> bool {
     return text.byte_length > 0;
 };
 
-let save = func() -> void {
+const save = func() -> void {
     write("data");
 };
 ```
 
 ### Final and Sealed
 
-`#Final` on a class forbids every subclass (`E0912`); on a method it forbids every override (`E0913`). The [modifier](CoreLanguage#modifiers) `sealed`, written before `let`, on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `#Final` and `sealed`. [Polymorphism](Polymorphism) describes inheritance and overriding.
+A class declared `const` forbids every subclass (`E0912`); a method declared `const` forbids every override (`E0913`) ([closed and open declarations](CoreLanguage#closed-and-open-declarations)). The tag `.Final` that said this is retired ([E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md)): `neura check --fix` removes it and writes `const` as the declaration's introducer. The [modifier](CoreLanguage#modifiers) `sealed`, written before `let`, on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `const` and `sealed`. [Polymorphism](Polymorphism) describes inheritance and overriding.
 
 ### Pure
 
@@ -188,7 +188,7 @@ A generic function is checked with each set of type arguments it is used with, a
 <!-- example: check -->
 ```neura
 .Pure
-let squares = func(count: int32) -> int64[list] {
+const squares = func(count: int32) -> int64[list] {
     let result: int64[list] = new;
     for (let i = 0; i < count; i++) {
         result.append((i as int64) * (i as int64));
@@ -290,7 +290,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
 | `.NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | implemented | Discarding the result of a call warns (W0003); on a type, any call that returns it. |
-| `.Final` | classes, methods | implemented | A class that no class may extend, or a method that no method may override. |
+| `.Final` | classes, methods | retired | Written as the introducer `const`; the tag itself is retired ([E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md)). A class that no class may extend, or a method that no method may override. |
 | `.Sealed` | classes, interfaces | implemented | Written as the [modifier](CoreLanguage#modifiers) `sealed`; the tag itself is retired ([E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md)). Extended or implemented only inside the module or file that declares it. |
 | `.Immutable` | classes | implemented | Every instance field is `last` or `const` of an immutable type, and every base and subclass is `.Immutable` (E0918-E0920); tasks may share the instances. |
 | `.Pure` | functions, methods | implemented | Checked: no observable effect, and the same result or trap for the same arguments and state; may allocate and trap (E0917). |

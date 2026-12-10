@@ -17,11 +17,11 @@ let Box = class (
     };
 );
 
-let stash_box = func(box: Box) {
+const stash_box = func(box: Box) {
     kept = box.body();
 };
 
-let run = func(owner: UniquePointer<Point>) {
+const run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
         let give = new func() -> Point => point;
         let box = new Box(give);

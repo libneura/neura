@@ -1,0 +1,14 @@
+let Shapes = module (
+    // The explicit constructor that `neura check --fix` writes for an
+    // `.Internal` shorthand (E0296): the tag stays on the constructor.
+    export let Point = class (
+        export last x: int32;
+
+        .Internal
+        export let init = func(x: int32) {
+            instance.x = x;
+        };
+    );
+
+    export let make = func(x: int32) -> Point => new Point(x);
+);

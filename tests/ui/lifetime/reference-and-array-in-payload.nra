@@ -1,8 +1,8 @@
 // A payload that holds both an array and a borrow: the array is created here and may be returned, but the borrow
 // of a local may not (E0452). The array rule still applies to the same value (lane lang RETURN-06).
-let Mixed = enum (Empty, Both(int[], &int));
+const Mixed = enum (Empty, Both(int[], &int));
 
-let make = func() -> Mixed {
+const make = func() -> Mixed {
     let local: int = 1;
     return Mixed.Both([1, 2], &local);
 };

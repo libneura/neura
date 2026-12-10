@@ -1,4 +1,4 @@
 // A place bound as a reference in a standalone template file is E0286,
 // reported in the template's coordinates with its fix.
-let shown = func(value: &int32) -> string => value.to_string();
+const shown = func(value: &int32) -> string => value.to_string();
 let view = html(count: int32) from "./view.html";

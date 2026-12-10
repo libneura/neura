@@ -45,7 +45,7 @@ The standard library is Neura source installed with the tool and compiled with e
 
 Everything else stays a method, notably `size()` and `is_empty()` of every collection (an accessor cannot implement an interface member) and `LocalTime.hour()`, `minute()`, `second()`, `nano()`, which are computed.
 
-**Results you must use.** I/O results, resource handles (`File`, `TcpStream`, `TcpListener`), `Result`- and `Optional`-returning queries, value classes such as `Duration` and `BigInteger`, and most value-returning functions are `#NoDiscard`: a statement that drops one warns `W0003`. Use the value, or write `let _ = file.write(bytes);`. [stdlib-api.md](stdlib-api.md) shows the tag before each signature. The value and resource classes are `#Final`: extend them by composition, not inheritance.
+**Results you must use.** I/O results, resource handles (`File`, `TcpStream`, `TcpListener`), `Result`- and `Optional`-returning queries, value classes such as `Duration` and `BigInteger`, and most value-returning functions are `#NoDiscard`: a statement that drops one warns `W0003`. Use the value, or write `let _ = file.write(bytes);`. [stdlib-api.md](stdlib-api.md) shows the tag before each signature. The value and resource classes are `const`: extend them by composition, not inheritance.
 
 **Kernels.** `Std.Digest`, `Std.Math.Math`, the searches, splits, trims, replacements, and case maps of `Std.Text.Strings` (and the `string` members built on them), integer radix text, `Std.Encoding.Utf8.validate`, `Base64`, `Hex`, and `Sorting.sort_ascending` run on built-in C kernels: the same results and traps as the Neura code they replaced, far fewer steps, no capability needed, and callable from tasks. For a list of `int32`, `uint32`, `int64`, `uint64`, or `float64`, prefer `sorting.sort_ascending(values)` to `sorting.sort<T>(values, comparator)`.
 
@@ -150,7 +150,7 @@ import Std.Core.Error as error;
 import Std.Core.Optional as optional;
 import Std.Core.Result as result;
 
-let parse_port = func(text: string) -> result.Result<int> {
+const parse_port = func(text: string) -> result.Result<int> {
     match (int32.parse(text)) {
         result.Result.Ok(value) => {
             if (value < 1 || value > 65535) {
@@ -164,7 +164,7 @@ let parse_port = func(text: string) -> result.Result<int> {
     }
 };
 
-let find_user = func(id: int) -> string? {
+const find_user = func(id: int) -> string? {
     return if (id == 1) optional.Optional<string>.Some("ada") else optional.Optional<string>.None;
 };
 
@@ -315,7 +315,7 @@ import Std.Fs.Path as path;
 import Std.Core.Result as result;
 import Std.Core.Unit as unit;
 
-let copy_upper = func(source: string, target: string) -> result.Result<unit.Unit> {
+const copy_upper = func(source: string, target: string) -> result.Result<unit.Unit> {
     match (fs.read_text(path.of(source))) {
         result.Result.Ok(text) => {
             return fs.write_text(path.of(target), text.to_upper_case());
@@ -326,7 +326,7 @@ let copy_upper = func(source: string, target: string) -> result.Result<unit.Unit
     }
 };
 
-let list_dir = func(directory: string) {
+const list_dir = func(directory: string) {
     match (fs.list(path.of(directory))) {
         result.Result.Ok(entries) => {
             for (let entry in entries) {
@@ -339,7 +339,7 @@ let list_dir = func(directory: string) {
     }
 };
 
-let first_bytes = func(location: string) -> result.Result<uint8[list]> {
+const first_bytes = func(location: string) -> result.Result<uint8[list]> {
     return files.with_open<uint8[list]>(path.of(location), files.OpenMode.Read,
         func(file: files.File) -> result.Result<uint8[list]> => file.read(16));   // closed for you
 };
@@ -412,7 +412,7 @@ import Std.Core.Result as result;
 let timeout = durations.of_seconds(30).plus(durations.of_millis(500));
 let millis = timeout.to_millis();
 
-let wait_a_bit = func {
+const wait_a_bit = func {
     let clock = system_clocks.create();
     let started = clock.monotonic();          // Result<Duration>
     let _ = clock.sleep(durations.of_millis(10));
@@ -423,7 +423,7 @@ let wait_a_bit = func {
 };
 ```
 
-`Duration` (nanosecond precision) and `Instant` are `#Final`, `#NoDiscard` value classes with arithmetic methods; their stored components are fields (`instant.epoch_seconds`, `date.year`, `offset.total_seconds`); `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset` (fixed offsets only, no time zones), and `DayOfWeek` cover calendars. `Clock` is an interface implemented by `SystemClock` and `FixedClock`; take a `Clock` parameter to make code testable. Reading the clock needs the clock capability.
+`Duration` (nanosecond precision) and `Instant` are `const`, `#NoDiscard` value classes with arithmetic methods; their stored components are fields (`instant.epoch_seconds`, `date.year`, `offset.total_seconds`); `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset` (fixed offsets only, no time zones), and `DayOfWeek` cover calendars. `Clock` is an interface implemented by `SystemClock` and `FixedClock`; take a `Clock` parameter to make code testable. Reading the clock needs the clock capability.
 
 ## Randomness
 
@@ -462,7 +462,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Log.Logger as loggers;
 
-let home = func -> string {
+const home = func -> string {
     return match (program.Environment.get("HOME")) {
         program.Environment.Lookup.Found(value) => value,
         program.Environment.Lookup.Missing => "",
@@ -472,7 +472,7 @@ let home = func -> string {
 
 let log = loggers.create("app", func(line: string) { console.error_line(line); }, loggers.LogLevel.Info);
 
-let stop = func {
+const stop = func {
     log.level = loggers.LogLevel.Debug;               // a field: no set_level
     log.info("stopping");
     program.Process.exit(program.ExitCode.Failure);   // or Process.exit(3)

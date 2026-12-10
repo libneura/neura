@@ -30,12 +30,12 @@ import Std.Crypto.Internal.Words as words;
 export let Ed448 = module (
     /// @brief An Ed448 public key: the 57-byte encoding of A. Equal keys have equal bytes. The point is
     /// checked when a signature is verified.
-    .[Final, Since("0.3.0")]
-    export let Ed448PublicKey = class (
+    .[Since("0.3.0")]
+    export const Ed448PublicKey = class (
         last encoded: uint8[list];
 
         /// @brief Copies the 57 bytes; another length traps (use `parse_public_key` for outside input).
-        export let init = func(bytes: uint8[list]) {
+        export const init = func(bytes: uint8[list]) {
             crypto_policy.require(Algorithm.Ed448);
             if (bytes.length != 57) {
                 trap_with_message("invalid argument: Ed448 public key must be 57 bytes");
@@ -45,16 +45,16 @@ export let Ed448 = module (
 
         /// @brief A copy of the 57 bytes.
         .NoDiscard
-        export let to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> uint8[list] => words.copy(encoded);
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Ed448PublicKey) {
                 return false;
             }
             return constant_time.ct_eq(encoded, that.to_bytes());
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint32 = 448;
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -62,18 +62,18 @@ export let Ed448 = module (
             return h;
         };
 
-        export override let to_string = func -> string => "Ed448PublicKey(57 bytes)";
+        export override const to_string = func -> string => "Ed448PublicKey(57 bytes)";
     );
 
     /// @brief An Ed448 private key: the 57-byte seed of RFC 8032 in secret memory, with its public key.
     /// `to_string` never prints it.
-    .[Final, Since("0.3.0")]
-    export let Ed448PrivateKey = class implements PrivateKey<Ed448Signer> (
+    .[Since("0.3.0")]
+    export const Ed448PrivateKey = class implements PrivateKey<Ed448Signer> (
         last material: SecretBytes;
         last public_encoded: uint8[list];
 
         /// @brief Copies the 57-byte seed and computes the public key; another length traps.
-        export let init = func(seed: uint8[list]) {
+        export const init = func(seed: uint8[list]) {
             crypto_policy.require(Algorithm.Ed448);
             if (seed.length != 57) {
                 trap_with_message("invalid argument: Ed448 private key must be 57 bytes");
@@ -85,45 +85,45 @@ export let Ed448 = module (
             words.wipe(expanded);
         };
 
-        export let expose = func -> uint8[list] => material.expose();
-        export let wipe = func => material.wipe();
-        export let is_wiped = func -> bool => material.is_wiped();
-        export let lock = func => material.lock();
-        export let public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
+        export const expose = func -> uint8[list] => material.expose();
+        export const wipe = func => material.wipe();
+        export const is_wiped = func -> bool => material.is_wiped();
+        export const lock = func => material.lock();
+        export const public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
 
         /// @brief The matching public key.
         .NoDiscard
-        export let public_key = func -> Ed448PublicKey => new(public_encoded);
+        export const public_key = func -> Ed448PublicKey => new(public_encoded);
 
         /// @brief A fixed placeholder, never the key.
-        export override let to_string = func -> string => "Ed448PrivateKey(<redacted>)";
+        export override const to_string = func -> string => "Ed448PrivateKey(<redacted>)";
     );
 
     /// @brief Signs with an Ed448 private key; it also verifies against the matching public key.
-    .[Final, Since("0.3.0")]
-    export let Ed448Signer = class implements Signer<Ed448PrivateKey, uint8[list]>,
+    .[Since("0.3.0")]
+    export const Ed448Signer = class implements Signer<Ed448PrivateKey, uint8[list]>,
         Verifier<Ed448PublicKey, uint8[list]> (
         last key: Ed448PrivateKey;
 
         /// @brief A signer over the key.
-        export let init = func(private_key: Ed448PrivateKey) {
+        export const init = func(private_key: Ed448PrivateKey) {
             crypto_policy.require(Algorithm.Ed448);
             key = private_key;
         };
 
         /// @brief `Algorithm.Ed448`.
-        export let algorithm = func -> Algorithm => Algorithm.Ed448;
+        export const algorithm = func -> Algorithm => Algorithm.Ed448;
 
         /// @brief The public key.
-        export let public_key = func -> Ed448PublicKey => key.public_key();
+        export const public_key = func -> Ed448PublicKey => key.public_key();
 
         /// @brief The 114-byte Ed448 signature R || S of the message with an empty context (RFC 8032, section
         /// 5.2.6).
-        export let sign = func(message: uint8[list]) -> uint8[list] => sign_core(key, dom4(0, new), message);
+        export const sign = func(message: uint8[list]) -> uint8[list] => sign_core(key, dom4(0, new), message);
 
         /// @brief The Ed448 signature under a context of at most 255 bytes; a longer one traps.
         .NoDiscard
-        export let sign_with_context = func(message: uint8[list], context: uint8[list]) -> uint8[list] {
+        export const sign_with_context = func(message: uint8[list], context: uint8[list]) -> uint8[list] {
             check_context(context);
             return sign_core(key, dom4(0, context), message);
         };
@@ -131,46 +131,46 @@ export let Ed448 = module (
         /// @brief The Ed448ph signature: the message is hashed with SHAKE256 to 64 bytes first. The context has
         /// at most 255 bytes.
         .NoDiscard
-        export let sign_prehashed = func(message: uint8[list], context: uint8[list]) -> uint8[list] {
+        export const sign_prehashed = func(message: uint8[list], context: uint8[list]) -> uint8[list] {
             check_context(context);
             return sign_core(key, dom4(1, context), sha3.shake256(message, 64));
         };
 
         /// @brief Strict Ed448 verification against the matching public key (see the module).
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
             verify_core(public_key_bytes(), dom4(0, new), message, signature);
 
-        let public_key_bytes = func -> uint8[list] => key.public_key_bytes();
+        const public_key_bytes = func -> uint8[list] => key.public_key_bytes();
 
-        export override let to_string = func -> string => "Ed448Signer(<redacted>)";
+        export override const to_string = func -> string => "Ed448Signer(<redacted>)";
     );
 
     /// @brief Verifies Ed448 and Ed448ph signatures under a public key, strictly (see the
     /// module).
-    .[Final, Since("0.3.0")]
-    export let Ed448Verifier = class implements Verifier<Ed448PublicKey, uint8[list]> (
+    .[Since("0.3.0")]
+    export const Ed448Verifier = class implements Verifier<Ed448PublicKey, uint8[list]> (
         last key: Ed448PublicKey;
 
         /// @brief A verifier for the key.
-        export let init = func(public_key: Ed448PublicKey) {
+        export const init = func(public_key: Ed448PublicKey) {
             crypto_policy.require(Algorithm.Ed448);
             key = public_key;
         };
 
         /// @brief `Algorithm.Ed448`.
-        export let algorithm = func -> Algorithm => Algorithm.Ed448;
+        export const algorithm = func -> Algorithm => Algorithm.Ed448;
 
         /// @brief The public key.
-        export let public_key = func -> Ed448PublicKey => key;
+        export const public_key = func -> Ed448PublicKey => key;
 
         /// @brief Whether the 114-byte signature is a valid Ed448 signature of the message with an empty context.
         /// Any other length is false.
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
             verify_core(key.to_bytes(), dom4(0, new), message, signature);
 
         /// @brief Whether the signature is a valid Ed448 signature under the context (at most 255 bytes).
         .NoDiscard
-        export let verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list])
+        export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list])
             -> bool {
             check_context(context);
             return verify_core(key.to_bytes(), dom4(0, context), message, signature);
@@ -178,13 +178,13 @@ export let Ed448 = module (
 
         /// @brief Whether the signature is a valid Ed448ph signature under the context.
         .NoDiscard
-        export let verify_prehashed = func(message: uint8[list], signature: uint8[list], context: uint8[list])
+        export const verify_prehashed = func(message: uint8[list], signature: uint8[list], context: uint8[list])
             -> bool {
             check_context(context);
             return verify_core(key.to_bytes(), dom4(1, context), sha3.shake256(message, 64), signature);
         };
 
-        export override let to_string = func -> string => "Ed448Verifier";
+        export override const to_string = func -> string => "Ed448Verifier";
     );
 
     /// @brief Traps unless the context has at most 255 bytes.

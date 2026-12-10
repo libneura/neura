@@ -27,18 +27,18 @@ export let AppHandler = module (
         "proxy-connection", "te", "trailer", "upgrade"];
 
     /// @brief A router answering the requests `Std.App.Context.serve` receives.
-    .[Final, NotThreadSafe]
-    export let RouterHandler = class implements app.Handler (
+    .[NotThreadSafe]
+    export const RouterHandler = class implements app.Handler (
         /// @brief The router.
         last router: http.Router;
 
         /// @brief Wraps `routes`.
-        export let init = func(routes: http.Router) {
+        export const init = func(routes: http.Router) {
             router = routes;
         };
 
         /// @brief Converts, dispatches and converts back.
-        export let handle = func(request: app.Request) -> Result<app.Response> {
+        export const handle = func(request: app.Request) -> Result<app.Response> {
             last converted = to_app_response(router.dispatch_for_host(to_http_request(request)));
             match (converted) {
                 Result.Ok(_) => {
@@ -53,7 +53,7 @@ export let AppHandler = module (
         };
 
         /// @brief The text "RouterHandler(Router(N routes))".
-        export override let to_string = func -> string => "RouterHandler(" + router.to_string() + ")";
+        export override const to_string = func -> string => "RouterHandler(" + router.to_string() + ")";
     );
 
     /// @brief `router` as a handler.

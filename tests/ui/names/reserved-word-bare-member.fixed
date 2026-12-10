@@ -51,7 +51,7 @@ let Names = module (
 // A static member is reached through its class's name.
 let Counter = class (
     export static let virtual: int = 0;
-    export static let bump = func() -> int {
+    export static const bump = func() -> int {
         Counter.virtual = Counter.virtual + 1;
         return Counter.virtual;
     };

@@ -16,9 +16,9 @@ synchronized let Counter = class (
     export let total = func -> int64 => count;
 );
 
-let work = func(counter: Counter) => counter.add(1);
+const work = func(counter: Counter) => counter.add(1);
 
-let run = func() {
+const run = func() {
     let counter = new Counter();
     scope {
         spawn work(counter);

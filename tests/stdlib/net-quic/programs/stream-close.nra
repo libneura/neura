@@ -21,12 +21,12 @@ import Std.Net.Quic.SessionTicket as tickets;
 import Std.Net.Tls.TlsConfig as tls;
 import Std.Core.Unit as unit;
 
-let done = func(outcome: result.Result<unit.Unit>) -> string => match (outcome) {
+const done = func(outcome: result.Result<unit.Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(failure) => errors.message(failure),
 };
 
-let read_text = func(outcome: result.Result<uint8[list]?>) -> string => match (outcome) {
+const read_text = func(outcome: result.Result<uint8[list]?>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(failure) => errors.message(failure),
 };

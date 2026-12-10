@@ -9,8 +9,8 @@
 .Since("0.3.0")
 export let RetryBudget = module (
     /// @brief A ratio budget of retries to requests.
-    .[Final, NotThreadSafe]
-    export let RetryBudget = class (
+    .[NotThreadSafe]
+    export const RetryBudget = class (
         /// @brief Hundredths of a retry earned per request.
         last percent: int;
         /// @brief The largest balance, in hundredths.
@@ -22,7 +22,7 @@ export let RetryBudget = module (
 
         /// @brief A budget earning `percent` hundredths per request, starting with `initial` retries and holding at
         /// most `maximum`. Traps with "invalid argument: <name>" unless 0 <= percent, 0 <= initial <= maximum.
-        export let init = func(ratio_percent: int, initial: int, maximum: int, open: bool) {
+        export const init = func(ratio_percent: int, initial: int, maximum: int, open: bool) {
             if (ratio_percent < 0) {
                 trap_with_message("invalid argument: percent");
             }
@@ -36,7 +36,7 @@ export let RetryBudget = module (
         };
 
         /// @brief Records one request.
-        export let deposit = func {
+        export const deposit = func {
             balance += percent as int64;
             if (balance > ceiling) {
                 balance = ceiling;
@@ -44,7 +44,7 @@ export let RetryBudget = module (
         };
 
         /// @brief Takes one retry from the balance; false, with nothing taken, when fewer than one is available.
-        export let try_withdraw = func -> bool {
+        export const try_withdraw = func -> bool {
             if (unbounded) {
                 return true;
             }
@@ -56,10 +56,10 @@ export let RetryBudget = module (
         };
 
         /// @brief The whole retries available now.
-        export let available = func -> int => (balance / 100) as int;
+        export const available = func -> int => (balance / 100) as int;
 
         /// @brief Text such as "RetryBudget(20 percent, balance 1.50)", or "RetryBudget(unlimited)".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             if (unbounded) {
                 return "RetryBudget(unlimited)";
             }

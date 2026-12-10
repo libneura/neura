@@ -9,27 +9,27 @@ export let Started = module (
     /// @brief The proof that a `Pending` is built by the library: its constructor and `Pending.of` take it, and
     /// only library source can import this module, so a program cannot make a `Pending` around a handle it chose
     /// (as the QUIC handles' seal, Concurrency.md section 8.3).
-    export let Seal = enum (Library);
+    export const Seal = enum (Library);
 
     /// @brief What a started request answered: the success value, or the host's error code.
-    export let HostOutcome = enum<T> (Ok(T), Error(uint32));
+    export const HostOutcome = enum<T> (Ok(T), Error(uint32));
 
     /// @brief A started host request. The runtime keeps its answer until a wait reports an error, a take
     /// collects a success, or the request is dropped.
-    .[Final, NotThreadSafe]
-    export let Started = class<T> (
+    .[NotThreadSafe]
+    export const Started = class<T> (
         last id: uint64;
 
-        let init = func(request: uint64) {
+        const init = func(request: uint64) {
             id = request;
         };
 
         /// @brief The request's handle, for a select.
-        export let handle = func -> uint64 => id;
+        export const handle = func -> uint64 => id;
 
         /// @brief Waits for the answer and collects it. Call it once: a success is taken and an error is reported
         /// by the wait itself, and either way the runtime then forgets the request.
-        export let wait = func -> HostOutcome<T> {
+        export const wait = func -> HostOutcome<T> {
             last outcome = request_wait(id);
             if ((outcome & 1) == 0) {
                 return HostOutcome<T>.Ok(request_take<T>(id));

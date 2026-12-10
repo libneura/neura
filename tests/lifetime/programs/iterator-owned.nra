@@ -2,7 +2,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Collections.Sequence as sequence;
-let make = func(base: int) -> func() -> sequence.Sequence<int> {
+const make = func(base: int) -> func() -> sequence.Sequence<int> {
     return new iterator() -> int {
         yield base;
         yield base + 1;

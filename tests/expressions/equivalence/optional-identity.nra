@@ -6,9 +6,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Calls = class ( export static let count: int = 0; );
-let Key = class (
-    export last id: int;
-    export let init = func(id: int) => set;
+let Key = class (export id: int) (
     export override let equals = func(other: class) -> bool {
         Calls.count = Calls.count + 1;
         if (other is Key) {

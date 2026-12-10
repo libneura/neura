@@ -1,8 +1,8 @@
 error[E0403]: cannot convert int32? to int64
- --> $DIR/optional-cast-conversion.nra:3:39
+ --> $DIR/optional-cast-conversion.nra:3:41
   |
-3 | let widen = func(o: int?) -> int64 => o as int64;
-  |                                       ^^^^^^^^^^ an optional is not converted
+3 | const widen = func(o: int?) -> int64 => o as int64;
+  |                                         ^^^^^^^^^^ an optional is not converted
   |
   = help: unwrap it first: '(o as int32) as int64'
 

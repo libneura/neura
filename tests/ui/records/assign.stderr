@@ -1,9 +1,9 @@
 error[E0445]: cannot assign to 'last' field 'x' here
  --> $DIR/assign.nra:4:5
   |
-2 | let P = record (x: int, y: int);
-  |                 - declared here without a value
-3 | let f = func(p: P) {
+2 | const P = record (x: int, y: int);
+  |                   - declared here without a value
+3 | const f = func(p: P) {
 4 |     p.x = 3;
   |     ^^^ only an 'init' of its class can assign it, once
   |

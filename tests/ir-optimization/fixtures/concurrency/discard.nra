@@ -3,13 +3,13 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let tick = func(label: string, repeat: int) {
+const tick = func(label: string, repeat: int) {
     for (let i: int = 0; i < repeat; i++) {
         console.print_line(label + " " + i.to_string());
     }
 };
 
-let value = func(label: string, result: int) -> int {
+const value = func(label: string, result: int) -> int {
     tick(label, 2);
     return result;
 };

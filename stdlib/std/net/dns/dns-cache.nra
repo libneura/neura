@@ -41,7 +41,7 @@ export let DnsCache = module (
     export const MaxTtl: int64 = 4294967295;
 
     /// @brief What a lookup found.
-    export let CacheResult = enum (
+    export const CacheResult = enum (
         Miss,
         Answer(messages.ResourceRecord[list]),
         NameError,
@@ -60,8 +60,8 @@ export let DnsCache = module (
     };
 
     /// @brief One cached entry.
-    .[Final, NotThreadSafe]
-    let Entry = class (
+    .[NotThreadSafe]
+    const Entry = class (
         /// @brief Answer, NameError or NoData.
         export last result: CacheResult;
         /// @brief The monotonic time it was stored, in nanoseconds.
@@ -74,7 +74,7 @@ export let DnsCache = module (
         export let used: int64;
 
         /// @brief An entry.
-        export let init = func(found: CacheResult, stored: int64, expires: int64, number: int64) {
+        export const init = func(found: CacheResult, stored: int64, expires: int64, number: int64) {
             result = found;
             stored_at = stored;
             expires_at = expires;
@@ -83,12 +83,12 @@ export let DnsCache = module (
         };
 
         /// @brief Text such as "Entry(expires 300000000000)".
-        export override let to_string = func -> string => "Entry(expires " + expires_at.to_string() + ")";
+        export override const to_string = func -> string => "Entry(expires " + expires_at.to_string() + ")";
     );
 
     /// @brief The cache.
-    .[Final, NotThreadSafe]
-    export let DnsCache = class (
+    .[NotThreadSafe]
+    export const DnsCache = class (
         /// @brief The time source.
         last clock: Clock;
         /// @brief The most entries kept.
@@ -117,7 +117,7 @@ export let DnsCache = module (
         /// @brief A cache over `time` with the defaults; or with a capacity and TTL clamps (seconds). A capacity
         /// below 1, a negative clamp, `min` above `max`, or a clamp above `MaxTtl` (2^32 - 1, the largest TTL a
         /// record carries) traps with "invalid argument: cache".
-        export let init = func(time: Clock) {
+        export const init = func(time: Clock) {
             clock = time;
             capacity = DefaultCapacity;
             min_ttl = DefaultMinTtl;
@@ -137,24 +137,24 @@ export let DnsCache = module (
 
         /// @brief The entries held, expired ones included until they are dropped.
         .NoDiscard
-        export let size = func -> int => entries.size();
+        export const size = func -> int => entries.size();
 
         /// @brief Lookups that found an entry.
         .NoDiscard
-        export let hits = func -> int => hit_count;
+        export const hits = func -> int => hit_count;
 
         /// @brief Lookups that found none.
         .NoDiscard
-        export let misses = func -> int => miss_count;
+        export const misses = func -> int => miss_count;
 
         /// @brief Entries dropped to make room.
         .NoDiscard
-        export let evictions = func -> int => eviction_count;
+        export const evictions = func -> int => eviction_count;
 
         /// @brief The cached result for a question: a name error for its name and class, otherwise the answer or
         /// no-data entry for its name, type and class; Miss when none is live.
         .NoDiscard
-        export let get = func(question: messages.Question) -> CacheResult {
+        export const get = func(question: messages.Question) -> CacheResult {
             last now = now_nanos();
             if (now < 0) {
                 miss_count = more(miss_count);
@@ -189,7 +189,7 @@ export let DnsCache = module (
 
         /// @brief Caches `records` as the answer to `question` for their smallest TTL, clamped. An empty list
         /// stores nothing. Returns the TTL used in seconds, or -1 when nothing was stored.
-        export let put_answer = func(question: messages.Question, records: messages.ResourceRecord[list]) -> int64 {
+        export const put_answer = func(question: messages.Question, records: messages.ResourceRecord[list]) -> int64 {
             if (records.length == 0) {
                 return -1;
             }
@@ -206,7 +206,7 @@ export let DnsCache = module (
         /// @brief Caches a negative answer from the authority section of a response (RFC 2308 section 5):
         /// `name_error` true for NXDOMAIN, false for NODATA. Returns the TTL used, or -1 when the authority section
         /// has no SOA and nothing was stored.
-        export let put_negative = func(question: messages.Question, name_error: bool,
+        export const put_negative = func(question: messages.Question, name_error: bool,
             authority: messages.ResourceRecord[list]) -> int64 {
             last ttl = negative_ttl(question.name, authority);
             if (ttl < 0) {
@@ -218,30 +218,30 @@ export let DnsCache = module (
         };
 
         /// @brief Drops every entry for the question's name, type and class, and its name error.
-        export let remove = func(question: messages.Question) {
+        export const remove = func(question: messages.Question) {
             drop(answer_key(question));
             drop(name_error_key(question));
         };
 
         /// @brief Drops everything.
-        export let clear = func {
+        export const clear = func {
             entries.clear();
             recency.clear();
             by_expiry.clear();
         };
 
         /// @brief Text such as "DnsCache(3 of 1024 entries)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "DnsCache(" + entries.size().to_string() + " of " + capacity.to_string() + " entries)";
 
         /// @brief The monotonic time in nanoseconds, or -1 when the clock fails.
-        let now_nanos = func -> int64 => match (clock.monotonic()) {
+        const now_nanos = func -> int64 => match (clock.monotonic()) {
             Result.Ok(span) => span.to_nanos(),
             Result.Err(_) => -1,
         };
 
         /// @brief The entry for a key unless it is missing or expired (an expired one is dropped).
-        let live = func(key: string, now: int64) -> Entry? {
+        const live = func(key: string, now: int64) -> Entry? {
             match (entries.get(key)) {
                 Optional.Some(entry) => {
                     if (now >= entry.expires_at) {
@@ -257,7 +257,7 @@ export let DnsCache = module (
         };
 
         /// @brief Stores an entry for `ttl` seconds, making room first. A TTL of 0 stores nothing.
-        let store = func(key: string, found: CacheResult, ttl: int64) -> int64 {
+        const store = func(key: string, found: CacheResult, ttl: int64) -> int64 {
             last now = now_nanos();
             if (now < 0 || ttl <= 0) {
                 return if (ttl <= 0) 0 else -1;
@@ -281,7 +281,7 @@ export let DnsCache = module (
         };
 
         /// @brief Drops every expired entry, soonest first.
-        let drop_expired = func(now: int64) {
+        const drop_expired = func(now: int64) {
             while (by_expiry.size() > 0) {
                 const (when, key) = by_expiry.first();
                 if (now < when[0]) {
@@ -292,7 +292,7 @@ export let DnsCache = module (
         };
 
         /// @brief Removes a key from the table and both orders.
-        let drop = func(key: string) {
+        const drop = func(key: string) {
             match (entries.get(key)) {
                 Optional.Some(entry) => {
                     entries.delete(key);
@@ -305,7 +305,7 @@ export let DnsCache = module (
         };
 
         /// @brief Makes `entry`, held under `key`, the most recently used.
-        let touch = func(key: string, entry: Entry) {
+        const touch = func(key: string, entry: Entry) {
             recency.delete(entry.used);
             entry.used = next_use;
             next_use++;

@@ -6,7 +6,7 @@ let Accepted = module (
         export let next: Shape = Shape.Empty;
     );
 
-    let Shape = enum (
+    const Shape = enum (
         Empty,
         Many(Shape[list]),
         Fixed(Shape[]),
@@ -16,9 +16,9 @@ let Accepted = module (
         Pair((int, string)),
     );
 
-    let Box = enum<T> (Empty, Full(T));
+    const Box = enum<T> (Empty, Full(T));
     export let Nested = Box<Box<int>>;
 
     // A generic enum that would contain itself, never instantiated.
-    let Chain = enum<T> (End, Link(T, Chain<T>));
+    const Chain = enum<T> (End, Link(T, Chain<T>));
 );

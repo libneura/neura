@@ -49,10 +49,10 @@ export let Mathops = module (
         export let y: int32 = 0;
 
         /// @brief The struct's memory layout.
-        export static let layout = func -> c_layout.MemoryLayout => c_layout.struct_layout(c_value_layout.Int32.with_name("x"), c_value_layout.Int32.with_name("y"));
+        export static const layout = func -> c_layout.MemoryLayout => c_layout.struct_layout(c_value_layout.Int32.with_name("x"), c_value_layout.Int32.with_name("y"));
 
         /// @brief A value with the given fields.
-        export static let of = func(x_value: int32, y_value: int32) -> mathops_point {
+        export static const of = func(x_value: int32, y_value: int32) -> mathops_point {
             let value = new mathops_point();
             value.x = x_value;
             value.y = y_value;
@@ -60,7 +60,7 @@ export let Mathops = module (
         };
 
         /// @brief The struct stored at the start of `segment`.
-        export static let read = func(segment: c_segment.MemorySegment) -> mathops_point {
+        export static const read = func(segment: c_segment.MemorySegment) -> mathops_point {
             let value = new mathops_point();
             value.x = segment.get_int32(0);
             value.y = segment.get_int32(4);
@@ -82,10 +82,10 @@ export let Mathops = module (
         export let count: int16 = 0;
 
         /// @brief The struct's memory layout.
-        export static let layout = func -> c_layout.MemoryLayout => c_layout.struct_layout(c_value_layout.Int8.with_name("tag"), c_value_layout.Float64.with_name("weight"), c_value_layout.Int16.with_name("count"));
+        export static const layout = func -> c_layout.MemoryLayout => c_layout.struct_layout(c_value_layout.Int8.with_name("tag"), c_value_layout.Float64.with_name("weight"), c_value_layout.Int16.with_name("count"));
 
         /// @brief A value with the given fields.
-        export static let of = func(tag_value: int8, weight_value: float64, count_value: int16) -> mathops_mixed {
+        export static const of = func(tag_value: int8, weight_value: float64, count_value: int16) -> mathops_mixed {
             let value = new mathops_mixed();
             value.tag = tag_value;
             value.weight = weight_value;
@@ -94,7 +94,7 @@ export let Mathops = module (
         };
 
         /// @brief The struct stored at the start of `segment`.
-        export static let read = func(segment: c_segment.MemorySegment) -> mathops_mixed {
+        export static const read = func(segment: c_segment.MemorySegment) -> mathops_mixed {
             let value = new mathops_mixed();
             value.tag = segment.get_int8(0);
             value.weight = segment.get_float64(8);

@@ -1,16 +1,16 @@
 // A primitive reference nine enums deep in a generator's parameter still
 // belongs to the calling frame (E0477). The rule follows every payload at any
 // depth; it used to stop after eight levels and accept this parameter.
-let E1 = enum (Empty, Next(E2));
-let E2 = enum (Empty, Next(E3));
-let E3 = enum (Empty, Next(E4));
-let E4 = enum (Empty, Next(E5));
-let E5 = enum (Empty, Next(E6));
-let E6 = enum (Empty, Next(E7));
-let E7 = enum (Empty, Next(E8));
-let E8 = enum (Empty, Next(E9));
-let E9 = enum (Empty, Next(&int));
+const E1 = enum (Empty, Next(E2));
+const E2 = enum (Empty, Next(E3));
+const E3 = enum (Empty, Next(E4));
+const E4 = enum (Empty, Next(E5));
+const E5 = enum (Empty, Next(E6));
+const E6 = enum (Empty, Next(E7));
+const E7 = enum (Empty, Next(E8));
+const E8 = enum (Empty, Next(E9));
+const E9 = enum (Empty, Next(&int));
 
-let numbers = iterator(chain: E1) -> int {
+const numbers = iterator(chain: E1) -> int {
     yield 1;
 };

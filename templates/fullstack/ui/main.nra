@@ -27,7 +27,7 @@ let page_view = html(title: string, counter: ui.View) {
     </main>
 };
 
-let make_counter = func -> ui.Component {
+const make_counter = func -> ui.Component {
     last count = new ui.State<int32>(0);
     last add = new func(event: ui.ClickEvent) {
         count.update(func(value: int32) -> int32 => value + 1);
@@ -36,7 +36,7 @@ let make_counter = func -> ui.Component {
 };
 
 /// @brief The page title: the starting parts, separated by commas.
-let title_text = func -> string {
+const title_text = func -> string {
     let text = "Stock:";
     for (let name: string in parts.starter_names()) {
         text = $"{text} {name}";

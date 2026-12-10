@@ -1292,6 +1292,13 @@ void AnalysisSession::index_compiler() {
             symbol.scope = Span{original.span.file, 1, 1, 0, doc->second.source.size()};
             symbol.kind = symbol_kind(original.kind);
             symbol.token_type = symbol_token(original.kind);
+            // A member the compiler declares for its owner, such as the
+            // constructor of a class header, is listed under that owner.
+            if (const auto owner = ids.find(original.owner); owner != ids.end()) {
+                symbol.parent = owner->second;
+                if (symbol.kind == 12 && (symbols[owner->second].kind == 5 || symbols[owner->second].kind == 11))
+                    symbol.kind = 6;
+            }
             symbols.push_back(std::move(symbol));
             best = symbols.size() - 1;
             auto &indices = symbol_names_[{original.span.file, name}];
@@ -2971,9 +2978,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     !candidate.overloads.empty() || candidate.cast_target || candidate.name == "init" || candidate.name == "deinit" ||
                     std::any_of(container.members.begin(), container.members.end(), [&](const Declaration &own) {
                         return own.name == candidate.name;
-                    }) || std::any_of(candidate.tags.begin(), candidate.tags.end(), [](const TagSyntax &tag) {
-                        return tag.name == "Final";
-                    })) continue;
+                    }) || (candidate.kind == Declaration::Kind::Function && candidate.constant && !candidate.last)) continue;
                 // An interface's requirement is implemented without
                 // `override`, in a class, a module or an extending interface
                 // alike: the word on it is E0591 (docs/lang/Polymorphism.md,

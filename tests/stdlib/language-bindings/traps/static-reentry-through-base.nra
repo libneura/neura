@@ -12,8 +12,8 @@ let DerivedOfCycle = class:BaseOfCycle (
     export static let actual = next_value();
 );
 
-let read_derived = func -> int => DerivedOfCycle.actual;
-let next_value = func -> int => 1;
+const read_derived = func -> int => DerivedOfCycle.actual;
+const next_value = func -> int => 1;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

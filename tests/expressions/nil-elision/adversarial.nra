@@ -22,7 +22,7 @@ let State = module (
     };
 );
 
-let reassign = func(node: Node? = nil) -> int {
+const reassign = func(node: Node? = nil) -> int {
     let item = node;
     if (item) {
         console.println("{}", item.value);
@@ -32,7 +32,7 @@ let reassign = func(node: Node? = nil) -> int {
     return 0;
 };
 
-let loop_ = func(node: Node) -> int {
+const loop_ = func(node: Node) -> int {
     let item: Node? = node;
     if (!item) {
         return 0;
@@ -47,7 +47,7 @@ let loop_ = func(node: Node) -> int {
     }
 };
 
-let capture = func -> int {
+const capture = func -> int {
     let item: Node? = nil;
     let read = new func -> int => (item as Node).value;  // trap: closure
     item = new Node();
@@ -55,7 +55,7 @@ let capture = func -> int {
     return read();
 };
 
-let alias = func -> int {
+const alias = func -> int {
     let holder = new Holder();
     holder.item = new Node();
     let other = holder;
@@ -66,7 +66,7 @@ let alias = func -> int {
     return 0;
 };
 
-let read_destroyed = func -> int {
+const read_destroyed = func -> int {
     let holder = new Holder();
     last saved: Holder? = holder;
     if (saved) {
@@ -76,7 +76,7 @@ let read_destroyed = func -> int {
     return 0;
 };
 
-let mutate_field = func -> int {
+const mutate_field = func -> int {
     let holder = new Holder();
     holder.item = new Node();
     if (holder.item) {
@@ -86,7 +86,7 @@ let mutate_field = func -> int {
     return 0;
 };
 
-let read_global = func -> int {
+const read_global = func -> int {
     if (State.item) {
         State.clear();
         return (State.item as Node).value;  // trap: global
@@ -94,27 +94,27 @@ let read_global = func -> int {
     return 0;
 };
 
-let require_item = func(item: Node? = nil) -> int {
+const require_item = func(item: Node? = nil) -> int {
     if (!item) {
         trap_with_message("missing item");  // trap: explicit-guard
     }
     return item.value;
 };
 
-let read_generic = func<T: Node>(item: T) -> int => item.value;
+const read_generic = func<T: Node>(item: T) -> int => item.value;
 
-let choose = func(present: bool) -> Node? => if (present) new Node() else nil;
+const choose = func(present: bool) -> Node? => if (present) new Node() else nil;
 
-let read_contract = func(item: Node?) -> int => (item as Node).value;  // trap: task-argument
+const read_contract = func(item: Node?) -> int => (item as Node).value;  // trap: task-argument
 
-let task_argument = func -> int {
+const task_argument = func -> int {
     scope {
         let child = spawn read_contract(nil);
         return child.join();
     }
 };
 
-let task_result = func -> int {
+const task_result = func -> int {
     scope {
         let child = spawn choose(false);
         let item = child.join();
@@ -122,7 +122,7 @@ let task_result = func -> int {
     }
 };
 
-let run_case = func(mode: string) -> int {
+const run_case = func(mode: string) -> int {
     if (mode == "reassignment") {
         return reassign(new Node());
     }

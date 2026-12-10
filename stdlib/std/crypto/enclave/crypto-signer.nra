@@ -10,8 +10,8 @@ import Std.Crypto.Core.CryptoPolicy as crypto_policy;
 export let CryptoSigner = module (
     /// @brief Adapts a provider and a handle to the standard Signer contract.
     /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
-    .[Final, Since("0.3.0")]
-    export let CryptoSigner = class<Handle> implements Signer<Handle, uint8[list]> (
+    .[Since("0.3.0")]
+    export const CryptoSigner = class<Handle> implements Signer<Handle, uint8[list]> (
         last store: KeyStoreProvider<Handle>;
         last key: Handle;
         last scheme: Algorithm;
@@ -19,7 +19,7 @@ export let CryptoSigner = module (
         /// @brief Binds a handle to the provider and algorithm that issued it.
         /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
         .Since("0.3.0")
-        export let init = func(provider: KeyStoreProvider<Handle>, handle: Handle, selected: Algorithm) {
+        export const init = func(provider: KeyStoreProvider<Handle>, handle: Handle, selected: Algorithm) {
             crypto_policy.require(selected);
             store = provider;
             key = handle;
@@ -29,17 +29,17 @@ export let CryptoSigner = module (
         /// @brief The algorithm of the provisioned key.
         /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
         .Since("0.3.0")
-        export let algorithm = func -> Algorithm => scheme;
+        export const algorithm = func -> Algorithm => scheme;
 
         /// @brief Signs through the provider and returns any provider error.
         /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
         .[NoDiscard, Since("0.3.0")]
-        export let try_sign = func(message: uint8[list]) -> Result<uint8[list]> => store.sign(key, message);
+        export const try_sign = func(message: uint8[list]) -> Result<uint8[list]> => store.sign(key, message);
 
         /// @brief Signs through the provider. A provider failure traps. Call try_sign to handle it.
         /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
         .[NoDiscard, Since("0.3.0")]
-        export let sign = func(message: uint8[list]) -> uint8[list] {
+        export const sign = func(message: uint8[list]) -> uint8[list] {
             match (try_sign(message)) {
                 Result.Ok(signature) => {
                     return signature;
@@ -54,6 +54,6 @@ export let CryptoSigner = module (
         /// @brief Redacts the key handle.
         /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
         .Since("0.3.0")
-        export override let to_string = func -> string => "CryptoSigner(<redacted>)";
+        export override const to_string = func -> string => "CryptoSigner(<redacted>)";
     );
 );

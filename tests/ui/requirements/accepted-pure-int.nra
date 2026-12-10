@@ -2,7 +2,7 @@
 // specialization of a sum through Additive is pure (edge case 109).
 import * from Std.Core.Arithmetic;
 .Pure
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);

@@ -1,8 +1,8 @@
 error[E0601]: the worker of a parallel map must compute in isolation: it reaches 'to_string', which uses an object's identity
   --> $DIR/parallel-workers-checked-alone.nra:23:19
    |
-17 | let plain = func(n: int) -> int => new Plain().to_string().byte_length + n;
-   |                                    ----------------------- calls 'to_string'
+17 | const plain = func(n: int) -> int => new Plain().to_string().byte_length + n;
+   |                                      ----------------------- calls 'to_string'
 ...
 23 |     last second = parallel.map<int, int>(starts, plain, limits);
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe

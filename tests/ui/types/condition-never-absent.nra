@@ -1,5 +1,5 @@
 let Shape = class ( export let sides: int = 0; );
-let count = func(shape: Shape) -> int {
+const count = func(shape: Shape) -> int {
     if (shape) {
         return 1;
     }

@@ -7,7 +7,7 @@ let Tag = class (
 let Pet = class (
     export let tag: Tag = new Tag();
 );
-let name = func(pet: Pet) -> string {
+const name = func(pet: Pet) -> string {
     const value = pet.tag.owner;
     if (value != nil) {
         return value.name;

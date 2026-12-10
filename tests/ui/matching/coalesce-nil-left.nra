@@ -9,4 +9,4 @@ let Pet = class (
     export let owner: Owner? = nil;
     export let age: int = 0;
 );
-let pick = func(owner: Owner) -> Owner => nil ?? owner;
+const pick = func(owner: Owner) -> Owner => nil ?? owner;

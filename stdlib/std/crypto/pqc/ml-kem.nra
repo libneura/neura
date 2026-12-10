@@ -28,7 +28,7 @@ import Std.Crypto.Internal.Words as words;
 export let MlKem = module (
     /// @brief The parameter sets of FIPS 203, section 8: ML-KEM-512, ML-KEM-768 and ML-KEM-1024.
     .Since("0.3.0")
-    export let ParameterSet = enum (MlKem512, MlKem768, MlKem1024);
+    export const ParameterSet = enum (MlKem512, MlKem768, MlKem1024);
 
     /// @brief The module rank k of the parameter set.
     let rank = func(set: ParameterSet) -> int => match (set) {
@@ -76,8 +76,8 @@ export let MlKem = module (
 
     /// @brief An ML-KEM encapsulation key. Every instance has passed the length and modulus checks of FIPS 203,
     /// section 7.2. Equal keys have equal bytes.
-    .[Final, Since("0.3.0")]
-    export let MlKemPublicKey = class (
+    .[Since("0.3.0")]
+    export const MlKemPublicKey = class (
         /// @brief The parameter set.
         export last parameter_set: ParameterSet;
         /// @brief The encoded key.
@@ -85,7 +85,7 @@ export let MlKem = module (
 
         /// @brief Copies the encoded key. A wrong length, or a key that fails the modulus check, traps with
         /// `invalid argument`; use `MlKem.parse_public_key` for keys from outside the program.
-        export let init = func(set: ParameterSet, bytes: uint8[list]) {
+        export const init = func(set: ParameterSet, bytes: uint8[list]) {
             crypto_policy.require(algorithm_of(set));
             if (bytes.length != public_key_length(set)) {
                 trap_with_message("invalid argument: " + name(set) + " encapsulation key must be "
@@ -100,9 +100,9 @@ export let MlKem = module (
 
         /// @brief A copy of the encoded key.
         .NoDiscard
-        export let to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> uint8[list] => words.copy(encoded);
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is key: MlKemPublicKey) {
                 return false;
             }
@@ -118,7 +118,7 @@ export let MlKem = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint32 = hashing.combine(17, (parameter_set as int) as uint32);
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -126,21 +126,21 @@ export let MlKem = module (
             return h;
         };
 
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "MlKemPublicKey(" + name(parameter_set) + ", " + encoded.length.to_string() + " bytes)";
     );
 
     /// @brief An ML-KEM decapsulation key (dk_PKE || ek || H(ek) || z) in secret memory. Every instance has
     /// passed the length and hash checks of FIPS 203, section 7.3. `to_string` never prints it.
-    .[Final, Since("0.3.0")]
-    export let MlKemPrivateKey = class implements PrivateKey<MlKem> (
+    .[Since("0.3.0")]
+    export const MlKemPrivateKey = class implements PrivateKey<MlKem> (
         /// @brief The parameter set.
         export last parameter_set: ParameterSet;
         last material: SecretBytes;
 
         /// @brief Copies the encoded key. A wrong length, or a key whose stored H(ek) does not match, traps
         /// with `invalid argument`; use `MlKem.parse_private_key` for keys from outside the program.
-        export let init = func(set: ParameterSet, bytes: uint8[list]) {
+        export const init = func(set: ParameterSet, bytes: uint8[list]) {
             crypto_policy.require(algorithm_of(set));
             if (bytes.length != private_key_length(set)) {
                 trap_with_message("invalid argument: " + name(set) + " decapsulation key must be "
@@ -153,29 +153,29 @@ export let MlKem = module (
             material = new(bytes);
         };
 
-        export let expose = func -> uint8[list] => material.expose();
-        export let wipe = func => material.wipe();
-        export let is_wiped = func -> bool => material.is_wiped();
-        export let lock = func => material.lock();
+        export const expose = func -> uint8[list] => material.expose();
+        export const wipe = func => material.wipe();
+        export const is_wiped = func -> bool => material.is_wiped();
+        export const lock = func => material.lock();
 
         /// @brief The encapsulation key stored inside the decapsulation key.
-        export let public_key_bytes = func -> uint8[list] {
+        export const public_key_bytes = func -> uint8[list] {
             last k = rank(parameter_set);
             return words.slice(material.expose(), 384 * k, 768 * k + 32);
         };
 
         /// @brief The matching public key.
         .NoDiscard
-        export let public_key = func -> MlKemPublicKey => new(parameter_set, public_key_bytes());
+        export const public_key = func -> MlKemPublicKey => new(parameter_set, public_key_bytes());
 
         /// @brief A fixed placeholder, never the key.
-        export override let to_string = func -> string => "MlKemPrivateKey(<redacted>)";
+        export override const to_string = func -> string => "MlKemPrivateKey(<redacted>)";
     );
 
     /// @brief An ML-KEM parameter set as a `KeyEncapsulation`. The shared secret is a 32-byte `SecretBytes`
     /// and the ciphertext a byte list.
-    .[Final, Since("0.3.0")]
-    export let MlKem = class implements KeyEncapsulation<MlKemPublicKey, MlKemPrivateKey, SecretBytes, uint8[list]> (
+    .[Since("0.3.0")]
+    export const MlKem = class implements KeyEncapsulation<MlKemPublicKey, MlKemPrivateKey, SecretBytes, uint8[list]> (
         /// @brief The parameter set.
         export last parameter_set: ParameterSet;
         last engine: core.Engine;
@@ -183,7 +183,7 @@ export let MlKem = module (
         let has_generator: bool = false;
 
         /// @brief The parameter set, with randomness from `Entropy.os_bytes`, or from the given generator.
-        export let init = func(set: ParameterSet) {
+        export const init = func(set: ParameterSet) {
             crypto_policy.require(algorithm_of(set));
             parameter_set = set;
             engine = new(rank(set));
@@ -196,9 +196,9 @@ export let MlKem = module (
         };
 
         /// @brief `MlKem512`, `MlKem768` or `MlKem1024`.
-        export let algorithm = func -> Algorithm => algorithm_of(parameter_set);
+        export const algorithm = func -> Algorithm => algorithm_of(parameter_set);
 
-        let random_bytes = func(count: int) -> Result<uint8[list]> {
+        const random_bytes = func(count: int) -> Result<uint8[list]> {
             if (has_generator) {
                 return Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(count));
             }
@@ -208,7 +208,7 @@ export let MlKem = module (
         /// @brief ML-KEM.KeyGen_internal (FIPS 203, Algorithm 16) from the 32-byte seeds d and z. Another
         /// length traps.
         .NoDiscard
-        export let key_pair_from_seed = func(d: uint8[list], z: uint8[list]) -> MlKemPrivateKey {
+        export const key_pair_from_seed = func(d: uint8[list], z: uint8[list]) -> MlKemPrivateKey {
             if (d.length != 32 || z.length != 32) {
                 trap_with_message("invalid argument: ML-KEM seeds d and z must be 32 bytes each");
             }
@@ -221,7 +221,7 @@ export let MlKem = module (
         /// @brief ML-KEM.KeyGen (FIPS 203, Algorithm 19) with 64 random bytes. Fails when the entropy source
         /// fails.
         .NoDiscard
-        export let generate_key_pair = func -> Result<MlKemPrivateKey> {
+        export const generate_key_pair = func -> Result<MlKemPrivateKey> {
             match (random_bytes(64)) {
                 Result.Ok(seed) => {
                     last key = key_pair_from_seed(words.slice(seed, 0, 32), words.slice(seed, 32, 64));
@@ -234,7 +234,7 @@ export let MlKem = module (
             }
         };
 
-        let check_set = func(set: ParameterSet) {
+        const check_set = func(set: ParameterSet) {
             if (set != parameter_set) {
                 trap_with_message("invalid argument: an " + name(set) + " key given to " + name(parameter_set));
             }
@@ -243,7 +243,7 @@ export let MlKem = module (
         /// @brief ML-KEM.Encaps_internal (FIPS 203, Algorithm 17) with the given 32-byte m. Another length, or a
         /// key of another parameter set, traps.
         .NoDiscard
-        export let encapsulate_with = func(public_key: MlKemPublicKey, m: uint8[list])
+        export const encapsulate_with = func(public_key: MlKemPublicKey, m: uint8[list])
             -> Encapsulation<SecretBytes, uint8[list]> {
             check_set(public_key.parameter_set);
             if (m.length != 32) {
@@ -258,7 +258,7 @@ export let MlKem = module (
         /// @brief ML-KEM.Encaps (FIPS 203, Algorithm 20) with 32 random bytes. Fails when the entropy source
         /// fails.
         .NoDiscard
-        export let try_encapsulate = func(public_key: MlKemPublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>> {
+        export const try_encapsulate = func(public_key: MlKemPublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>> {
             match (random_bytes(32)) {
                 Result.Ok(m) => {
                     last result = encapsulate_with(public_key, m);
@@ -273,7 +273,7 @@ export let MlKem = module (
 
         /// @brief ML-KEM.Encaps with 32 random bytes. Traps with `unavailable: ...` when the entropy source
         /// fails; `try_encapsulate` returns that failure instead.
-        export let encapsulate = func(public_key: MlKemPublicKey) -> Encapsulation<SecretBytes, uint8[list]> {
+        export const encapsulate = func(public_key: MlKemPublicKey) -> Encapsulation<SecretBytes, uint8[list]> {
             match (try_encapsulate(public_key)) {
                 Result.Ok(result) => {
                     return result;
@@ -287,7 +287,7 @@ export let MlKem = module (
         /// @brief ML-KEM.Decaps (FIPS 203, Algorithm 21). A ciphertext of the wrong length fails with `Custom`
         /// code `crypto.invalid_ciphertext`; any ciphertext of the right length gives a key, the implicit
         /// rejection key when it was altered. A key of another parameter set traps.
-        export let decapsulate = func(private_key: MlKemPrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes> {
+        export const decapsulate = func(private_key: MlKemPrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes> {
             check_set(private_key.parameter_set);
             if (ciphertext.length != ciphertext_length(parameter_set)) {
                 return Result<SecretBytes>.Err(error.custom("crypto.invalid_ciphertext",
@@ -302,7 +302,7 @@ export let MlKem = module (
         /// @brief An encapsulation key from outside the program, after the length and modulus checks of FIPS
         /// 203, section 7.2. A failure is `Custom` code `crypto.invalid_key`.
         .NoDiscard
-        export let parse_public_key = func(bytes: uint8[list]) -> Result<MlKemPublicKey> {
+        export const parse_public_key = func(bytes: uint8[list]) -> Result<MlKemPublicKey> {
             if (bytes.length != public_key_length(parameter_set)) {
                 return invalid_key<MlKemPublicKey>(name(parameter_set) + " encapsulation key must be "
                     + public_key_length(parameter_set).to_string() + " bytes");
@@ -316,7 +316,7 @@ export let MlKem = module (
         /// @brief A decapsulation key from outside the program, after the length and hash checks of FIPS 203,
         /// section 7.3. A failure is `Custom` code `crypto.invalid_key`.
         .NoDiscard
-        export let parse_private_key = func(bytes: uint8[list]) -> Result<MlKemPrivateKey> {
+        export const parse_private_key = func(bytes: uint8[list]) -> Result<MlKemPrivateKey> {
             if (bytes.length != private_key_length(parameter_set)) {
                 return invalid_key<MlKemPrivateKey>(name(parameter_set) + " decapsulation key must be "
                     + private_key_length(parameter_set).to_string() + " bytes");
@@ -327,6 +327,6 @@ export let MlKem = module (
             return Result<MlKemPrivateKey>.Ok(new(parameter_set, bytes));
         };
 
-        export override let to_string = func -> string => "MlKem(<redacted>)";
+        export override const to_string = func -> string => "MlKem(<redacted>)";
     );
 );

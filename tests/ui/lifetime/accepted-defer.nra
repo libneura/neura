@@ -14,20 +14,20 @@ let Section = class (
 );
 
 let Registry = class (
-    export static let clear = func() -> void {
+    export static const clear = func() -> void {
         console.print_line("cleared");
     };
 );
 
-let release = func(handle: int, count: int) -> void {
+const release = func(handle: int, count: int) -> void {
     console.print_line((handle + count).to_string());
 };
 
-let drop = func<T>(value: T) -> void {
+const drop = func<T>(value: T) -> void {
     console.print_line("dropped");
 };
 
-let work = func(log: Section, callback: func() -> void) -> void {
+const work = func(log: Section, callback: func() -> void) -> void {
     defer log.end_section();
     defer release(7, 2);
     defer callback();
@@ -45,7 +45,7 @@ let Tools = module (
     };
 );
 
-let names = func() -> void {
+const names = func() -> void {
     let kept = Tools.defer<int>(4);
     Tools.defer<int>(kept);
 };

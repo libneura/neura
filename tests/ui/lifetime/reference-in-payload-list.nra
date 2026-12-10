@@ -1,9 +1,9 @@
 // A list is heap storage: an element that holds a borrow of a local outlives its frame (E0452).
 import Std.Program as program;
 
-let Slot = enum (Empty, Borrow(&int));
+const Slot = enum (Empty, Borrow(&int));
 
-let make = func() -> Slot[list] {
+const make = func() -> Slot[list] {
     let local: int = 41;
     let slots: Slot[list] = new;
     slots.append(Slot.Borrow(&local));

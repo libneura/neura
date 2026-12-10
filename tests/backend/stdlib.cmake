@@ -9,7 +9,7 @@ file(MAKE_DIRECTORY "${library}/internal" "${TEST_DIR}/shadow/std")
 
 file(WRITE "${library}/program.nra" [=[
 export let Program = module (
-    export let ExitCode = enum (Ok, Failure, Status(int));
+    export const ExitCode = enum (Ok, Failure, Status(int));
     export let Entry = module (
         export let main = func(args: string[]) -> ExitCode;
     );
@@ -24,8 +24,8 @@ file(WRITE "${library}/services.nra" [=[
 import Std.Internal.Helper as helper;
 
 export let Services = module (
-    export let Outcome = enum (Ok, Error(uint32));
-    let Lookup = enum (Ok((bool, string)), Error(uint32));
+    export const Outcome = enum (Ok, Error(uint32));
+    const Lookup = enum (Ok((bool, string)), Error(uint32));
     export let write = func(message: string) -> Outcome host("neura.console.write_line", 1);
     // The test runs the image with --deny-env, so the call takes its
     // error continuation with code 14 (CapabilityDenied).
@@ -94,7 +94,7 @@ file(WRITE "${TEST_DIR}/reserved.nra" "export let Std = module ();")
 expect(1 "" "Std module namespace is reserved" check "${TEST_DIR}/reserved.nra")
 file(WRITE "${TEST_DIR}/forged.nra" [=[
 export let Forged = module (
-    let Outcome = enum (Ok, Error(uint32));
+    const Outcome = enum (Ok, Error(uint32));
     let host_call = func() -> Outcome host("neura.unavailable.service", 1);
 );
 ]=])
@@ -133,7 +133,7 @@ expect(1 "" "more than one entry point" build "${TEST_DIR}/main.nra" "${TEST_DIR
 
 file(WRITE "${library}/wrong-signature.nra" [=[
 export let WrongSignature = module (
-    export let Outcome = enum (Ok, Error(uint32));
+    export const Outcome = enum (Ok, Error(uint32));
     export let write = func(message: int) -> Outcome host("neura.console.write_line", 1);
 );
 ]=])
@@ -263,7 +263,7 @@ endforeach()
 file(WRITE "${TEST_DIR}/internal-kernels.nra" [=[
 import Std.TaggedKernels as kernels;
 
-let checksum = func(bytes: uint8[list]) -> uint32 {
+const checksum = func(bytes: uint8[list]) -> uint32 {
     return kernels.crc32(bytes);
 };
 ]=])

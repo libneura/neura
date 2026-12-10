@@ -15,11 +15,11 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Abi** · [`export let CallingConvention = enum (SystemV64, Aapcs64, Win64, Wasm32)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L14)
+- **Abi** · [`export const CallingConvention = enum (SystemV64, Aapcs64, Win64, Wasm32)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L14)
   The calling-convention family of a target. Since 0.3.0.
-- **Abi** · [`export let Target = record (triple: string, convention: CallingConvention, pointer_bytes: int, long_bytes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L19)
+- **Abi** · [`export const Target = record (triple: string, convention: CallingConvention, pointer_bytes: int, long_bytes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L19)
   A target: its triple, family, and the sizes that differ between C data models (LP64, LLP64, ILP32). Since 0.3.0.
-- **Abi** · [`export let CType = enum ( Bool, Char, SChar, UChar, Short, UShort, Int, UInt, Long, ULong, LongLong, ULongLong, Float, Double, Pointer, SizeT, Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64 )`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L23)
+- **Abi** · [`export const CType = enum ( Bool, Char, SChar, UChar, Short, UShort, Int, UInt, Long, ULong, LongLong, ULongLong, Float, Double, Pointer, SizeT, Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64 )`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L23)
   The C scalar types. Since 0.3.0.
 - **Abi** · [`export let CMember = class`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L30)
   One member of a C struct: a scalar or a nested struct, repeated `count` times (a C array). Since 0.3.0.
@@ -58,7 +58,7 @@ The following public declarations are taken from the module source; each links t
 - **Abi.AbiLayout** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L136)
 - **Abi.AbiLayout** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L144)
 - **Abi.AbiLayout** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L151)
-- **Abi** · [`export let ArgumentClass = enum (Integer, Sse, FloatRegisters, GeneralRegisters, Memory, Indirect)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L158)
+- **Abi** · [`export const ArgumentClass = enum (Integer, Sse, FloatRegisters, GeneralRegisters, Memory, Indirect)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L158)
   How an aggregate argument is passed: per eightbyte in integer or SSE registers (System V), in floating-point registers (an AAPCS64 homogeneous floating-point aggregate), in general registers, or in memory (on the stack, or by a hidden reference on AAPCS64 and Windows x64). Since 0.3.0.
 - **Abi** · [`export let target = func(triple: string) -> Target?`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L164)
   The target a triple names: `x86_64-...-linux-gnu`, `x86_64-apple-darwin`, `aarch64-...`, `arm64-apple-darwin`, `x86_64-windows-msvc` (any triple naming `windows` on x86-64), `wasm32-...`. Another triple, Windows on AArch64 among them, returns None. Since 0.3.0.

@@ -32,7 +32,7 @@ let Other = class (
     export let value: int = 0;
 );
 
-let describe = func(value: class? = nil) -> string => match.is (value) {
+const describe = func(value: class? = nil) -> string => match.is (value) {
     Circle => "a circle",
     shape: Shape if shape.sides > 4 => "a large shape with " + shape.sides.to_string() + " sides",
     shape: Shape => "a shape with " + shape.sides.to_string() + " sides",
@@ -41,24 +41,24 @@ let describe = func(value: class? = nil) -> string => match.is (value) {
     _ => "something else",
 };
 
-let bounded = func<T: Shape>(value: T) -> int => match.is (value) {
+const bounded = func<T: Shape>(value: T) -> int => match.is (value) {
     circle: Circle => 1,
     square: Square => square.sides,
     _ => 0,
 };
 
 let calls = 0;
-let next = func(value: class) -> class {
+const next = func(value: class) -> class {
     calls += 1;
     return value;
 };
 
-let width = func(value: int32) -> int32 => match.is (value) {
+const width = func(value: int32) -> int32 => match.is (value) {
     v: int32 if v > 100 => 100,
     v: int32 => v,
 };
 
-let text = func(value: string) -> string => match.is (value) {
+const text = func(value: string) -> string => match.is (value) {
     s: string => s + s,
 };
 

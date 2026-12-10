@@ -19,30 +19,29 @@ import Std.Net.Rpc.Timeout as timeouts;
 .Since("0.3.0")
 export let Deadline = module (
     /// @brief A deadline as a monotonic reading of a clock.
-    .Final
-    export let Deadline = class (
+    export const Deadline = class (
         /// @brief The monotonic reading at which the deadline passes.
         export last at: Duration;
 
         /// @brief A deadline at monotonic reading `when`.
-        export let init = func(when: Duration) {
+        export const init = func(when: Duration) {
             at = when;
         };
 
         /// @brief The time left on `clock`: zero or negative once passed, and at most `Duration.Max`.
         .NoDiscard
-        export let remaining = func(clock: Clock) -> Result<Duration> =>
+        export const remaining = func(clock: Clock) -> Result<Duration> =>
             Result<Duration>.Ok(at.saturating_minus(clock.monotonic()?));
 
         /// @brief Whether the deadline has passed on `clock`.
         .NoDiscard
-        export let is_expired = func(clock: Clock) -> Result<bool> {
+        export const is_expired = func(clock: Clock) -> Result<bool> {
             last left = remaining(clock)?;
             return Result<bool>.Ok(left.is_zero() || left.is_negative());
         };
 
         /// @brief Equal when the readings are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Deadline) {
                 return false;
             }
@@ -50,10 +49,10 @@ export let Deadline = module (
         };
 
         /// @brief The reading's hash.
-        export override let hash_code = func -> uint32 => at.hash_code();
+        export override const hash_code = func -> uint32 => at.hash_code();
 
         /// @brief `Deadline(at ...)`.
-        export override let to_string = func -> string => "Deadline(at " + at.to_string() + ")";
+        export override const to_string = func -> string => "Deadline(at " + at.to_string() + ")";
     );
 
     /// @brief The deadline `budget` after now on `clock`; a budget that reaches past the clock's largest reading,
@@ -77,21 +76,20 @@ export let Deadline = module (
     /// Before a call: when the deadline has passed it fails with DEADLINE_EXCEEDED without calling the next
     /// service; otherwise the request goes on with timeout `min(request timeout, remaining)`. After a call that
     /// returns once the deadline has passed, the result is replaced by DEADLINE_EXCEEDED.
-    .Final
-    export let DeadlineFilter = class implements SimpleFilter<calls.RpcRequest, calls.RpcResponse> (
+    export const DeadlineFilter = class implements SimpleFilter<calls.RpcRequest, calls.RpcResponse> (
         /// @brief The clock read for the remaining budget.
         last clock: Clock;
         /// @brief The deadline of the enclosing work.
         export last deadline: Deadline;
 
         /// @brief A filter for `limit` on `time`.
-        export let init = func(time: Clock, limit: Deadline) {
+        export const init = func(time: Clock, limit: Deadline) {
             clock = time;
             deadline = limit;
         };
 
         /// @brief Checks the budget, forwards with the remaining timeout, and checks again after the call.
-        export let apply = func(request: calls.RpcRequest, next: Service<calls.RpcRequest, calls.RpcResponse>)
+        export const apply = func(request: calls.RpcRequest, next: Service<calls.RpcRequest, calls.RpcResponse>)
             -> Result<calls.RpcResponse> {
             last left = deadline.remaining(clock)?;
             if (left.is_zero() || left.is_negative()) {
@@ -111,6 +109,6 @@ export let Deadline = module (
         };
 
         /// @brief The deadline.
-        export override let to_string = func -> string => "DeadlineFilter(" + deadline.to_string() + ")";
+        export override const to_string = func -> string => "DeadlineFilter(" + deadline.to_string() + ")";
     );
 );

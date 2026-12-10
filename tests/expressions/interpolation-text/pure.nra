@@ -13,7 +13,7 @@ let Size = class (
 );
 
 .Pure
-let describe = func(n: int, ratio: float32, name: string, size: Size? = nil) -> string =>
+const describe = func(n: int, ratio: float32, name: string, size: Size? = nil) -> string =>
     $"{name}: {n} at {ratio}, {size}, {n % 2 == 0}";
 
 export let Main = module : program.Entry (

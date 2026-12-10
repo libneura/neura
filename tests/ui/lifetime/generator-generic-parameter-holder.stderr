@@ -1,8 +1,8 @@
 error[E0477]: 'chain' would live in a generator's state across a 'yield', but its type 'S' holds storage that belongs to the frame
- --> $DIR/generator-generic-parameter-holder.nra:5:27
+ --> $DIR/generator-generic-parameter-holder.nra:5:29
   |
-5 | let numbers = iterator<T>(chain: T) -> int {
-  |                           ^^^^^ a generic generator with this type argument keeps it across a 'yield'
+5 | const numbers = iterator<T>(chain: T) -> int {
+  |                             ^^^^^ a generic generator with this type argument keeps it across a 'yield'
   |
   = help: use a list, which the generator's state can hold, or a type argument without arrays or borrows
 

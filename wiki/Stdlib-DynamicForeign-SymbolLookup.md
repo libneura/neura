@@ -15,15 +15,15 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SymbolLookup** · [`export let SymbolLookup = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L18)
-  A loaded library, the process's default lookup, or the image's embedded library. Tagged `.Final`, `.NotThreadSafe`.
-- **SymbolLookup.SymbolLookup** · [`export let find = func(name: string) -> MemorySegment?`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L34)
+- **SymbolLookup** · [`export const SymbolLookup = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L18)
+  A loaded library, the process's default lookup, or the image's embedded library. Tagged `.NotThreadSafe`.
+- **SymbolLookup.SymbolLookup** · [`export const find = func(name: string) -> MemorySegment?`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L34)
   The address of `name` as a segment of size 0, or None when the library has no such symbol.
-- **SymbolLookup.SymbolLookup** · [`export let find_or_trap = func(name: string) -> MemorySegment`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L47)
+- **SymbolLookup.SymbolLookup** · [`export const find_or_trap = func(name: string) -> MemorySegment`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L47)
   The address of `name`. Traps with "invalid argument: no symbol <name>" when it is missing.
-- **SymbolLookup.SymbolLookup** · [`export let or_else = func(other: SymbolLookup) -> SymbolLookup`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L61)
+- **SymbolLookup.SymbolLookup** · [`export const or_else = func(other: SymbolLookup) -> SymbolLookup`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L61)
   A lookup that tries this one, then `other` (Java's SymbolLookup.or). Tagged `.Pure`.
-- **SymbolLookup.SymbolLookup** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L72)
+- **SymbolLookup.SymbolLookup** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L72)
   Names the lookup and its library identifier.
 - **SymbolLookup** · [`export let library_lookup = func(path: string, arena: Arena) -> Result<SymbolLookup>`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L81)
   Loads the library at `path`, or by name through the platform's search when `path` has no slash (such as "libm.so.6"), owned by `arena` (Java's SymbolLookup.libraryLookup). A library that cannot be loaded is an Io error of kind NotFound. On Windows a `path` that contains `/` or `\`, or starts with a drive such as `C:`, loads that file; any other name (such as "ucrtbase.dll") is searched in the application's directory, in `System32` and then in each `PATH` directory, never in the current directory. Any file extension is accepted.

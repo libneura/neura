@@ -31,21 +31,21 @@ with tempfile.TemporaryDirectory(prefix="neura-nil-kinds-") as temporary:
 let Entry = class ( export last ready = true; );
 let Holder = class ( export let required: Entry = new; );
 
-let identity = func(e: Entry) -> Entry => e;
-let field = func(h: Holder) -> Entry => h.required;
-let promised_call = func(e: Entry) -> Entry => identity(e);
-let joined = func(e: Entry, b: bool) -> Entry => if (b) e else new Entry();
-let allocated = func() -> Entry => new Entry();
-let proved_call = func() -> Entry => allocated();
-let guarded = func(e: Entry? = nil) -> Entry {
+const identity = func(e: Entry) -> Entry => e;
+const field = func(h: Holder) -> Entry => h.required;
+const promised_call = func(e: Entry) -> Entry => identity(e);
+const joined = func(e: Entry, b: bool) -> Entry => if (b) e else new Entry();
+const allocated = func() -> Entry => new Entry();
+const proved_call = func() -> Entry => allocated();
+const guarded = func(e: Entry? = nil) -> Entry {
     if (e == nil) {
         return new Entry();
     }
     return e;
 };
-let absent = func() -> Entry? => nil;
-let from_list = func(items: Entry[]) -> Entry => items[0];
-let recursive = func() -> Entry => recursive();
+const absent = func() -> Entry? => nil;
+const from_list = func(items: Entry[]) -> Entry => items[0];
+const recursive = func() -> Entry => recursive();
 """, encoding="utf-8")
     expected = {
         "identity": "contract_non_nil", "field": "contract_non_nil",

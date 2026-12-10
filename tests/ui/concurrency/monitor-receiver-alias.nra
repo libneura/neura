@@ -10,9 +10,9 @@ synchronized let Counter = class (
     };
 );
 
-let work = func(counter: Counter) => counter.add();
+const work = func(counter: Counter) => counter.add();
 
-let run = func() {
+const run = func() {
     let counter = new Counter();
     scope {
         spawn work(counter);

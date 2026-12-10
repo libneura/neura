@@ -1,8 +1,8 @@
 // A generic enum applied to a fields-only anonymous class with many fields
 // is accepted. Lowering the type argument adds a symbol for each field.
-let Optional = enum<T> (None, Some(T));
+const Optional = enum<T> (None, Some(T));
 
-let empty = func() -> bool {
+const empty = func() -> bool {
     let value = Optional<class (
         export let a0: int;
         export let a1: int;

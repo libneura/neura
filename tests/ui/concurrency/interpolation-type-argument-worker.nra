@@ -17,11 +17,11 @@ let Loud = class (
     };
 );
 
-let describe = func<T>(x: T) -> string => $"<{x}>";
+const describe = func<T>(x: T) -> string => $"<{x}>";
 
-let numbers = func(n: int) -> string => describe<int>(n);
+const numbers = func(n: int) -> string => describe<int>(n);
 
-let louds = func(loud: Loud) -> string => describe<Loud>(loud);
+const louds = func(loud: Loud) -> string => describe<Loud>(loud);
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

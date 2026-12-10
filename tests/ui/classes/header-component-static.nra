@@ -1,0 +1,5 @@
+// A header component declares an instance field, so a static member of the
+// same name is declared twice (E0302).
+let C = class (export x: int) (
+    export static let x: int = 1;
+);

@@ -1,6 +1,6 @@
 // Only a `void` function omits the value of `return unless (c);`
 // (CoreLanguage.md, Return forms); elsewhere it is a return without a value.
-let positive = func(x: int) -> int {
+const positive = func(x: int) -> int {
     return unless (x > 0);
     return x;
 };

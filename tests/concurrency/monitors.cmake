@@ -206,9 +206,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 .Pure
-let quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
+const quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
 
-let work = func(counter: lib.Counter, point: lib.Point) -> int64 => counter.add(quadruple(point.x));
+const work = func(counter: lib.Counter, point: lib.Point) -> int64 => counter.add(quadruple(point.x));
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -263,9 +263,9 @@ synchronized let Account = class (
     };
 );
 
-let work = func(account: Account) {};
+const work = func(account: Account) {};
 
-let run = func() {
+const run = func() {
     let account = new Account();
     scope {
         spawn work(account);
@@ -291,8 +291,8 @@ synchronized let Counter = class (
     };
 );
 
-let use = func(counter: Counter) -> int64 => 1;
+const use = func(counter: Counter) -> int64 => 1;
 
-let run = func(counters: Counter[]) -> int64[] => parallel.map<Counter, int64>(counters, use, parallel.limits(1000, 1000));
+const run = func(counters: Counter[]) -> int64[] => parallel.map<Counter, int64>(counters, use, parallel.limits(1000, 1000));
 ]=])
 reject("items" "error\\[E0602\\]: a value of type Counter is not transferable, so it cannot be given to a parallel item" items.nra)

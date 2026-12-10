@@ -8,7 +8,7 @@ let Resource = class implements closeable.Closeable (
 let Owner = class (
     export let kept: Resource? = nil;
 );
-let work = func(owner: Owner) -> Result<int> {
+const work = func(owner: Owner) -> Result<int> {
     using (const source = new Resource()) {
         let alias: Resource? = nil;
         for (let round = 0; round < 2; round++) {

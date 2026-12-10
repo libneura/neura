@@ -8,9 +8,9 @@ error[E0601]: the worker of a parallel map must compute in isolation: it reaches
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe
    |                                    -------------------------------- the worker is checked alone, as it is given here
    |                                                                - calls 'to_string'
-  ::: $ROOT/stdlib/std/io/console.nra:75:16
+  ::: $ROOT/stdlib/std/io/console.nra:74:16
    |
-75 |         match (write_line(s)) {
+74 |         match (write_line(s)) {
    |                ------------- issues a host request here
    |
    = note: `neura check --task-safety` reports for every function whether it is task-safe, and why not

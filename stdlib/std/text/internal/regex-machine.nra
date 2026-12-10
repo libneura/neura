@@ -12,7 +12,7 @@ import Std.Text.Internal.RegexParser as parser;
 export let RegexMachine = module (
     /// @brief Represents consuming instructions, prioritized branches, captures, assertions, progress checks,
     /// and completion.
-    export let Inst = enum (
+    export const Inst = enum (
         Scalar(uint32),
         Any,
         Class { ranges: uint32[list], negated: bool, ascii: uint32[list] },
@@ -35,8 +35,7 @@ export let RegexMachine = module (
     /// @brief A compiled program with the scratch state the machine reuses between searches. `first_bytes`
     /// lists the bytes that can begin a match when `can_skip` holds; `anchored` means a match can only start at
     /// offset 0.
-    .Final
-    export let Program = class (
+    export const Program = class (
         /// @brief The option bits captured at compile time.
         export let options: int = 0;
         /// @brief The compiled instruction sequence.
@@ -59,7 +58,7 @@ export let RegexMachine = module (
         export let stack_caps: (int[list])[list] = new;
 
         /// @brief Names the program and its instruction count.
-        export override let to_string = func -> string => "Program(" + insts.length.to_string() + " instructions)";
+        export override const to_string = func -> string => "Program(" + insts.length.to_string() + " instructions)";
     );
 
     /// @brief Compiles a syntax tree with `groups` capturing groups.
@@ -84,8 +83,7 @@ export let RegexMachine = module (
     };
 
     /// @brief Emits instructions and allocates capture and progress slots for a parsed tree.
-    .Final
-    let Compiler = class (
+    const Compiler = class (
         /// @brief The instructions emitted so far.
         export let insts: Inst[list] = new;
         /// @brief Whether literal and class instructions fold ASCII case.
@@ -98,7 +96,7 @@ export let RegexMachine = module (
         export let next_slot: int = 2;
 
         /// @brief Initializes compiler options and the first available progress slot.
-        export let init = func(ignore_case: bool, multi_line: bool, dot_all: bool, first_free_slot: int) {
+        export const init = func(ignore_case: bool, multi_line: bool, dot_all: bool, first_free_slot: int) {
             fold_case = ignore_case;
             line_anchors = multi_line;
             any_newline = dot_all;
@@ -106,13 +104,13 @@ export let RegexMachine = module (
         };
 
         /// @brief Appends an instruction and returns its program counter.
-        export let emit = func(inst: Inst) -> int {
+        export const emit = func(inst: Inst) -> int {
             insts.append(inst);
             return insts.length - 1;
         };
 
         /// @brief Compiles a syntax node, preserving alternative priority and capture boundaries.
-        export let compile = func(node: parser.Node) {
+        export const compile = func(node: parser.Node) {
             match (node) {
                 parser.Node.Empty => {},
                 parser.Node.Literal(value) => {
@@ -181,7 +179,7 @@ export let RegexMachine = module (
         /// the empty string fails. In a loop the machine's one-thread-per-instruction rule already does this
         /// (the thread returning to the loop's split at the same position dies); an optional copy of an item
         /// that can match empty saves its entry position and ends with Progress.
-        let compile_repeat = func(item: parser.Node, min: int, max: int, greedy: bool) {
+        const compile_repeat = func(item: parser.Node, min: int, max: int, greedy: bool) {
             last nullable = parser.nullable(item);
             let copies = min;
             if (max < 0 && min > 0 && !nullable) {
@@ -231,7 +229,7 @@ export let RegexMachine = module (
         };
 
         /// @brief Creates a split ordered for greedy or lazy evaluation.
-        let choice = func(body: int, exit: int, greedy: bool) -> Inst {
+        const choice = func(body: int, exit: int, greedy: bool) -> Inst {
             if (greedy) {
                 return Inst.Split { first: body, second: exit };
             }
@@ -239,7 +237,7 @@ export let RegexMachine = module (
         };
 
         /// @brief Names the compiler and its instruction count.
-        export override let to_string = func -> string => "Compiler(" + insts.length.to_string() + " instructions)";
+        export override const to_string = func -> string => "Compiler(" + insts.length.to_string() + " instructions)";
     );
 
     /// @brief A class instruction with its ASCII members as a 128-bit set, so that matching an ASCII scalar is

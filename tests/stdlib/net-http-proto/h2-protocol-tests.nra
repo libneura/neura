@@ -15,18 +15,18 @@ import Std.Core.Error as errors;
 // each stream error RST_STREAM, and a connection must go on after a stream error.
 let H2ProtocolTests = module (
     // A transport that delivers one script, then the end, and records what is sent.
-    .[Final, NotThreadSafe]
-    let Scripted = class implements Transport<uint8[list], uint8[list]> (
+    .[NotThreadSafe]
+    const Scripted = class implements Transport<uint8[list], uint8[list]> (
         let script: uint8[list] = new;
         let delivered: bool = false;
         export let sent: uint8[list] = new;
         export let closed: bool = false;
 
-        export let init = func(bytes: uint8[list]) {
+        export const init = func(bytes: uint8[list]) {
             script = bytes;
         };
 
-        export let receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<uint8[list]?> {
             if (delivered) {
                 return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
             }
@@ -34,14 +34,14 @@ let H2ProtocolTests = module (
             return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(script));
         };
 
-        export let send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: uint8[list]) -> Result<Unit> {
             for (let b in data) {
                 sent.append(b);
             }
             return Result<Unit>.Ok(Unit.Value);
         };
 
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             closed = true;
             return Result<Unit>.Ok(Unit.Value);
         };

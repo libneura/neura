@@ -21,9 +21,9 @@ The following public declarations are taken from the module source; each links t
   A parameter, or a payload of a variant. Since 0.3.0.
 - **Members** · [`export let ConstructorInfo = model.ConstructorInfo`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/members.nra#L27)
   A constructor of a class or record. Since 0.3.0.
-- **Members** · [`export let Visibility = enum (Exported, Private)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/members.nra#L31)
+- **Members** · [`export const Visibility = enum (Exported, Private)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/members.nra#L31)
   Whether a member is visible outside its declaration's module. Since 0.3.0.
-- **Members** · [`export let FieldFlags = record (constant: bool, last: bool, property: bool, secret: bool, skipped: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/members.nra#L35)
+- **Members** · [`export const FieldFlags = record (constant: bool, last: bool, property: bool, secret: bool, skipped: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/members.nra#L35)
   The flags of a field. `Secret` is the `#Sensitive` tag; Neura has no volatile fields. Since 0.3.0.
 - **Members** · [`export let visibility = func(field: FieldInfo) -> Visibility`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/members.nra#L39)
   The visibility of a field. Since 0.3.0.

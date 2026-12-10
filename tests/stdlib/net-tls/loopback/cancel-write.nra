@@ -22,14 +22,14 @@ import Std.Core.Result as result;
 import Std.Net.Core.SocketAddr as socket_addr;
 import Std.Net.Tls.TlsStream as streams;
 
-let describe = func(failure: errors.Error) -> string => match (failure) {
+const describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Io { kind, message: _, path: _ } => kind.to_string(),
     _ => "other",
 };
 
 // Adopts the connection, builds the data, says so on `ready` and writes
 // until the write ends; returns the stream and how the write ended.
-let write_all = func(connection: accepted.AcceptedConnection, ready: channels.Sender<string>)
+const write_all = func(connection: accepted.AcceptedConnection, ready: channels.Sender<string>)
         -> result.Result<(streams.TlsStream, string)> {
     last stream = streams.adopt(connection)?;
     let data: uint8[list] = new;
@@ -46,7 +46,7 @@ let write_all = func(connection: accepted.AcceptedConnection, ready: channels.Se
 
 // Runs write_all in a task of a scope that cancels it 1.5 seconds after the
 // task has built its data.
-let write_cancelled = func(connection: accepted.AcceptedConnection) -> result.Result<(streams.TlsStream, string)> {
+const write_cancelled = func(connection: accepted.AcceptedConnection) -> result.Result<(streams.TlsStream, string)> {
     let (ready, readied, _) = channels.open<string>(1);
     scope (writing) {
         last writer = spawn write_all(connection, ready);
@@ -56,7 +56,7 @@ let write_cancelled = func(connection: accepted.AcceptedConnection) -> result.Re
     }
 };
 
-let run = func(certificate: string, key: string) -> result.Result<string> {
+const run = func(certificate: string, key: string) -> result.Result<string> {
     last builder = config.builder();
     builder.set_certificate(certificate, key);
     builder.set_handshake_timeout(duration.of_seconds(10));

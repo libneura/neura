@@ -3,6 +3,6 @@
 // comes at once. Before the bound, `check` did not finish and `build` grew past 2 GB (lane lang F2); the CTest entry
 // that runs this test therefore has a TIMEOUT.
 let Doubling = module (
-    let E = enum<T> (Leaf(T), Node(E<(T, T)>));
+    const E = enum<T> (Leaf(T), Node(E<(T, T)>));
     export let start = E<int>.Leaf(1);
 );

@@ -46,7 +46,7 @@ let Values = module:program.Entry (
         let holder = new Holder();
         holder.value = 7 as int64;
         let local: any = "seven";
-        let result = describe(holder.value as any) + describe(local) + forms(true);
+        let result = describe(holder.value ?? (0 as any)) + describe(local) + forms(true);
         return if (test(local)) program.ExitCode.Ok else program.ExitCode.Ok;
     };
 );

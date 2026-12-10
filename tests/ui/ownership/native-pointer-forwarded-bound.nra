@@ -6,18 +6,18 @@ import Std.DynamicForeign.ValueLayout as layouts;
 import Std.DynamicForeign.MemorySegment as segments;
 import Std.DynamicForeign.MethodHandle as methods;
 
-let native = func -> methods.MethodHandle {
+const native = func -> methods.MethodHandle {
     return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
 };
 
-let invoke_generic = func<T: class>(value: T) {
+const invoke_generic = func<T: class>(value: T) {
     native().invoke(value);
 };
 
-let forward = func<U: class>(value: U) {
+const forward = func<U: class>(value: U) {
     invoke_generic<U>(value);
 };
 
-let reject = func(ptr: Pointer<int>) {
+const reject = func(ptr: Pointer<int>) {
     forward<Pointer<int>>(ptr);
 };

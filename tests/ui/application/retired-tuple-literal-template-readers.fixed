@@ -1,7 +1,0 @@
-// A template file read by two declarations is lowered once for each. Here
-// one reading makes the bracket literal a tuple and the other an array, so
-// E0288 has no fix: no one text is right for both.
-const take = func(pair: (int32, int32), n: int64) -> string => "tuple"
-    or func(items: int32[], n: int32) -> string => "array";
-let view = html(n: int64) from "./view.html";
-let other = html(n: int32) from "./view.html";

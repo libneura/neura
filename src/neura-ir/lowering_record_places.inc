@@ -280,6 +280,10 @@ void Lowering::check_mut_receiver(const IrNode& receiver, SymbolId method, const
         const auto& target = symbol(receiver.symbol);
         if (target.name.starts_with("$capture"))
             throw called("a lambda's captured binding is a copy that cannot be changed").label("captured here");
+        // The record an `&R` parameter borrows.
+        if (receiver.op == IrOp::Field && is_primitive_reference(receiver.operands.front().type) &&
+            receiver.symbol == reference_field(receiver.operands.front().type))
+            return;
         // A binding that lowering made, such as the present value of `?.`.
         if (target.name.starts_with("$")) break;
         if (receiver.op == IrOp::Field && receiver.text == "$accessor") break;

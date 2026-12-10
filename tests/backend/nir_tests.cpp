@@ -7584,4 +7584,51 @@ export const first = func(p: P) -> int => p.x;
     fs::remove_all(directory);
 }
 
+// A `mut` method of a record carries `function.mut`, the box through which
+// it borrows the caller's place. The attribute survives .nir, the store into
+// its receiver verifies only in such a method, and the attribute on a
+// function that is not a method of the box's record is refused.
+NEURA_TEST(nir, mut_method_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-mut-forgeries";
+    fs::create_directories(directory);
+    const auto source = directory / "mut.nra";
+    std::ofstream(source) << R"(const P = record (let x: int) (
+    export mut const bump = func() { x++; };
+    export const read = func() -> int => x;
+);
+export const twice = func(p: &P) { p.bump(); p.bump(); };
+export const loose = func() -> int => 1;
+)";
+    const auto honest = lower_files({source});
+    const auto reread = read_nir(write_nir(honest), "mut.nir");
+    check(verify_ir(reread).empty(), "the honest program verifies after .nir");
+    const auto find_symbol = [](const IrProgram& program, std::string_view name) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == SymbolKind::Function) return id;
+        return no_symbol;
+    };
+    const auto bump = find_symbol(reread, "bump");
+    check(bump != no_symbol && has_attribute(reread.symbols[bump], AttributeId::FunctionMut),
+          "function.mut survives .nir");
+    const auto refused = [&](IrProgram forged, std::string_view label, std::string_view expected) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    // The attribute on a function that is no method of the record.
+    auto moved = honest;
+    const auto box = find_attribute(moved.symbols[find_symbol(moved, "bump")], AttributeId::FunctionMut)->value;
+    set_attribute(moved.symbols[find_symbol(moved, "loose")], AttributeId::FunctionMut, box);
+    refused(moved, "function.mut on a free function", "does not name its record's borrow");
+    // Without the attribute the method's store into its receiver is no place.
+    auto stripped = honest;
+    auto& method = stripped.symbols[find_symbol(stripped, "bump")];
+    std::erase_if(method.attributes, [](const IrAttribute& item) { return item.id == AttributeId::FunctionMut; });
+    refused(stripped, "a receiver store without function.mut", "store destination is not a binding, field, or element");
+    fs::remove_all(directory);
+}
+
 } // namespace neura::testing

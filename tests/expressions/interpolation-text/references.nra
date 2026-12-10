@@ -2,8 +2,8 @@
 // which is never absent, is written by its static type's to_string, an
 // absent optional as nil and a present one as its value, an optional
 // scalar or string as its value, and every hole is evaluated before any
-// object is turned into text. The same holes in a .Pure function and in
-// the worker of a parallel map.
+// object is turned into text, also where a hole has a specification. The
+// same holes in a .Pure function and in the worker of a parallel map.
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
@@ -81,6 +81,7 @@ export let Main = module:program.Entry (
         last counter: Counter? = new Counter();
         last plain_counter = new Counter();
         console.print_line($"{counter} {note("after optional")} {plain_counter} {note("after reference")}");
+        console.print_line($"[{absent:>5}] {counter} {note("spec"):>6}");
         console.print_line(describe(new Size(9), nil, nil));
         console.print_line(describe(new Size(2), new Size(3), 0));
         let starts: int[] = [1, 2, 3];

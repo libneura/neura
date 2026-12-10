@@ -1530,14 +1530,16 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             throw any_operation(hole.span, "formatting").note("an any is not formatted; match it first");
         types.push_back(input.type);
         // A hole of a class or interface reference, `C` or `C?`, is turned
-        // into text after every hole is evaluated, by the static type's
-        // to_string (direct_interpolation): it keeps its value. Packing for
-        // the formatter widens it below.
+        // into text after every hole is evaluated, as the formatter's Object
+        // argument is, and as `nil` when absent: direct_interpolation uses
+        // the static type's to_string, so it keeps the value, and packing
+        // widens it to the Object payload below.
         const auto* optional = optional_payload(input.type);
-        if (class_reference(input.type) || (optional && optional->kind == TypeKind::Object && !is_primitive_reference(*optional)))
-            unpacked.push_back(input);
-        // An optional hole, a C? included, is formatted as the optional's
-        // text: nil when absent (Types.md, Optional types).
+        const bool reference = class_reference(input.type) ||
+                               (optional && optional->kind == TypeKind::Object && !is_primitive_reference(*optional));
+        if (reference) unpacked.push_back(input);
+        // Any other optional hole is formatted as the optional's text: nil
+        // when absent (Types.md, Optional types).
         std::string variant = "Text";
         std::optional<FormatKind> kind = FormatKind::Text;
         const IrType* widened = nullptr;
@@ -1552,7 +1554,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         } else if (input.type.kind == TypeKind::Bool) {
             variant = "Boolean";
             kind = FormatKind::Boolean;
-        } else if (class_reference(input.type)) {
+        } else if (reference) {
             variant = "Object";
             const auto payload = symbol(own_member(argument, "Object")).payload_types;
             if (!payload.empty() && optional_payload(payload.front()))

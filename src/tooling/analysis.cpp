@@ -3280,7 +3280,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             if (const auto *source = symbol_at(doc, name.span.offset)) {
                 if (program && source->compiler_id != no_symbol) {
                     const auto &type = program->symbols[source->compiler_id].type;
-                    if (type.kind == TypeKind::Object && type.symbol != no_symbol)
+                    if ((type.kind == TypeKind::Object || type.kind == TypeKind::Record) && type.symbol != no_symbol)
                         record_name = program->symbols[type.symbol].name;
                 }
                 if (record_name.empty())

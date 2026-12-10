@@ -572,6 +572,42 @@ let App = module:program.Entry (
         self.assertEqual(self.client.event('exited')['exitCode'], 0)
         self.client.event('terminated')
 
+    def test_a_list_element_of_a_record_type_shows_its_components(self):
+        # A record in a list is shown as the record is in a local: one element
+        # variable with the record's components as children, and `points[0].x`
+        # evaluates to the component. The element is shown as words today.
+        path = self.source('points.nra', '''import Std.Io.Console as console;
+import Std.Program as program;
+const Point = record (x: int32, label: string);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let points: Point[list] = new([Point(7, "ada"), Point(8, "bo")]);
+        console.print_line(points[0].label);
+        return program.ExitCode.Ok;
+    };
+);
+''')
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 7}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        variables = {item['name']: item for item in self.client.request(
+            'variables', {'variablesReference': scopes[0]['variablesReference']})['variables']}
+        elements = self.client.request('variables', {'variablesReference': variables['points']['variablesReference']})['variables']
+        self.assertEqual(len(elements), 2)
+        self.assertNotEqual(elements[0]['variablesReference'], 0, elements[0])
+        first = {child['name']: child for child in self.client.request(
+            'variables', {'variablesReference': elements[0]['variablesReference']})['variables']}
+        self.assertEqual(first['x']['value'], '7')
+        self.assertIn('ada', first['label']['value'])
+        result = self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'points[1].x'})
+        self.assertEqual(result['result'], '8')
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
     def test_private_namesakes_stop_in_the_class_that_declares_them(self):
         # docs/lang/Polymorphism.md, Private members: Base's call of its
         # private helper runs Base's helper on a Derived, so the stop is in

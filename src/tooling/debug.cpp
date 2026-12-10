@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
@@ -43,6 +44,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -243,11 +245,21 @@ struct InspectedValue {
     // The elements of a tuple written in a debug expression, which an
     // index reads.
     std::vector<InspectedValue> elements{};
+    // The type as the source writes it, when the image's words alone do not
+    // give it (an optional: `T?`).
+    std::string type{};
+    // The parts of a folded value that has several words, shown as its
+    // children.
+    std::vector<std::pair<std::string, InspectedValue>> members{};
 };
 
 using DebugWords = std::span<const nvm::DebugValue>;
 using WordNames = std::span<const std::string>;
 constexpr std::string_view any_marker = ".$any.tag";
+// The first word of a value of the library's Optional enum is named
+// `<name>.$optional.tag` and the words of its present value
+// `<name>.Some.0...`: one `T?` is one variable (docs/runtime/NVR.md, Names).
+constexpr std::string_view optional_marker = ".$optional.tag";
 
 class Adapter {
 public:
@@ -262,9 +274,10 @@ public:
 private:
     struct FrameRef { std::size_t thread; std::size_t frame; };
     struct Variables {
-        enum class Kind { Locals, Globals, Children } kind = Kind::Locals;
+        enum class Kind { Locals, Globals, Children, Members } kind = Kind::Locals;
         FrameRef frame{};
         nvm::DebugValue value;
+        std::vector<std::pair<std::string, InspectedValue>> members{};
     };
     enum class Step { Continue, Into, Over, Out };
 
@@ -316,6 +329,9 @@ private:
     std::unique_ptr<ProgramInput> program_input_;
     std::optional<nvr::Image> image_;
     std::optional<nvr::Names> names_;
+    // The OPTN records that say a declaration may be nil, by kind, index and
+    // sub: a one-word `C?`.
+    std::set<std::tuple<std::uint8_t, std::uint32_t, std::uint32_t>> optional_declarations_;
     // The fields read through a getter, as `Layout.field` with the layout
     // named as the image's NAME section names it, from the lowered program
     // of a source launch.
@@ -360,6 +376,15 @@ private:
                                  std::string_view name, std::string_view policy_name) const;
     template <typename TypeAt>
     std::size_t any_width(WordNames names, std::size_t size, TypeAt type_at) const;
+    template <typename TypeAt>
+    std::size_t optional_width(WordNames names, std::size_t size, TypeAt type_at) const;
+    template <typename TypeAt>
+    std::size_t group_width(WordNames names, std::size_t size, TypeAt type_at) const;
+    InspectedValue inspect_optional(DebugWords words, WordNames names, std::size_t width) const;
+    std::string type_text(const InspectedValue& value) const;
+    bool declared_optional(nvr::NullableKind kind, std::uint32_t index, std::uint32_t sub) const {
+        return optional_declarations_.contains({static_cast<std::uint8_t>(kind), index, sub});
+    }
     template <typename TypeAt, typename Visit>
     void bindings(WordNames names, std::size_t size, TypeAt type_at, Visit visit) const;
     InspectedValue inspect(DebugWords words, WordNames names, std::size_t width = 0) const;
@@ -558,6 +583,31 @@ std::size_t Adapter::any_width(WordNames names, std::size_t size, TypeAt type_at
     return any_words;
 }
 
+// The words of the optional whose first word is `names[0]`, or 0: the tag
+// word and every following word named under `<name>.Some.0`.
+template <typename TypeAt>
+std::size_t Adapter::optional_width(WordNames names, std::size_t size, TypeAt type_at) const {
+    if (size < 2 || names.size() < 2 || !names[0].ends_with(optional_marker) ||
+        names[0].size() == optional_marker.size()) return 0;
+    const auto tag = type_at(0);
+    if (tag >= image_->types.size() || image_->types[tag].kind != nvr::TypeKind::Unsigned ||
+        image_->types[tag].width != 32) return 0;
+    const auto head = std::string(std::string_view(names[0]).substr(0, names[0].size() - optional_marker.size())) +
+                      ".Some.0";
+    const auto limit = std::min(size, names.size());
+    std::size_t width = 1;
+    while (width < limit && names[width].starts_with(head) &&
+           (names[width].size() == head.size() || names[width][head.size()] == '.')) ++width;
+    return width < 2 ? 0 : width;
+}
+
+// The words of the `any` or optional that starts at `names[0]`, or 0.
+template <typename TypeAt>
+std::size_t Adapter::group_width(WordNames names, std::size_t size, TypeAt type_at) const {
+    if (const auto width = optional_width(names, size, type_at)) return width;
+    return any_width(names, size, type_at);
+}
+
 template <typename TypeAt, typename Visit>
 void Adapter::bindings(WordNames names, std::size_t size, TypeAt type_at, Visit visit) const {
     for (std::size_t i = 0; i < size;) {
@@ -567,8 +617,8 @@ void Adapter::bindings(WordNames names, std::size_t size, TypeAt type_at, Visit 
             ++i;
             continue;
         }
-        const auto width = any_width(tail, size - i, [&](std::size_t offset) { return type_at(i + offset); });
-        if (width) name.remove_suffix(any_marker.size());
+        const auto width = group_width(tail, size - i, [&](std::size_t offset) { return type_at(i + offset); });
+        if (width) name.remove_suffix(name.ends_with(optional_marker) ? optional_marker.size() : any_marker.size());
         visit(i, name, width);
         i += width ? width : 1;
     }
@@ -581,6 +631,7 @@ InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t w
         }
         return {words[0]};
     }
+    if (names.size() != 0 && names[0].ends_with(optional_marker)) return inspect_optional(words, names, width);
     if (!std::ranges::all_of(words.first(width), &nvm::DebugValue::initialized)) {
         return {{nvr::absent, 0, false, "<uninitialized>", 0}, true};
     }
@@ -622,17 +673,100 @@ InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t w
     return {{nvr::absent, 0, true, "any<" + std::string(types[tag]) + "> " + payload, 0}, true};
 }
 
+std::string Adapter::type_text(const InspectedValue& value) const {
+    if (!value.type.empty()) return value.type;
+    return value.any ? "any" : type_name(value.raw);
+}
+
+// `T?` as the library's Optional enum is stored: a tag word and the words of
+// the present value. It is shown as one value: `nil` when absent, else the
+// present value as it would be shown without the optional.
+InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std::size_t width) const {
+    if (words.size() < width || names.size() < width || width < 2 || !words[0].initialized ||
+        !std::ranges::all_of(words.first(width), &nvm::DebugValue::initialized)) {
+        InspectedValue result{{nvr::absent, 0, false, "<uninitialized>", 0}};
+        result.type = "value";
+        return result;
+    }
+    const auto base = std::string_view(names[0]).substr(0, names[0].size() - optional_marker.size());
+    const auto prefix = std::string(base) + ".Some.0";
+    const auto payload_words = words.subspan(1, width - 1);
+    const auto payload_names = names.subspan(1, width - 1);
+    const auto type_at = [&](std::size_t i) { return payload_words[i].type; };
+    InspectedValue inner;
+    const bool one_word = payload_names[0] == prefix &&
+        (payload_names.size() == 1 || (payload_names.size() == 2 && payload_names[1] == prefix + ".policy"));
+    const auto nested = group_width(payload_names, payload_words.size(), type_at);
+    if (one_word) {
+        inner = inspect(payload_words, payload_names, 0);
+        // An optional of a class or interface reference is the reference
+        // itself, so an object word under `Some` is one `C?` layer of its
+        // own. A function value is not: its layout is the compiler's `$signature`
+        // class and its value a `$closure`, and the word's type names the
+        // layout it refers to, which tells them apart even for a nil word.
+        // (The root `class` is a compiler-made layout too, and is a class.)
+        const auto& word = payload_words[0];
+        if (word.initialized && word.type < image_->types.size() &&
+            image_->types[word.type].kind == nvr::TypeKind::Object && inner.type.empty()) {
+            const auto& declared = image_->types[word.type];
+            const bool nil = word.bits == 0;
+            std::string layout_name;
+            if (!nil) layout_name = type_name(inner.raw);
+            else if (declared.reference != nvr::absent && names_ && declared.reference < names_->layouts.size())
+                layout_name = names_->layouts[declared.reference];
+            if (layout_name.starts_with("$closure") || layout_name.starts_with("$signature")) {
+                if (nil) inner.type = "func";
+            } else {
+                inner.type = type_name(inner.raw) + "?";
+                // Present, holding an absent `C?`: not the same as absent.
+                if (nil && words[0].bits != 0) inner.raw.text = "Some(nil)";
+            }
+        }
+    } else if (nested == payload_words.size() && nested != 0 &&
+               (payload_names[0] == prefix + std::string(any_marker) ||
+                payload_names[0] == prefix + std::string(optional_marker))) {
+        inner = inspect(payload_words, payload_names, nested);
+    } else {
+        // Several words: a tuple or an enum, shown by its parts.
+        std::string text = "(";
+        bindings(payload_names, payload_words.size(), type_at,
+                 [&](std::size_t i, std::string_view name, std::size_t part) {
+            auto child = std::string(name);
+            if (child.starts_with(prefix + ".")) child.erase(0, prefix.size() + 1);
+            auto value = inspect(payload_words.subspan(i), payload_names.subspan(i), part);
+            if (!inner.members.empty()) text += ", ";
+            text += value.raw.text;
+            inner.members.emplace_back(std::move(child), std::move(value));
+        });
+        inner.raw = {nvr::absent, 0, true, text + ")", inner.members.size()};
+        const auto& first = inner.members.front().first;
+        inner.type = !first.empty() && std::isdigit(static_cast<unsigned char>(first.front())) ? "tuple" : "enum";
+    }
+    const auto type = type_text(inner) + "?";
+    if (words[0].bits == 0) {
+        InspectedValue absent{{nvr::absent, 0, true, "nil", 0}};
+        absent.type = type;
+        return absent;
+    }
+    inner.type = type;
+    return inner;
+}
+
 Json Adapter::variable(std::string name, const InspectedValue& inspected) {
     const auto& value = inspected.raw;
     int reference = 0;
     if (value.initialized && value.children != 0) {
         reference = reference_sequence_++;
-        variables_.emplace(reference, Variables{Variables::Kind::Children, {}, value});
+        if (!inspected.members.empty())
+            variables_.emplace(reference, Variables{Variables::Kind::Members, {}, value, inspected.members});
+        else variables_.emplace(reference, Variables{Variables::Kind::Children, {}, value});
     }
-    Json result{{"name", std::move(name)}, {"value", value.text}, {"type", inspected.any ? "any" : type_name(value)},
+    Json result{{"name", std::move(name)}, {"value", value.text}, {"type", type_text(inspected)},
                 {"variablesReference", reference},
                 {"presentationHint", Json{{"attributes", Json::Array{"readOnly"}}}}};
-    if (reference != 0) {
+    if (reference != 0 && !inspected.members.empty()) {
+        result["namedVariables"] = inspected.members.size();
+    } else if (reference != 0) {
         if (value.layout != nvr::absent) {
             auto children = value.children;
             if (names_ && value.layout < names_->fields.size() && value.layout < image_->layouts.size()) {
@@ -797,6 +931,10 @@ void Adapter::launch(const Json& arguments) {
     if (!image_->source_map || image_->source_map->empty())
         throw std::runtime_error("the image has no source map; rebuild without --no-source-map");
     names_ = nvr::decode_names(*image_);
+    if (const auto table = nvr::decode_nullability(*image_); table.present && table.problem.empty())
+        for (const auto& record : table.records)
+            if (record.may_be_nil)
+                optional_declarations_.insert({static_cast<std::uint8_t>(record.kind), record.index, record.sub});
     if (const auto reads = nvr::decode_getter_reads(*image_)) getter_reads_.insert(reads->begin(), reads->end());
     for (const auto& at : *image_->source_map) {
         locations_.emplace(std::pair{at.function, at.block}, &at);
@@ -1282,7 +1420,10 @@ Json Adapter::variables(const Json& arguments) {
     if (count == 0) count = 1000;
     count = std::min<std::size_t>(count, 1000);
     Json result = Json::Array{};
-    const auto append = [&](DebugWords raw, WordNames names, std::size_t first, std::size_t index_offset = 0) {
+    // `kind` and `owner` name the declarations the words belong to in the
+    // image's OPTN records, where a one-word `C?` is told from a `C`.
+    const auto append = [&](DebugWords raw, WordNames names, std::size_t first, std::size_t index_offset = 0,
+                            std::optional<std::pair<nvr::NullableKind, std::uint32_t>> owner = std::nullopt) {
         std::size_t position = 0;
         bindings(names, raw.size(), [&](auto i) { return raw[i].type; },
                  [&](std::size_t i, std::string_view name, std::size_t width) {
@@ -1300,14 +1441,27 @@ Json Adapter::variables(const Json& arguments) {
                             : "[" + std::to_string(index_offset + i) + "]";
             }
             const auto tail = i < names.size() ? names.subspan(i) : WordNames{};
-            result.push_back(variable(std::move(displayed), inspect(raw.subspan(i), tail, width)));
+            auto value = inspect(raw.subspan(i), tail, width);
+            if (owner && width == 0 && value.raw.initialized && value.raw.type < image_->types.size() &&
+                image_->types[value.raw.type].kind == nvr::TypeKind::Object &&
+                (owner->first == nvr::NullableKind::Global
+                     ? declared_optional(owner->first, static_cast<std::uint32_t>(i), 0)
+                     : declared_optional(owner->first, owner->second, static_cast<std::uint32_t>(i))))
+                value.type = type_name(value.raw) + "?";
+            result.push_back(variable(std::move(displayed), std::move(value)));
         });
     };
     if (reference.kind == Variables::Kind::Locals) {
         const auto& frame = snapshot_.threads.at(reference.frame.thread).frames.at(reference.frame.frame);
-        if (names_ && frame.function < names_->slots.size()) append(frame.slots, names_->slots[frame.function], start);
+        if (names_ && frame.function < names_->slots.size())
+            append(frame.slots, names_->slots[frame.function], start, 0,
+                   std::pair{nvr::NullableKind::Parameter, frame.function});
     } else if (reference.kind == Variables::Kind::Globals) {
-        append(snapshot_.globals, names_ ? WordNames(names_->globals) : WordNames{}, start);
+        append(snapshot_.globals, names_ ? WordNames(names_->globals) : WordNames{}, start, 0,
+               std::pair{nvr::NullableKind::Global, std::uint32_t{0}});
+    } else if (reference.kind == Variables::Kind::Members) {
+        for (std::size_t i = start; i < reference.members.size() && i - start < count; ++i)
+            result.push_back(variable(reference.members[i].first, reference.members[i].second));
     } else {
         // Fetch raw neighbors before paginating logical object fields.
         const bool named = reference.value.layout != nvr::absent && names_ && reference.value.layout < names_->fields.size();
@@ -1320,7 +1474,8 @@ Json Adapter::variables(const Json& arguments) {
                 if (chunk.empty()) break;
                 raw.insert(raw.end(), chunk.begin(), chunk.end());
             }
-            append(raw, names_->fields[reference.value.layout], start);
+            append(raw, names_->fields[reference.value.layout], start, 0,
+                   std::pair{nvr::NullableKind::Field, reference.value.layout});
         } else {
             raw = execution_->debug_children(reference.value.type, reference.value.bits, start, count);
             append(raw, {}, 0, start);
@@ -1484,6 +1639,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             auto found = std::ranges::find(names, field);
             const bool marked = found == names.end();
             if (marked) found = std::ranges::find(names, field + std::string(any_marker));
+            if (found == names.end()) found = std::ranges::find(names, field + std::string(optional_marker));
             const auto index = static_cast<std::size_t>(found - names.begin());
             const auto refuse = [&] {
                 throw std::runtime_error("the field '" + field + "' is read through its getter, which a debug "
@@ -1499,9 +1655,10 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     refuse();
             }
             if (found == names.end()) throw std::runtime_error("unknown stored field: " + field);
-            const auto values = adapter.execution_->debug_children(raw.type, raw.bits, index, marked ? any_words + 1 : 2);
+            const auto values = adapter.execution_->debug_children(
+                raw.type, raw.bits, index, marked ? std::min<std::size_t>(names.size() - index, 1000) : 2);
             const auto tail = names.subspan(index);
-            const auto width = marked ? adapter.any_width(tail, values.size(), [&](auto i) { return values[i].type; }) : 0;
+            const auto width = marked ? adapter.group_width(tail, values.size(), [&](auto i) { return values[i].type; }) : 0;
             if (marked && width == 0) throw std::runtime_error("unknown stored field: " + field);
             if (values.empty()) throw std::runtime_error("field is not initialized");
             auto result = adapter.inspect(values, tail, width);

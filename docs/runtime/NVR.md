@@ -47,7 +47,7 @@ Minor version 14 adds started host requests: the scheduler operations 26 through
 
 ### Version 1.15
 
-Minor version 15 adds trap reasons 7 and 8, the unwrap of an absent optional (`e as T` on `T?`, [Casts and optionals](../lang/Types.md#casts-and-optionals)). Reason 7 traps as a nil reference does, `nil class reference` with the status of that class; the compiler gives it to the unwrap of a one-word optional of a class or interface reference, the root `class` included. `any?` is not one word, since an `any` is a value with its type, and its unwrap is reason 8. Reason 8, `absent optional value`, ends the run with status 134 and is the unwrap of any other optional.
+Minor version 15 adds trap reasons 7 and 8, the unwrap of an absent optional (`e as T` on `T?`, [Casts and optionals](../lang/Types.md#casts-and-optionals)). Reason 7 traps as a nil reference does, `nil class reference` with the status of that class; the compiler gives it to the unwrap of a one-word optional of a class or interface reference, the root `class` included. `any?` is not one word, since an `any` is a value with its type, and its unwrap is reason 8. Reason 8, `absent optional value`, ends the run with status 134 and is the unwrap of any other optional. Version 15 also defines the name `.$optional.tag` for the tag word of an instance of the library's `Optional` in the optional `NAME` section ([Names](#names)); it needs no further minor, because the names are provenance that no loader reads.
 
 ### Version 1.16
 
@@ -479,6 +479,8 @@ The optional `NAME` section gives tools the source names of image entities. It i
 | 4 | Frame slot | Function | Slot |
 
 Names are qualified source names, such as `Objects.Counter.bump`, or descriptions of generated functions, such as `Counter.init` and `string +`.
+
+A value of several words is named by its first word and then by suffixes on the same name (`pair.0`, `pair.1`; for an enum `x.tag` and `x.Some.0`). Two suffixes mark a value whose words a debugger should show as one: `.$any.tag` on the first word of an `any` ([Backend](../Backend.md)), and `.$optional.tag` on the tag word of an instance of the library's `Optional` enum, whose payload words are then named `.Some.0` and the rest of the payload's own suffixes after it. Where an optional holds an optional or an `any`, each layer carries its own marker (`x.Some.0.$optional.tag`). The marker is decided by the compiler's own record of the enum, not by a name, so a user enum keeps `.tag`. These are names, which a loader never reads: an image written without them or with older names runs and re-encodes identically, an older debugger shows the words under the names it finds, and the image's executable sections are the same bytes with or without the markers. They add no format version of their own; `.$optional` belongs to the definition of version 15.
 
 Every record must name an entity of the image: `index` is below the image's count of functions, layouts or globals, a field's `sub` is below its layout's field count, a slot's `sub` is below its function's frame size, and `sub` is zero for the other kinds. A section with a record that does not, or that is truncated, has trailing bytes or an unknown kind, is unreadable as a whole, and tools show no names. The loader does not check the section, so the image loads and runs the same either way.
 

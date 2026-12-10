@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix="neura-optn-") as scratch:
     line = next(line for line in text.splitlines() if line.startswith("function ") and line.endswith("pick"))
     assert re.search(r"\(s0: uint32 /\* starts a value never nil \*/, .*"
                      r"s4: uint32 /\* starts a value that may be nil \*/, .*, s9: L\d+\?\) -> int32", line), line
-    for key, nil in ((("parameter", "first.$any.tag"), False), (("parameter", "second.tag"), True),
+    for key, nil in ((("parameter", "first.$any.tag"), False), (("parameter", "second.$optional.tag"), True),
                      (("parameter", "shape"), True)):
         assert declared.get(key) == nil, (key, listed)
     # A generator's image result is its sequence, never nil, whatever it

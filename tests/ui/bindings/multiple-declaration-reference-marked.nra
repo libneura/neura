@@ -1,6 +1,6 @@
 // A primitive reference is declared on its own (E0428), also when its
 // value is marked '&'.
-let f = func() -> int {
+const f = func() -> int {
     let x = 1;
     let r, s: &int = &x, &x;
     return r + s;

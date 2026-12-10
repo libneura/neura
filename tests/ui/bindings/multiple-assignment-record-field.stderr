@@ -1,8 +1,8 @@
 error[E0445]: cannot assign to 'last' field 'x' here
  --> $DIR/multiple-assignment-record-field.nra:7:5
   |
-3 | let Point = record (x: int, y: int);
-  |                     - declared here without a value
+3 | const Point = record (x: int, y: int);
+  |                       - declared here without a value
 ...
 7 |     p.x, p.y = p.y, p.x;
   |     ^^^ only an 'init' of its class can assign it, once

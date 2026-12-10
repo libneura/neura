@@ -1,5 +1,5 @@
 // No name of a multiple declaration is in scope in its values (E0304).
-let f = func() -> int {
+const f = func() -> int {
     let a, b = 1, a;
     return b;
 };

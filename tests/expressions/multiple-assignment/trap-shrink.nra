@@ -13,12 +13,12 @@ let Gauge = class (
         };
 );
 
-let note = func(text: string, value: int) -> int {
+const note = func(text: string, value: int) -> int {
     console.print_line(text);
     return value;
 };
 
-let stop = func(text: string) -> int {
+const stop = func(text: string) -> int {
     console.print_line(text);
     failure.trap(text);
     return 0;

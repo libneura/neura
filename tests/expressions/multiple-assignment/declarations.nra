@@ -4,12 +4,12 @@ import Std.Program as program;
 // Multiple declarations at file level and in a block: the values are
 // evaluated left to right before any name is bound, `_` evaluates and
 // drops its value, and deferred `last` names are assigned once each.
-let note = func(text: string, value: int) -> int {
+const note = func(text: string, value: int) -> int {
     console.print_line(text);
     return value;
 };
 
-let pair = func() -> (int, string) {
+const pair = func() -> (int, string) {
     console.print_line("pair");
     return (2, "two");
 };

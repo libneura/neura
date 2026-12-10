@@ -1,4 +1,4 @@
 // A primitive reference is declared on its own (E0428).
-let f = func(x: &int, y: &int) {
+const f = func(x: &int, y: &int) {
     let a, b: &int = x, y;
 };

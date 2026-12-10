@@ -27,7 +27,7 @@ synchronized let Pair = class (
     export let values = func -> (int64, int64) => (left, right);
 );
 
-let work = func(pair: Pair) -> int64 {
+const work = func(pair: Pair) -> int64 {
     let latest: int64 = 0;
     for (let i = 0; i < 10; i++) {
         latest = pair.step();

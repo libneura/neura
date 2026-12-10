@@ -1,7 +1,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let pair = func() -> (int, string) {
+const pair = func() -> (int, string) {
     return (2, "two");
 };
 

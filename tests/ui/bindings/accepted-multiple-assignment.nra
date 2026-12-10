@@ -20,15 +20,15 @@ let Tally = class : Counter (
 let total = 0;
 let other = 1;
 
-let pair = func() -> (int, string) {
+const pair = func() -> (int, string) {
     return (2, "two");
 };
 
-let tallies = func() -> (Tally, Tally) {
+const tallies = func() -> (Tally, Tally) {
     return (new Tally(), new Tally());
 };
 
-let f = func(xs: int[list], ys: int[]) -> string {
+const f = func(xs: int[list], ys: int[]) -> string {
     let a, b = 1, 2;
     a, b = b, a;
     total, other = other, total;

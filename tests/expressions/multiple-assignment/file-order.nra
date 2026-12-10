@@ -6,12 +6,12 @@ import Std.Program as program;
 // before any initializer runs, as they would be if declared one by one;
 // `g` and `h` are not, and are read after they are set. A single tuple is
 // evaluated where its declaration stands.
-let note = func(text: string, value: int) -> int {
+const note = func(text: string, value: int) -> int {
     console.print_line(text);
     return value;
 };
 
-let peek = func() -> int => e + f;
+const peek = func() -> int => e + f;
 let early = note("early", peek());
 let e, f = 5, 6;
 let g, h = note("g", 7), note("h", 8);

@@ -3,12 +3,12 @@ import Std.Core.Failure as failure;
 import Std.Program as program;
 import Std.Concurrent.Task as tasks;
 
-let work = func(n: int) -> int {
+const work = func(n: int) -> int {
     console.print_line($"task {n} runs");
     return n;
 };
 
-let stop = func(text: string) -> int {
+const stop = func(text: string) -> int {
     console.print_line(text);
     failure.trap(text);
     return 0;

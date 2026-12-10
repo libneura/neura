@@ -8,11 +8,11 @@ let Corner = class : Point (
     export let y: int = 1;
 );
 
-let corners = func() -> (Corner, Corner) {
+const corners = func() -> (Corner, Corner) {
     return (new Corner(), new Corner());
 };
 
-let f = func() -> int {
+const f = func() -> int {
     let near: Point = new;
     let far: Corner = new;
     let any: class = near;

@@ -19,15 +19,15 @@ let label: string, scale: float64 = "zoom", 2.0;
 last first, second: Point = new, new;
 let left, right = (1, "one");
 
-let pair = func() -> (int, string) {
+const pair = func() -> (int, string) {
     return (2, "two");
 };
 
-let corners = func() -> (Corner, Corner) {
+const corners = func() -> (Corner, Corner) {
     return (new Corner(), new Corner());
 };
 
-let f = func() -> string {
+const f = func() -> string {
     let a, b = 1, 2;
     const c, d: int64, e: string = 3, 4, "e";
     let _, g = pair(), 7;

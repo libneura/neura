@@ -1,5 +1,5 @@
 // A name declared twice in one declaration (E0301).
-let f = func() -> int {
+const f = func() -> int {
     let a, a = 1, 2;
     return a;
 };

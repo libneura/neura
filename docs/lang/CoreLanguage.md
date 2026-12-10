@@ -185,11 +185,11 @@ let width, height = 640, 480;
 const origin, corner: Point = new, new;
 let label: string, scale: float64 = "zoom", 2.0;
 
-let split = func(total: int) -> (int, int) {
+const split = func(total: int) -> (int, int) {
     return (total / 2, total % 2);
 };
 
-let describe = func() -> int {
+const describe = func() -> int {
     let half, rest = split(width);
     last low, high: int;
     low, high = half - rest, half + rest;

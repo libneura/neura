@@ -9,7 +9,7 @@ let Counter = class (
 let width, height = 640, 480;
 const low: int, high: int64 = 1, 9;
 
-let f = func() -> int {
+const f = func() -> int {
     let a, b = 1, 2;
     const c, d: Counter, e: int = new, new, 3;
     let p, q: int = 4, 5;

@@ -1,6 +1,6 @@
 // A lambda cannot assign a captured binding, in a multiple assignment too
 // (E0402).
-let f = func() -> int {
+const f = func() -> int {
     let a = 0;
     let b = 0;
     let g = func() {

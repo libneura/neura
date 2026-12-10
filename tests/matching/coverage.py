@@ -64,6 +64,13 @@ ROWS = [
     ('string', '"A" => 1, "\\u{41}" => 2, _ => 3,', ('E0491', 2)),
     ('string', '"\\n" => 1, "\\x0A" => 2, _ => 3,', ('E0491', 2)),
     ('string', '"\u00e9" => 1, "e\\u{301}" => 2, _ => 3,', OK),
+    # A character's key is its code point: an escape is its character.
+    ('char', "'b' => 1, '\\u{62}' => 2, _ => 3,", ('E0491', 2)),
+    ('char', "'b' => 1, '\\x62' => 2, _ => 3,", ('E0491', 2)),
+    ('char', "'\\n' => 1, '\\u{A}' => 2, _ => 3,", ('E0491', 2)),
+    ('char', "'\u00e9' => 1, '\\u{E9}' => 2, _ => 3,", ('E0491', 2)),
+    ('char', "'a' => 1, 'b' => 2,", ('E0410', "''\\u{0}'' is not covered")),
+    ('char', "'a' => 1, c: char => 2,", OK),
     # A literal takes the type of the value it matches.
     ('uint8', '300 => 1, _ => 2,', ('E0424', 'outside the range of uint8')),
     ('uint8', '-1 => 1, _ => 2,', ('E0424', 'outside the range of uint8')),

@@ -495,8 +495,8 @@ def test_worker_environment(args, image):
                 for pid in workers:
                     try:
                         text = Path(f"/proc/{pid}/environ").read_bytes()
-                    except (FileNotFoundError, ProcessLookupError):
-                        continue  # Exited meanwhile.
+                    except (FileNotFoundError, ProcessLookupError, PermissionError):
+                        continue  # Exited meanwhile, or leaving and no longer readable.
                     read += 1
                     check(b"hunter2" not in text and b"AUDIT_PLAIN" not in text,
                           f"a worker's environment: {text[:200]!r}")
@@ -1086,8 +1086,11 @@ def test_process_bound(args, image):
     # exited or not, never outnumber S-1 plus S-2 (B-S4). The zygote is
     # Linux's.
     for start in ("zygote", "exec") if LINUX else ("exec",):
+        # Twelve clients from one address: both slots are open to that address,
+        # and a request may wait for its slot longer than a loaded machine
+        # needs to serve the eleven before it, so that every request is served.
         host = Host(args, image, "--worker-start", start, "--max-workers", "2", "--ready-workers", "1",
-                    "--max-queue", "256")
+                    "--max-queue", "256", "--max-client-workers", "2", "--request-timeout", "300")
         peak = [0]
         stop = threading.Event()
 
@@ -1097,7 +1100,7 @@ def test_process_bound(args, image):
                 time.sleep(0.002)
 
         def load(statuses):
-            connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
+            connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=330)
             for _ in range(25):
                 connection.request("GET", "/info")
                 response = connection.getresponse()

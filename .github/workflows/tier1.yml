@@ -64,10 +64,9 @@ jobs:
   build-and-test:
     name: Build and test (Linux x86-64)
     runs-on: ubuntu-24.04
-    # The 0.3.0 suite takes about 55 minutes on this runner (release trial 21's
-    # x86-64 Linux leg: 3,152 s of tests) after a 6-minute build; 120 leaves
-    # room for a busy runner.
-    timeout-minutes: 120
+    # The suite takes about 78 minutes on this runner after an 11-minute
+    # build; on a busy runner the same tests have taken 1.6 times as long.
+    timeout-minutes: 180
     env:
       CC: gcc-14
       CXX: g++-14

@@ -1,0 +1,12 @@
+error[E0441]: 'size' is used before it is assigned
+ --> $DIR/partial-instance-unassigned-read.nra:6:17
+  |
+3 |     export let size: int;
+  |                ---- declared here without a value
+...
+6 |         twice = instance.size * 2;
+  |                 ^^^^^^^^^^^^^ used here before any assignment
+  |
+  = help: assign 'size' in 'init' before reading it
+
+For more information about this error, try `neura explain E0441`.

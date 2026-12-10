@@ -1,14 +1,14 @@
 error[E0592]: a member read or call through an optional
-  --> $DIR/multiple-assignment-no-narrowing.nra:10:12
+  --> $DIR/multiple-assignment-no-narrowing.nra:12:12
    |
-10 |     return a.level;
+12 |     return a.level + b;
    |            ^^^^^^^
    |            - this has type Gauge?, which may be absent
    |
    = help: test it first: inside 'if (a != nil) { ... }' it is a Gauge
 help: unwrap it, which traps when it is absent
    |
-10 |     return (a as Gauge).level;
+12 |     return (a as Gauge).level + b;
    |            + ++++++++++
 
 For more information about this error, try `neura explain E0592`.

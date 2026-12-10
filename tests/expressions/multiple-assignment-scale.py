@@ -264,7 +264,7 @@ PREFIX_PROGRAM = """let Point = class (
     export let x: int = 0;
 );
 let width, height: int = 640, 480;
-let f = func(xs: int[list], p: Point) -> int {
+const f = func(xs: int[list], p: Point) -> int {
     last a, b: int;
     let  (c, d) = 1, 2;
     a, b = xs[0], p.x;

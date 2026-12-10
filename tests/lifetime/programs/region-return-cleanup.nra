@@ -1,10 +1,10 @@
 // Return expression transfers its array while deferred work still sees it.
 import Std.Io.Console as console;
 import Std.Program as program;
-let show = func(values: int[]) {
+const show = func(values: int[]) {
     console.println("cleanup {}", values[1]);
 };
-let make = func() -> int[] {
+const make = func() -> int[] {
     let values = [4, 7, 11];
     defer show(values);
     return values;

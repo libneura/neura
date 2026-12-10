@@ -22,12 +22,12 @@ let Derived = class : Base (
     };
 );
 
-let work = func() -> int64 {
+const work = func() -> int64 {
     let item: Base = new Derived();
     return item.measure();
 };
 
-let run = func() {
+const run = func() {
     scope {
         spawn work();
     }

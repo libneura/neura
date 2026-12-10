@@ -1,0 +1,16 @@
+// 'override const' overrides and closes (E0913 one level down), where
+// 'override let' overrides and stays open.
+let Shape = class (
+    export let name = func -> string => "shape";
+    export let sides = func -> int => 0;
+);
+
+let Square = class : Shape (
+    export override let name = func -> string => "square";
+    export override const sides = func -> int => 4;
+);
+
+let Tile = class : Square (
+    export override let name = func -> string => "tile";
+    export override let sides = func -> int => 5;
+);

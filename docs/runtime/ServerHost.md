@@ -71,7 +71,7 @@ let Events = module:program.Entry (
 
     /// @brief Three server-sent events, each sent as soon as it is written.
     let events = func -> Result<app.Response> {
-        last fields: (string, string)[list] = new;
+        last fields: List<(string, string)> = new;
         fields.append(("Content-Type", "text/event-stream"));
         fields.append(("Cache-Control", "no-store"));
         return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> {

@@ -28,15 +28,15 @@ export let Paseto = module (
 
     /// @brief The authenticated payload and footer of an opened token. Accessors return copies.
     /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
-    .[Final, Since("0.3.0")]
-    export let OpenedToken = class (
-        last payload_bytes: uint8[list];
-        last footer_bytes: uint8[list];
+    .[Since("0.3.0")]
+    export const OpenedToken = class (
+        last payload_bytes: List<uint8>;
+        last footer_bytes: List<uint8>;
 
         /// @brief Copies the payload and footer bytes.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let init = func(payload: uint8[list], footer: uint8[list]) {
+        export const init = func(payload: List<uint8>, footer: List<uint8>) {
             payload_bytes = words.copy(payload);
             footer_bytes = words.copy(footer);
         };
@@ -44,17 +44,17 @@ export let Paseto = module (
         /// @brief A copy of the payload.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
-        export let payload = func -> uint8[list] => words.copy(payload_bytes);
+        export const payload = func -> List<uint8> => words.copy(payload_bytes);
 
         /// @brief A copy of the authenticated footer, or an empty list when absent.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
-        export let footer = func -> uint8[list] => words.copy(footer_bytes);
+        export const footer = func -> List<uint8> => words.copy(footer_bytes);
 
         /// @brief Whether both payloads and both footers are equal byte for byte.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: OpenedToken) {
                 return false;
             }
@@ -65,7 +65,7 @@ export let Paseto = module (
         /// @brief A hash of the payload and footer.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, payload_bytes.length as uint32);
             for (let byte in payload_bytes) {
                 hash = hashing.combine(hash, byte as uint32);
@@ -79,19 +79,19 @@ export let Paseto = module (
         /// @brief A fixed placeholder for the token contents.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Paseto.OpenedToken(<redacted>)";
+        export override const to_string = func -> string => "Paseto.OpenedToken(<redacted>)";
     );
 
     /// @brief PASETO v4.local under a purpose-bound 32-byte key.
     /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
-    .[Final, Since("0.3.0")]
-    export let Local = class (
+    .[Since("0.3.0")]
+    export const Local = class (
         last key: SymmetricKey<Local>;
 
         /// @brief Retains the key. A key of another length traps with invalid argument.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let init = func(local_key: SymmetricKey<Local>) {
+        export const init = func(local_key: SymmetricKey<Local>) {
             crypto_policy.require(Algorithm.Blake2b);
             crypto_policy.require(Algorithm.ChaCha20);
             if (local_key.key_length() != 32) {
@@ -103,7 +103,7 @@ export let Paseto = module (
         /// @brief Encrypts with a fresh 32-byte OS nonce. Entropy failures are returned.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
-        export let encrypt = func(plaintext: uint8[list], footer: uint8[list], implicit_assertion: uint8[list])
+        export const encrypt = func(plaintext: List<uint8>, footer: List<uint8>, implicit_assertion: List<uint8>)
             -> Result<string> {
             last nonce = entropy.os_bytes(32)?;
             return Result<string>.Ok(encrypt_with_nonce(plaintext, nonce, footer, implicit_assertion));
@@ -113,8 +113,8 @@ export let Paseto = module (
         /// for every encryption with the same key.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
-        export let encrypt_with_nonce = func(plaintext: uint8[list], nonce: uint8[list], footer: uint8[list],
-            implicit_assertion: uint8[list]) -> string {
+        export const encrypt_with_nonce = func(plaintext: List<uint8>, nonce: List<uint8>, footer: List<uint8>,
+            implicit_assertion: List<uint8>) -> string {
             if (nonce.length != 32) {
                 trap_with_message("invalid argument: PASETO v4.local nonce must be 32 bytes");
             }
@@ -130,7 +130,7 @@ export let Paseto = module (
         /// and crypto.authentication for a failed tag check.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
-        export let decrypt = func(token: string, implicit_assertion: uint8[list]) -> Result<OpenedToken> {
+        export const decrypt = func(token: string, implicit_assertion: List<uint8>) -> Result<OpenedToken> {
             const (body, footer) = decode(token, "local")?;
             if (body.length < 64) {
                 return jose.fail<OpenedToken>("crypto.token", "PASETO v4.local body is too short");
@@ -146,7 +146,7 @@ export let Paseto = module (
             return Result<OpenedToken>.Ok(new OpenedToken(crypt(key_bytes, nonce, ciphertext), footer));
         };
 
-        let material = func -> uint8[list] {
+        const material = func -> List<uint8> {
             crypto_policy.require(Algorithm.Blake2b);
             crypto_policy.require(Algorithm.ChaCha20);
             last bytes = key.expose();
@@ -159,36 +159,36 @@ export let Paseto = module (
         /// @brief A fixed placeholder for the local key.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Paseto.Local(<redacted>)";
+        export override const to_string = func -> string => "Paseto.Local(<redacted>)";
     );
 
     /// @brief A signer producing PASETO v4.public tokens. Use a key dedicated to this purpose.
     /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
-    .[Final, Since("0.3.0")]
-    export let PublicSigner = class implements Signer<ed25519.Ed25519PrivateKey, string> (
+    .[Since("0.3.0")]
+    export const PublicSigner = class implements Signer<ed25519.Ed25519PrivateKey, string> (
         last signer: ed25519.Ed25519Signer;
 
         /// @brief Retains the Ed25519 private key for issuing v4.public tokens.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let init = func(key: ed25519.Ed25519PrivateKey) {
+        export const init = func(key: ed25519.Ed25519PrivateKey) {
             signer = new(key);
         };
 
         /// @brief The underlying algorithm, Ed25519.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let algorithm = func -> Algorithm => Algorithm.Ed25519;
+        export const algorithm = func -> Algorithm => Algorithm.Ed25519;
 
         /// @brief Signs the payload with no footer or implicit assertion.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
-        export let sign = func(message: uint8[list]) -> string => sign_with(message, new, new);
+        export const sign = func(message: List<uint8>) -> string => sign_with(message, new, new);
 
         /// @brief Signs the payload and binds the footer and implicit assertion.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
-        export let sign_with = func(message: uint8[list], footer: uint8[list], implicit_assertion: uint8[list])
+        export const sign_with = func(message: List<uint8>, footer: List<uint8>, implicit_assertion: List<uint8>)
             -> string {
             crypto_policy.require(Algorithm.Ed25519);
             last input = pae(new([words.utf8(PublicHeader), message, footer, implicit_assertion]));
@@ -198,36 +198,36 @@ export let Paseto = module (
         /// @brief A fixed placeholder for the signing key.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Paseto.PublicSigner(<redacted>)";
+        export override const to_string = func -> string => "Paseto.PublicSigner(<redacted>)";
     );
 
     /// @brief A verifier accepting only PASETO v4.public tokens.
     /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
-    .[Final, Since("0.3.0")]
-    export let PublicVerifier = class implements Verifier<ed25519.Ed25519PublicKey, string> (
+    .[Since("0.3.0")]
+    export const PublicVerifier = class implements Verifier<ed25519.Ed25519PublicKey, string> (
         last verifier: ed25519.Ed25519Verifier;
 
         /// @brief Retains the Ed25519 verification key.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let init = func(key: ed25519.Ed25519PublicKey) {
+        export const init = func(key: ed25519.Ed25519PublicKey) {
             verifier = new(key);
         };
 
         /// @brief The underlying algorithm, Ed25519.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let algorithm = func -> Algorithm => Algorithm.Ed25519;
+        export const algorithm = func -> Algorithm => Algorithm.Ed25519;
 
         /// @brief The public verification key.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export let public_key = func -> ed25519.Ed25519PublicKey => verifier.public_key();
+        export const public_key = func -> ed25519.Ed25519PublicKey => verifier.public_key();
 
         /// @brief Whether the token authenticates the expected payload with an empty implicit assertion.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
-        export let verify = func(message: uint8[list], signature: string) -> bool => match (open(signature, new)) {
+        export const verify = func(message: List<uint8>, signature: string) -> bool => match (open(signature, new)) {
             Result.Ok(token) => constant_time.ct_eq(message, token.payload()),
             Result.Err(_) => false,
         };
@@ -236,7 +236,7 @@ export let Paseto = module (
         /// Returns crypto.token for malformed framing or encoding and crypto.authentication for a bad signature.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .[NoDiscard, Since("0.3.0")]
-        export let open = func(token: string, implicit_assertion: uint8[list]) -> Result<OpenedToken> {
+        export const open = func(token: string, implicit_assertion: List<uint8>) -> Result<OpenedToken> {
             const (body, footer) = decode(token, "public")?;
             if (body.length < 64) {
                 return jose.fail<OpenedToken>("crypto.token", "PASETO v4.public body is too short");
@@ -254,16 +254,16 @@ export let Paseto = module (
         /// @brief The public verifier's type.
         /// @see [Std.Crypto.Token.Paseto](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Paseto)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Paseto.PublicVerifier";
+        export override const to_string = func -> string => "Paseto.PublicVerifier";
     );
 
-    let keyed_hash = func(key: uint8[list], input: uint8[list], length: int) -> uint8[list] {
+    let keyed_hash = func(key: List<uint8>, input: List<uint8>, length: int) -> List<uint8> {
         last hash = new blake2b.Hasher(length, key);
         hash.update(input);
         return hash.finish();
     };
 
-    let crypt = func(key: uint8[list], nonce: uint8[list], input: uint8[list]) -> uint8[list] {
+    let crypt = func(key: List<uint8>, nonce: List<uint8>, input: List<uint8>) -> List<uint8> {
         last split = keyed_hash(key, words.concat(words.utf8("paseto-encryption-key"), nonce), 56);
         last encryption_key = words.slice(split, 0, 32);
         last stream_nonce = words.slice(split, 32, 56);
@@ -273,8 +273,8 @@ export let Paseto = module (
         return output;
     };
 
-    let authenticate = func(key: uint8[list], nonce: uint8[list], ciphertext: uint8[list], footer: uint8[list],
-        implicit_assertion: uint8[list]) -> uint8[list] {
+    let authenticate = func(key: List<uint8>, nonce: List<uint8>, ciphertext: List<uint8>, footer: List<uint8>,
+        implicit_assertion: List<uint8>) -> List<uint8> {
         last authentication_key = keyed_hash(key, words.concat(words.utf8("paseto-auth-key-for-aead"), nonce), 32);
         last input = pae(new([words.utf8(LocalHeader), nonce, ciphertext, footer, implicit_assertion]));
         last tag = keyed_hash(authentication_key, input, 32);
@@ -282,8 +282,8 @@ export let Paseto = module (
         return tag;
     };
 
-    let pae = func(pieces: uint8[list][list]) -> uint8[list] {
-        let output: uint8[list] = new;
+    let pae = func(pieces: List<List<uint8>>) -> List<uint8> {
+        let output: List<uint8> = new;
         words.append64_le(output, pieces.length as uint64);
         for (let part in pieces) {
             words.append64_le(output, part.length as uint64);
@@ -292,22 +292,22 @@ export let Paseto = module (
         return output;
     };
 
-    let encode = func(header: string, body: uint8[list], footer: uint8[list]) -> string {
+    let encode = func(header: string, body: List<uint8>, footer: List<uint8>) -> string {
         last token = header + jose.encode(body);
         return if (footer.length == 0) token else (token + "." + jose.encode(footer));
     };
 
-    let decode = func(token: string, purpose: string) -> Result<(uint8[list], uint8[list])> {
+    let decode = func(token: string, purpose: string) -> Result<(List<uint8>, List<uint8>)> {
         last parts = jose.split_dots(token);
         if ((parts.length != 3 && parts.length != 4) || parts[0] != "v4" || parts[1] != purpose
             || parts[2] == "" || (parts.length == 4 && parts[3] == "")) {
-            return jose.fail<(uint8[list], uint8[list])>("crypto.token", "invalid PASETO version, purpose, or framing");
+            return jose.fail<(List<uint8>, List<uint8>)>("crypto.token", "invalid PASETO version, purpose, or framing");
         }
         last body = jose.decode(parts[2], "crypto.token", "invalid PASETO body encoding")?;
-        let footer: uint8[list] = new;
+        let footer: List<uint8> = new;
         if (parts.length == 4) {
             footer = jose.decode(parts[3], "crypto.token", "invalid PASETO footer encoding")?;
         }
-        return Result<(uint8[list], uint8[list])>.Ok((body, footer));
+        return Result<(List<uint8>, List<uint8>)>.Ok((body, footer));
     };
 );

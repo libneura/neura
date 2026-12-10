@@ -4,14 +4,14 @@ import Std.Fs.Path as path;
 import Std.Test as test;
 
 let PathTests = module (
-    let present = func(p: path.Path = nil) -> path.Path {
+    let present = func(p: path.Path? = nil) -> path.Path {
         if (p == nil) {
             trap_with_message("expected a path");
         }
         return p;
     };
 
-    let text = func(p: path.Path = nil) -> string => present(p).to_string();
+    let text = func(p: path.Path? = nil) -> string => present(p).to_string();
 
     let normalized = func(raw: string) -> string {
         return path.of(raw).to_string();
@@ -238,7 +238,6 @@ let PathTests = module (
         test.assert_equal_uint64("a/b".hash_code() as uint64, a.hash_code() as uint64);
         test.assert_equal_uint64(a.hash_code() as uint64, b.hash_code() as uint64);
         test.assert(!a.equals(path.of("a/c")));
-        test.assert(!a.equals(nil));
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);
         test.assert(path.of("a").compare_to(path.of("a/b")) == ordering.Ordering.Less);
         test.assert(path.of("b").compare_to(path.of("a/b")) == ordering.Ordering.Greater);

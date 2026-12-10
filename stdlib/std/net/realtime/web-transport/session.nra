@@ -39,21 +39,21 @@ export let Session = module (
     export const FlowControlError: uint64 = 73221255;
 
     /// @brief One header field of an HTTP/3 request or response.
-    .[Final, Immutable]
-    export let Field = class (
+    .[Immutable]
+    export const Field = class (
         /// @brief The lowercase field name.
         export last name: string;
         /// @brief The value.
         export last value: string;
 
         /// @brief Stores the name and value.
-        export let init = func(field_name: string, text: string) {
+        export const init = func(field_name: string, text: string) {
             name = field_name;
             value = text;
         };
 
         /// @brief Equal when the name and value are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Field) {
                 return false;
             }
@@ -61,15 +61,15 @@ export let Session = module (
         };
 
         /// @brief Combines the name and value.
-        export override let hash_code = func -> uint32 => hashing.combine(strings.hash(name), strings.hash(value));
+        export override const hash_code = func -> uint32 => hashing.combine(strings.hash(name), strings.hash(value));
 
         /// @brief `name: value`.
-        export override let to_string = func -> string => name + ": " + value;
+        export override const to_string = func -> string => name + ": " + value;
     );
 
     /// @brief What a server learned from a valid session request.
-    .[Final, Immutable]
-    export let SessionRequest = class (
+    .[Immutable]
+    export const SessionRequest = class (
         /// @brief The `:authority` value.
         export last authority: string;
         /// @brief The `:path` value.
@@ -78,14 +78,14 @@ export let Session = module (
         export last origin: string;
 
         /// @brief Stores the fields.
-        export let init = func(host: string, target: string, origin_value: string) {
+        export const init = func(host: string, target: string, origin_value: string) {
             authority = host;
             path = target;
             origin = origin_value;
         };
 
         /// @brief Equal when the authority, path and origin are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: SessionRequest) {
                 return false;
             }
@@ -93,18 +93,18 @@ export let Session = module (
         };
 
         /// @brief Combines the authority, path and origin, consistent with equals.
-        export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(
+        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(
             strings.hash(authority), strings.hash(path)), strings.hash(origin));
 
         /// @brief The authority, path and origin.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "SessionRequest(" + authority + path + (if (origin.byte_length > 0) ", origin " + origin else "") + ")";
     );
 
     /// @brief The request fields that open a session (draft section 3.2). An empty origin is left out.
     .NoDiscard
-    export let connect_request = func(authority: string, path: string, origin: string) -> Field[list] {
-        last list: Field[list] = new;
+    export let connect_request = func(authority: string, path: string, origin: string) -> List<Field> {
+        last list: List<Field> = new;
         list.append(new Field(":method", "CONNECT"));
         list.append(new Field(":protocol", ProtocolToken));
         list.append(new Field(":scheme", "https"));
@@ -120,7 +120,7 @@ export let Session = module (
     /// `:scheme https`, and non-empty `:authority` and `:path`. The caller then checks the origin and answers
     /// 404 for an unknown resource or 403 for a refused origin (draft section 3.2).
     .NoDiscard
-    export let validate_connect_request = func(fields: Field[list]) -> Result<SessionRequest> {
+    export let validate_connect_request = func(fields: List<Field>) -> Result<SessionRequest> {
         if (value_of(fields, ":method") != "CONNECT") {
             return fail<SessionRequest>("the method must be CONNECT");
         }
@@ -150,8 +150,8 @@ export let Session = module (
     /// with the quarter stream ID (datagrams of other sessions are skipped), and `close_with` sends the
     /// WT_CLOSE_SESSION capsule on the request stream and finishes it. Its constructor is internal, and no
     /// library function makes a session yet.
-    .[Final, NotThreadSafe]
-    export let WebTransportSession = class implements MultiplexedTransport<int64, uint8[list]> (
+    .[NotThreadSafe]
+    export const WebTransportSession = class implements MultiplexedTransport<int64, List<uint8>> (
         /// @brief The host handle of the QUIC connection.
         last connection: int64;
         /// @brief The session ID: the ID of the CONNECT request stream.
@@ -162,7 +162,7 @@ export let Session = module (
         /// @brief A session with the given ID on a QUIC connection handle. An ID that is not a client-initiated
         /// bidirectional stream ID traps with "invalid argument: session id".
         .Internal
-        export let init = func(handle: int64, id: int64, client: bool) {
+        export const init = func(handle: int64, id: int64, client: bool) {
             if (!wire.is_valid_session_id(id)) {
                 trap_with_message("invalid argument: session id");
             }
@@ -173,32 +173,32 @@ export let Session = module (
 
         /// @brief The next datagram of the session, or `None` once the connection is closed.
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        export const receive = func -> Result<List<uint8>?> {
             while (true) {
                 last next = quic_datagram_receive(connection)?;
                 match (next) {
                     Optional.None => {
-                        return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                        return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
                     },
                     Optional.Some(bytes) => {
                         last datagram = wire.decode_datagram(bytes)?;
                         if (datagram.session == session_id) {
-                            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(datagram.payload));
+                            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(datagram.payload));
                         }
                     },
                 }
             }
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
         };
 
         /// @brief Sends one datagram (unreliable, unordered).
         .NoDiscard
-        export let send = func(data: uint8[list]) -> Result<Unit> =>
+        export const send = func(data: List<uint8>) -> Result<Unit> =>
             quic_datagram_send(connection, wire.encode_datagram(session_id, data));
 
         /// @brief Opens a stream and writes the WebTransport header of this session on it.
         .NoDiscard
-        export let open_stream = func(bidirectional: bool) -> Result<int64> {
+        export const open_stream = func(bidirectional: bool) -> Result<int64> {
             last stream = quic_open_stream(connection, bidirectional)?;
             last header = if (bidirectional) wire.bidi_stream_header(session_id) else wire.uni_stream_header(session_id);
             quic_stream_write(connection, stream, header, false)?;
@@ -208,12 +208,12 @@ export let Session = module (
         /// @brief Waits for the next stream the peer opens and reads its WebTransport header. A stream for
         /// another session, or without a WebTransport header, fails.
         .NoDiscard
-        export let accept_stream = func -> Result<int64> {
+        export const accept_stream = func -> Result<int64> {
             last stream = quic_accept_stream(connection)?;
             last bidirectional = wire.is_bidirectional(stream);
             // The header is two variable-length integers: read it a byte at a time so that no stream data is
             // consumed with it.
-            last header: uint8[list] = new;
+            last header: List<uint8> = new;
             while (true) {
                 last reader = new wire.WireReader(header);
                 match (wire.read_stream_header(reader, bidirectional)) {
@@ -241,31 +241,31 @@ export let Session = module (
 
         /// @brief Writes bytes on a stream of this session.
         .NoDiscard
-        export let send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit> =>
+        export const send_on = func(stream: int64, frame: List<uint8>) -> Result<Unit> =>
             quic_stream_write(connection, stream, frame, false);
 
         /// @brief The next bytes of a stream (at most 64 KiB), or `None` once the peer finished it.
         .NoDiscard
-        export let receive_on = func(stream: int64) -> Result<Optional<uint8[list]>> {
+        export const receive_on = func(stream: int64) -> Result<List<uint8>?> {
             last bytes = quic_stream_read(connection, stream, 65536)?;
-            return if (bytes.length == 0) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(bytes));
+            return if (bytes.length == 0) Result<List<uint8>?>.Ok(Optional<List<uint8>>.None)
+                else Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(bytes));
         };
 
         /// @brief Finishes the local side of a stream (QUIC FIN).
         .NoDiscard
-        export let finish_stream = func(stream: int64) -> Result<Unit> => quic_stream_write(connection, stream, new, true);
+        export const finish_stream = func(stream: int64) -> Result<Unit> => quic_stream_write(connection, stream, new, true);
 
         /// @brief Ends the session: the WT_CLOSE_SESSION capsule (`Wire.encode_close_capsule`) in an HTTP/3 DATA
         /// frame on the request stream, which is then finished.
-        export let close_with = func(reason: wire.SessionClose) -> Result<Unit> =>
+        export const close_with = func(reason: wire.SessionClose) -> Result<Unit> =>
             h3_send_data(connection, session_id, wire.encode_close_capsule(reason), true);
 
         /// @brief Ends the session with code 0 and no message.
-        export let close = func -> Result<Unit> => close_with(new wire.SessionClose(0, ""));
+        export const close = func -> Result<Unit> => close_with(new wire.SessionClose(0, ""));
 
         /// @brief The session ID and role.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "WebTransportSession(" + session_id.to_string() + ", " + (if (is_client) "client" else "server") + ")";
     );
 
@@ -291,37 +291,37 @@ export let Session = module (
 
     /// @brief Host call: up to `max` bytes of a stream, empty at its end (`neura.net.quic_stream_read`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
-    let quic_stream_read = func(connection: int64, stream: int64, max: int) -> Result<uint8[list]> {
+    let quic_stream_read = func(connection: int64, stream: int64, max: int) -> Result<List<uint8>> {
         trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_stream_read is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Host call: writes every byte on a stream, then FIN when `fin` (`neura.net.quic_stream_write`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
-    let quic_stream_write = func(connection: int64, stream: int64, data: uint8[list], fin: bool) -> Result<Unit> {
+    let quic_stream_write = func(connection: int64, stream: int64, data: List<uint8>, fin: bool) -> Result<Unit> {
         trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_stream_write is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Host call: sends a QUIC DATAGRAM frame (`neura.net.quic_datagram_send`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
-    let quic_datagram_send = func(connection: int64, data: uint8[list]) -> Result<Unit> {
+    let quic_datagram_send = func(connection: int64, data: List<uint8>) -> Result<Unit> {
         trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_datagram_send is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Host call: the next QUIC DATAGRAM payload, `None` once the connection is closed (`neura.net.quic_datagram_receive`, version 1).
     /// @stub no HTTP/3 or QUIC transport in the runtime
-    let quic_datagram_receive = func(connection: int64) -> Result<Optional<uint8[list]>> {
+    let quic_datagram_receive = func(connection: int64) -> Result<List<uint8>?> {
         trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.quic_datagram_receive is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief Library call: writes an HTTP/3 DATA frame on a request stream (the HTTP/3 layer of
     /// `Std.Net.Http`, over `quic_stream_write`).
     /// @stub no HTTP/3 or QUIC transport in the runtime
-    let h3_send_data = func(connection: int64, stream: int64, payload: uint8[list], fin: bool) -> Result<Unit> {
+    let h3_send_data = func(connection: int64, stream: int64, payload: List<uint8>, fin: bool) -> Result<Unit> {
         trap_with_message("unsupported: Std.Net.Realtime.WebTransport.Session.h3_send_data is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief The value of the field, or the empty string.
-    let value_of = func(fields: Field[list], name: string) -> string {
+    let value_of = func(fields: List<Field>, name: string) -> string {
         for (let field in fields) {
             if (field.name == name) {
                 return field.value;

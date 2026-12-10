@@ -1478,7 +1478,8 @@ namespace {
 
 std::string type_display(const IrProgram& program, const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
-        return type_display(program, type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? type_display(program, type.arguments.front()) + "[]"
+                                            : "List<" + type_display(program, type.arguments.front()) + ">";
     if (type.kind == TypeKind::Tuple) {
         // Types.md, Tuples: `(A, B)`, or `(A,)` for one element.
         std::string text = "(";
@@ -1635,15 +1636,13 @@ void check_storage(const IrProgram& program, StorageStage stage) {
             if (!escape.storage.file.empty()) diagnostic.label(escape.storage, "this array may belong to another region");
             if (const auto source = SourceMap::global().find(escape.storage.file);
                 source && escape.storage.offset + escape.storage.length <= source->text().size()) {
-                auto end = escape.storage;
-                const auto spelling = std::string_view(source->text()).substr(end.offset, end.length);
-                if (spelling.ends_with("[]") && spelling.find('\n') == std::string_view::npos) {
-                    end.offset += end.length - 2;
-                    end.column += end.length - 2;
-                    end.length = 2;
-                    diagnostic.suggest("accept a managed list and update the callers", end, "[list]",
+                const auto spelling =
+                    std::string_view(source->text()).substr(escape.storage.offset, escape.storage.length);
+                // `T[]` becomes `List<T>` (Collections.md).
+                if (spelling.ends_with("[]") && spelling.find('\n') == std::string_view::npos)
+                    diagnostic.suggest("accept a managed list and update the callers", escape.storage,
+                                       "List<" + std::string(spelling.substr(0, spelling.size() - 2)) + ">",
                                        Applicability::MaybeIncorrect);
-                }
             }
             throw diagnostic.help("create the array here so its allocation can use managed storage, or pass a list");
         }

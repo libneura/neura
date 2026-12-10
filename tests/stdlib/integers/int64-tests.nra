@@ -702,7 +702,7 @@ let Int64Tests = module (
         }
     };
 
-    let check_optional = func(actual: optional.Optional<int64>, present: bool, expected: int64, what: string, index: int) -> void {
+    let check_optional = func(actual: int64?, present: bool, expected: int64, what: string, index: int) -> void {
         match (actual) {
             optional.Optional.None => {
                 check(!present, what, index);

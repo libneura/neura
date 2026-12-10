@@ -11,6 +11,7 @@
 
 namespace neura {
 
+struct Expr;
 struct Parameter;
 struct Statement;
 
@@ -61,19 +62,22 @@ struct DefiniteAssignmentOptions {
 // E0593, as is any member in the arguments of `super.init(...)`.
 // Violations throw E0440 to E0443, E0446 and E0593.
 //
-// The result holds the assignments that perform the single assignment;
-// lowering stores to the constant binding only through them.
-std::set<const Statement*> check_definite_assignment(std::span<const Parameter> parameters,
-                                                     std::span<const Statement> body,
-                                                     std::span<const DeferredField> fields = {},
-                                                     DefiniteAssignmentOptions options = {});
+// The result holds the places, the assigned expressions of assignments and
+// multiple assignments, that perform the single assignment; lowering stores
+// to the constant binding only through them.
+std::set<const Expr*> check_definite_assignment(std::span<const Parameter> parameters,
+                                                std::span<const Statement> body,
+                                                std::span<const DeferredField> fields = {},
+                                                DefiniteAssignmentOptions options = {});
 
 // E0593 in a field initializer: it reads no field in `unready` (a later
 // field of its class, or one only a constructor assigns), and it neither
 // uses `instance` nor names a method, even inside a closure. Outside a
-// closure, `instance.f` is the bare read `f`.
+// closure, `instance.f` is the bare read `f`. `header` says whether its class
+// is written with a header, whose constructor stores the components before
+// the initializers run and has no body to move code into.
 void check_field_initializer(const Expr& initializer, std::string_view field,
                              std::span<const InstanceMember> members, const std::set<std::string, std::less<>>& unready,
-                             bool instance_is_receiver);
+                             bool instance_is_receiver, bool header);
 
 } // namespace neura

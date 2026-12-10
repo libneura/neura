@@ -3,22 +3,22 @@
 // formula checked against hand-computed constants, and the text, which does
 // not depend on the NAME and SMAP sections.
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Program as program;
 
-let P = record (x: int, y: int);
-let A = record (value: int);
-let B = record (value: int);
-let Node = record (value: int, next: Node);
-let F = record (f: float64);
-let Mode = enum (Fast, Slow);
-let Mixed = record (pair: (int, string), mode: Mode, node: Node, wide: int64, small: uint8, ok: bool);
+const P = record (x: int, y: int);
+const A = record (value: int);
+const B = record (value: int);
+const Node = record (value: int, next: Node?);
+const F = record (f: float64);
+const Mode = enum (Fast, Slow);
+const Mixed = record (pair: (int, string), mode: Mode, node: Node, wide: int64, small: uint8, ok: bool);
 
 let App = module (
-    export let User = record (id: int64, name: string, active: bool);
+    export const User = record (id: int64, name: string, active: bool);
 );
 
-let say = func(label: string, value: bool) {
+const say = func(label: string, value: bool) {
     console.print_line(label + " " + value.to_string());
 };
 
@@ -37,7 +37,8 @@ export let Main = module : program.Entry (
         say("p === new P(2, 1):", p === new P(2, 1));
         // Case 31.
         say("new A(1) === new B(1):", new A(1) === new B(1));
-        say("p.equals(nil):", p.equals(nil));
+        const absent: P? = nil;
+        say("p == absent:", p == absent);
         // Case 32.
         let zero = 0.0;
         let nan = zero / zero;

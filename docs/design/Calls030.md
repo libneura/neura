@@ -2,6 +2,8 @@
 
 This note fixes the design of the 0.3.0 calls milestone before it is implemented, as [the 0.3.0 baseline](Release030.md) requires: contextual inference of type arguments and lambda parameters, named arguments and constant defaults, explicit extension sets, interpolated strings, and `nameof`. It builds on [grouped parameters and the constructor shorthand](Parameters030.md) and on [storage and construction](Storage030.md), and it is a design note in their sense: rows move to [Core language](../lang/CoreLanguage.md), [Polymorphism](../lang/Polymorphism.md), [Modules](../lang/Modules.md) and [Types](../lang/Types.md) in the change that implements them.
 
+Class hooks were removed in 0.3.1 ([Removed in 0.3.1](Hooks030.md#removed-in-031)); the rules here that mention them describe 0.3.0.
+
 Status: *proposed* on 2026-11-17, and *implemented* on the milestone branch the same day, steps 2 to 12 of the [order of work](#order-of-work). The owner was away and had asked for autonomous work toward 0.3.0, so the rows are implemented as written by autonomous agents and await the owner's confirmation; a row marked "implemented, proposed" is in the compiler and still awaits it. Later changes to a row are made here, with the reason, under [Decisions taken in the implementation](#decisions-taken-in-the-implementation).
 
 No feature of this note adds a NeuraIR operation, an NVR record or a runtime primitive. Each lowers to operations NeuraIR 1.10 already has, and a program that uses none of them builds the image it builds today, byte for byte.
@@ -26,7 +28,7 @@ Checked against the code of the milestone branch on 2026-11-17.
 
 <!-- example: check -->
 ```neura
-let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
+const schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
     return job;
 };
 
@@ -85,15 +87,15 @@ A positional call is unchanged by this table: its arguments are written in param
 
 <!-- example: check -->
 ```neura
-let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
-    let result: U[list] = new;
+const transform = func<T, U>(items: List<T>, convert: func(T) -> U) -> List<U> {
+    let result: List<U> = new;
     for (let item: T in items) {
         result.append(convert(item));
     }
     return result;
 };
 
-let lengths = transform(new string[list](["a", "bc"]), func(word) => word.byte_length);
+let lengths = transform(new List<string>(["a", "bc"]), func(word) => word.byte_length);
 ```
 
 Here `T` is `string` from the first argument, the lambda's parameter is then `string`, and `U` is `int32` from the lambda's result.
@@ -153,7 +155,7 @@ let same = words.shout("ready", marks: 2);
 
 <!-- example: check -->
 ```neura
-let report = func(name: string, paid: float64, items: int) -> string {
+const report = func(name: string, paid: float64, items: int) -> string {
     return $"{name}: {items:>4} items, {paid:.2f} paid, {{braces}}";
 };
 ```

@@ -25,12 +25,12 @@ let Holder = class (
     };
 );
 
-let through_parameter = func(h: Holder) -> int {
+const through_parameter = func(h: Holder) -> int {
     if (h.config.endpoint == nil) {
         return 0;
     }
     some_call();
     return h.config.endpoint.n;
 };
-let some_call = func() -> int => 0;
-let through_global = func() -> int => if (defaults != nil && defaults.fixed is Leaf) defaults.fixed.n else 0;
+const some_call = func() -> int => 0;
+const through_global = func() -> int => if (defaults != nil && defaults.fixed is Leaf) defaults.fixed.n else 0;

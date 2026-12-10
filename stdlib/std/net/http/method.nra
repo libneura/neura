@@ -9,11 +9,11 @@ import Std.Net.Http.Headers as headers;
 .Since("0.3.0")
 export let Method = module (
     /// @brief A request method.
-    export let HttpMethod = enum (Get, Head, Post, Put, Delete, Connect, Options, Trace, Patch, Extension(string));
+    export const HttpMethod = enum (Get, Head, Post, Put, Delete, Connect, Options, Trace, Patch, Extension(string));
 
     /// @brief The method named by `text` (exact case), or None when `text` is not a token.
     .[NoDiscard, Pure, ThreadSafe]
-    export let parse = func(text: string) -> Optional<HttpMethod> {
+    export let parse = func(text: string) -> HttpMethod? {
         return unless (headers.is_token(text)) Optional<HttpMethod>.None;
         last known = standard(text);
         return match (known) {
@@ -24,7 +24,7 @@ export let Method = module (
 
     /// @brief One of the nine standard methods named by `text`, or None.
     .[NoDiscard, Pure, ThreadSafe]
-    export let standard = func(text: string) -> Optional<HttpMethod> {
+    export let standard = func(text: string) -> HttpMethod? {
         if (text == "GET") {
             return Optional<HttpMethod>.Some(HttpMethod.Get);
         }

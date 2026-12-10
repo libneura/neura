@@ -8,6 +8,6 @@ let Settings = class (
         | get: retries;
 );
 
-let attempts = func(settings: Settings) -> int32 {
+const attempts = func(settings: Settings) -> int32 {
     return settings.retries * 2;
 };

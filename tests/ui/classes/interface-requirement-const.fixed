@@ -1,0 +1,18 @@
+// An interface's requirement without a body is open: 'const' there is E0583,
+// at the requirement, whose fix writes 'let'. A method with a body may be
+// 'const'.
+let Named = interface (
+    let name = func -> string;
+    const greet = func -> string => "hello";
+);
+
+let Base = interface (
+    let size = func -> int;
+);
+let Sized = interface : Base (
+    let size = func -> int;
+);
+
+let Person = class implements Named (
+    export let name = func -> string => "ada";
+);

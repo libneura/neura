@@ -2,18 +2,18 @@
 // stored in its target, which writes the target.
 import * from Std.Core.Pointer;
 
-let Point = class (
+const Point = class (
     export let x: int64 = 0;
     export let bump: func() -> void = func() {};
 
-    export let init = func() {
+    export const init = func() {
         bump = new func() {
             x = x + 1;
         };
     };
 );
 
-let run = func(owner: UniquePointer<Point>) -> int64 {
+const run = func(owner: UniquePointer<Point>) -> int64 {
     return owner.with_read<int64>(func(point: Point) -> int64 {
         point.bump();
         return point.x;

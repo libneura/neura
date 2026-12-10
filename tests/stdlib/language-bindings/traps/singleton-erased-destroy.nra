@@ -2,7 +2,7 @@
 // stderr: a singleton cannot be destroyed
 import Std.Program as program;
 
-let service = singleton (
+const service = singleton (
     let value = 1;
 );
 

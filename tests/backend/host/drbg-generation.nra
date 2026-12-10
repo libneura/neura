@@ -5,8 +5,8 @@ import Std.Core.Failure as failure;
 import Std.Program as program;
 
 // The C++ test supplies generation 7, 7, 8, 8 and entropy 0x11, then 0x22.
-let repeated = func(byte: uint8) -> uint8[list] {
-    let bytes: uint8[list] = new;
+const repeated = func(byte: uint8) -> List<uint8> {
+    let bytes: List<uint8> = new;
     for (let i = 0; i < 32; i++) {
         bytes.append(byte);
     }

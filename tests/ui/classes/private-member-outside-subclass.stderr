@@ -1,11 +1,11 @@
 error[E0305]: unknown or inaccessible member 'helper' of Derived
-  --> $DIR/private-member-outside-subclass.nra:11:53
+  --> $DIR/private-member-outside-subclass.nra:11:55
    |
  8 |     let helper = func() -> int => 2;
    |         ------ 'helper' is declared here without 'export'
 ...
-11 | let through_derived = func(item: Derived) -> int => item.helper();
-   |                                                     ^^^^^^^^^^^ 'helper' is not exported
+11 | const through_derived = func(item: Derived) -> int => item.helper();
+   |                                                       ^^^^^^^^^^^ 'helper' is not exported
    |
 help: consider exporting it
    |

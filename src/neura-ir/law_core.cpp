@@ -2,7 +2,6 @@
 
 #include "aggregate.hpp"
 #include "attributes.hpp"
-#include "class_hooks.hpp"
 #include "nominal.hpp"
 #include "optional_layout.hpp"
 #include "purity.hpp"
@@ -2131,9 +2130,6 @@ struct LawCheckSession::Checker {
                 if (candidate.kind != SymbolKind::Class || !derives(layout, type.symbol)) continue;
                 if (!has_tag(candidate, TagId::Immutable) || exposed_constructors.contains(layout) ||
                     (layout != type.symbol && !candidate.generics.empty())) return false;
-                if (effective_hook(program, layout, HookKind::Get) != no_symbol ||
-                    effective_hook(program, layout, HookKind::Set) != no_symbol)
-                    forbidden(at, "uses a hooked class reference");
                 for (SymbolId id = 0; id < program.symbols.size(); ++id) {
                     const auto& field = program.symbols[id];
                     if (field.kind != SymbolKind::Field || !derives(layout, field.owner)) continue;

@@ -1,0 +1,13 @@
+error[E0593]: 'init' uses 'instance' as a value before every field is assigned
+  --> $DIR/multiple-assignment-partial-instance.nra:11:35
+   |
+ 9 |     last count: int;
+   |          ----- declared here without a value
+10 |     export let init = func(registry: Registry) {
+11 |         count, registry.seen = 1, instance;
+   |                                   ^^^^^^^^ 'instance' is passed, stored or returned here, before 'count' is assigned
+   |
+   = note: until every field is assigned, 'instance' may only assign a field and read one already assigned
+   = help: assign 'count' first; a helper that computes a value can take parameters and return it for 'init' to assign
+
+For more information about this error, try `neura explain E0593`.

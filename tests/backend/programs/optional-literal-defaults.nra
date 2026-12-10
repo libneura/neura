@@ -5,16 +5,16 @@ import Std.Program as program;
 // parameter is lifted, as an argument is: a call that leaves the parameter
 // out passes a present value. `nil` passes the absent one.
 let Defaults = module:program.Entry (
-    let Light = enum (Red, Green);
+    const Light = enum (Red, Green);
 
     // A variant of a user enum named None is a present value of `Mode?`.
-    let Mode = enum (None, Fast);
+    const Mode = enum (None, Fast);
 
     let mode = func(value: Mode? = Mode.None) -> string
         => if (value == nil) "absent" else if (value == Mode.None) "none" else "fast";
 
     // A variant of an instance of a generic enum.
-    let Pick = enum<T> (Empty, One(T));
+    const Pick = enum<T> (Empty, One(T));
 
     let pick = func(value: Pick<int>? = Pick<int>.Empty) -> string {
         if (value == nil) {

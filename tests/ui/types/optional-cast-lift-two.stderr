@@ -1,8 +1,8 @@
 error[E0403]: cannot convert Circle to Shape??
- --> $DIR/optional-cast-lift-two.nra:3:44
+ --> $DIR/optional-cast-lift-two.nra:3:46
   |
-3 | let deeper = func(c: Circle) -> Shape?? => c as Shape??;
-  |                                            ^^^^^^^^^^^^ a lift adds exactly one optional layer
+3 | const deeper = func(c: Circle) -> Shape?? => c as Shape??;
+  |                                              ^^^^^^^^^^^^ a lift adds exactly one optional layer
   |
   = help: cast to Shape? first
 

@@ -34,30 +34,18 @@ help: write 'override' before 'get'
 10 |         | override get: "ring, " + label;
    |           +++++++++
 
-error[E0273]: the dot modifier 'set.override' is retired; write 'override set'
-  --> $DIR/retired-clause-dots.nra:16:7
-   |
-16 |     | set.override: value;
-   |       ^^^^^^^^^^^^ retired modifier form
-   |
-   = note: 'override' stands before 'get' or 'set'
-help: write 'override' before 'set'
-   |
-16 |     | override set: value;
-   |       +++++++++
-
 error[E0273]: the dot modifier 'get.virtual' is retired; write 'virtual get'
-  --> $DIR/retired-clause-dots.nra:21:11
+  --> $DIR/retired-clause-dots.nra:15:11
    |
-21 |         | get .
+15 |         | get .
    |           ^^^^^... retired modifier form
    |
    = note: a dispatch word stands before 'get' or 'set'
 help: write 'virtual' before 'get'
    |
-21 |         | virtual get
+15 |         | virtual get
    |           ++++++++
-23 |             virtual: name;
+17 |             virtual: name;
    |             -------
 
 For more information about this error, try `neura explain E0273`.

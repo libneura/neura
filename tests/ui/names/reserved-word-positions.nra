@@ -8,20 +8,20 @@ let select = class (
     export let v: int = 1;
 );
 
-let Shape = enum (record, Square);
+const Shape = enum (record, Square);
 
-let Pair = enum (Both { first: int, last: int }, Neither);
+const Pair = enum (Both { first: int, last: int }, Neither);
 
-let pick = func<last>(x: last) -> last => x;
+const pick = func<last>(x: last) -> last => x;
 
-let total = func(p: Pair) -> int {
+const total = func(p: Pair) -> int {
     match (p) {
         Pair.Both { first, last } => { return first + last; },
         Pair.Neither => { return 0; }
     }
 };
 
-let keep = func(c: select, h: Shape) -> int => 0;
+const keep = func(c: select, h: Shape) -> int => 0;
 
 // A type or a namespace never takes a reserved word, even as a member of a
 // module; an alias that nothing uses is a type alias all the same.
@@ -29,7 +29,7 @@ let Shapes = module (
     export let extension = class (
         export let v: int = 1;
     );
-    export let loop = enum (One, Two);
+    export const loop = enum (One, Two);
     export let sealed = int32;
     export let mut = string;
     export let using = module (

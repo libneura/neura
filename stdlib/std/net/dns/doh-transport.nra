@@ -29,8 +29,8 @@ export let DohTransport = module (
 
     /// @brief A DoH transport: an HTTP client, the endpoint URL (for example "https://dns.example/dns-query"), and
     /// the method.
-    .[Final, NotThreadSafe]
-    export let DohTransport = class implements transports.DnsTransport (
+    .[NotThreadSafe]
+    export const DohTransport = class implements transports.DnsTransport (
         /// @brief The HTTP client.
         last client: http.Client;
         /// @brief The endpoint URL without the `dns` parameter.
@@ -42,7 +42,7 @@ export let DohTransport = module (
         export last limit: durations.Duration;
 
         /// @brief A transport over `carrier` to `endpoint`, with GET when `get` is true.
-        export let init = func(carrier: http.Client, endpoint: string, get: bool) {
+        export const init = func(carrier: http.Client, endpoint: string, get: bool) {
             client = carrier;
             url = endpoint;
             use_get = get;
@@ -58,10 +58,10 @@ export let DohTransport = module (
         };
 
         /// @brief A stream transport (HTTP responses are never truncated for size).
-        export let is_stream = func -> bool => true;
+        export const is_stream = func -> bool => true;
 
         /// @brief One DoH exchange.
-        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
+        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
             last request = if (use_get) get_request(url, query)? else post_request(url, query)?;
             if (limit.to_nanos() != 0) {
                 request.set_deadline(limit);
@@ -72,17 +72,17 @@ export let DohTransport = module (
         };
 
         /// @brief Text such as "DohTransport(POST https://dns.example/dns-query)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "DohTransport(" + (if (use_get) "GET " else "POST ") + url + ")";
     );
 
     /// @brief The query's wire form with DNS ID 0 (RFC 8484 section 4.1).
     .NoDiscard
-    export let wire_query = func(query: messages.Message) -> Result<uint8[list]> {
+    export let wire_query = func(query: messages.Message) -> Result<List<uint8>> {
         last bytes = messages.encode(query)?;
         bytes[0] = 0;
         bytes[1] = 0;
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 
     /// @brief The GET URL: `endpoint` plus `?dns=` (or `&dns=` when it has a query) and the base64url text.

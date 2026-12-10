@@ -10,7 +10,7 @@ export let Main = module:program.Entry (
         let map = tree_map.create<int, int>(int32.compare);
         map.set(2, 2);
         map.set(1, 1);
-        map.compute(1, func(key: int, current: optional.Optional<int>) -> optional.Optional<int> {
+        map.compute(1, func(key: int, current: int?) -> int? {
             map.remove_last();
             return current;
         });

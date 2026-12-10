@@ -4,7 +4,6 @@
 
 #include "pointer_safety.hpp"
 #include "any.hpp"
-#include "class_hooks.hpp"
 
 #include "aggregate.hpp"
 #include "attributes.hpp"
@@ -51,7 +50,8 @@ std::string_view kind_name(TypeKind kind) {
 
 std::string describe(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return describe(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[]"
+                                            : "List<" + describe(type.arguments.front()) + ">";
     }
     if (is_function_value(type)) {
         std::string result = "func(";
@@ -165,9 +165,6 @@ public:
         check_symbols();
         check_bodies();
         check_static_constants();
-        // Every event is wrapped exactly once (docs/design/Hooks030.md).
-        if (program_.hooks_elaborated && issues_.empty())
-            if (const auto problem = check_class_hook_events(program_)) report({}, "class hook events: " + *problem);
         return std::move(issues_);
     }
 
@@ -1625,18 +1622,6 @@ private:
             break;
         case IrOp::SchedulerCall:
             check_scheduler_call(node);
-            break;
-        case IrOp::HookRead:
-        case IrOp::HookAdmit:
-            // docs/design/Hooks030.md, Stored form: only in an elaborated
-            // program, where the events are checked as a whole in run().
-            if (!program_.hooks_elaborated) report(node.span, "a class hook event outside an elaborated program");
-            if (expect_operands(node, 1, node.op == IrOp::HookRead ? "hook read" : "hook admission")) {
-                if (node.op == IrOp::HookRead && node.type != node.operands.front().type)
-                    report(node.span, "a hook read has the type of its operand");
-                if (node.op == IrOp::HookAdmit)
-                    require_assignable(node.operands.front().type, node.type, node.span, "admitted value");
-            }
             break;
         case IrOp::CallClosure:
             check_call_closure(node);

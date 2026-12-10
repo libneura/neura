@@ -1,8 +1,8 @@
 // A generic enum's own payload may be a primitive reference: Gen<int> holds one through A, whatever T is, so it
 // cannot be a generator's parameter (E0477). Before, only the type arguments were read and this was accepted; a
 // generator built from a borrow trapped when it ran (review probe p10l).
-let Gen = enum<T> (A(&int), B(T));
+const Gen = enum<T> (A(&int), B(T));
 
-let numbers = iterator(chain: Gen<int>) -> int {
+const numbers = iterator(chain: Gen<int>) -> int {
     yield 1;
 };

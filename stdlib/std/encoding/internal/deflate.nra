@@ -57,7 +57,7 @@ export let Deflate = module (
     const AdlerBase: int64 = 65521;
 
     /// @brief The order in which a dynamic block sends the code-length code lengths (RFC 1951 section 3.2.7).
-    let code_length_order = func -> int[list] => new([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]);
+    let code_length_order = func -> List<int> => new([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]);
 
     /// @brief The Encoding error of malformed data at an input offset.
     let malformed = func(offset: int, text: string) -> Error => Error.Encoding { offset: offset, message: text };
@@ -67,8 +67,8 @@ export let Deflate = module (
         custom(OutputLimitCode, "decompressed data exceeds the limit of " + limit.to_string() + " bytes");
 
     /// @brief A new list of `count` copies of `value`.
-    let filled = func(count: int, value: int) -> int[list] {
-        let out: int[list] = new;
+    let filled = func(count: int, value: int) -> List<int> {
+        let out: List<int> = new;
         for (let i = 0; i < count; i++) {
             out.append(value);
         }
@@ -131,8 +131,8 @@ export let Deflate = module (
     };
 
     /// @brief The code lengths of the fixed literal/length code (RFC 1951 section 3.2.6).
-    let fixed_literal_lengths = func -> int[list] {
-        let lengths: int[list] = new;
+    let fixed_literal_lengths = func -> List<int> {
+        let lengths: List<int> = new;
         for (let i = 0; i < 288; i++) {
             lengths.append(if (i < 144) 8 else if (i < 256) 9 else if (i < 280) 7 else 8);
         }
@@ -140,7 +140,7 @@ export let Deflate = module (
     };
 
     /// @brief The Adler-32 checksum (RFC 1950 section 8) of the bytes.
-    let adler32 = func(bytes: uint8[list]) -> int64 {
+    let adler32 = func(bytes: List<uint8>) -> int64 {
         let a: int64 = 1;
         let b: int64 = 0;
         let i = 0;
@@ -158,17 +158,17 @@ export let Deflate = module (
     };
 
     /// @brief The 32-bit word at the offset, most significant byte first.
-    let load32_be = func(bytes: uint8[list], at: int) -> int64 =>
+    let load32_be = func(bytes: List<uint8>, at: int) -> int64 =>
         ((bytes[at] as int64) << 24) | ((bytes[at + 1] as int64) << 16) | ((bytes[at + 2] as int64) << 8)
         | (bytes[at + 3] as int64);
 
     /// @brief The 32-bit word at the offset, least significant byte first.
-    let load32_le = func(bytes: uint8[list], at: int) -> int64 =>
+    let load32_le = func(bytes: List<uint8>, at: int) -> int64 =>
         ((bytes[at + 3] as int64) << 24) | ((bytes[at + 2] as int64) << 16) | ((bytes[at + 1] as int64) << 8)
         | (bytes[at] as int64);
 
     /// @brief Appends the low 32 bits of the value, most significant byte first.
-    let append32_be = func(out: uint8[list], value: int64) {
+    let append32_be = func(out: List<uint8>, value: int64) {
         out.append(((value >> 24) & 255) as uint8);
         out.append(((value >> 16) & 255) as uint8);
         out.append(((value >> 8) & 255) as uint8);
@@ -176,7 +176,7 @@ export let Deflate = module (
     };
 
     /// @brief Appends the low 32 bits of the value, least significant byte first.
-    let append32_le = func(out: uint8[list], value: int64) {
+    let append32_le = func(out: List<uint8>, value: int64) {
         out.append((value & 255) as uint8);
         out.append(((value >> 8) & 255) as uint8);
         out.append(((value >> 16) & 255) as uint8);
@@ -185,20 +185,19 @@ export let Deflate = module (
 
     /// @brief A canonical Huffman code for decoding: the number of codes of each length and the symbols in
     /// code order (puff.c).
-    .Final
-    let DecodeTable = class (
+    const DecodeTable = class (
         /// @brief counts[n]: the number of codes of length n, for n from 0 to 15.
-        export let counts: int[list] = new;
+        export let counts: List<int> = new;
         /// @brief The symbols ordered by code.
-        export let symbols: int[list] = new;
+        export let symbols: List<int> = new;
 
         /// @brief An empty table.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Builds the code of `n` lengths starting at `from`. Returns 0 for a complete code, a positive
         /// number for an incomplete one and a negative number for an over-subscribed one.
-        export let build = func(lengths: int[list], from: int, n: int) -> int {
+        export const build = func(lengths: List<int>, from: int, n: int) -> int {
             counts = filled(MaxBits + 1, 0);
             for (let s = 0; s < n; s++) {
                 counts[lengths[from + s]] = counts[lengths[from + s]] + 1;
@@ -235,8 +234,8 @@ export let Deflate = module (
     /// It keeps the last 2^window_bits bytes and any unread bits between calls, so successive calls decode one
     /// stream, as permessage-deflate's context takeover needs. After a final block the next call starts a new
     /// stream that may still refer to the kept window.
-    .[Final, NotThreadSafe]
-    export let Inflater = class (
+    .[NotThreadSafe]
+    export const Inflater = class (
         /// @brief The window size in bits, from 8 to 15.
         export last window_bits: int;
         /// @brief Whether the last call ended with a final block (BFINAL).
@@ -249,11 +248,11 @@ export let Deflate = module (
 
         last window_size: int;
         /// @brief The kept window followed by the current call's output.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief The index in `buffer` where the current call's output starts.
         let output_start: int = 0;
         let limit: int = 0;
-        let input: uint8[list] = new;
+        let input: List<uint8> = new;
         let position: int = 0;
         let bit_buffer: int64 = 0;
         let bit_count: int = 0;
@@ -269,7 +268,7 @@ export let Deflate = module (
 
         /// @brief A decoder with a window of `bits` bits; a value outside 8 to 15 traps with "invalid argument:
         /// window bits".
-        export let init = func(window: int) {
+        export const init = func(window: int) {
             if (window < MinWindowBits || window > MaxWindowBits) {
                 trap_with_message("invalid argument: window bits");
             }
@@ -280,7 +279,7 @@ export let Deflate = module (
         };
 
         /// @brief Forgets the window, the unread bits and any stream in progress.
-        export let reset = func {
+        export const reset = func {
             buffer = new;
             bit_buffer = 0;
             bit_count = 0;
@@ -293,12 +292,12 @@ export let Deflate = module (
         /// output beyond `max_output` fails with the OutputLimitCode error. After an error the decoder must be
         /// reset before it is used again.
         .NoDiscard
-        export let inflate = func(data: uint8[list], max_output: int) -> Result<uint8[list]> =>
+        export const inflate = func(data: List<uint8>, max_output: int) -> Result<List<uint8>> =>
             inflate_from(data, 0, max_output);
 
         /// @brief `inflate` of the bytes of `data` from `from` on; offsets in errors are offsets in `data`.
         .NoDiscard
-        export let inflate_from = func(data: uint8[list], from: int, max_output: int) -> Result<uint8[list]> {
+        export const inflate_from = func(data: List<uint8>, from: int, max_output: int) -> Result<List<uint8>> {
             input = data;
             position = from;
             limit = if (max_output < 0) 0 else max_output;
@@ -323,7 +322,7 @@ export let Deflate = module (
                     fail("invalid block type");
                 }
                 if (exceeded) {
-                    return Result<uint8[list]>.Err(over_limit(limit));
+                    return Result<List<uint8>>.Err(over_limit(limit));
                 }
                 if (problem != "") {
                     break;
@@ -338,23 +337,23 @@ export let Deflate = module (
                 }
             }
             if (problem != "") {
-                return Result<uint8[list]>.Err(malformed(problem_offset, problem));
+                return Result<List<uint8>>.Err(malformed(problem_offset, problem));
             }
-            let produced: uint8[list] = new;
+            let produced: List<uint8> = new;
             for (let i = output_start; i < buffer.length; i++) {
                 produced.append(buffer[i]);
             }
             keep_window();
             input = new;
-            return Result<uint8[list]>.Ok(produced);
+            return Result<List<uint8>>.Ok(produced);
         };
 
         /// @brief Drops all but the last window_size bytes of the buffer.
-        let keep_window = func {
+        const keep_window = func {
             if (buffer.length <= window_size) {
                 return;
             }
-            let kept: uint8[list] = new;
+            let kept: List<uint8> = new;
             for (let i = buffer.length - window_size; i < buffer.length; i++) {
                 kept.append(buffer[i]);
             }
@@ -362,7 +361,7 @@ export let Deflate = module (
         };
 
         /// @brief Records the first problem at the current input offset.
-        let fail = func(text: string) {
+        const fail = func(text: string) {
             if (problem == "") {
                 problem = text;
                 problem_offset = position;
@@ -370,7 +369,7 @@ export let Deflate = module (
         };
 
         /// @brief The next `count` bits (0 to 16), least significant first; 0 after the input ran out.
-        let bits = func(count: int) -> int {
+        const bits = func(count: int) -> int {
             while (bit_count < count) {
                 if (position >= input.length) {
                     fail("unexpected end of data");
@@ -387,7 +386,7 @@ export let Deflate = module (
         };
 
         /// @brief Appends one output byte, unless the limit is reached.
-        let emit = func(value: uint8) {
+        const emit = func(value: uint8) {
             if (buffer.length - output_start >= limit) {
                 exceeded = true;
                 return;
@@ -396,7 +395,7 @@ export let Deflate = module (
         };
 
         /// @brief A stored block (RFC 1951 section 3.2.4).
-        let stored = func {
+        const stored = func {
             // Discard the rest of the current byte.
             bit_buffer = 0;
             bit_count = 0;
@@ -428,7 +427,7 @@ export let Deflate = module (
         };
 
         /// @brief The next symbol of the code, or -1 after a problem.
-        let decode = func(table: DecodeTable) -> int {
+        const decode = func(table: DecodeTable) -> int {
             let code = 0;
             let first = 0;
             let index = 0;
@@ -451,7 +450,7 @@ export let Deflate = module (
         };
 
         /// @brief The symbols of one Huffman-coded block, up to its end-of-block code.
-        let codes = func(literals: DecodeTable, distances: DecodeTable) {
+        const codes = func(literals: DecodeTable, distances: DecodeTable) {
             while (true) {
                 last symbol = decode(literals);
                 if (symbol < 0) {
@@ -499,7 +498,7 @@ export let Deflate = module (
         };
 
         /// @brief A dynamic-Huffman block (RFC 1951 section 3.2.7).
-        let dynamic = func {
+        const dynamic = func {
             last literal_count = bits(5) + 257;
             last distance_count = bits(5) + 1;
             last code_count = bits(4) + 4;
@@ -581,40 +580,40 @@ export let Deflate = module (
         };
 
         /// @brief Names the decoder.
-        export override let to_string = func -> string => "Deflate.Inflater(" + window_bits.to_string() + ")";
+        export override const to_string = func -> string => "Deflate.Inflater(" + window_bits.to_string() + ")";
     );
 
     /// @brief A DEFLATE encoder. With a window of `window_bits` bits it uses no distance beyond 2^window_bits.
     /// It keeps the last 2^window_bits bytes between calls, so a later message can refer to earlier ones
     /// (context takeover); `reset` forgets them.
-    .[Final, NotThreadSafe]
-    export let Deflater = class (
+    .[NotThreadSafe]
+    export const Deflater = class (
         /// @brief The window size in bits, from 8 to 15.
         export last window_bits: int;
 
         last window_size: int;
         /// @brief Bytes kept for matching followed by the current message. data[0] is at absolute position
         /// `start`.
-        let data: uint8[list] = new;
+        let data: List<uint8> = new;
         let start: int = 0;
         /// @brief The absolute position up to which positions are in the hash chains.
         let inserted: int = 0;
         /// @brief The most recent absolute position of each hash, or -1.
-        let head: int[list] = filled(HashSize, -1);
+        let head: List<int> = filled(HashSize, -1);
         /// @brief The previous absolute position with the same hash, indexed by position modulo window_size.
-        let chain: int[list] = new;
-        let out: uint8[list] = new;
+        let chain: List<int> = new;
+        let out: List<uint8> = new;
         let bit_buffer: int64 = 0;
         let bit_count: int = 0;
         /// @brief The current block: a literal byte, or 256 + match length, with its distance (0 for a literal).
-        let block_symbols: int[list] = new;
-        let block_distances: int[list] = new;
-        let fixed_literal: int[list] = fixed_literal_lengths();
-        let fixed_distance: int[list] = filled(30, 5);
+        let block_symbols: List<int> = new;
+        let block_distances: List<int> = new;
+        let fixed_literal: List<int> = fixed_literal_lengths();
+        let fixed_distance: List<int> = filled(30, 5);
 
         /// @brief An encoder with a window of `bits` bits; a value outside 8 to 15 traps with "invalid argument:
         /// window bits".
-        export let init = func(window: int) {
+        export const init = func(window: int) {
             if (window < MinWindowBits || window > MaxWindowBits) {
                 trap_with_message("invalid argument: window bits");
             }
@@ -624,7 +623,7 @@ export let Deflate = module (
         };
 
         /// @brief Forgets the kept bytes, so the next message refers to nothing before it.
-        export let reset = func {
+        export const reset = func {
             // Positions jump past the window, so every chain entry is too far back to be used.
             start = start + data.length + window_size + 1;
             inserted = start;
@@ -636,7 +635,7 @@ export let Deflate = module (
         /// final block. Otherwise it ends with a sync flush, an empty stored block 00 00 FF FF, as
         /// permessage-deflate needs before it strips those four bytes.
         .NoDiscard
-        export let compress = func(message: uint8[list], final: bool) -> uint8[list] {
+        export const compress = func(message: List<uint8>, final: bool) -> List<uint8> {
             out = new;
             bit_buffer = 0;
             bit_count = 0;
@@ -685,12 +684,12 @@ export let Deflate = module (
         };
 
         /// @brief Drops kept bytes that are more than a window behind the end, once there are many.
-        let keep_window = func {
+        const keep_window = func {
             if (data.length <= 2 * window_size) {
                 return;
             }
             last dropped = data.length - window_size;
-            let kept: uint8[list] = new;
+            let kept: List<uint8> = new;
             for (let i = dropped; i < data.length; i++) {
                 kept.append(data[i]);
             }
@@ -701,7 +700,7 @@ export let Deflate = module (
 
         /// @brief Moves absolute positions back by a multiple of the window size before they could overflow.
         /// A multiple keeps every position in its chain slot; positions before the shift become -1.
-        let rebase = func {
+        const rebase = func {
             if (start < RebaseAt) {
                 return;
             }
@@ -717,11 +716,11 @@ export let Deflate = module (
         };
 
         /// @brief The hash of the three bytes at an index of `data`.
-        let hash_at = func(i: int) -> int =>
+        const hash_at = func(i: int) -> int =>
             (((data[i] as int) << 10) ^ ((data[i + 1] as int) << 5) ^ (data[i + 2] as int)) & (HashSize - 1);
 
         /// @brief Adds every position before index `i` that has three bytes to the hash chains.
-        let insert_until = func(i: int) {
+        const insert_until = func(i: int) {
             while (inserted < start + i && inserted - start + 2 < data.length) {
                 last j = inserted - start;
                 last h = hash_at(j);
@@ -733,7 +732,7 @@ export let Deflate = module (
 
         /// @brief The longest earlier match at index `i`: length << 16 | distance, with a length below 3 when
         /// there is none.
-        let longest_match = func(i: int) -> int {
+        const longest_match = func(i: int) -> int {
             if (data.length - i < 3) {
                 return 0;
             }
@@ -772,7 +771,7 @@ export let Deflate = module (
         };
 
         /// @brief Writes the low `count` bits of the value, least significant first.
-        let write_bits = func(value: int, count: int) {
+        const write_bits = func(value: int, count: int) {
             bit_buffer = bit_buffer | ((value as int64) << bit_count);
             bit_count += count;
             while (bit_count >= 8) {
@@ -783,20 +782,20 @@ export let Deflate = module (
         };
 
         /// @brief Pads the output to a byte boundary with zero bits.
-        let align = func {
+        const align = func {
             if (bit_count > 0) {
                 write_bits(0, 8 - bit_count);
             }
         };
 
         /// @brief Writes a Huffman code: `code` holds it already bit-reversed.
-        let write_code = func(codes: int[list], lengths: int[list], symbol: int) {
+        const write_code = func(codes: List<int>, lengths: List<int>, symbol: int) {
             write_bits(codes[symbol], lengths[symbol]);
         };
 
         /// @brief Codes the collected symbols, which cover data[from] up to data[to], as one or more blocks,
         /// choosing the shortest of stored, fixed and dynamic Huffman.
-        let emit_block = func(from: int, to: int, last_block: bool) {
+        const emit_block = func(from: int, to: int, last_block: bool) {
             let literal_frequencies = filled(LiteralLengthSymbols, 0);
             let distance_frequencies = filled(DistanceSymbols, 0);
             for (let k = 0; k < block_symbols.length; k++) {
@@ -823,15 +822,15 @@ export let Deflate = module (
             while (distance_count > 1 && distance_lengths[distance_count - 1] == 0) {
                 distance_count--;
             }
-            let sequence: int[list] = new;
+            let sequence: List<int> = new;
             for (let s = 0; s < literal_count; s++) {
                 sequence.append(literal_lengths[s]);
             }
             for (let s = 0; s < distance_count; s++) {
                 sequence.append(distance_lengths[s]);
             }
-            let header_symbols: int[list] = new;
-            let header_extras: int[list] = new;
+            let header_symbols: List<int> = new;
+            let header_extras: List<int> = new;
             run_lengths(sequence, header_symbols, header_extras);
             let header_frequencies = filled(19, 0);
             for (let s in header_symbols) {
@@ -903,7 +902,7 @@ export let Deflate = module (
         };
 
         /// @brief The bits the block's symbols and end-of-block code take with these code lengths.
-        let data_bits = func(literal_lengths: int[list], distance_lengths: int[list]) -> int64 {
+        const data_bits = func(literal_lengths: List<int>, distance_lengths: List<int>) -> int64 {
             let total: int64 = literal_lengths[256] as int64;
             for (let k = 0; k < block_symbols.length; k++) {
                 last symbol = block_symbols[k];
@@ -920,7 +919,7 @@ export let Deflate = module (
         };
 
         /// @brief Writes the block's symbols and its end-of-block code with these code lengths.
-        let write_symbols = func(literal_lengths: int[list], distance_lengths: int[list]) {
+        const write_symbols = func(literal_lengths: List<int>, distance_lengths: List<int>) {
             last literal_codes = canonical_codes(literal_lengths);
             last distance_codes = canonical_codes(distance_lengths);
             for (let k = 0; k < block_symbols.length; k++) {
@@ -942,12 +941,12 @@ export let Deflate = module (
         };
 
         /// @brief Names the encoder.
-        export override let to_string = func -> string => "Deflate.Deflater(" + window_bits.to_string() + ")";
+        export override const to_string = func -> string => "Deflate.Deflater(" + window_bits.to_string() + ")";
     );
 
     /// @brief The canonical codes of the lengths (RFC 1951 section 3.2.2), each bit-reversed for writing least
     /// significant bit first.
-    let canonical_codes = func(lengths: int[list]) -> int[list] {
+    let canonical_codes = func(lengths: List<int>) -> List<int> {
         let counts = filled(MaxBits + 1, 0);
         for (let len in lengths) {
             counts[len] = counts[len] + 1;
@@ -981,10 +980,10 @@ export let Deflate = module (
     /// two symbols get a code, since a decoder rejects a code of one symbol of more than one bit. Exported for
     /// tests/backend/deflate, which checks it directly.
     .NoDiscard
-    export let code_lengths = func(frequencies: int[list], max_bits: int) -> int[list] {
+    export let code_lengths = func(frequencies: List<int>, max_bits: int) -> List<int> {
         last n = frequencies.length;
         let lengths = filled(n, 0);
-        let used: int[list] = new;
+        let used: List<int> = new;
         for (let s = 0; s < n; s++) {
             if (frequencies[s] > 0) {
                 used.append(s);
@@ -1009,7 +1008,7 @@ export let Deflate = module (
         }
         // Huffman's algorithm with two queues: the sorted leaves and the internal nodes in creation order.
         last m = used.length;
-        let weight: int64[list] = new;
+        let weight: List<int64> = new;
         for (let s in used) {
             weight.append(frequencies[s] as int64);
         }
@@ -1017,7 +1016,7 @@ export let Deflate = module (
         let next_leaf = 0;
         let next_node = m;
         for (let k = 0; k < m - 1; k++) {
-            let pair: int[list] = new;
+            let pair: List<int> = new;
             for (let t = 0; t < 2; t++) {
                 if (next_leaf < m && (next_node >= weight.length || weight[next_leaf] <= weight[next_node])) {
                     pair.append(next_leaf);
@@ -1073,7 +1072,7 @@ export let Deflate = module (
 
     /// @brief Run-length codes a sequence of code lengths with the code-length alphabet: 0 to 15 for one
     /// length, 16 for 3 to 6 copies of the previous length, 17 for 3 to 10 zeros and 18 for 11 to 138 zeros.
-    let run_lengths = func(sequence: int[list], symbols: int[list], extras: int[list]) {
+    let run_lengths = func(sequence: List<int>, symbols: List<int>, extras: List<int>) {
         let i = 0;
         while (i < sequence.length) {
             last value = sequence[i];
@@ -1115,7 +1114,7 @@ export let Deflate = module (
 
     /// @brief A complete raw DEFLATE stream of the bytes, with a 32 KiB window.
     .NoDiscard
-    export let compress_raw = func(data: uint8[list]) -> uint8[list] {
+    export let compress_raw = func(data: List<uint8>) -> List<uint8> {
         let deflater = new Deflater(MaxWindowBits);
         return deflater.compress(data, true);
     };
@@ -1123,30 +1122,30 @@ export let Deflate = module (
     /// @brief The bytes of a complete raw DEFLATE stream with a 32 KiB window, at most `max_output` of them.
     /// Data after the final block fails with "data after end of stream".
     .NoDiscard
-    export let decompress_raw = func(data: uint8[list], max_output: int) -> Result<uint8[list]> {
+    export let decompress_raw = func(data: List<uint8>, max_output: int) -> Result<List<uint8>> {
         let inflater = new Inflater(MaxWindowBits);
         last bytes = inflater.inflate(data, max_output)?;
         return finish(inflater, data.length, 0, bytes);
     };
 
     /// @brief The decoded bytes when the stream ended with a final block followed by exactly `trailer` bytes.
-    let finish = func(inflater: Inflater, length: int, trailer: int, bytes: uint8[list]) -> Result<uint8[list]> {
+    let finish = func(inflater: Inflater, length: int, trailer: int, bytes: List<uint8>) -> Result<List<uint8>> {
         if (!inflater.finished) {
-            return Result<uint8[list]>.Err(malformed(length, "unexpected end of data"));
+            return Result<List<uint8>>.Err(malformed(length, "unexpected end of data"));
         }
         if (inflater.unused < trailer) {
-            return Result<uint8[list]>.Err(malformed(length, "unexpected end of data"));
+            return Result<List<uint8>>.Err(malformed(length, "unexpected end of data"));
         }
         if (inflater.unused > trailer) {
-            return Result<uint8[list]>.Err(malformed(length - inflater.unused + trailer, "data after end of stream"));
+            return Result<List<uint8>>.Err(malformed(length - inflater.unused + trailer, "data after end of stream"));
         }
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 
     /// @brief The zlib stream (RFC 1950) of the bytes: header 78 9C, a 32 KiB window and the Adler-32 trailer.
     .NoDiscard
-    export let compress_zlib = func(data: uint8[list]) -> uint8[list] {
-        let out: uint8[list] = new([120, 156]);
+    export let compress_zlib = func(data: List<uint8>) -> List<uint8> {
+        let out: List<uint8> = new([120, 156]);
         for (let b in compress_raw(data)) {
             out.append(b);
         }
@@ -1157,39 +1156,39 @@ export let Deflate = module (
     /// @brief The bytes of a zlib stream, at most `max_output` of them. A preset dictionary is not supported;
     /// the header's window size is enforced; the Adler-32 trailer is checked.
     .NoDiscard
-    export let decompress_zlib = func(data: uint8[list], max_output: int) -> Result<uint8[list]> {
+    export let decompress_zlib = func(data: List<uint8>, max_output: int) -> Result<List<uint8>> {
         if (data.length < 2) {
-            return Result<uint8[list]>.Err(malformed(data.length, "unexpected end of data"));
+            return Result<List<uint8>>.Err(malformed(data.length, "unexpected end of data"));
         }
         last method = data[0] as int;
         last flags = data[1] as int;
         if ((method * 256 + flags) % 31 != 0) {
-            return Result<uint8[list]>.Err(malformed(1, "invalid zlib header check"));
+            return Result<List<uint8>>.Err(malformed(1, "invalid zlib header check"));
         }
         if ((method & 15) != 8) {
-            return Result<uint8[list]>.Err(malformed(0, "unsupported compression method"));
+            return Result<List<uint8>>.Err(malformed(0, "unsupported compression method"));
         }
         if ((method >> 4) > 7) {
-            return Result<uint8[list]>.Err(malformed(0, "invalid window size"));
+            return Result<List<uint8>>.Err(malformed(0, "invalid window size"));
         }
         if ((flags & 32) != 0) {
-            return Result<uint8[list]>.Err(malformed(1, "preset dictionary not supported"));
+            return Result<List<uint8>>.Err(malformed(1, "preset dictionary not supported"));
         }
         let inflater = new Inflater((method >> 4) + 8);
         last bytes = inflater.inflate_from(data, 2, max_output)?;
         last _ = finish(inflater, data.length, 4, bytes)?;
         last at = data.length - 4;
         if (load32_be(data, at) != adler32(bytes)) {
-            return Result<uint8[list]>.Err(malformed(at, "incorrect Adler-32 checksum"));
+            return Result<List<uint8>>.Err(malformed(at, "incorrect Adler-32 checksum"));
         }
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 
     /// @brief The gzip member (RFC 1952) of the bytes: no name, comment or time, OS 255, a CRC-32 and size
     /// trailer.
     .NoDiscard
-    export let compress_gzip = func(data: uint8[list]) -> uint8[list] {
-        let out: uint8[list] = new([31, 139, 8, 0, 0, 0, 0, 0, 0, 255]);
+    export let compress_gzip = func(data: List<uint8>) -> List<uint8> {
+        let out: List<uint8> = new([31, 139, 8, 0, 0, 0, 0, 0, 0, 255]);
         for (let b in compress_raw(data)) {
             out.append(b);
         }
@@ -1202,24 +1201,24 @@ export let Deflate = module (
     /// comment and header CRC are read and checked; reserved flags, a second member or other data after the
     /// member are rejected; the CRC-32 and size trailer is checked.
     .NoDiscard
-    export let decompress_gzip = func(data: uint8[list], max_output: int) -> Result<uint8[list]> {
+    export let decompress_gzip = func(data: List<uint8>, max_output: int) -> Result<List<uint8>> {
         if (data.length < 10) {
-            return Result<uint8[list]>.Err(malformed(data.length, "unexpected end of data"));
+            return Result<List<uint8>>.Err(malformed(data.length, "unexpected end of data"));
         }
         if (data[0] != 31 || data[1] != 139) {
-            return Result<uint8[list]>.Err(malformed(0, "not a gzip member"));
+            return Result<List<uint8>>.Err(malformed(0, "not a gzip member"));
         }
         if (data[2] != 8) {
-            return Result<uint8[list]>.Err(malformed(2, "unsupported compression method"));
+            return Result<List<uint8>>.Err(malformed(2, "unsupported compression method"));
         }
         last flags = data[3] as int;
         if ((flags & 224) != 0) {
-            return Result<uint8[list]>.Err(malformed(3, "reserved gzip flags set"));
+            return Result<List<uint8>>.Err(malformed(3, "reserved gzip flags set"));
         }
         let at = 10;
         if ((flags & 4) != 0) {
             if (at + 2 > data.length) {
-                return Result<uint8[list]>.Err(malformed(data.length, "unexpected end of data"));
+                return Result<List<uint8>>.Err(malformed(data.length, "unexpected end of data"));
             }
             last extra = (data[at] as int) | ((data[at + 1] as int) << 8);
             at += 2 + extra;
@@ -1234,31 +1233,31 @@ export let Deflate = module (
         }
         if ((flags & 2) != 0) {
             if (at + 2 > data.length) {
-                return Result<uint8[list]>.Err(malformed(data.length, "unexpected end of data"));
+                return Result<List<uint8>>.Err(malformed(data.length, "unexpected end of data"));
             }
-            let header: uint8[list] = new;
+            let header: List<uint8> = new;
             for (let i = 0; i < at; i++) {
                 header.append(data[i]);
             }
             last expected = (kernels.crc32(header) & 65535) as int;
             if (((data[at] as int) | ((data[at + 1] as int) << 8)) != expected) {
-                return Result<uint8[list]>.Err(malformed(at, "incorrect gzip header CRC"));
+                return Result<List<uint8>>.Err(malformed(at, "incorrect gzip header CRC"));
             }
             at += 2;
         }
         if (at > data.length) {
-            return Result<uint8[list]>.Err(malformed(data.length, "unexpected end of data"));
+            return Result<List<uint8>>.Err(malformed(data.length, "unexpected end of data"));
         }
         let inflater = new Inflater(MaxWindowBits);
         last bytes = inflater.inflate_from(data, at, max_output)?;
         last _ = finish(inflater, data.length, 8, bytes)?;
         last trailer = data.length - 8;
         if (load32_le(data, trailer) != (kernels.crc32(bytes) as int64)) {
-            return Result<uint8[list]>.Err(malformed(trailer, "incorrect CRC-32"));
+            return Result<List<uint8>>.Err(malformed(trailer, "incorrect CRC-32"));
         }
         if (load32_le(data, trailer + 4) != ((bytes.length as int64) & 4294967295)) {
-            return Result<uint8[list]>.Err(malformed(trailer + 4, "incorrect length"));
+            return Result<List<uint8>>.Err(malformed(trailer + 4, "incorrect length"));
         }
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 );

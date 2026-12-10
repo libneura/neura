@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,7 +22,7 @@ struct Violation {
     std::string what;
     std::vector<std::pair<Span, std::string>> chain;
     // The overridable method of a class that the operation runs, which
-    // marking `.Final` makes safe, or no_symbol.
+    // declaring `const` makes safe, or no_symbol.
     SymbolId method = no_symbol;
 };
 
@@ -34,6 +35,21 @@ public:
     InitSafety(const IrProgram& program, const std::function<bool(SymbolId)>& opaque)
         : program_(program), opaque_(opaque) {
         for (std::size_t i = 0; i < program.bodies.size(); ++i) bodies_.emplace(program.bodies[i].owner, i);
+    }
+
+    // The constructor `id` as the check's root, reading only its first
+    // `length` instructions.
+    std::optional<Violation> constructor(SymbolId id, const Slots& slots, std::size_t length) {
+        const auto body = bodies_.find(id);
+        if (body == bodies_.end()) return std::nullopt;
+        const auto& instructions = program_.bodies[body->second].instructions;
+        if (length >= instructions.size()) return function(id, slots);
+        Frame frame;
+        frame.receiver = !slots.empty() && slots[0];
+        const auto& parameters = symbol(id).parameters;
+        for (std::size_t i = 0; i < parameters.size(); ++i)
+            if (i + 1 < slots.size() && slots[i + 1]) frame.held.insert(parameters[i]);
+        return walk(std::span<const IrNode>(instructions.data(), length), frame);
     }
 
     std::optional<Violation> function(SymbolId id, const Slots& slots) {
@@ -83,7 +99,7 @@ private:
     }
 
     // A member that a subclass, an implementation or a derived module can
-    // replace: one that is not #Final in a type that is not #Final. A static
+    // replace: one that is not `const` in a type that is not `const`. A static
     // member is final: a call to it names its class, so no subclass replaces it.
     // So is a private member (dispatch.hpp): a call that names it runs it, and
     // a subclass's function of the same name is another member.
@@ -102,7 +118,7 @@ private:
 
     // Runs the walk until the set of holding locals stops growing, so that
     // an alias made late in a loop is seen at its top.
-    std::optional<Violation> walk(const std::vector<IrNode>& body, Frame& frame) {
+    std::optional<Violation> walk(std::span<const IrNode> body, Frame& frame) {
         for (;;) {
             frame.grew = false;
             if (auto found = statements(body, frame)) return found;
@@ -110,7 +126,7 @@ private:
         }
     }
 
-    std::optional<Violation> statements(const std::vector<IrNode>& region, Frame& frame) {
+    std::optional<Violation> statements(std::span<const IrNode> region, Frame& frame) {
         for (const auto& node : region) {
             bool held = false;
             if (auto found = expression(node, frame, held)) return found;
@@ -310,8 +326,6 @@ private:
             case IrOp::ValueText:
                 return at(node, "runs 'equals', 'hash_code' or 'to_string' on 'instance', which a subclass can "
                                 "override");
-            case IrOp::HookRead:
-            case IrOp::HookAdmit: return at(node, "runs a class hook on 'instance'");
             case IrOp::ConformanceCall: return at(node, "calls an interface member on 'instance'");
             default: return at(node, "uses 'instance' in an operation the check does not follow");
             }
@@ -329,7 +343,8 @@ private:
 
 void check_init_safety(const IrProgram& program, std::size_t first_body,
                        const std::function<bool(SymbolId)>& subclassable,
-                       const std::function<bool(SymbolId)>& opaque) {
+                       const std::function<bool(SymbolId)>& opaque,
+                       const std::function<std::size_t(SymbolId)>& own_length) {
     std::optional<InitSafety> safety;
     for (std::size_t i = first_body; i < program.bodies.size(); ++i) {
         const auto id = program.bodies[i].owner;
@@ -342,7 +357,7 @@ void check_init_safety(const IrProgram& program, std::size_t first_body,
         if (!safety) safety.emplace(program, opaque);
         Slots slots(function.parameters.size() + 1, false);
         slots[0] = true;
-        const auto found = safety->function(id, slots);
+        const auto found = safety->constructor(id, slots, own_length(id));
         if (!found) continue;
         const auto& name = program.symbols[cls].name;
         auto error = Diagnostic(found->at, "the constructor of '" + name + "', which can be subclassed, " +
@@ -356,10 +371,10 @@ void check_init_safety(const IrProgram& program, std::size_t first_body,
         if (found->method != no_symbol) {
             const auto& method = program.symbols[found->method];
             error.help("make '" + program.symbols[method.owner].name + "." + method.name +
-                       "' private or .Final, make '" + name +
-                       "' .Final, or pass 'instance' after construction");
+                       "' private or declare it 'const', declare '" + name +
+                       "' 'const', or pass 'instance' after construction");
         } else {
-            error.help("mark '" + name + "' .Final so that it has no subclasses, or pass 'instance' to this code "
+            error.help("declare '" + name + "' 'const' so that it has no subclasses, or pass 'instance' to this code "
                        "after construction, from the caller");
         }
         throw error;

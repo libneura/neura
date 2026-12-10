@@ -5,7 +5,7 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let make = func() -> UniquePointer<Point>? => nil;
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
+const make = func() -> UniquePointer<Point>? => nil;
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-let run = func() -> int64 => take(make().move());
+const run = func() -> int64 => take(make().move());

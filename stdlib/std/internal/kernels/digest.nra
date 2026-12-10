@@ -6,28 +6,28 @@
 export let Digest = module (
     /// @brief Sha256.of: the 32-byte hash of the bytes.
     /// Step charge: `1 + bytes / 64`.
-    export let sha256 = func(bytes: uint8[list]) -> uint8[list] kernel("neura.digest.sha256", 1);
+    export let sha256 = func(bytes: List<uint8>) -> List<uint8> kernel("neura.digest.sha256", 1);
 
     /// @brief new Sha256(): a fresh running digest.
     /// Step charge: `1`.
-    export let sha256_init = func(state: uint8[list]) kernel("neura.digest.sha256_init", 1);
+    export let sha256_init = func(state: List<uint8>) kernel("neura.digest.sha256_init", 1);
 
     /// @brief Sha256.update.
     /// Step charge: `1 + bytes / 64`.
-    export let sha256_update = func(state: uint8[list], bytes: uint8[list])
+    export let sha256_update = func(state: List<uint8>, bytes: List<uint8>)
         kernel("neura.digest.sha256_update", 1);
 
     /// @brief Sha256.finish: pads, ends the digest, and writes the 32-byte hash.
     /// Step charge: `2`.
-    export let sha256_finish = func(state: uint8[list]) -> uint8[list] kernel("neura.digest.sha256_finish", 1);
+    export let sha256_finish = func(state: List<uint8>) -> List<uint8> kernel("neura.digest.sha256_finish", 1);
 
     /// @brief Crc32.of: the checksum of the bytes.
     /// Step charge: `1 + bytes / 64`.
-    export let crc32 = func(bytes: uint8[list]) -> uint32 kernel("neura.digest.crc32", 1);
+    export let crc32 = func(bytes: List<uint8>) -> uint32 kernel("neura.digest.crc32", 1);
 
     /// @brief Crc32.update on the running register, which a Crc32 keeps without the final exclusive-or
     /// (initially 0xFFFFFFFF; value() is register ^ 0xFFFFFFFF). Returns the advanced register.
     /// Step charge: `1 + bytes / 64`.
-    export let crc32_update = func(register_value: uint32, bytes: uint8[list]) -> uint32
+    export let crc32_update = func(register_value: uint32, bytes: List<uint8>) -> uint32
         kernel("neura.digest.crc32_update", 1);
 );

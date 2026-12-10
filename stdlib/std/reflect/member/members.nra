@@ -28,11 +28,11 @@ export let Members = module (
 
     /// @brief Whether a member is visible outside its declaration's module.
     .Since("0.3.0")
-    export let Visibility = enum (Exported, Private);
+    export const Visibility = enum (Exported, Private);
 
     /// @brief The flags of a field. `Secret` is the `#Sensitive` tag; Neura has no volatile fields.
     .Since("0.3.0")
-    export let FieldFlags = record (constant: bool, last: bool, property: bool, secret: bool, skipped: bool);
+    export const FieldFlags = record (constant: bool, last: bool, property: bool, secret: bool, skipped: bool);
 
     /// @brief The visibility of a field.
     .Since("0.3.0")
@@ -47,8 +47,8 @@ export let Members = module (
 
     /// @brief The fields that are properties: read and written through accessor clauses rather than storage.
     .Since("0.3.0")
-    export let properties = func(type: model.TypeDescriptor) -> FieldInfo[list] {
-        last result: FieldInfo[list] = new;
+    export let properties = func(type: model.TypeDescriptor) -> List<FieldInfo> {
+        last result: List<FieldInfo> = new;
         for (let field in type.fields) {
             if (field.is_property()) {
                 result.append(field);

@@ -5,7 +5,7 @@ import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last labels: uint8[list][list] = new;
+        last labels: List<List<uint8>> = new;
         labels.append(new);
         let _ = new names.DnsName(labels);
         return program.ExitCode.Ok;

@@ -1,5 +1,5 @@
 // Same algorithm, input, and output as ../neura/closures.nra, with lambdas
-// of java.util.function's long interfaces. Neura's int64[list] holds its
+// of java.util.function's long interfaces. Neura's List<int64> holds its
 // values unboxed, so the counterpart is LongList, a growable long array,
 // rather than ArrayList<Long>, which would box every element.
 import java.util.Arrays;

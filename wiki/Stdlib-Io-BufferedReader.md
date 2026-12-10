@@ -21,21 +21,21 @@ The following public declarations are taken from the module source; each links t
   The default buffer capacity in bytes.
 - **BufferedReader** · [`export const MinimumCapacity: int = 16`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L15)
   The smallest supported buffer capacity in bytes.
-- **BufferedReader** · [`export let BufferedReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L19)
-  Wraps a byte source and retains unread bytes between reads. Tagged `.Final`, `.NotThreadSafe`.
-- **BufferedReader.BufferedReader** · [`export let init = func(input: func(int) -> Result<uint8[list]>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L30)
+- **BufferedReader** · [`export const BufferedReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L19)
+  Wraps a byte source and retains unread bytes between reads. Tagged `.NotThreadSafe`.
+- **BufferedReader.BufferedReader** · [`export const init = func(input: func(int) -> Result<List<uint8>>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L30)
   Use create or with_capacity.
-- **BufferedReader.BufferedReader** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L40)
+- **BufferedReader.BufferedReader** · [`export const read = func(max: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L40)
   Up to `max` bytes, at least one unless the source has ended. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **BufferedReader.BufferedReader** · [`export let read_exact = func(count: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L71)
+- **BufferedReader.BufferedReader** · [`export const read_exact = func(count: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L71)
   Exactly `count` bytes; the source ending first fails with UnexpectedEnd. A negative count traps. Tagged `.NoDiscard`.
-- **BufferedReader.BufferedReader** · [`export let read_all = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L94)
+- **BufferedReader.BufferedReader** · [`export const read_all = func -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L94)
   Every remaining byte. Tagged `.NoDiscard`.
-- **BufferedReader.BufferedReader** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L116)
+- **BufferedReader.BufferedReader** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L116)
   Names the reader and its buffer capacity.
-- **BufferedReader** · [`export let create = func(source: func(int) -> Result<uint8[list]>) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L121)
+- **BufferedReader** · [`export let create = func(source: func(int) -> Result<List<uint8>>) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L121)
   A reader holding up to 8,192 bytes. Tagged `.Pure`, `.ThreadSafe`.
-- **BufferedReader** · [`export let with_capacity = func(source: func(int) -> Result<uint8[list]>, capacity: int) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L126)
+- **BufferedReader** · [`export let with_capacity = func(source: func(int) -> Result<List<uint8>>, capacity: int) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L126)
   A capacity below 16 traps with "invalid argument: capacity below 16". Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -63,8 +63,8 @@ Console output is unbuffered in the library. Each completed format is sent in pr
 
 | Shape | Type | Contract |
 | --- | --- | --- |
-| `ByteSource` | `(int) → Result<uint8[list]>` | Called with a maximum count of at least 1. Returns a new list of 1 through that many bytes, or an empty list at the end of the stream. |
-| `ByteSink` | `(uint8[list]) → Result<Unit>` | Writes every byte, repeating partial host writes. Does not keep the list. |
+| `ByteSource` | `(int) → Result<List<uint8>>` | Called with a maximum count of at least 1. Returns a new list of 1 through that many bytes, or an empty list at the end of the stream. |
+| `ByteSink` | `(List<uint8>) → Result<Unit>` | Writes every byte, repeating partial host writes. Does not keep the list. |
 | `TextSink` | `(string) → Result<Unit>` | Writes the string. |
 
 The three names are this page's shorthand. A type overlay cannot name a function type, so library source spells each type out. Reading the method `read` of a `File` as a value binds the file and gives a `ByteSource`; a closure over anything else gives one too. Closing is not part of a stream: the code that opened a resource closes it.
@@ -72,7 +72,7 @@ The three names are this page's shorthand. A type overlay cannot name a function
 | Class | Behavior | Needs |
 | --- | --- | --- |
 | `ByteBuffer` | An in-memory accumulator over a built-in `uint8` list. `write` (a `ByteSink` when bound), `to_list()`, the read-only field `size`, `clear()`, and `reader()`, a `ByteSource` over a copy. Equality, hashing, and text use the current ordered bytes. A reader's position is independent of its buffer, and mutating a buffer used as a hash key invalidates that key's stored hash. | None |
-| `BufferedReader` | Built from a `ByteSource`. Holds up to 8,192 bytes (configurable, at least 16). `read` is a `ByteSource`; `read_exact(count) → Result<uint8[list]>` fails with kind `UnexpectedEnd`; `read_all()`. | None |
+| `BufferedReader` | Built from a `ByteSource`. Holds up to 8,192 bytes (configurable, at least 16). `read` is a `ByteSource`; `read_exact(count) → Result<List<uint8>>` fails with kind `UnexpectedEnd`; `read_all()`. | None |
 | `BufferedWriter` | Built from a `ByteSink`. Collects up to 8,192 bytes and passes them on when full and on `flush() → Result<Unit>`; the read-only field `buffered` is the number of bytes waiting. It does not close anything. | None |
 | `Utf8Reader` | Built from a `ByteSource`. `read_scalar() → Result<Optional<uint32>>`, `read_line() → Result<Optional<string>>`, `read_to_end() → Result<string>`. Invalid UTF-8 fails with kind `InvalidData`. | T1 |
 | `Utf8Writer` | Built from a `ByteSink`. `write` is a `TextSink`; `write_line(s)` adds one LF. | T1 |

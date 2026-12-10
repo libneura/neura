@@ -1,2 +1,2 @@
 // The payload is a primitive type, which the unwrap fix names as written.
-let show = func(count: int32?) -> string => count.to_string();
+const show = func(count: int32?) -> string => count.to_string();

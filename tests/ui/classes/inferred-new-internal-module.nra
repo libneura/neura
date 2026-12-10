@@ -3,6 +3,6 @@
 // Std.DynamicForeign.Internal.Scope.
 import Std.DynamicForeign.Arena as arenas;
 
-let run = func -> void {
+const run = func -> void {
     last arena = new arenas.Arena(new(true));
 };

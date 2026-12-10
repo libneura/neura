@@ -1,4 +1,4 @@
 // A generic element type does not change the rule.
-let wrap = func<T>(item: T) -> T[list] {
+const wrap = func<T>(item: T) -> List<T> {
     return new([item]);
 };

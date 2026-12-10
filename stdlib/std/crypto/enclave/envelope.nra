@@ -36,43 +36,41 @@ export let Envelope = module (
         /// @brief Seals a message, using provider and entropy services as needed.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .Since("0.3.0")
-        let seal = func(plaintext: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>;
+        let seal = func(plaintext: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>;
 
         /// @brief Authenticates and opens an envelope with its original associated data.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .Since("0.3.0")
-        let open = func(envelope: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>;
+        let open = func(envelope: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>;
     );
 
-    .Final
-    let CachedKey = class (
+    const CachedKey = class (
         export last dek: secret.SecretBytes;
-        export last prefix: uint8[list];
-        export last metadata: uint8[list];
-        export last wrapped: uint8[list];
+        export last prefix: List<uint8>;
+        export last metadata: List<uint8>;
+        export last wrapped: List<uint8>;
         export let uses: uint32 = 0;
 
-        export let init = func(key: uint8[list], nonce_prefix: uint8[list],
-            header_metadata: uint8[list], wrapped_key: uint8[list]) {
+        export const init = func(key: List<uint8>, nonce_prefix: List<uint8>,
+            header_metadata: List<uint8>, wrapped_key: List<uint8>) {
             dek = new(key);
             prefix = nonce_prefix;
             metadata = header_metadata;
             wrapped = words.copy(wrapped_key);
         };
 
-        export override let to_string = func -> string => "Envelope.CachedKey(<redacted>)";
+        export override const to_string = func -> string => "Envelope.CachedKey(<redacted>)";
     );
 
-    .Final
-    let Header = class (
+    const Header = class (
         export last version: uint32;
-        export last nonce: uint8[list];
-        export last metadata: uint8[list];
-        export last wrapped: uint8[list];
-        export last encoded: uint8[list];
+        export last nonce: List<uint8>;
+        export last metadata: List<uint8>;
+        export last wrapped: List<uint8>;
+        export last encoded: List<uint8>;
 
-        export let init = func(key_version: uint32, data_nonce: uint8[list], wrap_metadata: uint8[list],
-            wrapped_key: uint8[list], header_bytes: uint8[list]) {
+        export const init = func(key_version: uint32, data_nonce: List<uint8>, wrap_metadata: List<uint8>,
+            wrapped_key: List<uint8>, header_bytes: List<uint8>) {
             version = key_version;
             nonce = data_nonce;
             metadata = wrap_metadata;
@@ -80,16 +78,16 @@ export let Envelope = module (
             encoded = header_bytes;
         };
 
-        export override let to_string = func -> string => "Envelope.Header";
+        export override const to_string = func -> string => "Envelope.Header";
     );
 
     /// @brief An envelope engine bound to one key label and one task. Uses a single encryption DEK cache.
     /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
-    .[Final, NotThreadSafe, Since("0.3.0")]
-    export let Envelope = class<Handle> implements EnvelopeCrypter (
+    .[NotThreadSafe, Since("0.3.0")]
+    export const Envelope = class<Handle> implements EnvelopeCrypter (
         last store: VersionedKeyStore<Handle>;
         last label: string;
-        last label_bytes: uint8[list];
+        last label_bytes: List<uint8>;
         last use_limit: uint32;
         let active_version: uint32;
         let cache = Optional<CachedKey>.None;
@@ -98,7 +96,7 @@ export let Envelope = module (
         /// (outside 1 to 255 UTF-8 bytes) or invalid limit traps.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .Since("0.3.0")
-        export let init = func(provider: VersionedKeyStore<Handle>, key_label: string, version: uint32,
+        export const init = func(provider: VersionedKeyStore<Handle>, key_label: string, version: uint32,
             uses_per_dek: int) {
             crypto_policy.require(Algorithm.Aes256Gcm);
             if (key_label.byte_length == 0 || key_label.byte_length > 255 || version == 0
@@ -116,7 +114,7 @@ export let Envelope = module (
         /// current encryption version in place. Older versions can still decrypt while live in the provider.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .[NoDiscard, Since("0.3.0")]
-        export let rotate_kek = func(version: uint32) -> Result<Unit> {
+        export const rotate_kek = func(version: uint32) -> Result<Unit> {
             if (version <= active_version) {
                 return failure<Unit>("crypto.key_version", "envelope rotation needs a strictly newer version");
             }
@@ -129,7 +127,7 @@ export let Envelope = module (
         /// @brief Wipes the cache's DEK and discards the current nonce sequence. The next seal needs a fresh DEK.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .Since("0.3.0")
-        export let forget_dek = func {
+        export const forget_dek = func {
             match (cache) {
                 Optional.Some(key) => {
                     key.dek.wipe();
@@ -143,35 +141,35 @@ export let Envelope = module (
         /// Returns provider or entropy errors. A message or associated data over 1 MiB traps.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .[NoDiscard, Since("0.3.0")]
-        export let seal = func(plaintext: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]> =>
-            seal_using(plaintext, associated_data, func -> Result<uint8[list]> => entropy.os_bytes(40));
+        export const seal = func(plaintext: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>> =>
+            seal_using(plaintext, associated_data, func -> Result<List<uint8>> => entropy.os_bytes(40));
 
         /// @brief Seals with a caller-supplied generator for a fresh DEK and nonce prefix on a cache miss.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .[NoDiscard, Since("0.3.0")]
-        export let seal_with_drbg = func(plaintext: uint8[list], associated_data: uint8[list],
-            generator: drbg.ChaCha20Drbg) -> Result<uint8[list]> =>
-                seal_using(plaintext, associated_data, new func -> Result<uint8[list]> =>
-                    Result<uint8[list]>.Ok(generator.fill(40)));
+        export const seal_with_drbg = func(plaintext: List<uint8>, associated_data: List<uint8>,
+            generator: drbg.ChaCha20Drbg) -> Result<List<uint8>> =>
+                seal_using(plaintext, associated_data, new func -> Result<List<uint8>> =>
+                    Result<List<uint8>>.Ok(generator.fill(40)));
 
         /// @brief Deterministic DEK generation for tests. The 40 bytes are DEK || nonce prefix and are used only
         /// on a cache miss. Other lengths trap. Each epoch under a repeated DEK needs a unique prefix.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .[NoDiscard, Since("0.3.0")]
-        export let seal_with_material = func(plaintext: uint8[list], associated_data: uint8[list],
-            material: uint8[list]) -> Result<uint8[list]> {
+        export const seal_with_material = func(plaintext: List<uint8>, associated_data: List<uint8>,
+            material: List<uint8>) -> Result<List<uint8>> {
             if (material.length != 40) {
                 trap_with_message("invalid argument: envelope DEK material must be 40 bytes");
             }
-            return seal_using(plaintext, associated_data, new func -> Result<uint8[list]> =>
-                Result<uint8[list]>.Ok(words.copy(material)));
+            return seal_using(plaintext, associated_data, new func -> Result<List<uint8>> =>
+                Result<List<uint8>>.Ok(words.copy(material)));
         };
 
         /// @brief Opens under the KEK version stated in the header. Wrong AAD, a missing key or failed
         /// authentication returns crypto.authentication. A malformed header returns crypto.envelope.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .[NoDiscard, Since("0.3.0")]
-        export let open = func(envelope: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]> {
+        export const open = func(envelope: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>> {
             check_data_length(associated_data);
             last header = parse_header(envelope, label_bytes)?;
             match (store.resolve(label, header.version)) {
@@ -185,8 +183,8 @@ export let Envelope = module (
             return auth_failure();
         };
 
-        let open_with = func(handle: Handle, header: Header, envelope: uint8[list], associated_data: uint8[list])
-            -> Result<uint8[list]> {
+        const open_with = func(handle: Handle, header: Header, envelope: List<uint8>, associated_data: List<uint8>)
+            -> Result<List<uint8>> {
             match (store.unwrap_key(handle, header.wrapped, wrap_aad(header.metadata))) {
                 Result.Ok(key) => {
                     if (key.length != 32) {
@@ -205,15 +203,15 @@ export let Envelope = module (
             return auth_failure();
         };
 
-        let seal_using = func(plaintext: uint8[list], associated_data: uint8[list],
-            fresh: func() -> Result<uint8[list]>) -> Result<uint8[list]> {
+        const seal_using = func(plaintext: List<uint8>, associated_data: List<uint8>,
+            fresh: func() -> Result<List<uint8>>) -> Result<List<uint8>> {
             check_data_length(plaintext);
             check_data_length(associated_data);
             match (store.resolve(label, active_version)) {
                 Result.Ok(handle) => {
                     match (cache) {
                         Optional.Some(key) => {
-                            return Result<uint8[list]>.Ok(seal_cached(key, plaintext, associated_data));
+                            return Result<List<uint8>>.Ok(seal_cached(key, plaintext, associated_data));
                         },
                         Optional.None => {
                             last random = fresh()?;
@@ -221,19 +219,19 @@ export let Envelope = module (
                             words.wipe(random);
                             last key = prepared?;
                             cache = Optional<CachedKey>.Some(key);
-                            return Result<uint8[list]>.Ok(seal_cached(key, plaintext, associated_data));
+                            return Result<List<uint8>>.Ok(seal_cached(key, plaintext, associated_data));
                         },
                     }
                 },
                 Result.Err(cause) => {
                     forget_dek();
-                    return Result<uint8[list]>.Err(cause);
+                    return Result<List<uint8>>.Err(cause);
                 },
             }
             return auth_failure();
         };
 
-        let prepare = func(handle: Handle, material: uint8[list]) -> Result<CachedKey> {
+        const prepare = func(handle: Handle, material: List<uint8>) -> Result<CachedKey> {
             last dek = words.slice(material, 0, 32);
             last prefix = words.slice(material, 32, 40);
             last metadata = make_metadata(label_bytes, active_version, prefix);
@@ -255,7 +253,7 @@ export let Envelope = module (
             return failure<CachedKey>("crypto.envelope", "the provider could not wrap the key");
         };
 
-        let seal_cached = func(key: CachedKey, plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] {
+        const seal_cached = func(key: CachedKey, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8> {
             key.uses += 1;
             let header = words.copy(key.metadata);
             words.append32_be(header, key.uses);
@@ -273,39 +271,39 @@ export let Envelope = module (
         /// @brief A fixed placeholder that hides key and cache details.
         /// @see [Std.Crypto.Enclave.Envelope](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Envelope)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Envelope(<redacted>)";
+        export override const to_string = func -> string => "Envelope(<redacted>)";
     );
 
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
-    let auth_failure = func -> Result<uint8[list]> => failure<uint8[list]>("crypto.authentication", "authentication failed");
+    let auth_failure = func -> Result<List<uint8>> => failure<List<uint8>>("crypto.authentication", "authentication failed");
 
     let invalid_header = func -> Result<Header> => failure<Header>("crypto.envelope", "invalid envelope header");
 
-    let check_data_length = func(bytes: uint8[list]) {
+    let check_data_length = func(bytes: List<uint8>) {
         if (bytes.length > MaxDataLength) {
             trap_with_message("invalid argument: envelope plaintext and associated data are limited to 1 MiB each");
         }
     };
 
-    let make_nonce = func(prefix: uint8[list], sequence: uint32) -> uint8[list] {
+    let make_nonce = func(prefix: List<uint8>, sequence: uint32) -> List<uint8> {
         let nonce = words.copy(prefix);
         words.append32_be(nonce, sequence);
         return nonce;
     };
 
-    let make_metadata = func(label: uint8[list], version: uint32, prefix: uint8[list]) -> uint8[list] {
-        let out: uint8[list] = new([78, 69, 78, 86, 1, 1, label.length as uint8]);
+    let make_metadata = func(label: List<uint8>, version: uint32, prefix: List<uint8>) -> List<uint8> {
+        let out: List<uint8> = new([78, 69, 78, 86, 1, 1, label.length as uint8]);
         words.append32_be(out, version);
         words.append_all(out, prefix);
         words.append_all(out, label);
         return out;
     };
 
-    let wrap_aad = func(metadata: uint8[list]) -> uint8[list] =>
+    let wrap_aad = func(metadata: List<uint8>) -> List<uint8> =>
         words.concat(words.utf8("neura-envelope/wrap/v1"), metadata);
 
-    let content_aad = func(header: uint8[list], associated_data: uint8[list]) -> uint8[list] {
+    let content_aad = func(header: List<uint8>, associated_data: List<uint8>) -> List<uint8> {
         let data = words.utf8("neura-envelope/payload/v1");
         words.append32_be(data, header.length as uint32);
         words.append_all(data, header);
@@ -314,7 +312,7 @@ export let Envelope = module (
         return data;
     };
 
-    let parse_header = func(envelope: uint8[list], label: uint8[list]) -> Result<Header> {
+    let parse_header = func(envelope: List<uint8>, label: List<uint8>) -> Result<Header> {
         // The fixed 19-byte metadata, label, two words, at least one wrapped byte, and a GCM tag.
         last field_at = 19 + label.length;
         if (envelope.length < field_at + 25 || envelope[0] != 78 || envelope[1] != 69

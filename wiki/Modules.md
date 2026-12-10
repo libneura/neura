@@ -133,7 +133,7 @@ A module in that tree may also mark a function with a block body as a host callb
 
 <!-- example: fragment: a host callback with an ellipsis for its body, accepted only inside a module of the trusted standard library -->
 ```neura
-let dispatch = func(stub: int64, arguments: uint8[list]) -> uint8[list] {
+let dispatch = func(stub: int64, arguments: List<uint8>) -> List<uint8> {
     ...
 } callback("neura.ffi.upcall", 1);
 ```
@@ -142,7 +142,7 @@ A callback is a non-generic module function whose parameters are host data and w
 
 ### Extension sets
 
-`extension let name = func(receiver: T, ...) ...;` declares an extension function in a file or a module. It is an ordinary function, callable as one, that may also be called as a member of its first parameter's type. `import extensions from Module;` enables the extension functions the module exports, in the file or module that contains the statement. It binds no name; an ordinary import names the module for qualified calls.
+`extension const name = func(receiver: T, ...) ...;` declares an extension function in a file or a module. It is written `const` wherever it stands, also in a `let` module, because it is called by its receiver's type and never overridden; `extension let` is [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md). It is an ordinary function, callable as one, that may also be called as a member of its first parameter's type. `import extensions from Module;` enables the extension functions the module exports, in the file or module that contains the statement. It binds no name; an ordinary import names the module for qualified calls.
 
 <!-- example: fragment: two files; the second imports the first as App.Words -->
 ```neura

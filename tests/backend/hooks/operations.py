@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The class hook operations of NVR 1.8 (docs/runtime/NVR.md, Class hooks).
 
-The compiler emits HookEnter and HookLeave only for programs that declare a
-class hook; these images are written by hand: operations.nra is built and
+The compiler no longer emits HookEnter and HookLeave: class hooks were
+removed in 0.3.1, and only images before NVR 1.16 hold them. The runtime
+still executes them, so these images are written by hand: operations.nra is built and
 disassembled, and its function `touch` (function 3, a field read) is rewritten
 with the operations. Each image runs in every execution mode of the runtime,
 with the same output, status and trap in each; the loader rejects malformed
@@ -150,6 +151,9 @@ def main():
             balanced = stream.read()
         malformed = {
             "an older version": (balanced.replace("nvr 1.8 ", "nvr 1.7 ", 1), "require NVR 1.8"),
+            # Class hooks were removed in 0.3.1: NVR 1.16 holds no hook operation.
+            "the version without hooks": (balanced.replace("nvr 1.8 ", "nvr 1.16 ", 1),
+                                          "exist only in images before NVR 1.16"),
             "a third kind": (balanced.replace("hook-enter immediate 0", "hook-enter immediate 2", 1),
                              "a get (0) or a set (1)"),
             "a missing argument": (balanced.replace(f"arguments [ constant:{u32}:{policy} slot:{handle}:0 ]", f"arguments [ slot:{handle}:0 ]", 1),

@@ -38,18 +38,18 @@ let Tier3Properties = module:program.Entry (
             | override get: weight + 100;
     );
 
-    let measure = func(items: Sized[list], rounds: int32) -> int64 {
+    let measure = func(items: List<Sized?>, rounds: int32) -> int64 {
         let total: int64 = 0;
         for (let round = 0; round < rounds; round++) {
             for (let i = 0; i < items.length; i++) {
-                items[i].size += 1;
-                total += items[i].size;
+                (items[i] as Sized).size += 1;
+                total += (items[i] as Sized).size;
             }
         }
         return total;
     };
 
-    let weigh = func(shapes: Shape[list], rounds: int32) -> int64 {
+    let weigh = func(shapes: List<Shape>, rounds: int32) -> int64 {
         let total: int64 = 0;
         for (let round = 0; round < rounds; round++) {
             for (let i = 0; i < shapes.length; i++) {
@@ -63,25 +63,25 @@ let Tier3Properties = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         const size = result.value_or<int32>(int32s.parse(args[1]), 10);
         if (args[0] == "adapter" || args[0] == "all") {
-            let items: Sized[list] = new;
+            let items: List<Sized?> = new;
             items.append(new Box());
             items.append(new Box());
             console.print_line("adapter " + measure(items, size).to_string());
         }
         if (args[0] == "mixed" || args[0] == "all") {
-            let items: Sized[list] = new;
+            let items: List<Sized?> = new;
             items.append(new Box());
             items.append(new Offset());
             console.print_line("mixed " + measure(items, size).to_string());
         }
         if (args[0] == "virtual" || args[0] == "all") {
-            let shapes: Shape[list] = new;
+            let shapes: List<Shape> = new;
             shapes.append(new Shape());
             shapes.append(new Heavy());
             console.print_line("virtual " + weigh(shapes, size).to_string());
         }
         if (args[0] == "nil") {
-            let items: Sized[list] = new;
+            let items: List<Sized?> = new;
             items.append(new Box());
             items.append(nil);
             console.print_line("nil " + measure(items, size).to_string());

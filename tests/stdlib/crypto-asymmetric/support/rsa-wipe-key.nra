@@ -4,7 +4,7 @@ import Std.Test as test;
 import RsaVectors as vectors;
 
 export let RsaWipeKey = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let key = func -> rsa.RsaPrivateKey {
         last row = vectors.keys;

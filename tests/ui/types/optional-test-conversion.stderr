@@ -1,7 +1,7 @@
 error[E0415]: cannot test int32? for int64
- --> $DIR/optional-test-conversion.nra:3:38
+ --> $DIR/optional-test-conversion.nra:3:40
   |
-3 | let wider = func(o: int?) -> bool => o is int64;
-  |                                      ^^^^^^^^^^ an optional is tested only for its own payload or a class
+3 | const wider = func(o: int?) -> bool => o is int64;
+  |                                        ^^^^^^^^^^ an optional is tested only for its own payload or a class
 
 For more information about this error, try `neura explain E0415`.

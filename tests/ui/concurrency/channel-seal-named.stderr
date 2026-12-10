@@ -3,10 +3,10 @@ error[E0305]: unknown or inaccessible member 'Seal' of Channel
    |
  7 |     let colours = new channels.Receiver<Colour>(channels.Seal.Token, incoming.select_handle());
    |                                                 ^^^^^^^^^^^^^ 'Seal' is not exported
-  ::: $ROOT/stdlib/std/concurrent/channel.nra:20:9
+  ::: $ROOT/stdlib/std/concurrent/channel.nra:20:11
    |
-20 |     let Seal = enum (Token);
-   |         ---- 'Seal' is declared here without 'export'
+20 |     const Seal = enum (Token);
+   |           ---- 'Seal' is declared here without 'export'
    |
    = note: only exported members are visible outside the declaration that contains them
 

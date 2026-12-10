@@ -1,7 +1,7 @@
 // Edge cases 43 and 44 of docs/design/Expressions030.md: the accepted forms
 // of the `..=` statement.
 let Holder = class ( export let text: string = ""; );
-let append = func(holder: Holder, items: string[], tail: string) -> string {
+const append = func(holder: Holder, items: string[], tail: string) -> string {
     let result = "";
     result += tail;
     result += tail + "!" + tail;

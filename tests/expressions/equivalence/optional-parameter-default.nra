@@ -4,7 +4,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Box = class ( export let n: int = 4; );
-let size = func(box: Box? = nil) -> int => if (box == nil) 0 else box.n;
+const size = func(box: Box? = nil) -> int => if (box == nil) 0 else box.n;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

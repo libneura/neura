@@ -2,14 +2,14 @@
 // integer and float is Additive and Multiplicative, integers and bool are
 // Ordered, and an inferred type argument conforms as a written one does.
 import * from Std.Core.Arithmetic;
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);
     }
     return total;
 };
-let first = func<T: [Ordered<T>, Parseable<T>]>(a: T) -> T => a;
+const first = func<T: [Ordered<T>, Parseable<T>]>(a: T) -> T => a;
 let small: int8[] = [1, 2];
 let a = sum<int8>(small);
 let b = sum<int64>([1, 2]);

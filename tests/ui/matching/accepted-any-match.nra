@@ -2,7 +2,7 @@
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
-let describe = func(value: any) -> string => match.is (value) {
+const describe = func(value: any) -> string => match.is (value) {
     count: int64 if count > 0 => "a positive int64",
     int64 => "an int64",
     byte: uint8 => "uint8",
@@ -14,4 +14,4 @@ let describe = func(value: any) -> string => match.is (value) {
     nil => "nothing",
     _ => "something else",
 };
-let tests = func(v: any) -> bool => v is int64 || v is Shape || v is string;
+const tests = func(v: any) -> bool => v is int64 || v is Shape || v is string;

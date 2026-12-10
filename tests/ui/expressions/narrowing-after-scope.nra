@@ -8,8 +8,8 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-let log = func { };
-let check = func(shape: Shape) -> int {
+const log = func { };
+const check = func(shape: Shape) -> int {
     if (shape !is circle: Circle) {
         log();
     }

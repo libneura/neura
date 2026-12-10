@@ -1,14 +1,14 @@
 error[E0592]: a member read or call through an optional
- --> $DIR/member-through-optional-operand.nra:7:50
+ --> $DIR/member-through-optional-operand.nra:7:52
   |
-7 | let at = func(box: Box?, xs: int[]) -> int => xs[box.size];
-  |                                                  ^^^^^^^^
-  |                                                  --- this has type Box?, which may be absent
+7 | const at = func(box: Box?, xs: int[]) -> int => xs[box.size];
+  |                                                    ^^^^^^^^
+  |                                                    --- this has type Box?, which may be absent
   |
   = help: test it first: inside 'if (box != nil) { ... }' it is a Box
 help: unwrap it, which traps when it is absent
   |
-7 | let at = func(box: Box?, xs: int[]) -> int => xs[(box as Box).size];
-  |                                                  +   ++++++++
+7 | const at = func(box: Box?, xs: int[]) -> int => xs[(box as Box).size];
+  |                                                    +   ++++++++
 
 For more information about this error, try `neura explain E0592`.

@@ -17,14 +17,14 @@ import Std.Crypto.Internal.RsaCore as rsa_core;
 .Since("0.3.0")
 export let RsaPkcs1v15 = module (
     /// @brief Verifies RSASSA-PKCS1-v1_5 signatures under a public key with one hash.
-    .[Final, Since("0.3.0")]
-    export let RsaPkcs1v15Verifier = class implements Verifier<rsa.RsaPublicKey, uint8[list]> (
+    .[Since("0.3.0")]
+    export const RsaPkcs1v15Verifier = class implements Verifier<rsa.RsaPublicKey, List<uint8>> (
         last key: rsa.RsaPublicKey;
         /// @brief The hash of the message.
         export last hash: Algorithm;
 
         /// @brief A verifier with SHA-256, or the given SHA-2 or SHA-3 hash (another traps).
-        export let init = func(public_key: rsa.RsaPublicKey) {
+        export const init = func(public_key: rsa.RsaPublicKey) {
             key = public_key;
             hash = Algorithm.Sha256;
             check();
@@ -34,25 +34,25 @@ export let RsaPkcs1v15 = module (
             check();
         };
 
-        let check = func {
+        const check = func {
             crypto_policy.require(Algorithm.RsaPkcs1v15);
             asym_hash.check(hash);
             crypto_policy.require(hash);
         };
 
         /// @brief `Algorithm.RsaPkcs1v15`.
-        export let algorithm = func -> Algorithm => Algorithm.RsaPkcs1v15;
+        export const algorithm = func -> Algorithm => Algorithm.RsaPkcs1v15;
 
         /// @brief The public key.
-        export let public_key = func -> rsa.RsaPublicKey => key;
+        export const public_key = func -> rsa.RsaPublicKey => key;
 
         /// @brief Whether the signature (exactly k bytes) is valid for the message.
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool =>
             verify_digest(asym_hash.digest(hash, message), signature);
 
         /// @brief Whether the signature is valid for a digest computed elsewhere (of the hash's length).
         .NoDiscard
-        export let verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_digest = func(digest: List<uint8>, signature: List<uint8>) -> bool {
             last core = key.core;
             if (signature.length != core.k || digest.length != asym_hash.output_length(hash)) {
                 return false;
@@ -68,6 +68,6 @@ export let RsaPkcs1v15 = module (
             return constant_time.ct_eq(rsa_core.i2osp(core, core.apply(s)), expected);
         };
 
-        export override let to_string = func -> string => "RsaPkcs1v15Verifier(" + key.bits().to_string() + " bits)";
+        export override const to_string = func -> string => "RsaPkcs1v15Verifier(" + key.bits().to_string() + " bits)";
     );
 );

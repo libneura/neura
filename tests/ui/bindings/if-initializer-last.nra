@@ -1,0 +1,8 @@
+// An `if` initializer has no room for a later assignment, so it is not
+// declared `last`; the rest of the statement is read as if it were `let`.
+const describe = func(key: int) -> int {
+    if (last found = key > 0; found) {
+        return key;
+    }
+    return -1;
+};

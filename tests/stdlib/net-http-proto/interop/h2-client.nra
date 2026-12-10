@@ -14,33 +14,33 @@ import Std.Program as program;
 import Std.Core.Result as result;
 import Std.Text.Strings as strings;
 
-let describe = func(response: messages.HttpResponse<uint8[list]>) -> string {
+const describe = func(response: messages.HttpResponse<List<uint8>>) -> string {
     last length = optional.value_or<string>(response.headers.get("x-body-length"), "-");
     last first = if (response.body.length > 0) strings.from_bytes_lossy(new([response.body[0]])) else "";
     return response.status.to_string() + " " + response.body.length.to_string() + " " + length + " " + first;
 };
 
-let run = func(client: h2.H2Client) -> result.Result<int> {
-    last get = new messages.HttpRequest<uint8[list]>(methods.HttpMethod.Get, "/hello", new headers.Headers(), new,
+const run = func(client: h2.H2Client) -> result.Result<int> {
+    last get = new messages.HttpRequest<List<uint8>>(methods.HttpMethod.Get, "/hello", new headers.Headers(), new,
         messages.Version.Http2);
     console.print_line("hello " + describe(client.exchange(get, 1000000)?));
-    last payload: uint8[list] = new;
+    last payload: List<uint8> = new;
     for (let i = 0; i < 100000; i++) {
         payload.append(b'y');
     }
     last fields = new headers.Headers();
     fields.add("content-type", "application/octet-stream");
-    last post = new messages.HttpRequest<uint8[list]>(methods.HttpMethod.Post, "/echo", fields, payload,
+    last post = new messages.HttpRequest<List<uint8>>(methods.HttpMethod.Post, "/echo", fields, payload,
         messages.Version.Http2);
     console.print_line("echo " + describe(client.exchange(post, 1000000)?));
-    last big = new messages.HttpRequest<uint8[list]>(methods.HttpMethod.Get, "/big?300000", new headers.Headers(), new,
+    last big = new messages.HttpRequest<List<uint8>>(methods.HttpMethod.Get, "/big?300000", new headers.Headers(), new,
         messages.Version.Http2);
     console.print_line("big " + describe(client.exchange(big, 1000000)?));
     client.close()?;
     return result.Result<int>.Ok(0);
 };
 
-let open = func(args: string[]) -> result.Result<h2.H2Client> {
+const open = func(args: string[]) -> result.Result<h2.H2Client> {
     if (args[0] == "tls") {
         last builder = config.builder();
         builder.set_alpn(new(["h2"]));

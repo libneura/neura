@@ -1,8 +1,8 @@
 error[E0466]: a value of type UniquePointer<Point> cannot be converted to class
-  --> $DIR/erased-by-an-overload.nra:16:33
+  --> $DIR/erased-by-an-overload.nra:16:35
    |
-16 | let run = func -> int64 => keep(make());
-   |                                 ^^^^^^ this owner would be copied where the compiler cannot follow it
+16 | const run = func -> int64 => keep(make());
+   |                                   ^^^^^^ this owner would be copied where the compiler cannot follow it
    |
    = note: a UniquePointer has one owner at a time, so it is never held as a class, an interface or any
    = help: pass the UniquePointer itself, or the value its with_read callback returns

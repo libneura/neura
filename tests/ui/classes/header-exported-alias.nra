@@ -1,0 +1,7 @@
+// A header's constructor can be called wherever the class can be named: a
+// class that its module does not export is constructed through an alias
+// that the module exports (acme/shapes.nra, in header-exported-alias.files).
+import Acme.Shapes as shapes;
+
+let shape = new shapes.Shape(4);
+const twice = func -> int => shape.twice + shape.size;

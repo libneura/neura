@@ -13,7 +13,8 @@ let FormattingTests = module (
         test.assert_equal_string("{second} / first / second", console.format("{{{1}}} / {0} / {1}", "first", "second"));
         test.assert_equal_string("{}", console.format("{{}}"));
         test.assert_equal_string("static 8", console.Formatter.format("{} {}", "static", 8));
-        test.assert_equal_string("example / nil", console.format("{} / {}", new Label(), nil));
+        let missing: Label? = nil;
+        test.assert_equal_string("example / nil", console.format("{} / {}", new Label(), missing));
         test.assert_equal_string("text -5", test.assert_ok<string>(console.try_format("{} {}", "text", -5)));
         let packed: variadic.Argument[] = [variadic.Argument.Text("packed"), variadic.Argument.Signed(-9)];
         test.assert_equal_string("packed -9", console.vformat("{} {}", packed));

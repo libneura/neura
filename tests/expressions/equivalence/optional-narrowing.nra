@@ -9,7 +9,7 @@ let Node = class (
     export let value: int = 0;
     export let next: Node? = nil;
 );
-let sum = func(first: Node?) -> int {
+const sum = func(first: Node?) -> int {
     let total = 0;
     let node = first;
     while (node != nil) {
@@ -18,18 +18,18 @@ let sum = func(first: Node?) -> int {
     }
     return total;
 };
-let early = func(x: int?) -> int {
+const early = func(x: int?) -> int {
     if (x == nil) {
         return -1;
     }
     return x * 2;
 };
-let guarded = func(x: int?, k: int?) -> int => match (k) {
+const guarded = func(x: int?, k: int?) -> int => match (k) {
     Optional.Some(v) if (x != nil) => x + v,
     _ => 0,
 };
-let arms = func(x: int?) -> int => if (x == nil) 0 else x + 1;
-let pair = iterator(x: int?) -> int {
+const arms = func(x: int?) -> int => if (x == nil) 0 else x + 1;
+const pair = iterator(x: int?) -> int {
     if (x == nil) {
         return;
     }

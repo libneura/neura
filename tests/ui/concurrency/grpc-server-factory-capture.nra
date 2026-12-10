@@ -3,7 +3,7 @@
 import Std.Net.Rpc.Grpc as grpc;
 import Std.Net.Rpc.GrpcServer as serving;
 
-let start = func(port: int) {
+const start = func(port: int) {
     last server = new grpc.GrpcServer(1000);
     let _ = serving.serve(port, grpc.Protocol.Http2, new func() -> grpc.GrpcServer => server);
 };

@@ -15,7 +15,7 @@ import Std.DynamicForeign.ForeignValue as values;
 
 // Win64 returns this six-byte struct through the caller's result buffer.
 export let Main = module:program.Entry (
-    let failing = func(arguments: values.ForeignValue[list]) -> values.ForeignValue {
+    let failing = func(arguments: List<values.ForeignValue>) -> values.ForeignValue {
         console.print_line("in struct callback");
         trap_with_message("struct callback failed");
     };

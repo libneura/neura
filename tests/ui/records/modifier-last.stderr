@@ -1,8 +1,8 @@
 error[E0570]: invalid record declaration
- --> $DIR/modifier-last.nra:2:17
+ --> $DIR/modifier-last.nra:2:19
   |
-2 | let P = record (last x: int);
-  |                 ^^^^ a record component takes no 'last'
+2 | const P = record (last x: int);
+  |                   ^^^^ a record component takes no 'last'
   |
   = help: remove it, or declare a class instead of a record
 

@@ -3,16 +3,16 @@
 // argument, checks without a diagnostic.
 import Std.Ui as ui;
 let total: int = 3;
-let shown = func(value: &int) -> string => value.to_string();
-let kept = func -> &int => &total;
-let again = func -> &int {
+const shown = func(value: &int) -> string => value.to_string();
+const kept = func -> &int => &total;
+const again = func -> &int {
     return &total;
 };
 let Holder = class (
     let backing: int = 5;
     export let alias: &int = &backing;
 );
-let run = func {
+const run = func {
     let count = 1;
     let alias: &int = &count;
     let text = $"{shown(&count)} {shown(&alias)}";

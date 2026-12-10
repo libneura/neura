@@ -51,7 +51,9 @@ INIT = re.compile(r'^  init %(?P<id>\d+) of %(?P<class>\d+) "(?P<name>(?:[^"\\]|
 NOINIT = re.compile(r'^  class %(?P<id>\d+) "(?P<name>(?:[^"\\]|\\.)*)" (?P<open>open|final) no-init(?P<rest>.*?)'
                     r'(?: at "(?P<file>(?:[^"\\]|\\.)*)":(?P<line>\d+):(?P<column>\d+))?$')
 USE = re.compile(r'^  init %(?P<id>\d+) (?P<rule>r2|r3) (?P<what>\S+)(?: at "(?P<file>(?:[^"\\]|\\.)*)":(?P<line>\d+):(?P<column>\d+))?$')
-UNASSIGNED = re.compile(r' unassigned=%\d+:"((?:[^"\\]|\\.)*)":(reference|value)')
+UNASSIGNED = re.compile(r' unassigned=%\d+:"((?:[^"\\]|\\.)*)":(reference|value)(:helper)?')
+EQUALS = re.compile(r'^  call (?P<kind>operator|written|generated) (?P<state>present|unknown|nil)(?: from=%(?P<from>\d+(?:\[\])?))?'
+                    r'(?: at "(?P<file>(?:[^"\\]|\\.)*)":(?P<line>\d+):(?P<column>\d+))?$')
 
 SEEDS = {"nil", "compared-with-nil", "never-stored", "default-nil"}
 STRENGTH = {"present": 0, "unknown": 1, "nil": 2, "optional": -1}
@@ -85,6 +87,7 @@ class Report:
         self.reads = {}
         self.constructors = {}
         self.no_init = {}
+        self.equals = {}
         self.programs = 0
 
     def kept(self, file):
@@ -94,7 +97,7 @@ class Report:
 
     def add(self, listing):
         self.programs += 1
-        sections = {"nil_table": [], "nil_reads": [], "constructor_table": []}
+        sections = {"nil_table": [], "nil_reads": [], "nil_equals": [], "constructor_table": []}
         section = None
         for line in listing.splitlines():
             if not line.startswith(" ") and line.endswith(" {") and line[:-2] in sections:
@@ -131,6 +134,14 @@ class Report:
                 continue
             at = (match["file"], match["line"], match["column"], declaration)
             self.reads[at] = self.reads.get(at, True) and match["how"] == "narrowed"
+        for line in sections["nil_equals"]:
+            match = EQUALS.match(line)
+            if not match or not self.kept(match["file"]):
+                continue
+            at = (match["file"], match["line"], match["column"], match["kind"])
+            prior = self.equals.get(at)
+            if prior is None or STRENGTH[match["state"]] > STRENGTH[prior]:
+                self.equals[at] = match["state"]
         inits = {}
         for line in sections["constructor_table"]:
             use = USE.match(line)
@@ -177,18 +188,27 @@ class Report:
         narrowed = [at for at, narrowed_read in self.reads.items() if narrowed_read and at[3] in marked]
         out.write(f"receiver reads of marked declarations: {len(plain) + len(narrowed)}; "
                   f"proved present today {len(narrowed)}; need a narrowing, ?. or as C: {len(plain)}\n")
-        reference = sum(1 for record in self.constructors.values() for _, kind in record["unassigned"] if kind == "reference")
-        value = sum(1 for record in self.constructors.values() for _, kind in record["unassigned"] if kind == "value")
+        for kind in ("operator", "written", "generated"):
+            calls = [at for at in self.equals if at[3] == kind]
+            maybe = [at for at in calls if self.equals[at] != "present"]
+            out.write(f"equals calls ({kind}): {len(calls)}; with an argument that can be nil or unknown: {len(maybe)}\n")
+        unassigned = [(kind, helper) for record in self.constructors.values() for _, kind, helper in record["unassigned"]]
+        reference = sum(1 for kind, helper in unassigned if kind == "reference" and not helper)
+        value = sum(1 for kind, helper in unassigned if kind == "value" and not helper)
+        helped = sum(1 for kind, helper in unassigned if helper)
         out.write(f"constructors: {len(self.constructors)}\n")
-        out.write(f"  fields a constructor path leaves unassigned (R1): reference {reference}, value {value}\n")
-        no_init_reference = sum(1 for fields in self.no_init.values() for _, kind in fields if kind == "reference")
-        no_init_value = sum(1 for fields in self.no_init.values() for _, kind in fields if kind == "value")
+        out.write(f"  fields a constructor path leaves unassigned (R1): reference {reference}, value {value}; "
+                  f"assigned in a helper (author rows) {helped}\n")
+        no_init_reference = sum(1 for fields in self.no_init.values() for _, kind, _ in fields if kind == "reference")
+        no_init_value = sum(1 for fields in self.no_init.values() for _, kind, _ in fields if kind == "value")
         out.write(f"  classes without init whose fields have no initializer: {len(self.no_init)} "
                   f"(fields: reference {no_init_reference}, value {no_init_value})\n")
         r2 = [key for key, record in self.constructors.items() if any(use[0] == "r2" for use in record["uses"])]
         r3 = [key for key, record in self.constructors.items() if any(use[0] == "r3" for use in record["uses"])]
         r3_open = [key for key in r3 if self.constructors[key]["open"]]
         out.write(f"  constructors with a use of a partial instance (R2): {len(r2)}\n")
+        base = [key for key, record in self.constructors.items() if any(use[1] == "in-base-initializer" for use in record["uses"])]
+        out.write(f"    of which use instance in the arguments of super.init: {len(base)}\n")
         out.write(f"  constructors of open classes that dispatch on or pass instance after that point (R3): {len(r3_open)}\n")
         if show_list:
             out.write("marked declarations:\n")
@@ -208,8 +228,12 @@ class Report:
                     out.write(f"  {key[0]}:{key[1]}:{key[2]} {key[3]} {use[0]} {use[1]} at {use[2]}:{use[3]}:{use[4]}\n")
             out.write("unassigned fields:\n")
             for key in sorted(self.constructors):
-                for name, kind in sorted(self.constructors[key]["unassigned"]):
-                    out.write(f"  {key[0]}:{key[1]}:{key[2]} {key[3]} {name} {kind}\n")
+                for name, kind, helper in sorted(self.constructors[key]["unassigned"]):
+                    out.write(f"  {key[0]}:{key[1]}:{key[2]} {key[3]} {name} {kind}{' helper' if helper else ''}\n")
+            out.write("equals calls with an argument that can be nil:\n")
+            for at in sorted(self.equals, key=lambda a: tuple(str(p) for p in a)):
+                if self.equals[at] == "nil":
+                    out.write(f"  {at[0]}:{at[1]}:{at[2]} {at[3]}\n")
 
 
 def main():

@@ -12,8 +12,8 @@ export let BinaryTrees = module:program.Entry (
     const MinDepth: int = 4;
 
     let TreeNode = class (
-        export let left: TreeNode = nil;
-        export let right: TreeNode = nil;
+        export let left: TreeNode? = nil;
+        export let right: TreeNode? = nil;
     );
 
     let bottom_up = func(depth: int) -> TreeNode {
@@ -25,11 +25,11 @@ export let BinaryTrees = module:program.Entry (
         return node;
     };
 
-    let check = func(node: TreeNode) -> int {
-        if (node.left == nil) {
+    let check = func(node: TreeNode?) -> int {
+        if ((node as TreeNode).left == nil) {
             return 1;
         }
-        return 1 + check(node.left) + check(node.right);
+        return 1 + check((node as TreeNode).left) + check((node as TreeNode).right);
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {

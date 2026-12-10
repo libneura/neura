@@ -4,7 +4,7 @@ import Std.Program as program;
 const Size = 32;
 
 .NoInline
-let scan = func(values: int[list], bound: int, child_bound: int, depth: int) -> int {
+const scan = func(values: List<int>, bound: int, child_bound: int, depth: int) -> int {
     let total = 0;
     for (let i = 0; i < bound; i += 1) {
         last value = values[i];
@@ -20,7 +20,7 @@ let scan = func(values: int[list], bound: int, child_bound: int, depth: int) -> 
 };
 
 .NoInline
-let scan_indirect = func(values: int[list], bound: int) -> int {
+const scan_indirect = func(values: List<int>, bound: int) -> int {
     let total = 0;
     for (let i = 0; i < bound; i += 1) {
         last offset = values[i];
@@ -30,7 +30,7 @@ let scan_indirect = func(values: int[list], bound: int) -> int {
 };
 
 .NoInline
-let read_after_loop = func(values: int[list], bound: int) -> int {
+const read_after_loop = func(values: List<int>, bound: int) -> int {
     let total = 0;
     for (let i = 0; i < bound; i += 1) {
         total += i;
@@ -40,7 +40,7 @@ let read_after_loop = func(values: int[list], bound: int) -> int {
 
 export let OsrPreheader = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last values: int[list] = new([
+        last values: List<int> = new([
             1, 1, 1, 1, 1, 1, 1, 1,
             1, 1, 1, 1, 1, 1, 1, 1,
             1, 1, 1, 1, 1, 1, 1, 1,

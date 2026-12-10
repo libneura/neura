@@ -7,17 +7,17 @@ let Shape = class (
 let Circle = class : Shape (
     export let radius: int = 1;
 );
-let first = func(shape: Shape, a: bool) -> bool => shape !is Circle && a;
-let second = func(shape: Shape) -> bool => !(shape is Circle) == shape !is Circle;
+const first = func(shape: Shape, a: bool) -> bool => shape !is Circle && a;
+const second = func(shape: Shape) -> bool => !(shape is Circle) == shape !is Circle;
 // '!' inside the subject is an ordinary prefix operator.
-let pick = func(a: bool) -> Shape => new Circle();
-let third = func() -> bool => pick(!true) !is Circle;
-let fourth = func(shape: Shape) -> bool => shape !is
+const pick = func(a: bool) -> Shape => new Circle();
+const third = func() -> bool => pick(!true) !is Circle;
+const fourth = func(shape: Shape) -> bool => shape !is
     // a comment after `!is`
     Circle;
-let fifth = func(shape: Shape) -> bool => shape
+const fifth = func(shape: Shape) -> bool => shape
     !is Circle;
-let radius = func(shape: Shape) -> int {
+const radius = func(shape: Shape) -> int {
     if (shape !is circle: Circle) {
         return 0;
     }

@@ -1,8 +1,8 @@
 error[E0488]: invalid extension function
- --> $DIR/extension-receiver-variadic.nra:2:28
+ --> $DIR/extension-receiver-variadic.nra:2:30
   |
-2 | extension let count = func(items: ...int) -> int => items.length;
-  |                            ^^^^^ the receiver cannot be a variadic parameter
+2 | extension const count = func(items: ...int) -> int => items.length;
+  |                              ^^^^^ the receiver cannot be a variadic parameter
   |
   = help: an extension function extends one type, named by its first parameter
 

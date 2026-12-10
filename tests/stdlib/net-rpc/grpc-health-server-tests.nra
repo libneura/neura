@@ -17,7 +17,7 @@ import Std.Core.Unit as unit;
 // Std.Net.Rpc.HealthServer: a health registry that tasks share, its subscribers, and one registry captured by a
 // GrpcServer.serve_on factory, so that each connection's server answers Check from it.
 let GrpcHealthServerTests = module (
-    let none = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
+    let none = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
 
     let code_of = func(e: errors.Error) -> int => statuses.number(statuses.of_error(e).code);
 

@@ -21,23 +21,23 @@ let FreshnessTests = module (
     let at = func(offset: int64) -> instant.Instant => instant.of_epoch_seconds(Received + offset, 0);
 
     // A 200 response requested 2 seconds before R and received at R.
-    let stored_with = func(code: int, names: string[list], values: string[list]) -> cache.StoredResponse {
-        last body: uint8[list] = new;
+    let stored_with = func(code: int, names: List<string>, values: List<string>) -> cache.StoredResponse {
+        last body: List<uint8> = new;
         body.append(104);
         return new cache.StoredResponse(code, headers.of(names, values), body, at(-2), at(0));
     };
 
     let one = func(name: string, value: string) -> cache.StoredResponse {
-        last names: string[list] = new;
-        last values: string[list] = new;
+        last names: List<string> = new;
+        last values: List<string> = new;
         names.append(name);
         values.append(value);
         return stored_with(200, names, values);
     };
 
     let two = func(code: int, n1: string, v1: string, n2: string, v2: string) -> cache.StoredResponse {
-        last names: string[list] = new;
-        last values: string[list] = new;
+        last names: List<string> = new;
+        last values: List<string> = new;
         names.append(n1);
         values.append(v1);
         names.append(n2);
@@ -116,8 +116,8 @@ let FreshnessTests = module (
             "Date", "Mon, 16 Nov 2026 23:59:55 GMT", "Last-Modified", "Sun, 15 Nov 2026 20:13:15 GMT");
         test.assert_equal_string("unknown", source(cache.lifetime(created, false, true)));
         // ... unless the response is marked public.
-        last names: string[list] = new;
-        last values: string[list] = new;
+        last names: List<string> = new;
+        last values: List<string> = new;
         names.append("Date");
         values.append("Mon, 16 Nov 2026 23:59:55 GMT");
         names.append("Last-Modified");
@@ -210,7 +210,7 @@ let FreshnessTests = module (
             a.to_string());
         // The stored response owns copies of the fields and the content.
         last fields = new headers.Headers();
-        last body: uint8[list] = new;
+        last body: List<uint8> = new;
         last c = new cache.StoredResponse(200, fields, body, at(0), at(0));
         fields.add("X", "1");
         body.append(1);

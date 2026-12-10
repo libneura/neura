@@ -261,8 +261,7 @@ private:
             list(type.arguments, type.arguments.size());
             result += '>';
         }
-        for (const auto suffix : type.suffixes) result += suffix_text(suffix);
-        return result;
+        return with_suffixes(type, std::move(result));
     }
 
     // A field's accessor clauses (Types.md, Accessors), getter first.
@@ -413,7 +412,7 @@ private:
                     parameters += (i == 0 ? "" : ", ") + member.parameters[i].name + ": " +
                                   type_text(member.parameters[i].type);
             }
-            symbol("init", "function", "init = func(" + parameters + ") => set", declaration.span, selection, none);
+            symbol("init", "function", "init = func(" + parameters + ")", declaration.span, selection, none);
         }
         if (declaration.derive && declaration.derive->arguments.size() == 1) {
             const auto root = type_text(declaration.derive->arguments.front());
@@ -493,12 +492,15 @@ private:
                 const auto& binding = statement.bindings[i];
                 if (binding.text == "_") continue;
                 const auto kind = statement.constant_bindings ? "constant" : "binding";
-                const auto prefix = statement.constant_bindings ? "const " : "let ";
-                // A typed destructuring declaration gives each name its element type.
+                const auto prefix = statement.last_bindings ? "last " : statement.constant_bindings ? "const " : "let ";
+                // A typed destructuring declaration gives each name its element
+                // type, and a multiple declaration the type written for it.
                 const auto& annotation = statement.binding_type;
-                const auto typed = annotation && i < annotation->arguments.size();
+                const TypeSyntax* written = annotation && i < annotation->arguments.size() ? &annotation->arguments[i]
+                    : i < statement.binding_types.size() && statement.binding_types[i] ? &*statement.binding_types[i]
+                                                                                       : nullptr;
                 symbol(binding.text, kind,
-                       prefix + binding.text + (typed ? ": " + type_text(annotation->arguments[i]) : std::string()),
+                       prefix + binding.text + (written ? ": " + type_text(*written) : std::string()),
                        statement.span, binding.span, *statement.documentation);
             }
         }

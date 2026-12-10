@@ -5,10 +5,10 @@ import Std.Io.Console as console;
 
 let Box = class (export let v: int = 3;);
 
-let call = func(g: func() -> int) -> int => g();
-let note = func(text: string) { console.print_line(text); };
+const call = func(g: func() -> int) -> int => g();
+const note = func(text: string) { console.print_line(text); };
 
-let reader = func(b: Box?) -> func() -> int {
+const reader = func(b: Box?) -> func() -> int {
     let x: Box? = b;
     return new func() -> int {
         if (x != nil) {

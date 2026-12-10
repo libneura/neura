@@ -20,7 +20,7 @@ let Http1FuzzTests = module (
     const Body: string = "4\r\nWiki\r\n5;name=val ; q = \"a\\\"b\"\r\npedia\r\nE\r\n in\r\n\r\nchunks.\r\n"
         + "000\r\nExpires: never\r\nX-Sum: 1\r\n\r\n";
 
-    let response_head = func(bytes: uint8[list]) -> bool {
+    let response_head = func(bytes: List<uint8>) -> bool {
         match (wire.parse_response_head(bytes, new wire.Limits())) {
             results.Result.Ok(head) => {
                 return results.is_ok(wire.content_length(head.headers));
@@ -31,12 +31,12 @@ let Http1FuzzTests = module (
         }
     };
 
-    let request_head = func(bytes: uint8[list]) -> bool => results.is_ok(wire.parse_request_head(bytes, new wire.Limits()));
+    let request_head = func(bytes: List<uint8>) -> bool => results.is_ok(wire.parse_request_head(bytes, new wire.Limits()));
 
-    let whole_body = func(bytes: uint8[list]) -> bool => results.is_ok(chunked.decode(bytes, new wire.Limits()));
+    let whole_body = func(bytes: List<uint8>) -> bool => results.is_ok(chunked.decode(bytes, new wire.Limits()));
 
     // The body in random pieces; a decoder keeps failing once it failed.
-    let pieced_body = func(bytes: uint8[list]) -> bool {
+    let pieced_body = func(bytes: List<uint8>) -> bool {
         last decoder = new chunked.ChunkedDecoder(new wire.Limits());
         last random = new mutator.Random(bytes.length as int64);
         for (let piece in mutator.pieces(bytes, random)) {
@@ -49,14 +49,14 @@ let Http1FuzzTests = module (
 
     // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
     // runs alone under its own step budget (tests/fuzz/README.md).
-    export let campaigns = func -> mutator.Campaign[list] => new([
-        new mutator.Campaign("response-heads", new func -> uint8[list] => strings.to_bytes(Response),
+    export let campaigns = func -> List<mutator.Campaign> => new([
+        new mutator.Campaign("response-heads", new func -> List<uint8> => strings.to_bytes(Response),
             1, 1500, 11, response_head, 72),
-        new mutator.Campaign("request-heads", new func -> uint8[list] => strings.to_bytes(Request),
+        new mutator.Campaign("request-heads", new func -> List<uint8> => strings.to_bytes(Request),
             1, 1500, 12, request_head, 69),
-        new mutator.Campaign("chunked-bodies", new func -> uint8[list] => strings.to_bytes(Body),
+        new mutator.Campaign("chunked-bodies", new func -> List<uint8> => strings.to_bytes(Body),
             1, 1500, 13, whole_body, 159),
-        new mutator.Campaign("pieced-bodies", new func -> uint8[list] => strings.to_bytes(Body),
+        new mutator.Campaign("pieced-bodies", new func -> List<uint8> => strings.to_bytes(Body),
             2, 1000, 14, pieced_body, 156)
     ]);
 

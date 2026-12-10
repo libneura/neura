@@ -1,7 +1,7 @@
 // The defaults of optional parameters that a .nir module records, for a
 // program built against the module.
 export let Library = module (
-    export let Light = enum (Red, Green);
+    export const Light = enum (Red, Green);
 
     export let show = func(text: string?, count: int?, ratio: float64?, flag: bool?, light: Light?) -> string {
         let parts = (text ?? "-") + " " + (if (count != nil) count.to_string() else "-") + " ";

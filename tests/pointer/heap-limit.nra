@@ -18,11 +18,11 @@ import Std.Program as program;
 import * from Std.Core.Pointer;
 
 let Node = class (
-    export let next: Node = nil;
+    export let next: Node? = nil;
     export let value: int64 = 0;
 );
 
-let chain = func(length: int64) -> Node {
+const chain = func(length: int64) -> Node {
     let head = new Node();
     for (let i: int64 = 0; i < length; i++) {
         let node = new Node();
@@ -33,7 +33,7 @@ let chain = func(length: int64) -> Node {
     return head;
 };
 
-let churn = func(rounds: int64) -> int64 {
+const churn = func(rounds: int64) -> int64 {
     let total: int64 = 0;
     for (let i: int64 = 0; i < rounds; i++) {
         let garbage = chain(20);
@@ -42,9 +42,9 @@ let churn = func(rounds: int64) -> int64 {
     return total;
 };
 
-let work = func(value: int64) -> int64 => value * 2;
+const work = func(value: int64) -> int64 => value * 2;
 
-let spawn_many = func(count: int64) -> int64 {
+const spawn_many = func(count: int64) -> int64 {
     let total: int64 = 0;
     scope {
         for (let i: int64 = 0; i < count; i++) {
@@ -62,7 +62,7 @@ let Holder = class (
 );
 
 // Opens `depth` nested task scopes, one per frame, each with a spawn in it.
-let nested = func(depth: int64) -> int64 {
+const nested = func(depth: int64) -> int64 {
     let made: int64 = 0;
     scope {
         spawn work(depth);
@@ -73,7 +73,7 @@ let nested = func(depth: int64) -> int64 {
     return made;
 };
 
-let make = func -> SharedPointer<Holder> {
+const make = func -> SharedPointer<Holder> {
     let made: SharedPointer<Holder> = new(new Holder(400));
     return made;
 };
@@ -103,7 +103,7 @@ let App = module:program.Entry (
         if (mode != "cache" && mode != "owned") {
             cache.clear();
         }
-        let last_request: int64[list] = new(0 .. 4000);
+        let last_request: List<int64> = new(0 .. 4000);
         console.println("{} {} {}", kept.value, last_request.length, extra >= 0);
         return program.ExitCode.Ok;
     };

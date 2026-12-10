@@ -42,8 +42,8 @@ bool polled(IrOp op) {
 
 std::string display(const IrType& type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List) {
-        return (type.arguments.empty() ? std::string("?") : display(type.arguments.front())) +
-               (type.kind == TypeKind::Array ? "[]" : "[list]");
+        const auto element = type.arguments.empty() ? std::string("?") : display(type.arguments.front());
+        return type.kind == TypeKind::Array ? element + "[]" : "List<" + element + ">";
     }
     if (type.kind == TypeKind::Tuple) {
         std::string text = "(";
@@ -91,7 +91,6 @@ void insert_polls(IrProgram& program) {
 }
 
 TaskAnalysis::TaskAnalysis(const IrProgram& program) : program_(program), dispatch_(program) {
-    if (program.hooks_elaborated) hooks_.emplace(program);
     for (const auto& body : program.bodies) bodies_.emplace(body.owner, &body);
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
@@ -240,8 +239,32 @@ void TaskAnalysis::find_stray_accesses() {
                                              (symbol(owner).kind == SymbolKind::Function && valid(symbol(owner).owner) &&
                                               symbol(symbol(owner).owner).kind == SymbolKind::Class &&
                                               !capture_layout(symbol(owner).owner)));
+        // A compound assignment to a field (count += 1) keeps its place's
+        // object in a constant local of the compiler's own: where that
+        // object is the receiver, the local is the receiver. A local the
+        // program names stays another reference.
+        std::set<SymbolId> receivers;
+        if (method) {
+            std::set<SymbolId> stored;
+            each_node(body.instructions, [&](const IrNode& node) {
+                if (!valid(node.symbol) || symbol(node.symbol).kind != SymbolKind::Local) return;
+                if (node.op == IrOp::Store) stored.insert(node.symbol);
+                if (node.op != IrOp::Initialize) return;
+                const bool first = !stored.contains(node.symbol) && !receivers.contains(node.symbol);
+                stored.insert(node.symbol);
+                if (first && symbol(node.symbol).constant && symbol(node.symbol).name.starts_with('$') &&
+                    node.operands.size() == 1 && node.operands.front().op == IrOp::Receiver) {
+                    receivers.insert(node.symbol);
+                } else {
+                    receivers.erase(node.symbol);
+                }
+            });
+        }
         each_node(body.instructions, [&](const IrNode& node) {
-            const bool through_receiver = method && !node.operands.empty() && node.operands.front().op == IrOp::Receiver;
+            const bool through_receiver =
+                method && !node.operands.empty() &&
+                (node.operands.front().op == IrOp::Receiver ||
+                 (node.operands.front().op == IrOp::Load && receivers.contains(node.operands.front().symbol)));
             if (node.op == IrOp::Field && valid(node.symbol) && symbol(node.symbol).kind == SymbolKind::Field) {
                 const auto cls = symbol(node.symbol).owner;
                 if (!declared_monitor(cls) || through_receiver || stray_access_.contains(cls)) return;
@@ -589,12 +612,6 @@ void TaskAnalysis::callees(const IrNode& node, std::vector<std::pair<SymbolId, S
     case IrOp::Call:
         add(node.symbol);
         break;
-    case IrOp::HookRead:
-    case IrOp::HookAdmit:
-        if (hooks_) {
-            for (const auto id : hooks_->targets(node)) add(id);
-        }
-        break;
     case IrOp::VirtualCall: {
         // The union over every implementation the call can reach: every
         // override, and every implementation of an interface method, which
@@ -616,6 +633,8 @@ void TaskAnalysis::callees(const IrNode& node, std::vector<std::pair<SymbolId, S
     case IrOp::ValueHash:
     case IrOp::ValueText:
         // The members that equality, hashing, and text of the value run.
+        // Specialization leaves none of a type parameter outside a generic
+        // declaration, so none is deferred here.
         if (!node.operands.empty()) {
             bool deferred = false;
             for (const auto id : dispatch_.value_members(node.operands.front().type, node.op, deferred)) add(id);

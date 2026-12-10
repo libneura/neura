@@ -103,8 +103,9 @@ std::string file_line_ending(const fs::path &path) {
 }
 std::string type_text(const IrType &type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List)
-        return (type.arguments.empty() ? "?" : type_text(type.arguments.front())) +
-               (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array
+                   ? (type.arguments.empty() ? "?" : type_text(type.arguments.front())) + "[]"
+                   : "List<" + (type.arguments.empty() ? "?" : type_text(type.arguments.front())) + ">";
     // A tuple as it is written (Types.md, Tuples): `(A, B)`, or `(A,)`.
     if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
         std::string text = "(";
@@ -155,9 +156,7 @@ std::string syntax_type(const TypeSyntax &type) {
         for (std::size_t i = 0; i < type.arguments.size(); ++i)
             name += (i ? ", " : "") + syntax_type(type.arguments[i]);
         name += type.arguments.size() == 1 ? ",)" : ")";
-        for (auto suffix : type.suffixes)
-            name += suffix_text(suffix);
-        return name;
+        return with_suffixes(type, std::move(name));
     }
     name += type.name;
     if (!type.arguments.empty()) {
@@ -169,9 +168,7 @@ std::string syntax_type(const TypeSyntax &type) {
         }
         name += '>';
     }
-    for (auto suffix : type.suffixes)
-        name += suffix_text(suffix);
-    return name;
+    return with_suffixes(type, std::move(name));
 }
 // The documentation index keeps the original Doxygen text. Editor prose is
 // Markdown, so render its commands rather than displaying their source syntax.
@@ -1184,19 +1181,6 @@ void AnalysisSession::index_syntax(EditorDocument &doc) {
             statement(s, id, d.span);
         for (const auto &s : d.startup_blocks)
             statement(s, id, d.span);
-        for (const auto &hook : d.hooks) {
-            // `value` and `instance` are the clause's immutable parameters;
-            // their selection is the clause's word, so the outline hides them.
-            if (hook.setter)
-                add("value", hook.keyword, hook.span, hook.span, id, 13, 6, modifier("readonly"),
-                    "value: " + d.name, d.name);
-            add("instance", hook.keyword, hook.span, hook.span, id, 13, 6, modifier("readonly"),
-                "instance: " + d.name, d.name);
-            for (const auto &s : hook.body)
-                statement(s, id, hook.span);
-            if (hook.expression)
-                expression(*hook.expression, id, hook.span);
-        }
         for (const auto &accessor : d.accessors) {
             if (accessor.setter)
                 add("value", accessor.keyword, accessor.span, accessor.span, id, 13, 6, 0,
@@ -1305,6 +1289,13 @@ void AnalysisSession::index_compiler() {
             symbol.scope = Span{original.span.file, 1, 1, 0, doc->second.source.size()};
             symbol.kind = symbol_kind(original.kind);
             symbol.token_type = symbol_token(original.kind);
+            // A member the compiler declares for its owner, such as the
+            // constructor of a class header, is listed under that owner.
+            if (const auto owner = ids.find(original.owner); owner != ids.end()) {
+                symbol.parent = owner->second;
+                if (symbol.kind == 12 && (symbols[owner->second].kind == 5 || symbols[owner->second].kind == 11))
+                    symbol.kind = 6;
+            }
             symbols.push_back(std::move(symbol));
             best = symbols.size() - 1;
             auto &indices = symbol_names_[{original.span.file, name}];
@@ -1697,10 +1688,6 @@ void AnalysisSession::index_compiler() {
                     for (const auto &s : accessor.body) statement(s);
                     if (accessor.expression) expression(*accessor.expression);
                 }
-                for (const auto &hook : d.hooks) {
-                    for (const auto &s : hook.body) statement(s);
-                    if (hook.expression) expression(*hook.expression);
-                }
                 if (d.derive)
                     for (const auto &mapping : d.derive->mappings) {
                         const auto n = mapping.part_spans.size();
@@ -1958,6 +1945,12 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             put(s.keyword, 14, 0, 2);
         if (s.binding_type)
             type(*s.binding_type);
+        // A multiple declaration's group shares one written type, copied to
+        // each of its names: highlighted once.
+        for (std::size_t i = 0; i < s.binding_types.size(); ++i)
+            if (s.binding_types[i] && (i == 0 || !s.binding_types[i - 1] ||
+                                       s.binding_types[i - 1]->span.offset != s.binding_types[i]->span.offset))
+                type(*s.binding_types[i]);
         for (const auto &e : s.expressions)
             expression(e);
         for (const auto *body : {&s.body, &s.alternative, &s.initializer, &s.step})
@@ -2013,13 +2006,6 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             statement(s);
         for (const auto &s : d.startup_blocks)
             statement(s);
-        for (const auto &hook : d.hooks) {
-            put(hook.keyword, hook.setter ? 23 : 22, modifier("declaration"), 5);
-            for (const auto &s : hook.body)
-                statement(s);
-            if (hook.expression)
-                expression(*hook.expression);
-        }
         if (d.initializer)
             expression(*d.initializer);
     };
@@ -2076,8 +2062,9 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
 // apply and combine, statements at the start of a statement, `spawn` in a
 // `scope` block, `break` and `continue` in a loop and `yield` in a generator,
 // each of the same function, values where an expression begins, the kinds of
-// declaration in an initializer outside a function, `derive` in a file or
-// module and `law` in a module, `unless` directly after `return`, `else`
+// declaration that the declaring word allows in an initializer outside a
+// function, `derive` in a file or module and `law` in a module, the words of
+// a component in a class's header, `unless` directly after `return`, `else`
 // after an `if` that has none yet, and `true` and `false` in a tag's
 // arguments. A list whose items are not statements or values, such as
 // parameters, enum variants, a `match` or `select` body or a `with` body,
@@ -2085,7 +2072,8 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
 // `broken` says that a string left open, which the lexer ends at the line's
 // end, stands before the word: the word begins a new statement.
 static std::vector<std::string_view> completion_words(const std::vector<const Token *> &preceding, bool broken,
-                                                      std::string_view following) {
+                                                      std::string_view following,
+                                                      const std::vector<const Token *> &after) {
     const auto text = [&](std::size_t index) -> std::string_view {
         work::add(work::Count::CompletionTokensRead);
         return preceding[index]->text;
@@ -2225,8 +2213,32 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
     const auto container = open_before(count);
     const bool file_level = container == std::string_view::npos;
     const auto container_word = file_level ? std::string_view{} : text(container);
-    const auto head = file_level || container_word != "(" ? std::string_view{} : declaration_word(container);
-    const bool members = container_word == "(" &&
+    auto head = file_level || container_word != "(" ? std::string_view{} : declaration_word(container);
+    // The body of a class with a header, `class (x: int) (§`, holds members
+    // as the body of any class does.
+    if (head == ")" && container > 0) {
+        const auto header_open = matching(container - 1);
+        if (header_open != std::string_view::npos && declaration_word(header_open) == "class") head = "class";
+    }
+    // A class's first parentheses are its header when other parentheses,
+    // its body, follow them: `class (§) ( )`. A header holds components,
+    // written `name: T` after `export` or `let` or neither (E0202).
+    bool header = false;
+    if (head == "class" && container > 0 && text(container - 1) != ")") {
+        std::size_t depth = 0;
+        for (std::size_t i = 0; i < after.size(); ++i) {
+            const auto t = after[i]->text;
+            if (opener(t)) ++depth;
+            else if (closer(t)) {
+                if (depth == 0) {
+                    header = t == ")" && i + 1 < after.size() && after[i + 1]->text == "(";
+                    break;
+                }
+                --depth;
+            }
+        }
+    }
+    const bool members = !header && container_word == "(" &&
                          (head == "class" || head == "module" || head == "interface" || head == "singleton");
     // The function bodies and loops around the word, innermost first, up to
     // the nearest function or generator.
@@ -2336,6 +2348,11 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         const auto open = matching(count - 1);
         if (open != std::string_view::npos && open > 0 && text(open - 1) == "import") return words;
     }
+    if (header) {
+        if (previous == "(" || previous == ",") add("export", "let");
+        else if (previous == "export") add("let");
+        if (previous == "(" || previous == "," || previous == "export" || previous == "let") return words;
+    }
     const bool start = broken || !count || previous == ";" || previous == "}" || (previous == "{" && statements != Block::None) ||
                        (previous == "(" && members) || (previous == "{" && file_level);
     // Where each declaration modifier is accepted (docs/lang/CoreLanguage.md,
@@ -2409,6 +2426,22 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
     // `open<§>(1)`, begins a type: of the words only `func`, a function
     // type. Before anything else a `<` may compare, which no word here
     // is offered for.
+    // The `>` that closes the type parameters of a definition, as in
+    // `class<T>` or `func<T>`, is followed by its `(` or `:`, not a value.
+    if (previous == ">") {
+        std::size_t depth = 0;
+        for (std::size_t i = count; i-- > 0;) {
+            const auto t = text(i);
+            if (t == ">") ++depth;
+            else if (t == "<" && --depth == 0) {
+                const auto word = i ? text(i - 1) : std::string_view{};
+                if (word == "class" || word == "interface" || word == "record" || word == "enum" ||
+                    word == "module" || word == "singleton" || word == "func" || word == "iterator")
+                    return words;
+                break;
+            } else if (t == ";" || t == "{" || t == "}" || t == "=") break;
+        }
+    }
     if (previous == "<") {
         if (count >= 2 && preceding[count - 2]->kind == TokenKind::Identifier && (following == ">" || following == ","))
             add("func");
@@ -2437,30 +2470,56 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         add("true", "false");
         return words;
     }
-    add_all(values);
-    if (in_scope) add("spawn");
-    if (previous == "return") add("unless");
-    // A declaration's initializer: `let name = ` or `let name: T = `.
+    // A declaration's initializer: `let name = ` or `let name: T = `, and the
+    // word that declares it.
+    std::string_view introducer;
+    bool is_static = false;
+    // A definition takes no type annotation (E0208): `let a: T = ` begins
+    // a value of `T`.
+    bool annotated = false;
     if (previous == "=") {
         std::size_t i = count - 1;
         while (i > 0 && !(text(i - 1) == ";" || opener(text(i - 1)) || closer(text(i - 1)))) --i;
-        bool declaration = false;
-        for (std::size_t j = i; j + 1 < count; ++j)
-            if (text(j) == "let" || text(j) == "const" || text(j) == "last") declaration = true;
-        // A codec is derived by a member of a file or module (E0579), and a
-        // law is a member of a module (E1421). An invariant law is not
-        // accepted anywhere yet (E1421), so `invariant` is not offered.
-        if (declaration) {
-            if (module_level && !in_body) add("derive");
-            if (!in_body) add("class", "interface", "module", "enum", "record");
-            // A singleton is a member of a file or module, or a static class
-            // member (E0511).
-            bool is_static = false;
-            for (std::size_t j = i; j + 1 < count; ++j) is_static = is_static || text(j) == "static";
-            if (!in_body && (module_level || is_static)) add("singleton");
-            if (in_module && !in_body) add("law");
+        for (std::size_t j = i; j + 1 < count; ++j) {
+            if (introducer.empty() && (text(j) == "let" || text(j) == "const" || text(j) == "last"))
+                introducer = text(j);
+            is_static = is_static || text(j) == "static";
+            annotated = annotated || text(j) == ":";
         }
     }
+    // Outside a function body, a definition's declaring word is part of its
+    // kind (E0582, E0583): a `let` declares what stays open (a class, an
+    // interface, a module, or a method or function in a module or class),
+    // a `const` what is closed (no interface), and a `last` none of them.
+    // A function or generator at file level or a static one is never
+    // overridden and needs `const`.
+    const bool member = !in_body && !introducer.empty();
+    const bool file_function = (file_level && !in_module) || is_static;
+    for (const auto word : values) {
+        if ((word == "func" || word == "iterator") && member &&
+            (introducer == "last" || (introducer == "let" && file_function)))
+            continue;
+        words.push_back(word);
+    }
+    if (in_scope) add("spawn");
+    if (previous == "return") add("unless");
+    // A codec is derived by a member of a file or module (E0579), and a law
+    // is a member of a module (E1421), declared with any of the three words.
+    // An invariant law is not accepted anywhere yet (E1421), so `invariant`
+    // is not offered.
+    if (member && introducer != "last" && !annotated) {
+        const bool open = introducer == "let";
+        if (module_level) add("derive");
+        add("class");
+        // A module is not a static member of a class (E0501).
+        if (!is_static) add("module");
+        if (open) add("interface");
+        else add("enum", "record");
+        // A singleton is a member of a file or module, or a static class
+        // member (E0511), and it is closed.
+        if (!open && (module_level || is_static)) add("singleton");
+    }
+    if (member && !annotated && in_module) add("law");
     return words;
 }
 
@@ -2519,8 +2578,8 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         if (!in_string) return Json{{"isIncomplete", false}, {"items", items}};
         comment = doc.source.find("//", comment + 2);
     }
-    // After a leading '|' of a class hook or accessor clause, offer the
-    // clause words (docs/design/Hooks030.md); `||` is an operator.
+    // After a leading '|' of an accessor clause, offer the clause words;
+    // `||` is an operator.
     if (before != std::string::npos && doc.source[before] == '|' && (before == 0 || doc.source[before - 1] != '|')) {
         // In an interface the clause is a property requirement's bodyless
         // `| get;` or `| set;` (docs/design/Records030.md, edge case 143):
@@ -2545,10 +2604,8 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             add("get;", 14, "property requirement", "`| get;` requires a readable property.");
             add("set;", 14, "property requirement", "`| set;` requires an assignable property.");
         } else {
-            add("get", 14, "class hook or accessor clause", "`| get: instance;` runs when a reference is read.");
-            add("set", 14, "class hook or accessor clause", "`| set: value;` runs when a reference is stored or passed.");
-            // A clause after a member is an accessor clause, which may be
-            // `virtual`; before the first member it is a class hook.
+            // A clause after a member is an accessor clause; before the
+            // first member there is none (class hooks were removed).
             bool accessor = false;
             int nesting = 0;
             for (std::size_t i = doc.tokens.size(); i > 0 && !accessor;) {
@@ -2561,9 +2618,12 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     accessor = true;
                 }
             }
-            if (accessor)
+            if (accessor) {
+                add("get", 14, "accessor clause", "`| get: field;` runs when the field is read.");
+                add("set", 14, "accessor clause", "`| set: field = value;` runs when the field is assigned.");
                 add("virtual", 14, "accessor clause", "`| virtual get:` lets a subclass override the accessor.");
-            add("override", 14, "class hook or accessor clause", "`| override get:` replaces the inherited one.");
+                add("override", 14, "accessor clause", "`| override get:` replaces the inherited one.");
+            }
         }
         return Json{{"isIncomplete", false}, {"items", items}};
     }
@@ -2994,9 +3054,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     !candidate.overloads.empty() || candidate.cast_target || candidate.name == "init" || candidate.name == "deinit" ||
                     std::any_of(container.members.begin(), container.members.end(), [&](const Declaration &own) {
                         return own.name == candidate.name;
-                    }) || std::any_of(candidate.tags.begin(), candidate.tags.end(), [](const TagSyntax &tag) {
-                        return tag.name == "Final";
-                    })) continue;
+                    }) || (candidate.kind == Declaration::Kind::Function && candidate.constant && !candidate.last)) continue;
                 // An interface's requirement is implemented without
                 // `override`, in a class, a module or an extending interface
                 // alike: the word on it is E0591 (docs/lang/Polymorphism.md,
@@ -3569,15 +3627,14 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         });
         if (!inside)
         {
-            // The token after the place, past the word being typed.
-            std::string_view following;
+            // The tokens after the place, past the word being typed.
+            std::vector<const Token *> after;
             for (const auto &token : doc.tokens)
                 if (token.kind != TokenKind::End && token.span.offset >= offset &&
-                    !(token.span.offset == start && token.kind == TokenKind::Identifier)) {
-                    following = token.text;
-                    break;
-                }
-            for (const auto word : completion_words(preceding, broken, following)) add(std::string(word), 14);
+                    !(token.span.offset == start && token.kind == TokenKind::Identifier))
+                    after.push_back(&token);
+            const std::string_view following = after.empty() ? std::string_view{} : after.front()->text;
+            for (const auto word : completion_words(preceding, broken, following, after)) add(std::string(word), 14);
         }
     }
     return Json{{"isIncomplete", false}, {"items", items}};
@@ -3803,12 +3860,6 @@ Json AnalysisSession::inlay_hints(const EditorDocument &doc, const Json &range, 
                 statement(child);
             for (const auto &child : item.startup_blocks)
                 statement(child);
-            for (const auto &hook : item.hooks) {
-                for (const auto &child : hook.body)
-                    statement(child);
-                if (hook.expression)
-                    expression(*hook.expression);
-            }
             for (const auto &accessor : item.accessors) {
                 for (const auto &child : accessor.body)
                     statement(child);

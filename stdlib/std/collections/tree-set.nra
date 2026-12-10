@@ -15,7 +15,7 @@ import Std.Core.Unit as unit;
 .Since("0.1.0")
 export let TreeSet = module (
     /// @brief A private token type that restricts construction to module factories.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief A mutable set that identifies and orders elements using its comparator.
     .NotThreadSafe
@@ -56,7 +56,7 @@ export let TreeSet = module (
         };
 
         /// @brief Adds each element in order.
-        export let add_all = func(items: T[list]) {
+        export let add_all = func(items: List<T>) {
             last total = items.length;
             let i = 0;
             while (i < total) {
@@ -69,7 +69,7 @@ export let TreeSet = module (
         export let remove = func(value: T) -> bool => map.delete(value);
 
         /// @brief A new built-in list in ascending order.
-        export let to_list = func -> T[list] => map.keys();
+        export let to_list = func -> List<T> => map.keys();
 
         /// @brief Returns a fail-fast iterator over the elements in ascending order.
         export let iterator = func -> Iterator<T> => map.key_iterator();
@@ -127,26 +127,26 @@ export let TreeSet = module (
 
         /// @brief Returns a new list in ascending order from `from` inclusive to `to` exclusive.
         /// Returns an empty list when `to` is at or below `from`.
-        export let range = func(from: T, to: T) -> T[list] => map.key_range(from, to);
+        export let range = func(from: T, to: T) -> List<T> => map.key_range(from, to);
 
         /// @brief Copies the elements into a new list in descending order.
-        export let descending = func -> T[list] => map.descending_keys();
+        export let descending = func -> List<T> => map.descending_keys();
 
         /// @brief Returns the greatest element at most `value` as `Some`, or `None` when absent.
         .NoDiscard
-        export let floor = func(value: T) -> optional.Optional<T> => map.floor(value);
+        export let floor = func(value: T) -> T? => map.floor(value);
 
         /// @brief Returns the least element at least `value` as `Some`, or `None` when absent.
         .NoDiscard
-        export let ceiling = func(value: T) -> optional.Optional<T> => map.ceiling(value);
+        export let ceiling = func(value: T) -> T? => map.ceiling(value);
 
         /// @brief Returns the greatest element strictly below `value` as `Some`, or `None` when absent.
         .NoDiscard
-        export let lower = func(value: T) -> optional.Optional<T> => map.lower(value);
+        export let lower = func(value: T) -> T? => map.lower(value);
 
         /// @brief Returns the least element strictly above `value` as `Some`, or `None` when absent.
         .NoDiscard
-        export let higher = func(value: T) -> optional.Optional<T> => map.higher(value);
+        export let higher = func(value: T) -> T? => map.higher(value);
 
         /// @brief Whether every element of this set is in `other`, by the other
         /// set's comparator.

@@ -8,8 +8,8 @@ import Blake3Vectors as vectors;
 // BLAKE3 against the official test vectors (support/blake3-vectors.nra, scripts/crypto-vectors/gen-blake3.py):
 // all 131 output bytes of the hash, keyed_hash and derive_key modes for every input up to 4097 bytes.
 let Blake3Tests = module (
-    let input = func(length: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let input = func(length: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < length; i++) {
             out.append((i % 251) as uint8);
         }
@@ -35,7 +35,7 @@ let Blake3Tests = module (
         last message = input(test.assert_ok(int32s.parse(rows[last_row])));
         let hasher = new blake3.Blake3();
         for (let start = 0; start < message.length; start += 37) {
-            let part: uint8[list] = new;
+            let part: List<uint8> = new;
             for (let i = start; i < start + 37 && i < message.length; i++) {
                 part.append(message[i]);
             }

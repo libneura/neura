@@ -26,13 +26,13 @@ export let Offload = module (
     /// @brief Cuts `data` into datagrams of `segment_size` bytes; the last holds the rest. An empty buffer gives
     /// no datagrams. A segment size below 1 or above `MaxUdpPayload` traps with "invalid argument".
     .NoDiscard
-    export let split = func(data: uint8[list], segment_size: int) -> uint8[list][list] {
+    export let split = func(data: List<uint8>, segment_size: int) -> List<List<uint8>> {
         check(data.length, segment_size);
-        let out: uint8[list][list] = new;
+        let out: List<List<uint8>> = new;
         let start = 0;
         while (start < data.length) {
             last end = if (segment_size < data.length - start) start + segment_size else data.length;
-            let part: uint8[list] = new;
+            let part: List<uint8> = new;
             let i = start;
             while (i < end) {
                 part.append(data[i]);

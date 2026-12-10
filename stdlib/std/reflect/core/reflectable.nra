@@ -22,6 +22,6 @@ export let Reflectable = module (
 
     /// @brief A writable cursor at the field path `steps` of the value.
     .Since("0.3.0")
-    export let cursor_mut = func<T>(value: T, steps: int[list]) -> cursors.ValueCursorMut =>
+    export let cursor_mut = func<T>(value: T, steps: List<int>) -> cursors.ValueCursorMut =>
         new cursors.ValueCursorMut(model.variant_of(value), steps);
 );

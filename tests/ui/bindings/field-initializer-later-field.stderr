@@ -2,7 +2,7 @@ error[E0593]: the initializer of 'area' reads field 'width'
  --> $DIR/field-initializer-later-field.nra:3:28
   |
 3 |     export let area: int = width * 2;
-  |                            ^^^^^ field initializers run in declaration order, before 'init', on a partly constructed 'instance'
+  |                            ^^^^^ field initializers run in declaration order, before the body of 'init', on a partly constructed 'instance'
   |
   = help: an initializer may read an earlier field that has a value; compute this one in 'init'
 

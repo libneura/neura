@@ -21,7 +21,7 @@ import Std.Core.Unit as unit;
 // Health Check and reflection's ServerReflectionInfo over Std.Net.Http.H2 on loopback, and Watch's
 // typed UNIMPLEMENTED.
 let GrpcServicesTests = module (
-    let none = func -> optional.Optional<duration.Duration> => optional.Optional<duration.Duration>.None;
+    let none = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
 
     let make_server = func() -> grpc.GrpcServer {
         last server = new grpc.GrpcServer(65536);
@@ -88,7 +88,7 @@ let GrpcServicesTests = module (
             last call = test.assert_ok<grpc.ClientCall>(channel.open_call(health.watch_path(), meta.empty(), none()));
             test.assert_ok<unit.Unit>(call.send(health.encode_request("")));
             test.assert_ok<unit.Unit>(call.close_send());
-            last ended = statuses.of_error(test.assert_err<optional.Optional<uint8[list]>>(call.receive()));
+            last ended = statuses.of_error(test.assert_err<List<uint8>?>(call.receive()));
             test.assert_equal<int>(12, statuses.number(ended.code));
             test.assert_equal_string(health.WatchUnavailable, ended.message);
             test.assert(test.assert_ok<health.ServingStatus>(health.check_remote(channel, "", none()))
@@ -97,21 +97,21 @@ let GrpcServicesTests = module (
     };
 
     // ServerReflectionRequest { host = 1; file_by_filename = 3; list_services = 7; }.
-    let list_request = func -> uint8[list] {
+    let list_request = func -> List<uint8> {
         last w = proto.writer();
         w.write_string(1, "localhost");
         w.write_string(7, "*");
         return w.to_bytes();
     };
 
-    let file_request = func -> uint8[list] {
+    let file_request = func -> List<uint8> {
         last w = proto.writer();
         w.write_string(3, "test/v1/echo.proto");
         return w.to_bytes();
     };
 
     // The error_response (field 7) of a ServerReflectionResponse: its code, or -1 without one.
-    let error_code = func(bytes: uint8[list]) -> int {
+    let error_code = func(bytes: List<uint8>) -> int {
         last r = proto.reader(bytes);
         while (r.has_next()) {
             last key = test.assert_ok<proto.FieldKey>(r.read_key());
@@ -138,9 +138,9 @@ let GrpcServicesTests = module (
                 last call = test.assert_ok<grpc.ClientCall>(channel.open_call(
                     new calls.MethodPath(service, "ServerReflectionInfo"), meta.empty(), none()));
                 test.assert_ok<unit.Unit>(call.send(list_request()));
-                last listed = optional.expect<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive()),
+                last listed = optional.expect<List<uint8>>(test.assert_ok<List<uint8>?>(call.receive()),
                     "the list");
-                last names = test.assert_ok<string[list]>(reflection.decode_list_services_response(listed));
+                last names = test.assert_ok<List<string>>(reflection.decode_list_services_response(listed));
                 // The services the server serves and those registered, sorted.
                 test.assert_equal<int>(4, names.length);
                 test.assert_equal_string("grpc.health.v1.Health", names[0]);
@@ -149,10 +149,10 @@ let GrpcServicesTests = module (
                 test.assert_equal_string("test.v1.Echo", names[3]);
                 // A file descriptor request is a typed UNIMPLEMENTED error_response; the stream goes on.
                 test.assert_ok<unit.Unit>(call.send(file_request()));
-                test.assert_equal<int>(12, error_code(optional.expect<uint8[list]>(
-                    test.assert_ok<optional.Optional<uint8[list]>>(call.receive()), "the error")));
+                test.assert_equal<int>(12, error_code(optional.expect<List<uint8>>(
+                    test.assert_ok<List<uint8>?>(call.receive()), "the error")));
                 test.assert_ok<unit.Unit>(call.close_send());
-                test.assert(!optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
+                test.assert(!optional.is_some<List<uint8>>(test.assert_ok<List<uint8>?>(call.receive())));
             }
         });
     };
@@ -160,9 +160,9 @@ let GrpcServicesTests = module (
     // The descriptor requests are typed errors, not traps: there is no schema compiler to build descriptors.
     export let test_descriptor_requests_are_typed_errors = func() -> void {
         last registry = new reflection.ReflectionRegistry();
-        test.assert_equal<int>(12, statuses.number(statuses.of_error(test.assert_err<uint8[list][list]>(
+        test.assert_equal<int>(12, statuses.number(statuses.of_error(test.assert_err<List<List<uint8>>>(
             registry.file_by_filename("a.proto"))).code));
-        test.assert_equal<int>(12, statuses.number(statuses.of_error(test.assert_err<uint8[list][list]>(
+        test.assert_equal<int>(12, statuses.number(statuses.of_error(test.assert_err<List<List<uint8>>>(
             registry.file_containing_symbol("a.B"))).code));
     };
 );

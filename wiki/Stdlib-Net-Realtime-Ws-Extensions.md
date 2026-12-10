@@ -18,43 +18,43 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Extensions** · [`export let ExtensionParam = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L20)
-  One extension parameter: a name and an optional value. Tagged `.Final`, `.Immutable`.
+- **Extensions** · [`export const ExtensionParam = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L20)
+  One extension parameter: a name and an optional value. Tagged `.Immutable`.
 - **Extensions.ExtensionParam** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L22)
   The parameter name.
-- **Extensions.ExtensionParam** · [`export last value: Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L24)
+- **Extensions.ExtensionParam** · [`export last value: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L24)
   The value, unquoted, or `None` for a parameter without one.
-- **Extensions.ExtensionParam** · [`export let init = func(param_name: string, param_value: Optional<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L27)
+- **Extensions.ExtensionParam** · [`export const init = func(param_name: string, param_value: string?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L27)
   Stores the name and value.
-- **Extensions.ExtensionParam** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L33)
+- **Extensions.ExtensionParam** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L33)
   Equal when the name and value are.
-- **Extensions.ExtensionParam** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L41)
+- **Extensions.ExtensionParam** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L41)
   Combines the name and value.
-- **Extensions.ExtensionParam** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L45)
+- **Extensions.ExtensionParam** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L45)
   `name` or `name=value`.
-- **Extensions** · [`export let Extension = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L53)
-  One element of the list: an extension name and its parameters. Tagged `.Final`.
-- **Extensions.Extension** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L55)
+- **Extensions** · [`export const Extension = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L52)
+  One element of the list: an extension name and its parameters.
+- **Extensions.Extension** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L54)
   The extension token, such as `permessage-deflate`.
-- **Extensions.Extension** · [`export last params: ExtensionParam[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L57)
+- **Extensions.Extension** · [`export last params: List<ExtensionParam>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L56)
   The parameters in order.
-- **Extensions.Extension** · [`export let init = func(token: string, parameters: ExtensionParam[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L60)
+- **Extensions.Extension** · [`export const init = func(token: string, parameters: List<ExtensionParam>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L59)
   Stores the name and parameters.
-- **Extensions.Extension** · [`export let count = func(param_name: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L67)
+- **Extensions.Extension** · [`export const count = func(param_name: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L66)
   How many parameters are named `param_name`. Tagged `.NoDiscard`.
-- **Extensions.Extension** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L78)
+- **Extensions.Extension** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L77)
   Equal when the names and parameter lists are.
-- **Extensions.Extension** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L92)
+- **Extensions.Extension** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L91)
   Combines the name and parameters.
-- **Extensions.Extension** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L101)
+- **Extensions.Extension** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L100)
   The element as it is written in the header.
-- **Extensions** · [`export let is_token_byte = func(c: uint8) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L112)
+- **Extensions** · [`export let is_token_byte = func(c: uint8) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L111)
   Whether `c` is a tchar of RFC 9110 section 5.6.2. Tagged `.NoDiscard`, `.Pure`.
-- **Extensions** · [`export let is_token = func(text: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L119)
+- **Extensions** · [`export let is_token = func(text: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L118)
   Whether the text is a non-empty token. Tagged `.NoDiscard`, `.Pure`.
-- **Extensions** · [`export let parse = func(value: string) -> Result<Extension[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L132)
+- **Extensions** · [`export let parse = func(value: string) -> Result<List<Extension>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L131)
   Parses a header value into its extensions, in order. Empty list elements (`a, , b`) are skipped, as RFC 9110 section 5.6.1 allows; a value with no element fails. Tagged `.NoDiscard`.
-- **Extensions** · [`export let format = func(list: Extension[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L203)
+- **Extensions** · [`export let format = func(list: List<Extension>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L202)
   The header value of the extensions, `, `-separated. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

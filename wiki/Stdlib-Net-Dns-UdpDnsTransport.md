@@ -20,19 +20,19 @@ The following public declarations are taken from the module source; each links t
 
 - **UdpDnsTransport** · [`export const MaxDatagram: int = 65535`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L29)
   The largest datagram read.
-- **UdpDnsTransport** · [`export let UdpDnsTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L33)
-  A DNS transport over UDP datagrams. Tagged `.Final`, `.NotThreadSafe`.
+- **UdpDnsTransport** · [`export const UdpDnsTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L33)
+  A DNS transport over UDP datagrams. Tagged `.NotThreadSafe`.
 - **UdpDnsTransport.UdpDnsTransport** · [`export last server: SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L35)
   The server.
 - **UdpDnsTransport.UdpDnsTransport** · [`export last timeout: durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L37)
   The longest an exchange may take (zero: no limit).
-- **UdpDnsTransport.UdpDnsTransport** · [`export let init = func(address: SocketAddr, limit: durations.Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L42)
+- **UdpDnsTransport.UdpDnsTransport** · [`export const init = func(address: SocketAddr, limit: durations.Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L42)
   A transport to `address` with a timeout, measured on the system clock.
-- **UdpDnsTransport.UdpDnsTransport** · [`export let is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L55)
+- **UdpDnsTransport.UdpDnsTransport** · [`export const is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L55)
   A datagram transport.
-- **UdpDnsTransport.UdpDnsTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L58)
+- **UdpDnsTransport.UdpDnsTransport** · [`export const exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L58)
   Sends the query and waits for the matching datagram.
-- **UdpDnsTransport.UdpDnsTransport** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L69)
+- **UdpDnsTransport.UdpDnsTransport** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/udp-dns-transport.nra#L69)
   Text such as "UdpDnsTransport(192.0.2.53:53)".
 <!-- END SOURCE API -->
 

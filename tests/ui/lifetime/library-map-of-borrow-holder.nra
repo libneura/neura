@@ -1,12 +1,12 @@
-// HashMap<int, S> stores and returns its values, and S holds a borrow, so the map cannot be instantiated with S
+// Map<int, S> stores and returns its values, and S holds a borrow, so the map cannot be instantiated with S
 // (E0452), as it cannot hold arrays. The error is at the program's use, the library's operation a secondary label.
 import Std.Io.Console as console;
 import Std.Program as program;
-import Std.Collections.HashMap as hm;
+import Std.Collections.Map as hm;
 
-let S = enum (Empty, Borrow(&int));
+const S = enum (Empty, Borrow(&int));
 
-let peek = func(s: S) -> int => match (s) {
+const peek = func(s: S) -> int => match (s) {
     S.Borrow(value) => value,
     S.Empty => 0,
 };

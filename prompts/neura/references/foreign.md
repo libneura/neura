@@ -9,7 +9,7 @@ Neura reaches native code two ways: `Std.DynamicForeign`, modeled on Java's Fore
 import Std.Io.Console as console;
 import c("stdlib.h") as clib;             // functions the C library already provides
 
-let show = func {
+const show = func {
     console.print_line(clib.abs(-9).to_string());
 };
 ```
@@ -45,7 +45,7 @@ import Std.Core.Result as result;
 import Std.DynamicForeign.MemorySegment as segments;
 import Std.DynamicForeign.ForeignValue as values;
 
-let string_length = func(text: string) -> int64 {
+const string_length = func(text: string) -> int64 {
     let arena = arenas.of_confined();
     let libc = result.expect<lookups.SymbolLookup>(lookups.library_lookup("libc.so.6", arena), "load libc");
     let symbol = optional.expect<segments.MemorySegment>(libc.find("strlen"), "find strlen");
@@ -60,6 +60,6 @@ let string_length = func(text: string) -> int64 {
 - `MemorySegment` reads and writes are checked against the segment's size and its arena; a raw pointer has size 0 until `reinterpret(size)`.
 - `FunctionDescriptor.of(result, args...)` / `of_void(args...)` with `ValueLayout` (`Bool`, `Int8`..`UInt64`, `Float32`, `Float64`, `Address`) or `Linker.canonical_layout("long")`. `MemoryLayout.struct_layout` lays out structs as C does.
 - `MethodHandle.invoke(args...)` returns a `ForeignValue`; read it with `as_int32`, `as_int64`, `as_float64`, `as_segment`. Variadic C functions take `downcall_handle(symbol, descriptor, first_variadic)`.
-- `Linker.upcall_stub(target, descriptor, arena)` turns a `func(ForeignValue[list]) -> ForeignValue` into a C function pointer (for callbacks such as `qsort` comparators).
+- `Linker.upcall_stub(target, descriptor, arena)` turns a `func(List<ForeignValue>) -> ForeignValue` into a C function pointer (for callbacks such as `qsort` comparators).
 - Library names are platform-specific (`libc.so.6`, `libm.so.6` on Linux; `/usr/lib/libSystem.B.dylib` on macOS).
 - With `--deny-native` the first native operation traps (status 134). `--record`/`--replay` capture native calls.

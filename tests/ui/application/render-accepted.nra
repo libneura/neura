@@ -5,11 +5,11 @@ import Std.Ui as ui;
 import Std.Io.Console as console;
 
 let theme = "light";
-let seen: string[list] = new();
+let seen: List<string> = new();
 
-let label = func(name: string, count: int32) -> string => name + " (" + count.to_string() + ")";
+const label = func(name: string, count: int32) -> string => name + " (" + count.to_string() + ")";
 
-let total = func(counts: int32[]) -> int32 {
+const total = func(counts: int32[]) -> int32 {
     let sum: int32 = 0;
     for (let count in counts) {
         sum += count;

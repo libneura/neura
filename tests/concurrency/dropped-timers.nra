@@ -12,10 +12,10 @@ import Std.Time.Duration as durations;
 import Std.Core.Result as result;
 import Std.Concurrent.Timer as timers;
 
-let nothing = func {};
+const nothing = func {};
 
 // Several quanta of work with only the dropped timers outstanding.
-let spin = func(rounds: int) -> int {
+const spin = func(rounds: int) -> int {
     let total = 0;
     for (let i: int = 0; i < rounds; i++) {
         total = (total + i) % 1000;
@@ -23,15 +23,15 @@ let spin = func(rounds: int) -> int {
     return total;
 };
 
-let churn = func(count: int) -> int {
-    let junk: int[list] = new;
+const churn = func(count: int) -> int {
+    let junk: List<int> = new;
     for (let j: int = 0; j < count; j++) {
         junk.append(j);
     }
     return junk.length;
 };
 
-let tick = func {
+const tick = func {
     match (timers.after(durations.of_millis(1))) {
         result.Result.Ok(short) => {
             let _ = short.wait();
@@ -40,7 +40,7 @@ let tick = func {
     }
 };
 
-let arm_and_drop = func(millis: int64) -> bool {
+const arm_and_drop = func(millis: int64) -> bool {
     match (timers.after(durations.of_millis(millis))) {
         result.Result.Ok(timer) => {
             select {

@@ -18,7 +18,7 @@ import * from Std.Core.Result;
 // against `openssl pkey`/`openssl pkcs8 -v2` records and PBES2 built with hashlib and cryptography
 // (support/cert-vectors.nra, support/pkcs8-vectors.nra, scripts/crypto-vectors/gen-pki.py).
 let CsrPkcs8Tests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let csr_field = func(name: string, field: string) -> string {
         last rows = vectors.csrs;
@@ -85,9 +85,9 @@ let CsrPkcs8Tests = module (
         for (let name in ["csr-p256", "csr-ed25519"]) {
             last request = test.assert_ok(csr.parse(decode(csr_field(name, "der"))));
             last signature = request.signature;
-            let seen: uint8[list] = new;
+            let seen: List<uint8> = new;
             last built = csr.build(request.subject, request.public_key, request.attributes, request.signature_algorithm,
-                func(info: uint8[list]) -> uint8[list] {
+                func(info: List<uint8>) -> List<uint8> {
                     for (let b in info) {
                         seen.append(b);
                     }
@@ -137,8 +137,8 @@ let CsrPkcs8Tests = module (
         test.assert_equal_int32(18 * 6, rows.length);
     };
 
-    let oid_der = func(value: oid.Oid) -> uint8[list] {
-        let out: uint8[list] = new([6, value.content.length as uint8]);
+    let oid_der = func(value: oid.Oid) -> List<uint8> {
+        let out: List<uint8> = new([6, value.content.length as uint8]);
         for (let b in value.content) {
             out.append(b);
         }

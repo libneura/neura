@@ -53,14 +53,14 @@ export let PathValidation = module (
     export const MaxPartialPaths: int = 1024;
 
     /// @brief The inputs of section 6.1.1 and this library's extra checks. Set the fields after construction.
-    .[Final, Since("0.3.0")]
-    export let ValidationOptions = class (
+    .[Since("0.3.0")]
+    export const ValidationOptions = class (
         /// @brief The instant at which every certificate must be valid.
         export let time: instant.Instant;
         /// @brief The signature step.
         export let verifier: SignatureVerifier;
         /// @brief user-initial-policy-set (dotted OIDs); anyPolicy by default.
-        export let initial_policies: string[list] = new([oids.AnyPolicy]);
+        export let initial_policies: List<string> = new([oids.AnyPolicy]);
         export let initial_explicit_policy: bool = false;
         export let initial_policy_mapping_inhibit: bool = false;
         export let initial_any_policy_inhibit: bool = false;
@@ -69,7 +69,7 @@ export let PathValidation = module (
         /// @brief The DNS name the leaf must match (RFC 9525), or empty.
         export let dns_name: string = "";
         /// @brief The IP address the leaf must match (4 or 16 bytes), or empty.
-        export let ip_address: uint8[list] = new;
+        export let ip_address: List<uint8> = new;
         /// @brief The e-mail address the leaf must match, or empty.
         export let email_address: string = "";
         /// @brief The most intermediates that are not self-issued.
@@ -89,7 +89,7 @@ export let PathValidation = module (
         /// @brief Options for validation at the instant using the library verifier or a supplied verifier.
         /// @see [Std.Crypto.Pki.PathValidation](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-PathValidation)
         .Since("0.3.0")
-        export let init = func(at: instant.Instant) {
+        export const init = func(at: instant.Instant) {
             time = at;
             verifier = new algorithm_verifier.AlgorithmVerifier();
         } or func(at: instant.Instant, signature_verifier: SignatureVerifier) {
@@ -97,28 +97,28 @@ export let PathValidation = module (
             verifier = signature_verifier;
         };
 
-        export override let to_string = func -> string => "ValidationOptions(" + time.to_string() + ")";
+        export override const to_string = func -> string => "ValidationOptions(" + time.to_string() + ")";
     );
 
     /// @brief A validated path: the certificates from the leaf to the trust anchor, and the outputs of section
     /// 6.1.6.
-    .[Final, Since("0.3.0")]
-    export let ValidatedPath = class (
+    .[Since("0.3.0")]
+    export const ValidatedPath = class (
         /// @brief Leaf first, trust anchor last.
-        export last chain: Certificate[list];
+        export last chain: List<Certificate>;
         /// @brief The valid policies at the leaf after the user-initial-policy-set was applied
         /// (2.5.29.32.0 stands for any); empty when the policy tree is NULL.
-        export last policies: string[list];
+        export last policies: List<string>;
 
-        export let init = func(certificates: Certificate[list], valid_policies: string[list]) {
+        export const init = func(certificates: List<Certificate>, valid_policies: List<string>) {
             chain = certificates;
             policies = valid_policies;
         };
 
         /// @brief The trust anchor.
-        export let anchor = func -> Certificate => chain[chain.length - 1];
+        export const anchor = func -> Certificate => chain[chain.length - 1];
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: ValidatedPath) {
                 return false;
             }
@@ -133,7 +133,7 @@ export let PathValidation = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint64 = 17;
             for (let c in chain) {
                 h = (h * 31 + c.hash_code() as uint64) & 4294967295;
@@ -141,7 +141,7 @@ export let PathValidation = module (
             return h as uint32;
         };
 
-        export override let to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
+        export override const to_string = func -> string => $"ValidatedPath({chain.length} certificates)";
     );
 
     /// @brief The failure of one validation: a code such as "pki.signature" (see Stdlib.md section 21.10) and a
@@ -149,10 +149,9 @@ export let PathValidation = module (
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
     /// @brief The state of the search for a path.
-    .Final
-    let Search = class (
+    const Search = class (
         /// @brief The leaf (index 0), the intermediates, then the anchors; paths hold these indices.
-        export let nodes: Certificate[list] = new;
+        export let nodes: List<Certificate> = new;
         export last first_intermediate: int;
         export last first_anchor: int;
         export last options: ValidationOptions;
@@ -162,15 +161,15 @@ export let PathValidation = module (
         export let extended: int = 0;
         /// @brief Whether a budget ran out: the search stops.
         export let exhausted: bool = false;
-        export let first_error: Optional<Error> = Optional<Error>.None;
+        export let first_error: Error? = Optional<Error>.None;
         /// @brief Signature results by (child, issuer) index, to check each edge once.
-        export let edge_children: int[list] = new;
-        export let edge_issuers: int[list] = new;
-        export let edge_results: bool[list] = new;
+        export let edge_children: List<int> = new;
+        export let edge_issuers: List<int> = new;
+        export let edge_results: List<bool> = new;
         /// @brief Per node: 0 when its checks as an issuer have not run, 1 when it passed them, 2 when it failed.
-        export let issuer_states: int[list] = new;
+        export let issuer_states: List<int> = new;
 
-        export let init = func(end_entity: Certificate, pool: Certificate[list], trusted: Certificate[list],
+        export const init = func(end_entity: Certificate, pool: List<Certificate>, trusted: List<Certificate>,
             settings: ValidationOptions) {
             nodes.append(end_entity);
             first_intermediate = 1;
@@ -187,12 +186,12 @@ export let PathValidation = module (
             options = settings;
         };
 
-        export let exhaust = func(message: string) {
+        export const exhaust = func(message: string) {
             note(error.custom("pki.budget", message));
             exhausted = true;
         };
 
-        export let note = func(e: Error) {
+        export const note = func(e: Error) {
             match (first_error) {
                 Optional.None => {
                     first_error = Optional<Error>.Some(e);
@@ -201,16 +200,16 @@ export let PathValidation = module (
             }
         };
 
-        export override let to_string = func -> string => "Search";
+        export override const to_string = func -> string => "Search";
     );
 
     /// @brief The certificates parsed again from their encodings, in order.
-    let from_encodings = func(given: Certificate[list]) -> Result<Certificate[list]> {
-        let parsed: Certificate[list] = new;
+    let from_encodings = func(given: List<Certificate>) -> Result<List<Certificate>> {
+        let parsed: List<Certificate> = new;
         for (let c in given) {
             parsed.append(certificates.from_encoding(c)?);
         }
-        return Result<Certificate[list]>.Ok(parsed);
+        return Result<List<Certificate>>.Ok(parsed);
     };
 
     /// @brief Builds and validates a path from the leaf to one of the anchors. Failures are `Custom` errors
@@ -221,14 +220,14 @@ export let PathValidation = module (
     /// certificate given is parsed again from its `der_bytes` when the call starts, and the returned chain holds
     /// those parses, not the objects given. An encoding that does not parse is its `Parse` error.
     .[NoDiscard, Since("0.3.0")]
-    export let validate = func(leaf: Certificate, intermediates: Certificate[list], anchors: Certificate[list],
+    export let validate = func(leaf: Certificate, intermediates: List<Certificate>, anchors: List<Certificate>,
         options: ValidationOptions) -> Result<ValidatedPath> {
         if (anchors.length == 0) {
             return failure<ValidatedPath>("pki.no_path", "no trust anchors");
         }
         last parsed_leaf = certificates.from_encoding(leaf)?;
         let search = new Search(parsed_leaf, from_encodings(intermediates)?, from_encodings(anchors)?, options);
-        let path: int[list] = new([0]);
+        let path: List<int> = new([0]);
         match (extend(search, path)) {
             Optional.Some(found) => {
                 return Result<ValidatedPath>.Ok(found);
@@ -247,7 +246,7 @@ export let PathValidation = module (
     /// @brief Depth-first search: anchors first, then unused intermediates whose subject is the current
     /// certificate's issuer. A candidate issuer passes name chaining, key identifiers and its own checks as an
     /// issuer before any signature is checked under its key.
-    let extend = func(search: Search, path: int[list]) -> Optional<ValidatedPath> {
+    let extend = func(search: Search, path: List<int>) -> ValidatedPath? {
         search.extended++;
         if (search.extended > MaxPartialPaths) {
             search.exhaust("path building budget exhausted");
@@ -297,8 +296,8 @@ export let PathValidation = module (
         return Optional<ValidatedPath>.None;
     };
 
-    let certificates_of = func(search: Search, path: int[list]) -> Certificate[list] {
-        let out: Certificate[list] = new;
+    let certificates_of = func(search: Search, path: List<int>) -> List<Certificate> {
+        let out: List<Certificate> = new;
         for (let i in path) {
             out.append(search.nodes[i]);
         }
@@ -306,7 +305,7 @@ export let PathValidation = module (
     };
 
     /// @brief Intermediates in the path (excluding the leaf) that are not self-issued.
-    let non_self_issued = func(search: Search, path: int[list]) -> int {
+    let non_self_issued = func(search: Search, path: List<int>) -> int {
         let n = 0;
         for (let i = 1; i < path.length; i++) {
             if (!search.nodes[path[i]].is_self_issued()) {
@@ -317,7 +316,7 @@ export let PathValidation = module (
     };
 
     /// @brief Whether the candidate is already in the path, or shares a subject and key with one in it (a loop).
-    let in_path = func(search: Search, path: int[list], index: int) -> bool {
+    let in_path = func(search: Search, path: List<int>, index: int) -> bool {
         last candidate = search.nodes[index];
         for (let i in path) {
             last c = search.nodes[i];
@@ -450,7 +449,7 @@ export let PathValidation = module (
         return cost as int;
     };
 
-    let same = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -464,7 +463,7 @@ export let PathValidation = module (
 
     /// @brief Section 6.1 over path[0] (the leaf) to path[length - 1], under the anchor. Signatures were
     /// checked while the path was built.
-    let check_path = func(path: Certificate[list], anchor: Certificate, options: ValidationOptions)
+    let check_path = func(path: List<Certificate>, anchor: Certificate, options: ValidationOptions)
         -> Result<ValidatedPath> {
         last n = path.length;
         check_anchor(anchor, options)?;
@@ -482,7 +481,7 @@ export let PathValidation = module (
             },
             Optional.None => {},
         }
-        let layers: NameConstraints[list] = new;
+        let layers: List<NameConstraints> = new;
         match (anchor.name_constraints) {
             Optional.Some(nc) => {
                 layers.append(nc);
@@ -680,7 +679,7 @@ export let PathValidation = module (
         if (options.email_address.byte_length > 0 && !host_name.email_in(leaf, options.email_address)) {
             return failure<ValidatedPath>("pki.host_name", "the leaf does not match " + options.email_address);
         }
-        let chain: Certificate[list] = new;
+        let chain: List<Certificate> = new;
         for (let c in path) {
             chain.append(c);
         }
@@ -783,8 +782,8 @@ export let PathValidation = module (
 
     /// @brief The names that name constraints apply to: the subject (as a directoryName, when not empty), its
     /// emailAddress attributes (as rfc822Names), and the subjectAltName entries.
-    let constrained_names = func(cert: Certificate) -> GeneralName[list] {
-        let names: GeneralName[list] = new;
+    let constrained_names = func(cert: Certificate) -> List<GeneralName> {
+        let names: List<GeneralName> = new;
         if (!cert.subject.is_empty()) {
             names.append(general_names.directory_name(cert.subject));
         }
@@ -921,7 +920,7 @@ export let PathValidation = module (
         || kind == KeyAlgorithm.MlDsa44 || kind == KeyAlgorithm.MlDsa65 || kind == KeyAlgorithm.MlDsa87
         || kind == KeyAlgorithm.SlhDsa;
 
-    let must = func<T>(value: Optional<T>) -> T {
+    let must = func<T>(value: T?) -> T {
         match (value) {
             Optional.Some(v) => {
                 return v;

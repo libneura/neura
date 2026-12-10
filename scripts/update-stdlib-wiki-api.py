@@ -8,7 +8,7 @@ sections of docs/lang/Stdlib.md with the same number; they are refreshed too, wi
 rewritten as scripts/generate-wiki.py rewrites them (a same-page link points at the
 Stdlib-Design page). Every other part of a page is maintained by hand. Internal modules, members of non-exported classes, and declarations
 tagged `#Hidden` or `#Internal` (which a program cannot use) are omitted; `#Deprecated` and `#Since` tags, and the tags that
-constrain callers, such as `#NoDiscard` and `#Final`, are shown in the notes.
+constrain callers, such as `#NoDiscard` and `#Immutable`, are shown in the notes.
 """
 
 import argparse
@@ -99,7 +99,7 @@ def tags_above(lines, start):
 
 
 # Tags that change how a caller may use a declaration, listed after its notes as they are written.
-CALLER_TAGS = ("Experimental", "NoDiscard", "Final", "Pure", "Immutable", "ThreadSafe", "NotThreadSafe")
+CALLER_TAGS = ("Experimental", "NoDiscard", "Pure", "Immutable", "ThreadSafe", "NotThreadSafe")
 
 
 def tag_notes(tags):
@@ -277,7 +277,7 @@ def exports(path, module):
         # A declaration's modifiers stand before its `let`, `const` or `last`
         # in any order (docs/lang/CoreLanguage.md, Modifiers).
         container = re.match(
-            r"^(\s*)(" + MODIFIERS + r")let(?:\.[A-Za-z_]+)*\s+(\w+)\s*=\s*(?:module|class|interface)\b", line
+            r"^(\s*)(" + MODIFIERS + r")(?:let(?:\.[A-Za-z_]+)*|const)\s+(\w+)\s*=\s*(?:module|class|interface)\b", line
         )
         # `last` is contextual: it declares only when a name follows it.
         match = re.match(r"^\s*(" + MODIFIERS + r")(?:let(?:\.[A-Za-z_]+)*|const|last(?=\s+[A-Za-z_]))\s+(\w+)\b", line)
@@ -428,7 +428,7 @@ def main():
             continue
         lines = source.read_text(encoding="utf-8").splitlines()
         match = next((found for line in lines if not line[:1].isspace()
-                      if (found := re.match(r"^export\s+let\s+(\w+)\s*=\s*module\b", split_tags(line)[1]))), None)
+                      if (found := re.match(r"^export\s+(?:let|const)\s+(\w+)\s*=\s*module\b", split_tags(line)[1]))), None)
         if match is None:
             errors.append(f"No public module declaration: {source.relative_to(ROOT)}")
             continue

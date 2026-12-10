@@ -1,0 +1,12 @@
+// In a class with a written 'init' a closure stored by a field initializer
+// may run before the body of 'init', so it reads only earlier fields: a
+// field declared after it is E0593, at the read.
+const Node = class (export name: string);
+
+const Tree = class (
+    export let label: func() -> string = new func() -> string => root.name;
+    export let shown: string = label();
+    export let root: Node = new Node("root");
+    export const init = func() {
+    };
+);

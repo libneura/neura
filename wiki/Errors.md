@@ -9,9 +9,9 @@ Neura distinguishes expected failures, which a program handles, from runtime fai
 
 <!-- example: check -->
 ```neura
-export let Parse = enum (Ok, Empty, TooLong);
+export const Parse = enum (Ok, Empty, TooLong);
 
-let check = func(words: string[], limit: int) -> Parse {
+const check = func(words: string[], limit: int) -> Parse {
     if (words.length == 0) {
         return Parse.Empty;
     }
@@ -32,7 +32,7 @@ A `?` is decided by the token after it: one that can begin an expression makes i
 ```neura
 import * from Std.Core.Result;
 
-let parse_pair = func(left: string, right: string) -> Result<int> {
+const parse_pair = func(left: string, right: string) -> Result<int> {
     let a = int32.parse(left)?;
     let b = int32.parse(right)?;
     return Result<int>.Ok(a + b);
@@ -46,9 +46,9 @@ The process status names the trap's class with the shell convention for a proces
 | Trap | Status | `ExitCode` variant |
 | --- | --- | --- |
 | Integer overflow, a zero divisor, `MIN / -1`, an out-of-range conversion (reason 1) | 136 | `ArithmeticError` |
-| A negative index (reason 2), an index at or past the length, a read of an uninitialized slot, field, or global, an invalid handle, a nil class reference, the frame depth limit, the stack limit of regions, an access to storage a region released, or the class hook nesting limit | 139 | `SegmentationFault` |
-| An explicit message trap or failed assertion (reason 3), a list modified during for-each (reason 5), a failed class cast, or class hook recursion | 134 | `Abort` |
-| Invalid dispatch (reason 4), a malformed graph, text, or host completion, an invalid task operation, an invalid region operation, or an invalid class hook operation | 132 | `IllegalInstruction` |
+| A negative index (reason 2), an index at or past the length, a read of an uninitialized slot, field, or global, an invalid handle, a nil class reference, the frame depth limit, the stack limit of regions, an access to storage a region released, or the class hook nesting limit of a 0.3.0 image | 139 | `SegmentationFault` |
+| An explicit message trap or failed assertion (reason 3), a list modified during for-each (reason 5), a failed class cast, or class hook recursion in a 0.3.0 image | 134 | `Abort` |
+| Invalid dispatch (reason 4), a malformed graph, text, or host completion, an invalid task operation, an invalid region operation, or an invalid class hook operation in a 0.3.0 image | 132 | `IllegalInstruction` |
 | The heap or handle limit, or the task, queued-message, or pending-request limit | 137 | `OutOfMemory` |
 | The step limit | 152 | `CpuTimeExceeded` |
 | A deadlock: every task is parked and nothing can wake one | 134 | `Abort` |

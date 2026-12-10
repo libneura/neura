@@ -9,20 +9,20 @@ let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 let Square = class : Shape ( export let edge: int = 2; );
 
-let unwrap = func(s: Shape?) -> Shape => s as Shape;
-let down = func(s: Shape?) -> Circle => s as Circle;
-let keep = func(s: Shape?) -> Circle? => s as Circle?;
-let lifted = func(c: Circle) -> Shape? => c as Shape?;
-let outer = func(o: Shape??) -> Shape? => o as Shape?;
-let number = func(o: int?) -> int => o as int;
-let converted = func(n: int) -> int64? => n as int64?;
-let generic = func<T>(o: T?) -> T => o as T;
-let describe = func(s: Shape?) -> string => match.is (s) {
+const unwrap = func(s: Shape?) -> Shape => s as Shape;
+const down = func(s: Shape?) -> Circle => s as Circle;
+const keep = func(s: Shape?) -> Circle? => s as Circle?;
+const lifted = func(c: Circle) -> Shape? => c as Shape?;
+const outer = func(o: Shape??) -> Shape? => o as Shape?;
+const number = func(o: int?) -> int => o as int;
+const converted = func(n: int) -> int64? => n as int64?;
+const generic = func<T>(o: T?) -> T => o as T;
+const describe = func(s: Shape?) -> string => match.is (s) {
     c: Circle => "circle " + c.radius.to_string(),
     nil => "nothing",
     _ => "shape",
 };
-let radius = func(s: Shape?) -> int {
+const radius = func(s: Shape?) -> int {
     if (s is c: Circle?) {
         return if (c == nil) 0 else c?.radius ?? -2;
     }

@@ -9,7 +9,7 @@ import Std.Text.Strings as strings;
 import * from Std.Core.Result;
 
 // The method and target of a request head, or the status of its rejection.
-let summary = func(text: string) -> string => match (wire.parse_request_head(strings.to_bytes(text))) {
+const summary = func(text: string) -> string => match (wire.parse_request_head(strings.to_bytes(text))) {
     Result.Ok(head) => head.method + " " + head.target,
     Result.Err(problem) => "rejected " + wire.rejection_status(problem).to_string(),
 };

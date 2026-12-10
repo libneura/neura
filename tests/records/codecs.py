@@ -12,8 +12,8 @@ NEURA = pathlib.Path(sys.argv.pop(1)).resolve()
 FIXTURES = pathlib.Path(__file__).resolve().parent / "codec"
 BASE = """import Std.Encoding.Json as json;
 import * from Std.Core.Optional;
-let User = record (id: int, name: string);
-let Team = record (nick: string);
+const User = record (id: int, name: string);
+const Team = record (nick: string);
 """
 
 
@@ -45,9 +45,9 @@ class Codecs(unittest.TestCase):
              "'json.JsonValue' is not a generator; this release derives 'Std.Encoding.Json.Codec<T>'"),
             ("let App = module (export let Codec = interface<T> ();); let J = derive App.Codec<User>;", "E0579",
              "App.Codec<", "'App.Codec' is not a generator"),
-            ("let use = func() { let J = derive json.Codec<User>; };", "E0579", "derive",
+            ("const use = func() { let J = derive json.Codec<User>; };", "E0579", "derive",
              "a derivation is a member of a file or module"),
-            ("let f = func(x: int) => x; let value = f(derive json.Codec<User>);", "E0202", "derive",
+            ("const f = func(x: int) => x; let value = f(derive json.Codec<User>);", "E0202", "derive",
              "a derivation is a declaration, not an expression"),
             ('let J = derive json.Codec<User> { field User.name: "a" };', "E0202", "}",
              "expected ';' after the mapping"),
@@ -69,9 +69,9 @@ class Codecs(unittest.TestCase):
              "duplicate wire name 'id'"),
             ('let J = derive json.Codec<User> { field User.name: "a"; field User.name: "b"; };', "E0319", '"b"',
              "this member already has a wire mapping"),
-            ("let Node = record (next: Node); let J = derive json.Codec<Node>;", "E0590", "Node>",
+            ("const Node = record (next: Node); let J = derive json.Codec<Node>;", "E0590", "Node>",
              "'Json.Codec' cannot encode Node.next: Node reaches itself"),
-            ("let A = record (b: B); let B = record (a: A); let J = derive json.Codec<A>;", "E0590", "A>",
+            ("const A = record (b: B); const B = record (a: A); let J = derive json.Codec<A>;", "E0590", "A>",
              "'Json.Codec' cannot encode A.b.a: A reaches itself"),
             ("let J = derive json.Codec<(int, int)>;", "E0590", "(int",
              "a JSON codec root must be a record or an enum"),
@@ -80,13 +80,13 @@ class Codecs(unittest.TestCase):
             ("let J = derive json.Codec<int>;", "E0590", "int>", "a JSON codec root must be a record or an enum; got int32"),
             ("let Plain = class (); let J = derive json.Codec<Plain>;", "E0590", "Plain>",
              "a JSON codec root must be a record or an enum; got Plain"),
-            ("let Bad = record (o: Optional<Optional<Optional<int>>>); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
+            ("const Bad = record (o: Optional<Optional<Optional<int>>>); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
              "'Json.Codec' cannot encode Bad.o: int32??? has more than two optional layers, which JSON cannot tell apart"),
-            ("let Bad = record (t: (int, Optional<int>)); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
+            ("const Bad = record (t: (int, Optional<int>)); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
              "'Json.Codec' cannot encode Bad.t.1: Optional is supported only as the type of a record field"),
-            ("let Bad = enum (Case(Optional<int>)); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
+            ("const Bad = enum (Case(Optional<int>)); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
              "'Json.Codec' cannot encode Bad.Case.0: Optional is supported only as the type of a record field"),
-            ("let W = record (x: int[]); let J = derive json.Codec<W>;", "E0590", "W>",
+            ("const W = record (x: int[]); let J = derive json.Codec<W>;", "E0590", "W>",
              "'Json.Codec' cannot encode W.x: int32[] is outside the supported JSON shapes"),
         ]
         for source, code, anchor, message in cases:
@@ -151,8 +151,8 @@ class Codecs(unittest.TestCase):
     def test_generated_names_are_hygienic(self):
         path = self.root / "hygiene.nra"
         path.write_text("""import Std.Encoding.Json as json;
-let CodecResultModule = record (CodecJson: string, CodecType0: int);
-let Name = enum (CodecJson, With { CodecSupport: CodecResultModule });
+const CodecResultModule = record (CodecJson: string, CodecType0: int);
+const Name = enum (CodecJson, With { CodecSupport: CodecResultModule });
 let Json = derive json.Codec<Name> { field Name.With.CodecSupport: "space.key"; };
 """)
         expanded = self.command("check", "--show-derived=Json", path).stdout
@@ -162,10 +162,10 @@ let Json = derive json.Codec<Name> { field Name.With.CodecSupport: "space.key"; 
 
     def test_expansion_imports_a_transitive_schema(self):
         inner = self.root / 'detail.nra'
-        inner.write_text('export let Detail = module (export let Key = record (value: int););')
+        inner.write_text('export let Detail = module (export const Key = record (value: int););')
         model = self.root / 'model.nra'
         model.write_text('import Detail as details; export let Model = module ('
-                         'export let Entry = record (key: details.Key););')
+                         'export const Entry = record (key: details.Key););')
         app = self.root / 'consumer.nra'
         self.command('emit-ir', model, inner, '-o', 'model.nir')
         for route, files in (('Model', [model, inner]), ('"model.nir".Model', [])):
@@ -179,7 +179,7 @@ let Json = derive json.Codec<Name> { field Name.With.CodecSupport: "space.key"; 
         lib = self.root / "model.nra"
         lib.write_text("""import Std.Encoding.Json as json;
 export let Model = module (
-    export let Key = record (id: int);
+    export const Key = record (id: int);
     export let KeyJson = derive json.Codec<Key> { field Key.id: "key"; };
 );
 """)
@@ -206,7 +206,7 @@ let App = module:program.Entry (
 
     def test_derive_from_imported_schema(self):
         lib = self.root / "model.nra"
-        lib.write_text("export let Model = module (export let Flag = enum (Named { value: int }););")
+        lib.write_text("export let Model = module (export const Flag = enum (Named { value: int }););")
         app = self.root / "consumer.nra"
         source = """import {module} as m;
 import Std.Encoding.Json as j;

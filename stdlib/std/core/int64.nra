@@ -108,7 +108,7 @@ export let Int64 = module implements Additive<int64>, Multiplicative<int64>, Ord
 
     /// @brief None where the operator would trap. Each test runs before the operation, so nothing overflows.
     .[NoDiscard, Pure, ThreadSafe]
-    export let checked_add = func(a: int64, b: int64) -> Optional<int64> {
+    export let checked_add = func(a: int64, b: int64) -> int64? {
         if ((b > 0 && a > Max - b) || (b < 0 && a < Min - b)) {
             return Optional<int64>.None;
         }
@@ -117,7 +117,7 @@ export let Int64 = module implements Additive<int64>, Multiplicative<int64>, Ord
 
     /// @brief Returns the difference in Some, or None when it falls outside the type's range.
     .[NoDiscard, Pure, ThreadSafe]
-    export let checked_sub = func(a: int64, b: int64) -> Optional<int64> {
+    export let checked_sub = func(a: int64, b: int64) -> int64? {
         if ((b < 0 && a > Max + b) || (b > 0 && a < Min + b)) {
             return Optional<int64>.None;
         }
@@ -126,13 +126,13 @@ export let Int64 = module implements Additive<int64>, Multiplicative<int64>, Ord
 
     /// @brief Returns the product in Some, or None when it falls outside the type's range.
     .[NoDiscard, Pure, ThreadSafe]
-    export let checked_mul = func(a: int64, b: int64) -> Optional<int64> {
+    export let checked_mul = func(a: int64, b: int64) -> int64? {
         return if (multiply_overflows(a, b)) Optional<int64>.None else Optional<int64>.Some(a * b);
     };
 
     /// @brief None for a zero divisor and for Min / -1.
     .[NoDiscard, Pure, ThreadSafe]
-    export let checked_div = func(a: int64, b: int64) -> Optional<int64> {
+    export let checked_div = func(a: int64, b: int64) -> int64? {
         if (b == 0 || (a == Min && b == -1)) {
             return Optional<int64>.None;
         }
@@ -141,7 +141,7 @@ export let Int64 = module implements Additive<int64>, Multiplicative<int64>, Ord
 
     /// @brief None for a zero divisor. Min % -1 is 0, as for the operator.
     .[NoDiscard, Pure, ThreadSafe]
-    export let checked_rem = func(a: int64, b: int64) -> Optional<int64> {
+    export let checked_rem = func(a: int64, b: int64) -> int64? {
         return if (b == 0) Optional<int64>.None else Optional<int64>.Some(a % b);
     };
 

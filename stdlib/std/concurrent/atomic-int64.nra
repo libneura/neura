@@ -4,33 +4,33 @@
 .Since("0.1.0")
 export let AtomicInt64 = module (
     /// @brief A shared signed 64-bit integer.
-    .[Final, ThreadSafe]
-    export let AtomicInt64 = class (
+    .[ThreadSafe]
+    export const AtomicInt64 = class (
         let cell: int64;
 
         /// @brief An atomic holding the initial value.
-        export let init = func(initial: int64) {
+        export const init = func(initial: int64) {
             cell = initial;
         };
 
         /// @brief The current value.
-        export let load = func -> int64 => cell;
+        export const load = func -> int64 => cell;
 
         /// @brief Replaces the value.
-        export let store = func(value: int64) {
+        export const store = func(value: int64) {
             cell = value;
         };
 
         /// @brief Adds to the value and returns the sum. The addition is checked like any int64 addition: it
         /// traps on overflow and leaves the value unchanged.
-        export let add = func(delta: int64) -> int64 {
+        export const add = func(delta: int64) -> int64 {
             cell = cell + delta;
             return cell;
         };
 
         /// @brief Stores `desired` if the value equals `expected`, and reports whether it did.
         .NoDiscard
-        export let compare_exchange = func(expected: int64, desired: int64) -> bool {
+        export const compare_exchange = func(expected: int64, desired: int64) -> bool {
             if (cell == expected) {
                 cell = desired;
                 return true;
@@ -39,7 +39,7 @@ export let AtomicInt64 = module (
         };
 
         /// @brief Shows the current value.
-        export override let to_string = func -> string => "AtomicInt64(" + load().to_string() + ")";
+        export override const to_string = func -> string => "AtomicInt64(" + load().to_string() + ")";
     );
 
     /// @brief An atomic holding the initial value.

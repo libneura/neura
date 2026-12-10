@@ -5,8 +5,8 @@ let Logger = module (
     export let default_level: string = "INFO";
 
     export let LogEntry = class (
-        export let level: string;
-        export let message: string;
+        export let level: string = "";
+        export let message: string = "";
 
         export let format = func() -> string {
             return "[" + level + "] " + message;

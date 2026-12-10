@@ -10,7 +10,7 @@ import * from Std.Core.Optional;
 export let Result = module (
     /// @brief Represents a successful payload (Ok) or an expected failure (Err).
     .Since("0.1.0")
-    export let Result = enum<T> (Ok(T), Err(Error));
+    export const Result = enum<T> (Ok(T), Err(Error));
 
     /// @brief Reports whether the result holds a success payload.
     export let is_ok = func<T>(r: Result<T>) -> bool => match (r) {
@@ -44,7 +44,7 @@ export let Result = module (
 
     /// @brief Returns Some for success and discards an error by returning None.
     .NoDiscard
-    export let to_optional = func<T>(r: Result<T>) -> Optional<T> => match (r) {
+    export let to_optional = func<T>(r: Result<T>) -> T? => match (r) {
         Result.Ok(value) => Optional<T>.Some(value),
         Result.Err(_) => Optional<T>.None,
     };

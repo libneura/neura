@@ -15,8 +15,8 @@ export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last path = new calls.MethodPath("test.v1.Echo", "Say");
         last server = new grpc.GrpcServer(1024);
-        server.add_unary(path, grpc.unary_handler(func(message: uint8[list]) -> result.Result<uint8[list]> =>
-            result.Result<uint8[list]>.Ok(message)));
+        server.add_unary(path, grpc.unary_handler(func(message: List<uint8>) -> result.Result<List<uint8>> =>
+            result.Result<List<uint8>>.Ok(message)));
         last channel = new grpc.GrpcChannel("local", "http", "proto", server.as_transport(), 1024);
         match (channel.unary(path, strings.to_bytes("native"), meta.empty(), optional.Optional<duration.Duration>.None)) {
             result.Result.Ok(reply) => {

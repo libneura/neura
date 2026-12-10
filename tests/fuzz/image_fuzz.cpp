@@ -264,6 +264,9 @@ public:
                 const bool has = std::any_of(image.functions.begin(), image.functions.end(), [&](const nvr::Function& f) {
                     return std::any_of(f.blocks.begin(), f.blocks.end(), [&](const nvr::Block& b) {
                         return std::any_of(b.exits.begin(), b.exits.end(), [&](const nvr::Exit& e) {
+                            if (focus_ == Focus::Hooks)
+                                return e.kind == nvr::ExitKind::State &&
+                                       (nvr::is_hook_operation(e.operation) || nvr::extended_reference_state(e));
                             return e.kind == nvr::ExitKind::State && e.operation == wanted;
                         });
                     });
@@ -527,22 +530,75 @@ private:
             image.minor_version = std::max<std::uint16_t>(image.minor_version, nvr::append_run_minor_version);
             break;
         }
-        case Focus::Hooks:
-            // A policy word (uint32), a class reference, and a policy name
-            // constant (text), or a leave with no operands.
-            if (chance(75)) {
+        case Focus::Hooks: {
+            // The class hook operations and the reference state forms of
+            // images before 1.16 (docs/runtime/NVR.md, Class hooks (1.8)).
+            const auto u32 = [](const nvr::Type& t) { return kind_is(t, nvr::TypeKind::Unsigned, 32); };
+            const auto object = [](const nvr::Type& t) { return t.kind == nvr::TypeKind::Object; };
+            const auto any = [](const nvr::Type&) { return true; };
+            const auto small = [&] { return chance(85) ? static_cast<std::uint32_t>(below(4)) : interesting(2); };
+            const auto form = below(100);
+            if (form < 40) {
+                // A policy word, a class reference, and a policy name constant.
                 planted.operation = nvr::StateOp::HookEnter;
                 planted.immediate = chance(90) ? static_cast<std::uint32_t>(below(2)) : interesting(2);
-                planted.arguments.push_back(typed(image, *function, [](const nvr::Type& t) { return kind_is(t, nvr::TypeKind::Unsigned, 32); }));
-                planted.arguments.push_back(typed(image, *function, [](const nvr::Type& t) { return t.kind == nvr::TypeKind::Object; }));
+                planted.arguments.push_back(typed(image, *function, u32));
+                planted.arguments.push_back(typed(image, *function, object));
                 if (chance(50)) planted.arguments.push_back(typed(image, *function, [](const nvr::Type& t) { return t.kind == nvr::TypeKind::Text; }));
-            } else {
+                planted.result_slot = chance(90) ? nvr::absent : planted.result_slot;
+            } else if (form < 55) {
                 planted.operation = nvr::StateOp::HookLeave;
+                planted.result_slot = chance(90) ? nvr::absent : planted.result_slot;
+            } else if (form < 65) {
+                // A field read with a typed fallback.
+                planted.operation = nvr::StateOp::ReadField;
+                planted.immediate = small();
+                planted.arguments.push_back(typed(image, *function, object));
+                planted.arguments.push_back(typed(image, *function, any));
+            } else if (form < 72) {
+                // A global read with a typed fallback.
+                planted.operation = nvr::StateOp::ReadGlobal;
+                planted.immediate = image.globals.empty() || chance(10) ? interesting(2) : static_cast<std::uint32_t>(below(image.globals.size()));
+                planted.arguments.push_back(typed(image, *function, any));
+            } else if (form < 80) {
+                // A write of a whole destination: two or more words to a field.
+                planted.operation = nvr::StateOp::WriteField;
+                planted.immediate = small();
+                planted.arguments.push_back(typed(image, *function, object));
+                for (auto n = 2 + below(2); n > 0; --n) planted.arguments.push_back(typed(image, *function, any));
+                planted.result_slot = nvr::absent;
+            } else if (form < 87) {
+                // Two or more words to consecutive globals.
+                planted.operation = nvr::StateOp::WriteGlobal;
+                planted.immediate = image.globals.empty() || chance(10) ? interesting(2) : static_cast<std::uint32_t>(below(image.globals.size()));
+                for (auto n = 2 + below(2); n > 0; --n) planted.arguments.push_back(typed(image, *function, any));
+                planted.result_slot = nvr::absent;
+            } else if (form < 93) {
+                // Two or more words to an aggregate element's components.
+                planted.operation = nvr::StateOp::WriteComponent;
+                planted.immediate = small();
+                planted.arguments.push_back(typed(image, *function, [](const nvr::Type& t) {
+                    return t.kind == nvr::TypeKind::List || t.kind == nvr::TypeKind::Array;
+                }));
+                planted.arguments.push_back(typed(image, *function, [](const nvr::Type& t) {
+                    return t.kind == nvr::TypeKind::Signed || t.kind == nvr::TypeKind::Unsigned;
+                }));
+                for (auto n = 2 + below(2); n > 0; --n) planted.arguments.push_back(typed(image, *function, any));
+                planted.result_slot = nvr::absent;
+            } else {
+                // A cast that checks a nil's policy word.
+                planted.operation = nvr::StateOp::ClassCast;
+                planted.immediate = image.layouts.empty() || chance(10) ? interesting(2) : static_cast<std::uint32_t>(below(image.layouts.size()));
+                planted.arguments.push_back(typed(image, *function, object));
+                planted.arguments.push_back(typed(image, *function, u32));
             }
-            planted.result_slot = chance(90) ? nvr::absent : planted.result_slot;
             arity = chance(10) ? 1 : 0;
-            image.minor_version = std::max<std::uint16_t>(image.minor_version, nvr::hooks_minor_version);
+            // Hooks exist only before 1.16; 1.16 adds nothing else, so a
+            // newer seed is declared 1.15.
+            image.minor_version = std::clamp<std::uint16_t>(image.minor_version, nvr::hooks_minor_version,
+                                                            nvr::no_hooks_minor_version - 1);
             break;
+        }
         case Focus::Kernels: {
             // Half the time, an existing kernel exit with one operand swapped
             // for another value of its type: the kernel runs on other entries.

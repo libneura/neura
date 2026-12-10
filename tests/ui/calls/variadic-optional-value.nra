@@ -1,4 +1,4 @@
 // An optional value is not packed as a variadic argument: its text would
 // hide the absence (Types.md, Optional types).
-let count = func(args: ...) -> int => args.length;
-let use = func(n: int?) -> int => count(n);
+const count = func(args: ...) -> int => args.length;
+const use = func(n: int?) -> int => count(n);

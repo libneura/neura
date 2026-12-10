@@ -3,8 +3,8 @@ import Std.Core.IntRange as ranges;
 import Std.Collections.ArrayDeque as array_deque;
 import Std.Collections.ArrayList as array_list;
 import Std.Collections.BitSet as bit_set;
-import Std.Collections.HashMap as hash_map;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
 import Std.Collections.ImmutableList as immutable_list;
 import Std.Collections.ImmutableMap as immutable_map;
 import Std.Collections.ImmutableSet as immutable_set;
@@ -59,7 +59,7 @@ let ForEachTests = module (
         hashed.add(3);
         hashed.add(7);
         hashed.add(3);
-        test.assert_equal_int32(10, sum<hash_set.HashSet<int>>(hashed));
+        test.assert_equal_int32(10, sum<hash_set.Set<int>>(hashed));
         let sorted = tree_set.create<int>(int32.compare);
         sorted.add(9);
         sorted.add(1);
@@ -72,7 +72,7 @@ let ForEachTests = module (
         let hashed = hash_map.create<int, int>();
         hashed.set(1, 10);
         hashed.set(2, 20);
-        let sums = entry_sums<hash_map.HashMap<int, int>>(hashed);
+        let sums = entry_sums<hash_map.Map<int, int>>(hashed);
         test.assert_equal_int32(3, sums[0]);
         test.assert_equal_int32(30, sums[1]);
         let sorted = tree_map.create<int, int>(int32.compare);

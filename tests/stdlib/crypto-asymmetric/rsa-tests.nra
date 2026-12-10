@@ -13,7 +13,7 @@ import RsaVectors as vectors;
 // cryptography, cryptography's PKCS #1 v1.5 signatures, and Wycheproof (support/rsa-vectors.nra,
 // scripts/crypto-vectors/gen-asymmetric-rsa.py).
 let RsaTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let hash_of = func(text: string) -> Algorithm {
         if (text == "Sha224") {
@@ -73,7 +73,7 @@ let RsaTests = module (
         last key = private_key("2048");
         last exposed = key.expose();
         last signer = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0, new drbg.ChaCha20Drbg(seed_of(6)));
-        last message: uint8[list] = new([1, 2, 3]);
+        last message: List<uint8> = new([1, 2, 3]);
         last signature = test.assert_ok(signer.sign_with_salt(message, new));
         key.wipe();
         key.wipe();
@@ -148,7 +148,7 @@ let RsaTests = module (
 
     export let test_wycheproof_oaep = func {
         last rows = vectors.oaep_wycheproof;
-        last keys: rsa.RsaPrivateKey[list] = new([private_key("2048"), private_key("3072"), private_key("4096")]);
+        last keys: List<rsa.RsaPrivateKey> = new([private_key("2048"), private_key("3072"), private_key("4096")]);
         for (let i = 0; i < rows.length; i += 7) {
             last key = keys[if (rows[i + 1] == "2048") 0 else (if (rows[i + 1] == "3072") 1 else 2)];
             last outcome = new rsa_oaep.RsaOaep(hash_of(rows[i + 2]), new drbg.ChaCha20Drbg(seed_of(9))).decrypt(key, decode(rows[i + 3]), decode(rows[i + 4]));
@@ -160,8 +160,8 @@ let RsaTests = module (
         }
     };
 
-    let seed_of = func(value: uint8) -> uint8[list] {
-        let out: uint8[list] = new;
+    let seed_of = func(value: uint8) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             out.append(value + (i as uint8));
         }
@@ -170,7 +170,7 @@ let RsaTests = module (
 
     /// @brief The next blinding factor a generator gives for a 2048-bit modulus: k-byte draws until one is
     /// nonzero and below n (RFC 8017 sampling by rejection, as the library does it).
-    let next_factor = func(random: drbg.ChaCha20Drbg, modulus: uint8[list]) -> uint8[list] {
+    let next_factor = func(random: drbg.ChaCha20Drbg, modulus: List<uint8>) -> List<uint8> {
         while (true) {
             last candidate = random.fill(256);
             let below = false;
@@ -212,7 +212,7 @@ let RsaTests = module (
 
         last signing = new drbg.ChaCha20Drbg(seed_of(3));
         last signer = new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0, signing);
-        last message: uint8[list] = new([1, 2, 3]);
+        last message: List<uint8> = new([1, 2, 3]);
         // Blinding leaves a deterministic (salt-free) signature unchanged.
         test.assert_equal_string(hex.encode(test.assert_ok(signer.sign_with_salt(message, new))),
             hex.encode(test.assert_ok(signer.sign_with_salt(message, new))));

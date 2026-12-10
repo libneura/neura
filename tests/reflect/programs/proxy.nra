@@ -22,7 +22,7 @@ let Recorder = class implements proxies.InvocationHandler (
         if (context.method.name == "count") {
             return variants.of(calls);
         }
-        return variants.of(nil as class);
+        return variants.of(nil as class?);
     };
 );
 

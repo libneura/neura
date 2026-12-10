@@ -33,7 +33,7 @@ let Shapes = module (
         return width * width;
     };
 
-    export let Status = enum (.Likely Ready, .Unlikely Failed);
+    export const Status = enum (.Likely Ready, .Unlikely Failed);
 
     export let wait = func(.Unit("ms") timeout: int64) -> int64 => timeout;
 );
@@ -57,7 +57,7 @@ let Meter = class (
 - A field's accessor clauses belong to the field: tags go above the field, never between the field and its `| get:`/`| set:` lines.
 - **Not allowed** before a statement (`while`, `if`, an expression), a destructuring declaration, or `_`: `E0909` `expected a declaration after tags`.
 - Arguments are positional in the signature's order or named (`name: value`); a positional argument cannot follow a named one. A warning name accepts `unused_result` or `"unused-result"` or its code `W0003`.
-- Tag validation: unknown tag `E0900` (the fix suggests the right name), wrong target `E0901`, bad arguments `E0902`–`E0905`, repeated `E0906`, contradictory pair such as `Inline` with `NoInline` or `Final` with `Sealed` `E0907`, reserved `E0908`.
+- Tag validation: unknown tag `E0900` (the fix suggests the right name), wrong target `E0901`, bad arguments `E0902`–`E0905`, repeated `E0906`, contradictory pair such as `Inline` with `NoInline` `E0907`, reserved `E0908`.
 - A tag on a member of an anonymous class makes that body a class of its own (it no longer matches the same fields written elsewhere).
 
 ## What the compiler does with a tag
@@ -77,7 +77,7 @@ Tags persist in `.nir` files, so a program that imports a prebuilt module sees a
 | `#Internal` | declarations except variants | Usable only inside its library: the declaring file's directory tree, or the whole standard library (`E0911`). |
 | `#Hidden` | declarations | Left out of `neura docs` and the generated API listings. |
 | `#NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | A statement that drops the result warns `W0003`; on a type, every call returning it and every `new` of it. `let _ = f();` drops on purpose. On a `void` function: `E0916`. |
-| `#Final` | classes, methods | No subclass (`E0912`) or no override (`E0913`). |
+| `#Final` | retired | Write the introducer `const`: no subclass (`E0912`) or no override (`E0913`); the tag is `E0234`. |
 | `sealed` | classes, interfaces | A modifier word before `let`, not a tag (`.Sealed` is `E0294`). Subtypes only inside the declaring module, or file at top level (`E0914`). |
 | `#Inline(always: bool = false)`, `#NoInline` | functions, methods | Directs the optimizer's inlining; an `always` function it cannot inline warns `W0004`. Changes no output. |
 | `#Allow(warnings...)`, `#Deny(warnings...)` | declarations except variants | Silence the named warnings inside the declaration, or make them errors there. The innermost tag wins; `-Wno-` does not hide a denied warning. |
@@ -91,11 +91,11 @@ Tags persist in `.nir` files, so a program that imports a prebuilt module sees a
 <!-- example: warning: W0003 -->
 ```neura
 .NoDiscard(reason: "the result says whether the write happened")
-let write = func(text: string) -> bool {
+const write = func(text: string) -> bool {
     return text.byte_length > 0;
 };
 
-let save = func() -> void {
+const save = func() -> void {
     write("data");
 };
 ```
@@ -105,8 +105,8 @@ The fix is `let _ = write("data");`, or using the result.
 <!-- example: check -->
 ```neura
 .Pure
-let squares = func(count: int32) -> int64[list] {
-    let result: int64[list] = new;
+const squares = func(count: int32) -> List<int64> {
+    let result: List<int64> = new;
     for (let i = 0; i < count; i++) {
         result.append((i as int64) * (i as int64));
     }
@@ -114,12 +114,12 @@ let squares = func(count: int32) -> int64[list] {
 };
 
 /// A value tasks can share without a guard.
-.[Immutable, Final]
-let Point = class (
+.[Immutable]
+const Point = class (
     export last x: int32;
     export last y: int32;
 
-    export let init = func(left: int32, top: int32) {
+    export const init = func(left: int32, top: int32) {
         x = left;
         y = top;
     };
@@ -137,7 +137,7 @@ These parse but fail with `E0908`; do not write them. The message names the alte
 | Group | Reserved tags | Write instead |
 | --- | --- | --- |
 | Correctness | `Total`, `NoTrap`, `Idempotent`, `Commutative`, `Associative`, `Unsafe`, `Requires`, `Ensures`, `Invariant` | A doc comment and tests; check a precondition at the top of the body and `trap_with_message`. |
-| Optimization | `Unroll`, `NoUnroll`, `Vectorize`, `Memoize`, `Specialize`, `TailCall`, `Flatten`, `CompileTime` | Nothing (generics are already specialized, `const` literals already folded), a `HashMap` cache, a loop instead of recursion, `#Inline(always: true)` on callees, or `Parallel.map`. |
+| Optimization | `Unroll`, `NoUnroll`, `Vectorize`, `Memoize`, `Specialize`, `TailCall`, `Flatten`, `CompileTime` | Nothing (generics are already specialized, `const` literals already folded), a `Map` cache, a loop instead of recursion, `#Inline(always: true)` on callees, or `Parallel.map`. |
 | Concurrency | `Isolated`, `Atomic`, `Blocking`, `NonBlocking`, `Cancellable`, `GuardedBy` | `neura check --task-safety`, `AtomicInt64`, `Guarded<T>`, or polling cancellation. |
 | Testing | `Test`, `Ignore`, `Benchmark`, `Fixture`, `Timeout`, `ExpectTrap`, `Property`, `BeforeEach`, `AfterEach`, `Repeat` | `Std.Test` with exported `test_` functions ([cli.md](cli.md#test)). |
 | Interop and layout | `Export`, `Callback`, `NativeName`, `Repr`, `Align`, `Packed` | `import c(...)` and `Std.DynamicForeign` ([foreign.md](foreign.md)). |
@@ -148,7 +148,7 @@ These parse but fail with `E0908`; do not write them. The message names the alte
 
 ## Which tags to write
 
-- On a library's public API, as the standard library does: `#Since("x.y.z")` on modules, exported types, and new members; `#Final` on classes not designed for extension (value classes, resource handles); `#NoDiscard` on functions returning a `Result`, an `Optional`, a computed value, or a resource that must be closed; `#Deprecated(use_instead: ...)` before removing something.
+- On a library's public API, as the standard library does: `#Since("x.y.z")` on modules, exported types, and new members; `const` on classes not designed for extension (value classes, resource handles); `#NoDiscard` on functions returning a `Result`, an `Optional`, a computed value, or a resource that must be closed; `#Deprecated(use_instead: ...)` before removing something.
 - `#Pure`, `#Immutable`, `#ThreadSafe`, `synchronized` where the property is part of the contract. The optimizer infers purity on its own, so do not add `#Pure` only for speed.
 - `#Internal` on helpers that sibling modules share and users must not call.
 - Put the doc comment first, then the tags, then the declaration.

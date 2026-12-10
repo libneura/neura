@@ -1,0 +1,6 @@
+// A single value that is not a tuple, for several places, is E0426.
+const f = func() -> int {
+    let a, b = 1, 2;
+    a, b = 5;
+    return a + b;
+};

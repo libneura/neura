@@ -4,16 +4,16 @@ import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;
-    export let next: Point = nil;
+    export let next: Point? = nil;
 );
 
-let kept: Point = nil;
+let kept: Point? = nil;
 
-let stash_result = func(body: func() -> Point) {
+const stash_result = func(body: func() -> Point) {
     kept = body();
 };
 
-let run = func(owner: UniquePointer<Point>) {
+const run = func(owner: UniquePointer<Point>) {
     owner.with_mut(func(point: Point) {
         let give = func() -> Point => point;
         stash_result(give);

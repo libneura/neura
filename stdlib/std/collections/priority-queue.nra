@@ -14,7 +14,7 @@ export let PriorityQueue = module (
     .NotThreadSafe
     export let PriorityQueue = class<T> implements Queue<T> (
         /// @brief Heap order: the children of index i are at 2i + 1 and 2i + 2.
-        let heap: T[list];
+        let heap: List<T>;
         /// @brief The total ordering used to maintain the heap.
         last comparator: func(T, T) -> ordering.Ordering;
         /// @brief The structural modification count shared with iterators.
@@ -24,9 +24,9 @@ export let PriorityQueue = module (
 
         /// @brief Copies `items` and heapifies the copy in linear time.
         /// @pre The comparator defines a total order and leaves the queue structure unchanged.
-        export let init = func(items: T[list], c: func(T, T) -> ordering.Ordering) {
+        export let init = func(items: List<T>, c: func(T, T) -> ordering.Ordering) {
             comparator = c;
-            last values: T[list] = new;
+            last values: List<T> = new;
             last count = items.length;
             let i = 0;
             while (i < count) {
@@ -126,7 +126,7 @@ export let PriorityQueue = module (
 
         /// @brief A least element, or None when empty.
         .NoDiscard
-        export let peek = func -> optional.Optional<T> {
+        export let peek = func -> T? {
             if (heap.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -134,7 +134,7 @@ export let PriorityQueue = module (
         };
 
         /// @brief Removes a least element and returns it as `Some`, or returns `None` when empty.
-        export let try_dequeue = func -> optional.Optional<T> {
+        export let try_dequeue = func -> T? {
             if (heap.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -143,14 +143,14 @@ export let PriorityQueue = module (
 
         /// @brief Removes all queued elements.
         export let clear = func {
-            last empty: T[list] = new;
+            last empty: List<T> = new;
             heap = empty;
             modifications.value = modifications.value + 1;
         };
 
         /// @brief Dequeues everything into a new built-in list, least first.
-        export let drain_sorted = func -> T[list] {
-            last result: T[list] = new;
+        export let drain_sorted = func -> List<T> {
+            last result: List<T> = new;
             while (heap.length > 0) {
                 result.append(dequeue());
             }
@@ -168,8 +168,8 @@ export let PriorityQueue = module (
         };
 
         /// @brief A new built-in list in heap order, which is not sorted.
-        export let to_list = func -> T[list] {
-            last result: T[list] = new;
+        export let to_list = func -> List<T> {
+            last result: List<T> = new;
             for (let element in heap) {
                 result.append(element);
             }
@@ -224,7 +224,7 @@ export let PriorityQueue = module (
     /// modification count before every step.
     let PriorityQueueIterator = class<T> implements iterators.Iterator<T> (
         /// @brief The heap list in heap order.
-        last source: T[list];
+        last source: List<T>;
         /// @brief The live modification counter shared with the source collection.
         last modifications: cell.Cell<uint64>;
         /// @brief The source version recorded when the iterator was created.
@@ -233,7 +233,7 @@ export let PriorityQueue = module (
         let position: int = 0;
 
         /// @brief Captures the heap and current modification count.
-        export let init = func(values: T[list], counter: cell.Cell<uint64>) {
+        export let init = func(values: List<T>, counter: cell.Cell<uint64>) {
             source = values;
             modifications = counter;
             expected = counter.value;
@@ -267,11 +267,11 @@ export let PriorityQueue = module (
 
     /// @brief Creates an empty queue using the total order defined by `c`.
     export let create = func<T>(c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T> {
-        last empty: T[list] = new;
+        last empty: List<T> = new;
         return new(empty, c);
     };
 
     /// @brief Copies and heapifies `items` in linear time using the total order defined by `c`.
-    export let from_list = func<T>(items: T[list], c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T> =>
+    export let from_list = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T> =>
         new PriorityQueue<T>(items, c);
 );

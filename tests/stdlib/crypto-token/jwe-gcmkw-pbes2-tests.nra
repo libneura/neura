@@ -10,7 +10,7 @@ import Std.Encoding.Utf8 as utf8;
 import JweGcmkwPbes2Vectors as vectors;
 
 let JweGcmkwPbes2Tests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let text = func(data: string) -> string => test.assert_ok(utf8.decode(bytes(data)));
     let code = func(e: error.Error) -> string => match (e) {
         error.Error.Custom(detail) => detail.code(),
@@ -192,7 +192,7 @@ let JweGcmkwPbes2Tests = module (
         defer gcm.wipe();
         last pbes2 = new jwe.Pbes2Key(jwe.ContentEncryption.A128Gcm, jwe.Pbes2Algorithm.Hs256A128Kw, bytes(cases[47]), 1000);
         defer pbes2.wipe();
-        last message: uint8[list] = new([5, 6]);
+        last message: List<uint8> = new([5, 6]);
         last first = test.assert_ok(jwe.seal(gcm, message, random));
         last second = test.assert_ok(jwe.seal(pbes2, message, 1000, random));
         test.assert_equal_string("0506", hex.encode(test.assert_ok(jwe.open(gcm, first))));

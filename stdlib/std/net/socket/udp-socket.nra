@@ -23,8 +23,8 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let UdpSocket = module (
     /// @brief One bound UDP socket.
-    .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
-    export let UdpSocket = class implements DatagramSocket<SocketAddr> (
+    .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
+    export const UdpSocket = class implements DatagramSocket<SocketAddr> (
         /// @brief The host's socket ID.
         last id: int64;
         /// @brief The bound address with the port the host chose.
@@ -36,21 +36,21 @@ export let UdpSocket = module (
 
         /// @brief Use `bind`; the ID comes from the library.
         .Internal
-        export let init = func(opened: int64, address: SocketAddr) {
+        export const init = func(opened: int64, address: SocketAddr) {
             id = opened;
             bound = address;
         };
 
         /// @brief The bound address; its port is the one the host chose for a bind to port 0.
         .NoDiscard
-        export let local_address = func -> Result<SocketAddr> {
+        export const local_address = func -> Result<SocketAddr> {
             return unless (open_now) Result<SocketAddr>.Err(bytes.closed("socket", bound.to_string()));
             return Result<SocketAddr>.Ok(bound);
         };
 
         /// @brief Sends `data` as one datagram to `target`; the count the host sent.
         .NoDiscard
-        export let send_to = func(data: uint8[list], target: SocketAddr) -> Result<int> {
+        export const send_to = func(data: List<uint8>, target: SocketAddr) -> Result<int> {
             return unless (open_now) Result<int>.Err(bytes.closed("socket", bound.to_string()));
             return counted(host.udp_send_to(id, target.host_text(), target.port, data), target.to_string());
         };
@@ -58,7 +58,7 @@ export let UdpSocket = module (
         /// @brief One datagram of at most `max` bytes (longer ones are truncated), waiting up to the read
         /// timeout; TimedOut when none arrives. A maximum below 1 traps.
         .NoDiscard
-        export let receive_from = func(max: int) -> Result<Datagram<SocketAddr>> {
+        export const receive_from = func(max: int) -> Result<Datagram<SocketAddr>> {
             bytes.check_maximum(max);
             return unless (open_now) Result<Datagram<SocketAddr>>.Err(bytes.closed("socket", bound.to_string()));
             return match (host.udp_receive_from(id, max, timeout_nanos)) {
@@ -72,7 +72,7 @@ export let UdpSocket = module (
         /// when available. Returns the count accepted, which may cover only a prefix of complete datagrams.
         /// A segment size below 1 or above `Offload.MaxUdpPayload` traps.
         .NoDiscard
-        export let send_segmented = func(data: uint8[list], segment_size: int, target: SocketAddr) -> Result<int> {
+        export const send_segmented = func(data: List<uint8>, segment_size: int, target: SocketAddr) -> Result<int> {
             offload.segment_count(data.length, segment_size);
             return unless (open_now) Result<int>.Err(bytes.closed("socket", bound.to_string()));
             return counted(host.udp_send_segmented(id, target.host_text(), target.port, data, segment_size),
@@ -83,7 +83,7 @@ export let UdpSocket = module (
         /// Unsupported. When enabled, use `receive_coalesced` to retain datagram boundaries.
         .NoDiscard
         .Since("0.3.1")
-        export let set_receive_coalescing = func(enabled: bool) -> Result<Unit> {
+        export const set_receive_coalescing = func(enabled: bool) -> Result<Unit> {
             return unless (open_now) Result<Unit>.Err(bytes.closed("socket", bound.to_string()));
             return match (host.set_option(id, 14, if (enabled) 1 else 0)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -94,26 +94,26 @@ export let UdpSocket = module (
 
         /// @brief Receives one datagram or group of coalesced datagrams and returns the individual payloads.
         .NoDiscard
-        export let receive_coalesced = func(max: int) -> Result<uint8[list][list]> {
+        export const receive_coalesced = func(max: int) -> Result<List<List<uint8>>> {
             bytes.check_maximum(max);
-            return unless (open_now) Result<uint8[list][list]>.Err(bytes.closed("socket", bound.to_string()));
+            return unless (open_now) Result<List<List<uint8>>>.Err(bytes.closed("socket", bound.to_string()));
             return match (host.udp_receive_coalesced(id, max, timeout_nanos)) {
-                host.CoalescedOutcome.Ok(received) => Result<uint8[list][list]>.Ok(split_coalesced(received)),
-                host.CoalescedOutcome.Error(code) => Result<uint8[list][list]>.Err(
+                host.CoalescedOutcome.Ok(received) => Result<List<List<uint8>>>.Ok(split_coalesced(received)),
+                host.CoalescedOutcome.Error(code) => Result<List<List<uint8>>>.Err(
                     host_error.io(code, "receive failed", bound.to_string())),
             };
         };
 
         /// @brief The longest a receive waits; zero waits without limit.
-        export let read_timeout = func -> Duration => of_nanos(timeout_nanos);
+        export const read_timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export let set_read_timeout = func(timeout: Duration) {
+        export const set_read_timeout = func(timeout: Duration) {
             timeout_nanos = support.timeout_nanos(timeout);
         };
 
         /// @brief Releases the socket. Closing again returns Ok.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
@@ -124,7 +124,7 @@ export let UdpSocket = module (
         };
 
         /// @brief Text such as "UdpSocket(127.0.0.1:5353)".
-        export override let to_string = func -> string => "UdpSocket(" + bound.to_string() + ")";
+        export override const to_string = func -> string => "UdpSocket(" + bound.to_string() + ")";
     );
 
     /// @brief Binds a UDP socket to `address` (port 0 asks for a free port) with no options.
@@ -176,7 +176,7 @@ export let UdpSocket = module (
     };
 
     /// @brief A datagram from the host's [bytes, address, port].
-    let datagram_of = func(received: (uint8[list], string, int)) -> Result<Datagram<SocketAddr>> {
+    let datagram_of = func(received: (List<uint8>, string, int)) -> Result<Datagram<SocketAddr>> {
         let (data, text, port) = received;
         last sender = support.socket_address(text, port)?;
         return Result<Datagram<SocketAddr>>.Ok(new Datagram<SocketAddr>(data, Optional<SocketAddr>.Some(sender)));
@@ -185,10 +185,10 @@ export let UdpSocket = module (
     /// @brief The datagrams of a coalesced receive. Without coalescing the host reports the datagram's own size as
     /// the segment size, which over IPv6 may pass the largest IPv4 payload; a segment size that covers the whole
     /// buffer, or that `split` cannot take, means one datagram.
-    let split_coalesced = func(received: (uint8[list], string, int, int)) -> uint8[list][list] {
+    let split_coalesced = func(received: (List<uint8>, string, int, int)) -> List<List<uint8>> {
         let (data, text, port, segment_size) = received;
         if (data.length == 0 || segment_size < 1 || segment_size >= data.length || segment_size > offload.MaxUdpPayload) {
-            let datagrams: uint8[list][list] = new;
+            let datagrams: List<List<uint8>> = new;
             datagrams.append(data);
             return datagrams;
         }

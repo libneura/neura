@@ -8,4 +8,4 @@ let Derived = class : Base (
     let helper = func() -> int => 2;
 );
 
-let through_derived = func(item: Derived) -> int => item.helper();
+const through_derived = func(item: Derived) -> int => item.helper();

@@ -4,12 +4,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Slot = enum (Empty, Borrow(&int));
-let Chain = enum (Empty, Borrow(&int), Wrap(Chain));
+const Slot = enum (Empty, Borrow(&int));
+const Chain = enum (Empty, Borrow(&int), Wrap(Chain));
 
 let total: int = 5;
 
-let peek = func(slot: Slot) -> int => match (slot) {
+const peek = func(slot: Slot) -> int => match (slot) {
     Slot.Borrow(value) => value,
     Slot.Empty => 0,
 };
@@ -18,9 +18,9 @@ let Holder = class (
     export let slot: Slot = Slot.Empty;
 );
 
-let global_slot = func() -> Slot => Slot.Borrow(&total);
+const global_slot = func() -> Slot => Slot.Borrow(&total);
 
-let wrapped = func() -> Slot {
+const wrapped = func() -> Slot {
     return global_slot();
 };
 

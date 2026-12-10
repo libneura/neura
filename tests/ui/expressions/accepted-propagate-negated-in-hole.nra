@@ -8,8 +8,8 @@ let Shape = class (
 let Circle = class : Shape (
     export let radius: int = 1;
 );
-let get = func() -> Result<Shape> => Result<Shape>.Ok(new Shape());
-let text = func() -> Result<string> {
+const get = func() -> Result<Shape> => Result<Shape>.Ok(new Shape());
+const text = func() -> Result<string> {
     let a = $"{get()? !is Circle}";
     return Result<string>.Ok(a);
 };

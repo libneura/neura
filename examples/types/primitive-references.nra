@@ -6,10 +6,7 @@ let PrimitiveReferences = module (
         value += amount;
     };
 
-    let CountStorage = class (
-        export let value: int;
-        export let init = func(value: int) => set;
-    );
+    let CountStorage = class (export let value: int);
 
     export let CounterView = class (
         export let total: &int;

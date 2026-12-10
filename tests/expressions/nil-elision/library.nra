@@ -4,15 +4,15 @@ export let Library = module (
     );
 
     export let Base = class (
-        export let pick = func -> Node => new Node();
+        export let pick = func -> Node? => new Node();
     );
 
     export let Provider = interface (
-        let pick = func -> Node => new Node();
+        let pick = func -> Node? => new Node();
     );
 
-    export let read_virtual = func(provider: Base) -> int => provider.pick().value;  // trap: virtual
-    export let read_interface = func(provider: Provider) -> int => provider.pick().value;  // trap: interface
+    export let read_virtual = func(provider: Base) -> int => (provider.pick() as Node).value;  // trap: virtual
+    export let read_interface = func(provider: Provider) -> int => (provider.pick() as Node).value;  // trap: interface
 
     export let guarded = func(provider: Base) -> int {
         last item = provider.pick();

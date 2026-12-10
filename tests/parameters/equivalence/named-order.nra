@@ -4,12 +4,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let note = func(text: string, value: int) -> int {
+const note = func(text: string, value: int) -> int {
     console.print_line("evaluate " + text);
     return value;
 };
 
-let three = func(a: int, b: int, c: int) -> int {
+const three = func(a: int, b: int, c: int) -> int {
     console.print_line("call " + a.to_string() + " " + b.to_string() + " " + c.to_string());
     return a + b + c;
 };
@@ -25,7 +25,7 @@ let Text = class (
     };
 );
 
-let join = func(left: string, right: string) -> string {
+const join = func(left: string, right: string) -> string {
     console.print_line("call join");
     return left + right;
 };
@@ -54,12 +54,12 @@ let Derived = class : Base (
     };
 );
 
-let make = func(label: string) -> Base {
+const make = func(label: string) -> Base {
     console.print_line("receiver " + label);
     return new Derived(5);
 };
 
-let work = func(limit: int, job: int) -> int {
+const work = func(limit: int, job: int) -> int {
     return limit * 10 + job;
 };
 

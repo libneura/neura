@@ -11,16 +11,16 @@ import Std.Crypto.Internal.Words as words;
 export let Hmac = module (
     /// @brief HMAC with the digest H, such as `Hmac<Sha256>`. A key longer than H's block is hashed first; a
     /// shorter one is padded with zeros. The policy is checked for HMAC and for H.
-    .[Final, Since("0.3.0")]
-    export let Hmac = class<H: StreamingDigest<H>> implements Authenticator (
+    .[Since("0.3.0")]
+    export const Hmac = class<H: StreamingDigest<H>> implements Authenticator (
         /// @brief The inner digest, already fed the inner pad.
         let inner: H;
         /// @brief The key xor the outer pad, kept until `finish`.
-        let outer_pad: uint8[list] = new;
+        let outer_pad: List<uint8> = new;
         let done: bool = false;
 
         /// @brief Keys the MAC. The caller may wipe its key afterwards.
-        export let init = func(key: uint8[list]) {
+        export const init = func(key: List<uint8>) {
             crypto_policy.require(Algorithm.Hmac);
             last block = H.block_length();
             let padded = key;
@@ -29,7 +29,7 @@ export let Hmac = module (
                 digest.update(key);
                 padded = digest.finish();
             }
-            let inner_pad: uint8[list] = new;
+            let inner_pad: List<uint8> = new;
             for (let i = 0; i < block; i++) {
                 last b: uint8 = if (i < padded.length) padded[i] else 0;
                 inner_pad.append(b ^ 54);
@@ -41,19 +41,19 @@ export let Hmac = module (
         };
 
         /// @brief `Algorithm.Hmac`.
-        export let algorithm = func -> Algorithm => Algorithm.Hmac;
+        export const algorithm = func -> Algorithm => Algorithm.Hmac;
 
         /// @brief H's output length.
-        export let tag_length = func -> int => H.output_length();
+        export const tag_length = func -> int => H.output_length();
 
-        export let update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
             inner.update(bytes);
         };
 
-        export let finish = func -> uint8[list] {
+        export const finish = func -> List<uint8> {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
@@ -65,14 +65,14 @@ export let Hmac = module (
             return outer.finish();
         };
 
-        export let verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
+        export const verify = func(tag: List<uint8>) -> bool => constant_time.ct_eq(finish(), tag);
 
-        export override let to_string = func -> string => "Hmac(<redacted>)";
+        export override const to_string = func -> string => "Hmac(<redacted>)";
     );
 
     /// @brief The HMAC tag of the message under the key.
     .[NoDiscard, Since("0.3.0")]
-    export let mac = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list]) -> uint8[list] {
+    export let mac = func<H: StreamingDigest<H>>(key: List<uint8>, message: List<uint8>) -> List<uint8> {
         let hmac = new Hmac<H>(key);
         hmac.update(message);
         return hmac.finish();
@@ -80,7 +80,7 @@ export let Hmac = module (
 
     /// @brief Whether `tag` is the full HMAC tag of the message, compared in constant time.
     .[NoDiscard, Since("0.3.0")]
-    export let verify = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list], tag: uint8[list]) -> bool {
+    export let verify = func<H: StreamingDigest<H>>(key: List<uint8>, message: List<uint8>, tag: List<uint8>) -> bool {
         let hmac = new Hmac<H>(key);
         hmac.update(message);
         return hmac.verify(tag);

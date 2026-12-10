@@ -1,2 +1,2 @@
 // 'as' out of an any? stays refused: match the value instead.
-let read = func(value: any?) -> int64 => value as int64;
+const read = func(value: any?) -> int64 => value as int64;

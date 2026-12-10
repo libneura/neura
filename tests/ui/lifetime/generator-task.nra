@@ -1,10 +1,10 @@
 // Edge case 79: a generator's sequence cannot be given to a task.
 import Std.Collections.Sequence as sequences;
-let numbers = iterator() -> int {
+const numbers = iterator() -> int {
     yield 1;
 };
-let consume = func(items: sequences.Sequence<int>) -> void {};
-let work = func() -> void {
+const consume = func(items: sequences.Sequence<int>) -> void {};
+const work = func() -> void {
     scope {
         spawn consume(numbers());
     }

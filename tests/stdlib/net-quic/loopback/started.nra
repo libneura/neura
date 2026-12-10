@@ -36,33 +36,33 @@ import * from Std.Core.Unit;
 const Chunks = 1000;
 const ChunkBytes = 100;
 
-let describe = func(failure: errors.Error) -> string => match (failure) {
+const describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Io { kind, message: _, path: _ } => errors.io_kind_name(kind),
     errors.Error.Custom(detail) => detail.code(),
     _ => errors.message(failure),
 };
 
-let utf8_text = func(data: uint8[list]) -> string {
+const utf8_text = func(data: List<uint8>) -> string {
     let (valid, text) = string.from_utf8(data);
     return if (valid) text else "<invalid>";
 };
 
-let text_of = func(outcome: result.Result<optional.Optional<uint8[list]>>) -> string => match (outcome) {
+const text_of = func(outcome: result.Result<List<uint8>?>) -> string => match (outcome) {
     result.Result.Ok(optional.Optional.Some(data)) => utf8_text(data),
     result.Result.Ok(optional.Optional.None) => "<fin>",
     result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
-let unit_text = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+const unit_text = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "ok",
     result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
-let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig => result.expect<config.QuicConfig>(
+const quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig => result.expect<config.QuicConfig>(
     config.create(settings, connections.StackStreamLimit, connections.StackStreamLimit, 0u64, durations.of_seconds(30),
         1200, config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
 
-let tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
+const tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
     let builder = tls.builder();
     builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
     builder.set_alpn(new(["spike"]));
@@ -76,15 +76,15 @@ let tls_settings = func(server: bool, certificate: string, key: string) -> tls.T
     return result.expect<tls.TlsConfig>(if (server) builder.build_server() else builder.build_client(), "TLS configuration");
 };
 
-let chunk = func(index: int) -> uint8[list] {
-    let data: uint8[list] = new;
+const chunk = func(index: int) -> List<uint8> {
+    let data: List<uint8> = new;
     for (let j: int = 0; j < ChunkBytes; j++) {
         data.append(((index * 31 + j * 7) % 251) as uint8);
     }
     return data;
 };
 
-let checksum = func(sum: int64, data: uint8[list]) -> int64 {
+const checksum = func(sum: int64, data: List<uint8>) -> int64 {
     let total = sum;
     for (let i: int = 0; i < data.length; i++) {
         total = (total * 33 + (data[i] as int64)) % 1000000007;
@@ -92,7 +92,7 @@ let checksum = func(sum: int64, data: uint8[list]) -> int64 {
     return total;
 };
 
-let client = func(port: int, certificate: string, written: channels.Sender<int>, go: channels.Receiver<int>,
+const client = func(port: int, certificate: string, written: channels.Sender<int>, go: channels.Receiver<int>,
     notes: channels.Sender<string>) {
     let target = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), port);
     let connection = result.expect<connections.QuicConnection>(connections.connect(target,
@@ -122,7 +122,7 @@ let client = func(port: int, certificate: string, written: channels.Sender<int>,
     let _ = connection.close();
 };
 
-let receive_all = func(stream: streams.QuicStream, written: channels.Receiver<int>) -> string {
+const receive_all = func(stream: streams.QuicStream, written: channels.Receiver<int>) -> string {
     let total = 0;
     let sum: int64 = 0;
     let notices = 0;

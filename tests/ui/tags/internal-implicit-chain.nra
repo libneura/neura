@@ -13,7 +13,10 @@ let Far = class:shapes.Edge ();
 let Labelled = class:shapes.Corner (
     export last label: string;
 
-    export let init = func(label: string) => set;
+    export let init = func(label: string) {
+        super.init();
+        instance.label = label;
+    };
 );
 
 // An explicit super.init() calls Corner's implicit constructor too.

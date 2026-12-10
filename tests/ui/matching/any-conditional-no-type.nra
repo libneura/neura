@@ -1,6 +1,6 @@
 // Edge case 58: a conditional does not become any because its arms differ.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let choose = func(ready: bool) {
+const choose = func(ready: bool) {
     let pick = if (ready) 1 else "x";
 };

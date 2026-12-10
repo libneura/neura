@@ -69,8 +69,8 @@ const Size = 4194304;
 // The data as hex text: byte i is i % 251, so a lost, repeated or reordered run of bytes shows wherever its length
 // is not a multiple of 251. One period is made by a loop and the text doubled, which keeps the work in the
 // built-in concatenation and hex kernels instead of 4 MiB of single appends.
-let data_text = func -> string {
-    let period: uint8[list] = new;
+const data_text = func -> string {
+    let period: List<uint8> = new;
     for (let i: int = 0; i < 251; i++) {
         period.append(i as uint8);
     }
@@ -81,14 +81,14 @@ let data_text = func -> string {
     return strings.slice(text, 0, 2 * Size);
 };
 
-let data = func -> uint8[list] => result.expect<uint8[list]>(hex.decode(data_text()), "data");
+const data = func -> List<uint8> => result.expect<List<uint8>>(hex.decode(data_text()), "data");
 
-let sleep_ms = func(ms: int64) {
+const sleep_ms = func(ms: int64) {
     let _ = system_clock.create().sleep(duration.of_millis(ms));
 };
 
 // The outcome's kind, and whether a Cancelled message reports the bytes sent.
-let describe = func(outcome: result.Result<Unit>) -> string {
+const describe = func(outcome: result.Result<Unit>) -> string {
     return match (outcome) {
         result.Result.Ok(_) => "Ok",
         result.Result.Err(failure) => match (failure) {
@@ -100,23 +100,23 @@ let describe = func(outcome: result.Result<Unit>) -> string {
 };
 
 // The outcome's error message, or "Ok".
-let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+const text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(failure) => errors.message(failure),
 };
 
 // A write of the stream while a started write has not been waited for: its kind, and whether it is the
 // refusal that names the started write.
-let refused = func(outcome: result.Result<Unit>) -> string =>
+const refused = func(outcome: result.Result<Unit>) -> string =>
     describe(outcome) + ", refused: " + text_of(outcome).contains("a started write has not been waited for").to_string();
 
 // A write that was refused because the started write before it was abandoned: its kind, and whether the message
 // says so.
-let abandoned = func(outcome: result.Result<Unit>) -> string =>
+const abandoned = func(outcome: result.Result<Unit>) -> string =>
     describe(outcome) + ", abandoned: " + text_of(outcome).contains("a started write was abandoned").to_string();
 
 // "<label>: TimedOut after N bytes of <Size>" for a write the timeout ended, and the outcome otherwise.
-let timed_out_line = func(label: string, outcome: result.Result<Unit>) -> string {
+const timed_out_line = func(label: string, outcome: result.Result<Unit>) -> string {
     match (outcome) {
         result.Result.Err(errors.Error.Io { kind, message, path: _ }) => {
             if (kind == errors.IoErrorKind.TimedOut && message.contains("timed out after")) {
@@ -130,7 +130,7 @@ let timed_out_line = func(label: string, outcome: result.Result<Unit>) -> string
 };
 
 // "<kind> after N bytes of <Size>" for a write that failed after it sent N bytes, and the outcome otherwise.
-let failed_line = func(outcome: result.Result<Unit>) -> string {
+const failed_line = func(outcome: result.Result<Unit>) -> string {
     match (outcome) {
         result.Result.Err(errors.Error.Io { kind, message, path: _ }) => {
             if (message.contains("stream write failed after")) {
@@ -145,7 +145,7 @@ let failed_line = func(outcome: result.Result<Unit>) -> string {
 
 // Connects to `port`, waits `pause` ms without reading, and closes with whatever arrived unread, which resets the
 // connection.
-let close_unread = func(port: int, pause: int64) {
+const close_unread = func(port: int, pause: int64) {
     let stream = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)),
         "connect");
     sleep_ms(pause);
@@ -153,7 +153,7 @@ let close_unread = func(port: int, pause: int64) {
 };
 
 // A write that the peer's reset ended after some bytes, then what the stream does after it.
-let reset_by_peer = func(listener: tcp_listener.TcpListener, mode: string) {
+const reset_by_peer = func(listener: tcp_listener.TcpListener, mode: string) {
     last payload = data();
     scope {
         spawn close_unread(listener.local_port, 500);
@@ -172,7 +172,7 @@ let reset_by_peer = func(listener: tcp_listener.TcpListener, mode: string) {
 };
 
 // A connected pair with a 1 ns write timeout: the client, and the accepted peer, which never reads.
-let shortest = func(listener: tcp_listener.TcpListener) -> (tcp_stream.TcpStream, tcp_stream.TcpStream) {
+const shortest = func(listener: tcp_listener.TcpListener) -> (tcp_stream.TcpStream, tcp_stream.TcpStream) {
     last client = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
         duration.of_seconds(5)), "connect");
     last peer = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
@@ -181,7 +181,7 @@ let shortest = func(listener: tcp_listener.TcpListener) -> (tcp_stream.TcpStream
 };
 
 // The first part of each form with a 1 ns write timeout.
-let first_part = func(listener: tcp_listener.TcpListener) {
+const first_part = func(listener: tcp_listener.TcpListener) {
     const (small, small_peer) = shortest(listener);
     console.print_line("four bytes with a 1 ns write timeout: " + describe(small.write(strings.to_bytes("ping"))));
     console.print_line("four bytes started with a 1 ns write timeout: "
@@ -200,7 +200,7 @@ let first_part = func(listener: tcp_listener.TcpListener) {
 };
 
 // A write the timeout ended, its count printed, then what the stream does after it.
-let after_timeout = func(mode: string, client: tcp_stream.TcpStream, silent: tcp_stream.TcpStream) {
+const after_timeout = func(mode: string, client: tcp_stream.TcpStream, silent: tcp_stream.TcpStream) {
     result.expect<Unit>(silent.write(strings.to_bytes("hello")), "the peer's write");
     client.set_write_timeout(duration.of_millis(200));
     last outcome = if (mode == "timeout") tcp_pending.start_write(client, data()).wait() else client.write(data());
@@ -223,13 +223,13 @@ let after_timeout = func(mode: string, client: tcp_stream.TcpStream, silent: tcp
     last started_after = tcp_pending.start_write(client, strings.to_bytes("more")).wait();
     console.print_line("started write after it: " + describe(started_after) + ", the same error: "
         + (text_of(started_after) == text_of(outcome)).to_string());
-    console.print_line("read: " + strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));
+    console.print_line("read: " + strings.from_bytes_lossy(result.expect<List<uint8>>(client.read(64), "read")));
     console.print_line("close: " + describe(client.close()));
 };
 
 // The bytes a cancelled or timed-out write reported sent ("stream write cancelled after N
 // bytes"), or -1 when the outcome reports none.
-let reported_sent = func(outcome: result.Result<Unit>) -> int {
+const reported_sent = func(outcome: result.Result<Unit>) -> int {
     match (outcome) {
         result.Result.Err(errors.Error.Io { kind: _, message, path: _ }) => {
             last start = strings.index_of(message, "after ");
@@ -250,7 +250,7 @@ let reported_sent = func(outcome: result.Result<Unit>) -> int {
 
 // Connects to `port` and reads until the end, `chunk` bytes at a time with a
 // pause of `pause` ms after each; tells `done` how many bytes it received.
-let drain = func(port: int, chunk: int, pause: int64, done: channels.Sender<int>) {
+const drain = func(port: int, chunk: int, pause: int64, done: channels.Sender<int>) {
     let stream = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)),
         "connect");
     let total = 0;
@@ -281,14 +281,14 @@ let drain = func(port: int, chunk: int, pause: int64, done: channels.Sender<int>
 
 // What the peer has read: each part as hex text, in order, and the byte count.
 let Received = class (
-    export let parts: string[list] = new;
+    export let parts: List<string> = new;
     export let total: int = 0;
     export let init = func {};
 );
 
 // Reads from `stream` into `into` until it holds at least `count` bytes or the
 // stream ends.
-let read_into = func(stream: tcp_stream.TcpStream, into: Received, count: int) {
+const read_into = func(stream: tcp_stream.TcpStream, into: Received, count: int) {
     while (into.total < count) {
         match (stream.read(65536)) {
             result.Result.Ok(part) => {
@@ -306,10 +306,10 @@ let read_into = func(stream: tcp_stream.TcpStream, into: Received, count: int) {
 };
 
 // The parts joined in order, by concatenating neighbours level by level.
-let joined = func(parts: string[list]) -> string {
+const joined = func(parts: List<string>) -> string {
     let level = parts;
     while (level.length > 1) {
-        let next: string[list] = new;
+        let next: List<string> = new;
         for (let i: int = 0; i < level.length; i += 2) {
             if (i + 1 < level.length) {
                 next.append(level[i] + level[i + 1]);
@@ -324,7 +324,7 @@ let joined = func(parts: string[list]) -> string {
 
 // Whether the peer read a prefix of data() followed by "TAIL", compared as hex
 // text.
-let prefix_then_tail = func(received: Received) -> bool {
+const prefix_then_tail = func(received: Received) -> bool {
     last prefix = received.total - 4;
     if (prefix <= 0 || prefix >= Size) {
         return false;
@@ -333,7 +333,7 @@ let prefix_then_tail = func(received: Received) -> bool {
     return joined(received.parts) == expected;
 };
 
-let with_slow_peer = func(listener: tcp_listener.TcpListener, chunk: int, pause: int64, mode: string) {
+const with_slow_peer = func(listener: tcp_listener.TcpListener, chunk: int, pause: int64, mode: string) {
     const (done, received, closer) = channels.open<int>(1);
     scope {
         spawn drain(listener.local_port, chunk, pause, done);
@@ -449,7 +449,7 @@ export let Main = module:program.Entry (
                     + abandoned(tcp_pending.start_write(client, strings.to_bytes("more")).wait()));
                 console.print_line("shutdown_write after it: " + describe(client.shutdown_write()));
                 console.print_line("read: "
-                    + strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));
+                    + strings.from_bytes_lossy(result.expect<List<uint8>>(client.read(64), "read")));
                 read_into(silent, received, Size + 8);
                 console.print_line("close: " + describe(client.close()));
                 console.print_line("the peer received nothing after what the timed-out write left: "

@@ -17,19 +17,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **AesGcm** · [`export let AesGcm = class implements AeadCipher<SymmetricKey<AesGcm>, uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L22)
-  AES-128-GCM, AES-192-GCM or AES-256-GCM, chosen by the key length. Tagged `.Final`. Since 0.3.0.
-- **AesGcm.AesGcm** · [`export let init = func(key: SymmetricKey<AesGcm>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L28)
+- **AesGcm** · [`export const AesGcm = class implements AeadCipher<SymmetricKey<AesGcm>, List<uint8>, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L35)
+  AES-128-GCM, AES-192-GCM or AES-256-GCM, chosen by the key length. Since 0.3.0.
+- **AesGcm.AesGcm** · [`export const init = func(key: SymmetricKey<AesGcm>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L41)
   Keys the cipher with a 16-, 24- or 32-byte key (typed, or raw bytes); another length traps.
-- **AesGcm.AesGcm** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L47)
+- **AesGcm.AesGcm** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L53)
   `Aes128Gcm`, `Aes192Gcm` or `Aes256Gcm`.
-- **AesGcm.AesGcm** · [`export let nonce_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L49)
+- **AesGcm.AesGcm** · [`export const nonce_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L55)
   12.
-- **AesGcm.AesGcm** · [`export let tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L51)
+- **AesGcm.AesGcm** · [`export const tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L57)
   16.
-- **AesGcm.AesGcm** · [`export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L53)
-- **AesGcm.AesGcm** · [`export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L61)
-- **AesGcm.AesGcm** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L108)
+- **AesGcm.AesGcm** · [`export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L59)
+- **AesGcm.AesGcm** · [`export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L67)
+- **AesGcm.AesGcm** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L114)
 <!-- END SOURCE API -->
 
 ## Detailed contracts

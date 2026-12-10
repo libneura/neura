@@ -33,7 +33,7 @@ export let Emitter = module (
     /// @brief The text of one event from its parts. An empty type or `message` writes no `event:` line; `id`
     /// `Some("")` writes a bare `id` line, which resets the last event ID.
     .NoDiscard
-    export let format_fields = func(event_type: string, data: string, id: Optional<string>, retry: Optional<int64>)
+    export let format_fields = func(event_type: string, data: string, id: string?, retry: int64?)
         -> Result<string> {
         if (has_line_break(event_type)) {
             return fail("the event type contains a line break");
@@ -89,19 +89,19 @@ export let Emitter = module (
     };
 
     /// @brief Writes events to a byte sink, such as the write method of a stream or a response body.
-    .[Final, NotThreadSafe]
-    export let EventWriter = class (
+    .[NotThreadSafe]
+    export const EventWriter = class (
         /// @brief Receives the UTF-8 bytes of each block.
-        last sink: func(uint8[list]) -> Result<Unit>;
+        last sink: func(List<uint8>) -> Result<Unit>;
 
         /// @brief Writes through the sink.
-        export let init = func(target: func(uint8[list]) -> Result<Unit>) {
+        export const init = func(target: func(List<uint8>) -> Result<Unit>) {
             sink = target;
         };
 
         /// @brief Writes one event, or fails without writing when it cannot be formatted.
         .NoDiscard
-        export let send = func(event: SseEvent) -> Result<Unit> {
+        export const send = func(event: SseEvent) -> Result<Unit> {
             return match (format(event)) {
                 Result.Ok(text) => sink(strings.to_bytes(text)),
                 Result.Err(e) => Result<Unit>.Err(e),
@@ -110,37 +110,37 @@ export let Emitter = module (
 
         /// @brief Writes a block of `data` lines with the default type and no identifier.
         .NoDiscard
-        export let send_data = func(data: string) -> Result<Unit> => send(sse_event.message(data));
+        export const send_data = func(data: string) -> Result<Unit> => send(sse_event.message(data));
 
         /// @brief Writes a comment.
         .NoDiscard
-        export let send_comment = func(text: string) -> Result<Unit> => sink(strings.to_bytes(comment(text)));
+        export const send_comment = func(text: string) -> Result<Unit> => sink(strings.to_bytes(comment(text)));
 
         /// @brief Writes a keep-alive comment.
         .NoDiscard
-        export let send_keep_alive = func -> Result<Unit> => sink(strings.to_bytes(keep_alive()));
+        export const send_keep_alive = func -> Result<Unit> => sink(strings.to_bytes(keep_alive()));
 
         /// @brief `EventWriter`.
-        export override let to_string = func -> string => "EventWriter";
+        export override const to_string = func -> string => "EventWriter";
     );
 
     /// @brief Writes values of `T` as events through an encoder, for typed streams such as model tokens.
-    .[Final, NotThreadSafe]
-    export let TypedEventWriter = class<T> (
+    .[NotThreadSafe]
+    export const TypedEventWriter = class<T> (
         /// @brief The underlying writer.
         last writer: EventWriter;
         /// @brief Turns a value into its event.
         last encode: func(T) -> Result<SseEvent>;
 
         /// @brief Writes through `target`, encoding each value with `encoder`.
-        export let init = func(target: EventWriter, encoder: func(T) -> Result<SseEvent>) {
+        export const init = func(target: EventWriter, encoder: func(T) -> Result<SseEvent>) {
             writer = target;
             encode = encoder;
         };
 
         /// @brief Encodes and writes one value; an encoder error is returned and nothing is written.
         .NoDiscard
-        export let send = func(value: T) -> Result<Unit> {
+        export const send = func(value: T) -> Result<Unit> {
             return match (encode(value)) {
                 Result.Ok(event) => writer.send(event),
                 Result.Err(e) => Result<Unit>.Err(e),
@@ -148,13 +148,13 @@ export let Emitter = module (
         };
 
         /// @brief `TypedEventWriter`.
-        export override let to_string = func -> string => "TypedEventWriter";
+        export override const to_string = func -> string => "TypedEventWriter";
     );
 
     /// @brief The lines of the text split at CRLF, LF and CR; the empty text is one empty line.
     .[NoDiscard, Pure]
-    export let split_lines = func(text: string) -> string[list] {
-        last pieces: string[list] = new;
+    export let split_lines = func(text: string) -> List<string> {
+        last pieces: List<string> = new;
         last length = text.byte_length;
         let start = 0;
         let i = 0;

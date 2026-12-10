@@ -1,6 +1,9 @@
 // typeof edge cases (docs/design/Expressions030.md, typeof): an anonymous
-// class held as its base, a nil interface value, a class constructed only in a
-// static initializer, and a singleton held as an interface and as class.
+// class held as its base, an absent optional interface value, a class
+// constructed only in a static initializer and held as an optional, the same
+// value narrowed, and a plain base reference. typeof of an optional `T?` is
+// the optional type, absent or present; a plain class reference, narrowed or
+// declared, reports its dynamic class.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -8,16 +11,22 @@ let Named = interface ( export let label = func -> string; );
 let Base = class ( export let n: int = 0; );
 let Only = class : Base ( );
 let Holder = class (
-    export static let kept: Base = new Only();
+    export static let kept: Base? = new Only();
 );
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let anon: Base = new class : Base ( export let extra: int = 1; )();
-        let named: Named = nil;
+        let named: Named? = nil;
         console.print_line(typeof(anon).kind.to_string() + " " + typeof(anon).name);
         console.print_line(typeof(named).kind.to_string() + " " + typeof(named).name);
         console.print_line(typeof(Holder.kept).kind.to_string() + " " + typeof(Holder.kept).name);
+        const kept = Holder.kept;
+        if (kept != nil) {
+            console.print_line(typeof(kept).kind.to_string() + " " + typeof(kept).name);
+        }
+        let plain: Base = new Only();
+        console.print_line(typeof(plain).kind.to_string() + " " + typeof(plain).name);
         return program.ExitCode.Ok;
     };
 );

@@ -8,4 +8,4 @@ let Tag = class (
 let Pet = class (
     export let tag: Tag = new Tag();
 );
-let name = func(pet: Pet) -> string => pet.tag.owner.name;
+const name = func(pet: Pet) -> string => pet.tag.owner.name;

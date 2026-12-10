@@ -12,7 +12,7 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Type.TypeKind as kinds;
 import Std.Test as test;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
 let Shape = interface (
     export let area = func -> float64;
@@ -47,8 +47,8 @@ let Layout = class implements policies.Layout (
     export let hidden = func -> int32 => kept;
 );
 
-let Color = enum (Red, Green, Blue);
-let Tree = enum (Leaf(int32), Node { value: int32, weight: float64 });
+const Color = enum (Red, Green, Blue);
+const Tree = enum (Leaf(int32), Node { value: int32, weight: float64 });
 
 let Box = class<T> (
     export let item: T;
@@ -60,7 +60,7 @@ let Box = class<T> (
 import Std.Reflect.Core.Reflectable as reflectables;
 
 let Holder = class (
-    export static let kept: Base = new Base();
+    export static let kept: Base? = new Base();
 );
 
 let CoreTests = module (
@@ -168,12 +168,12 @@ let CoreTests = module (
         test.assert_equal_string("(int32, string)", pair.name);
         test.assert_equal_int32(2, pair.elements.length);
         test.assert(pair.layout.form == layouts.Form.Tuple);
-        last list = types.of<string[list]>();
+        last list = types.of<List<string>>();
         test.assert(list.kind == kinds.TypeKind.List);
         test.assert_equal_string("string", types.of_ordinal(list.elements[0]).name);
         last array = types.of<int32[]>();
         test.assert(array.kind == kinds.TypeKind.Array);
-        last maybe = types.of<Optional<int32>>();
+        last maybe = types.of<int32?>();
         test.assert_equal_string("Optional", maybe.generic_origin);
         test.assert_equal_string("int32", maybe.generic_arguments[0]);
         last function = types.of<func(int32) -> string>();
@@ -203,12 +203,15 @@ let CoreTests = module (
         test.assert_equal_string("string", box.fields[0].type_name());
     };
 
-    // An absent optional is described by its optional type, as a present one is.
-    export let test_absent_optional_has_its_optional_descriptor = func() -> void {
-        last none: Circle = nil;
-        last described = types.of_value(none);
-        test.assert(described.kind == kinds.TypeKind.Enum);
-        test.assert_equal_string("Circle?", described.name);
+    export let test_an_absent_optional_is_described_by_its_type = func() -> void {
+        // An absent Circle? is described by its type, the enum Circle?, as a present one is.
+        last absent: Circle? = nil;
+        last optional_type = types.of_value(absent);
+        test.assert(optional_type.kind == kinds.TypeKind.Enum);
+        test.assert_equal_string("Circle?", optional_type.name);
+        test.assert_equal_int32(types.of<Circle?>().ordinal, optional_type.ordinal);
+        last present: Circle? = new Circle();
+        test.assert_equal_int32(optional_type.ordinal, types.of_value(present).ordinal);
     };
 
     export let test_policies = func() -> void {
@@ -246,7 +249,7 @@ let CoreTests = module (
         test.assert(types.of_value(Holder.kept).info() === typeof(Holder.kept));
         last shape: Shape = new Circle();
         test.assert(types.of_value(shape).info() === typeof(shape));
-        last none: Shape = nil;
+        last none: Shape? = nil;
         test.assert(types.of_value(none).info() === typeof(none));
     };
 );

@@ -6,7 +6,7 @@ import Std.Program as program;
 
 let Node = class (
     export let value: int64 = 0;
-    export let next: Node = nil;
+    export let next: Node? = nil;
 );
 
 let Writes = module (

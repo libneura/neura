@@ -1,0 +1,35 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Optional places and places through a tested optional: a class type never
+// holds nil, so no object is checked; a store of nil or of an object into
+// an optional place, and the fields of a tested optional, run as single
+// assignments would.
+let Gauge = class (
+    export let level: int = 0;
+    export let inner: Gauge? = nil;
+);
+
+const show = func(gauge: Gauge?) -> string {
+    if (gauge != nil) {
+        return $"{gauge.level}";
+    }
+    return "none";
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let outer: Gauge = new;
+        let found: Gauge? = new Gauge();
+        if (found != nil) {
+            found.level, outer.inner = 4, found;
+            outer.level, found.inner = found.level + 1, nil;
+        }
+        console.print_line($"{outer.level} {show(outer.inner)} {show(found)}");
+        let first: Gauge? = nil;
+        let second: Gauge? = outer;
+        first, second = second, first;
+        console.print_line($"{show(first)} {show(second)}");
+        return program.ExitCode.Ok;
+    };
+);

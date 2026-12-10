@@ -30,22 +30,22 @@ export let Extensions = module (
     export const DecipherOnly: int = 8;
 
     /// @brief One extension as encoded: its OID, criticality and the contents of extnValue.
-    .[Final, Since("0.3.0")]
-    export let Extension = class (
+    .[Since("0.3.0")]
+    export const Extension = class (
         export last oid: Oid;
         export last critical: bool;
         /// @brief The contents of the extnValue OCTET STRING (the DER of the extension's own value).
-        export last value: uint8[list];
+        export last value: List<uint8>;
 
-        export let init = func(id: Oid, is_critical: bool, value_bytes: uint8[list]) {
+        export const init = func(id: Oid, is_critical: bool, value_bytes: List<uint8>) {
             oid = id;
             critical = is_critical;
             value = value_bytes;
         };
 
         /// @brief The DER of the Extension SEQUENCE (criticality omitted when false, as DER requires).
-        export let encode = func -> uint8[list] {
-            let items: uint8[list][list] = new([writer.oid(oid)]);
+        export const encode = func -> List<uint8> {
+            let items: List<List<uint8>> = new([writer.oid(oid)]);
             if (critical) {
                 items.append(writer.boolean(true));
             }
@@ -53,62 +53,62 @@ export let Extensions = module (
             return writer.sequence(items);
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Extension) {
                 return false;
             }
             return that.oid.equals(oid) && that.critical == critical && same(that.value, value);
         };
 
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             ((oid.hash_code() as uint64 * 31 + der.hash_range(value, 0, value.length) as uint64) & 4294967295) as uint32;
 
         /// @brief "Extension(<oid>[, critical], <n> bytes)".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last mark = if (critical) ", critical" else "";
             return $"Extension({oid.dotted}{mark}, {value.length} bytes)";
         };
     );
 
     /// @brief basicConstraints: cA and pathLenConstraint (-1 when absent).
-    .[Final, Since("0.3.0")]
-    export let BasicConstraints = class (
+    .[Since("0.3.0")]
+    export const BasicConstraints = class (
         export last ca: bool;
         export last path_length: int;
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
 
-        export let init = func(is_ca: bool, path_len: int, encoded: uint8[list]) {
+        export const init = func(is_ca: bool, path_len: int, encoded: List<uint8>) {
             ca = is_ca;
             path_length = path_len;
             der_bytes = encoded;
         };
 
-        export override let equals = func(other: class) -> bool => other is BasicConstraints
+        export override const equals = func(other: class) -> bool => other is BasicConstraints
             && same((other as BasicConstraints).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string => $"BasicConstraints(ca {ca}, path length {path_length})";
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const to_string = func -> string => $"BasicConstraints(ca {ca}, path length {path_length})";
     );
 
     /// @brief keyUsage: a named bit list; `has(KeyCertSign)` and so on.
-    .[Final, Since("0.3.0")]
-    export let KeyUsage = class (
+    .[Since("0.3.0")]
+    export const KeyUsage = class (
         export last bits: BitString;
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
 
-        export let init = func(value: BitString, encoded: uint8[list]) {
+        export const init = func(value: BitString, encoded: List<uint8>) {
             bits = value;
             der_bytes = encoded;
         };
 
         /// @brief Whether the bit (DigitalSignature to DecipherOnly) is set.
-        export let has = func(bit: int) -> bool => bits.bit(bit);
+        export const has = func(bit: int) -> bool => bits.bit(bit);
 
-        export override let equals = func(other: class) -> bool => other is KeyUsage
+        export override const equals = func(other: class) -> bool => other is KeyUsage
             && same((other as KeyUsage).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string {
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const to_string = func -> string {
             let names = "";
             last labels: string[] = ["digitalSignature", "nonRepudiation", "keyEncipherment", "dataEncipherment",
                 "keyAgreement", "keyCertSign", "cRLSign", "encipherOnly", "decipherOnly"];
@@ -122,18 +122,18 @@ export let Extensions = module (
     );
 
     /// @brief extKeyUsage: the key purpose OIDs.
-    .[Final, Since("0.3.0")]
-    export let ExtendedKeyUsage = class (
-        export last purposes: Oid[list];
-        export last der_bytes: uint8[list];
+    .[Since("0.3.0")]
+    export const ExtendedKeyUsage = class (
+        export last purposes: List<Oid>;
+        export last der_bytes: List<uint8>;
 
-        export let init = func(values: Oid[list], encoded: uint8[list]) {
+        export const init = func(values: List<Oid>, encoded: List<uint8>) {
             purposes = values;
             der_bytes = encoded;
         };
 
         /// @brief Whether the purpose (dotted) is listed.
-        export let has = func(dotted: string) -> bool {
+        export const has = func(dotted: string) -> bool {
             for (let p in purposes) {
                 if (p.dotted == dotted) {
                     return true;
@@ -142,42 +142,42 @@ export let Extensions = module (
             return false;
         };
 
-        export override let equals = func(other: class) -> bool => other is ExtendedKeyUsage
+        export override const equals = func(other: class) -> bool => other is ExtendedKeyUsage
             && same((other as ExtendedKeyUsage).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string => "ExtendedKeyUsage(" + oid_list(purposes) + ")";
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const to_string = func -> string => "ExtendedKeyUsage(" + oid_list(purposes) + ")";
     );
 
     /// @brief A GeneralSubtree of nameConstraints: the base name (minimum 0, maximum absent, as RFC 5280
     /// requires).
-    .[Final, Since("0.3.0")]
-    export let GeneralSubtree = class (
+    .[Since("0.3.0")]
+    export const GeneralSubtree = class (
         export last base: GeneralName;
 
-        export let init = func(name: GeneralName) {
+        export const init = func(name: GeneralName) {
             base = name;
         };
 
-        export override let equals = func(other: class) -> bool => other is GeneralSubtree
+        export override const equals = func(other: class) -> bool => other is GeneralSubtree
             && (other as GeneralSubtree).base.equals(base);
 
-        export override let hash_code = func -> uint32 => base.hash_code();
-        export override let to_string = func -> string => "GeneralSubtree(" + base.to_string() + ")";
+        export override const hash_code = func -> uint32 => base.hash_code();
+        export override const to_string = func -> string => "GeneralSubtree(" + base.to_string() + ")";
     );
 
     /// @brief nameConstraints: permitted and excluded subtrees. `has_permitted` and `has_excluded` say
     /// whether each field was present.
-    .[Final, Since("0.3.0")]
-    export let NameConstraints = class (
-        export last permitted: GeneralSubtree[list];
-        export last excluded: GeneralSubtree[list];
+    .[Since("0.3.0")]
+    export const NameConstraints = class (
+        export last permitted: List<GeneralSubtree>;
+        export last excluded: List<GeneralSubtree>;
         export last has_permitted: bool;
         export last has_excluded: bool;
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
 
-        export let init = func(allowed: GeneralSubtree[list], denied: GeneralSubtree[list], allowed_present: bool,
-            denied_present: bool, encoded: uint8[list]) {
+        export const init = func(allowed: List<GeneralSubtree>, denied: List<GeneralSubtree>, allowed_present: bool,
+            denied_present: bool, encoded: List<uint8>) {
             permitted = allowed;
             excluded = denied;
             has_permitted = allowed_present;
@@ -185,26 +185,26 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export override let equals = func(other: class) -> bool => other is NameConstraints
+        export override const equals = func(other: class) -> bool => other is NameConstraints
             && same((other as NameConstraints).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string =>
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const to_string = func -> string =>
             $"NameConstraints({permitted.length} permitted, {excluded.length} excluded)";
     );
 
     /// @brief authorityKeyIdentifier: keyIdentifier, authorityCertIssuer and authorityCertSerialNumber, each
     /// possibly empty.
-    .[Final, Since("0.3.0")]
-    export let AuthorityKeyIdentifier = class (
-        export last key_identifier: uint8[list];
+    .[Since("0.3.0")]
+    export const AuthorityKeyIdentifier = class (
+        export last key_identifier: List<uint8>;
         export last has_key_identifier: bool;
-        export last issuer: GeneralName[list];
-        export last serial: uint8[list];
-        export last der_bytes: uint8[list];
+        export last issuer: List<GeneralName>;
+        export last serial: List<uint8>;
+        export last der_bytes: List<uint8>;
 
-        export let init = func(id: uint8[list], id_present: bool, names: GeneralName[list], serial_number: uint8[list],
-            encoded: uint8[list]) {
+        export const init = func(id: List<uint8>, id_present: bool, names: List<GeneralName>, serial_number: List<uint8>,
+            encoded: List<uint8>) {
             key_identifier = id;
             has_key_identifier = id_present;
             issuer = names;
@@ -212,108 +212,108 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export override let equals = func(other: class) -> bool => other is AuthorityKeyIdentifier
+        export override const equals = func(other: class) -> bool => other is AuthorityKeyIdentifier
             && same((other as AuthorityKeyIdentifier).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string => "AuthorityKeyIdentifier(" + hex.encode(key_identifier) + ")";
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const to_string = func -> string => "AuthorityKeyIdentifier(" + hex.encode(key_identifier) + ")";
     );
 
     /// @brief A policy qualifier: CPS pointer (`text` is the URI), user notice (`text` is the explicit text,
     /// if any), or another qualifier kept raw.
-    .[Final, Since("0.3.0")]
-    export let PolicyQualifier = class (
+    .[Since("0.3.0")]
+    export const PolicyQualifier = class (
         export last id: Oid;
         export last text: string;
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
 
-        export let init = func(qualifier: Oid, value_text: string, encoded: uint8[list]) {
+        export const init = func(qualifier: Oid, value_text: string, encoded: List<uint8>) {
             id = qualifier;
             text = value_text;
             der_bytes = encoded;
         };
 
-        export override let equals = func(other: class) -> bool => other is PolicyQualifier
+        export override const equals = func(other: class) -> bool => other is PolicyQualifier
             && same((other as PolicyQualifier).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string => $"PolicyQualifier({id.dotted}, {text})";
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const to_string = func -> string => $"PolicyQualifier({id.dotted}, {text})";
     );
 
     /// @brief One PolicyInformation of certificatePolicies.
-    .[Final, Since("0.3.0")]
-    export let PolicyInformation = class (
+    .[Since("0.3.0")]
+    export const PolicyInformation = class (
         export last policy: Oid;
-        export last qualifiers: PolicyQualifier[list];
-        export last der_bytes: uint8[list];
+        export last qualifiers: List<PolicyQualifier>;
+        export last der_bytes: List<uint8>;
 
-        export let init = func(id: Oid, items: PolicyQualifier[list], encoded: uint8[list]) {
+        export const init = func(id: Oid, items: List<PolicyQualifier>, encoded: List<uint8>) {
             policy = id;
             qualifiers = items;
             der_bytes = encoded;
         };
 
-        export override let equals = func(other: class) -> bool => other is PolicyInformation
+        export override const equals = func(other: class) -> bool => other is PolicyInformation
             && same((other as PolicyInformation).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string => $"PolicyInformation({policy.dotted}, {qualifiers.length} qualifiers)";
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const to_string = func -> string => $"PolicyInformation({policy.dotted}, {qualifiers.length} qualifiers)";
     );
 
     /// @brief One pair of policyMappings.
-    .[Final, Since("0.3.0")]
-    export let PolicyMapping = class (
+    .[Since("0.3.0")]
+    export const PolicyMapping = class (
         export last issuer_domain: Oid;
         export last subject_domain: Oid;
 
-        export let init = func(issuer_policy: Oid, subject_policy: Oid) {
+        export const init = func(issuer_policy: Oid, subject_policy: Oid) {
             issuer_domain = issuer_policy;
             subject_domain = subject_policy;
         };
 
-        export override let equals = func(other: class) -> bool => other is PolicyMapping
+        export override const equals = func(other: class) -> bool => other is PolicyMapping
             && (other as PolicyMapping).issuer_domain.equals(issuer_domain)
             && (other as PolicyMapping).subject_domain.equals(subject_domain);
 
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             ((issuer_domain.hash_code() as uint64 * 31 + subject_domain.hash_code() as uint64) & 4294967295) as uint32;
 
-        export override let to_string = func -> string => $"PolicyMapping({issuer_domain.dotted} -> {subject_domain.dotted})";
+        export override const to_string = func -> string => $"PolicyMapping({issuer_domain.dotted} -> {subject_domain.dotted})";
     );
 
     /// @brief policyConstraints: requireExplicitPolicy and inhibitPolicyMapping skip counts (-1 when absent).
-    .[Final, Since("0.3.0")]
-    export let PolicyConstraints = class (
+    .[Since("0.3.0")]
+    export const PolicyConstraints = class (
         export last require_explicit_policy: int;
         export last inhibit_policy_mapping: int;
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
 
-        export let init = func(require_skip: int, inhibit_skip: int, encoded: uint8[list]) {
+        export const init = func(require_skip: int, inhibit_skip: int, encoded: List<uint8>) {
             require_explicit_policy = require_skip;
             inhibit_policy_mapping = inhibit_skip;
             der_bytes = encoded;
         };
 
-        export override let equals = func(other: class) -> bool => other is PolicyConstraints
+        export override const equals = func(other: class) -> bool => other is PolicyConstraints
             && same((other as PolicyConstraints).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string =>
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const to_string = func -> string =>
             $"PolicyConstraints(require explicit {require_explicit_policy}, inhibit mapping {inhibit_policy_mapping})";
     );
 
     /// @brief One DistributionPoint of cRLDistributionPoints. `full_name` holds the fullName alternative (or
     /// is empty); `relative_name` keeps nameRelativeToCRLIssuer's DER; `reasons` is empty when absent.
-    .[Final, Since("0.3.0")]
-    export let DistributionPoint = class (
-        export last full_name: GeneralName[list];
-        export last relative_name: uint8[list];
-        export last reasons: uint8[list];
-        export last crl_issuer: GeneralName[list];
-        export last der_bytes: uint8[list];
+    .[Since("0.3.0")]
+    export const DistributionPoint = class (
+        export last full_name: List<GeneralName>;
+        export last relative_name: List<uint8>;
+        export last reasons: List<uint8>;
+        export last crl_issuer: List<GeneralName>;
+        export last der_bytes: List<uint8>;
 
-        export let init = func(full: GeneralName[list], relative: uint8[list], reason_bits: uint8[list],
-            issuer: GeneralName[list], encoded: uint8[list]) {
+        export const init = func(full: List<GeneralName>, relative: List<uint8>, reason_bits: List<uint8>,
+            issuer: List<GeneralName>, encoded: List<uint8>) {
             full_name = full;
             relative_name = relative;
             reasons = reason_bits;
@@ -321,34 +321,34 @@ export let Extensions = module (
             der_bytes = encoded;
         };
 
-        export override let equals = func(other: class) -> bool => other is DistributionPoint
+        export override const equals = func(other: class) -> bool => other is DistributionPoint
             && same((other as DistributionPoint).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
-        export override let to_string = func -> string => $"DistributionPoint({full_name.length} names)";
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const to_string = func -> string => $"DistributionPoint({full_name.length} names)";
     );
 
     /// @brief One AccessDescription of authorityInfoAccess or subjectInfoAccess.
-    .[Final, Since("0.3.0")]
-    export let AccessDescription = class (
+    .[Since("0.3.0")]
+    export const AccessDescription = class (
         export last method: Oid;
         export last location: GeneralName;
 
-        export let init = func(access_method: Oid, where: GeneralName) {
+        export const init = func(access_method: Oid, where: GeneralName) {
             method = access_method;
             location = where;
         };
 
-        export override let equals = func(other: class) -> bool => other is AccessDescription
+        export override const equals = func(other: class) -> bool => other is AccessDescription
             && (other as AccessDescription).method.equals(method) && (other as AccessDescription).location.equals(location);
 
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             ((method.hash_code() as uint64 * 31 + location.hash_code() as uint64) & 4294967295) as uint32;
 
-        export override let to_string = func -> string => "AccessDescription(" + method.dotted + ", " + location.to_string() + ")";
+        export override const to_string = func -> string => "AccessDescription(" + method.dotted + ", " + location.to_string() + ")";
     );
 
-    let same = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -360,7 +360,7 @@ export let Extensions = module (
         return true;
     };
 
-    let oid_list = func(items: Oid[list]) -> string {
+    let oid_list = func(items: List<Oid>) -> string {
         let text = "";
         for (let item in items) {
             text += (if (text.byte_length > 0) ", " else "") + item.dotted;
@@ -371,7 +371,7 @@ export let Extensions = module (
     let fail = func<T>(offset: int, message: string) -> Result<T> =>
         Result<T>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset, message: message });
 
-    let sequence_of = func(value: uint8[list], what: string) -> Result<der.Element> {
+    let sequence_of = func(value: List<uint8>, what: string) -> Result<der.Element> {
         last e = der.parse(value)?;
         if (!e.is_universal(der.TagSequence)) {
             return fail<der.Element>(0, what + " must be a SEQUENCE");
@@ -403,7 +403,7 @@ export let Extensions = module (
 
     /// @brief basicConstraints: SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER (0..MAX) OPTIONAL }.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_basic_constraints = func(value: uint8[list]) -> Result<BasicConstraints> {
+    export let parse_basic_constraints = func(value: List<uint8>) -> Result<BasicConstraints> {
         last e = sequence_of(value, "BasicConstraints")?;
         let r = e.reader();
         let ca = false;
@@ -427,7 +427,7 @@ export let Extensions = module (
 
     /// @brief keyUsage: a non-empty named BIT STRING without trailing zero bits (DER).
     .[NoDiscard, Since("0.3.0")]
-    export let parse_key_usage = func(value: uint8[list]) -> Result<KeyUsage> {
+    export let parse_key_usage = func(value: List<uint8>) -> Result<KeyUsage> {
         last e = der.parse(value)?;
         last bits = e.bit_string()?;
         if (bits.bit_length() == 0) {
@@ -441,9 +441,9 @@ export let Extensions = module (
 
     /// @brief extKeyUsage: SEQUENCE SIZE (1..MAX) OF KeyPurposeId.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_extended_key_usage = func(value: uint8[list]) -> Result<ExtendedKeyUsage> {
+    export let parse_extended_key_usage = func(value: List<uint8>) -> Result<ExtendedKeyUsage> {
         last e = sequence_of(value, "ExtKeyUsageSyntax")?;
-        let purposes: Oid[list] = new;
+        let purposes: List<Oid> = new;
         for (let child in e.children()?) {
             purposes.append(child.oid()?);
         }
@@ -455,21 +455,21 @@ export let Extensions = module (
 
     /// @brief subjectAltName or issuerAltName: GeneralNames.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_general_names = func(value: uint8[list]) -> Result<GeneralName[list]> =>
+    export let parse_general_names = func(value: List<uint8>) -> Result<List<GeneralName>> =>
         general_names.parse_names(der.parse(value)?);
 
     /// @brief subjectKeyIdentifier: OCTET STRING.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_subject_key_identifier = func(value: uint8[list]) -> Result<uint8[list]> =>
+    export let parse_subject_key_identifier = func(value: List<uint8>) -> Result<List<uint8>> =>
         (der.parse(value)?).octet_string();
 
     /// @brief authorityKeyIdentifier: SEQUENCE { [0] keyIdentifier, [1] authorityCertIssuer,
     /// [2] authorityCertSerialNumber }, the last two together or not at all.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_authority_key_identifier = func(value: uint8[list]) -> Result<AuthorityKeyIdentifier> {
+    export let parse_authority_key_identifier = func(value: List<uint8>) -> Result<AuthorityKeyIdentifier> {
         last e = sequence_of(value, "AuthorityKeyIdentifier")?;
         let r = e.reader();
-        let id: uint8[list] = new;
+        let id: List<uint8> = new;
         let id_present = false;
         match (r.optional_context(0)?) {
             Optional.Some(k) => {
@@ -481,7 +481,7 @@ export let Extensions = module (
             },
             Optional.None => {},
         }
-        let issuer: GeneralName[list] = new;
+        let issuer: List<GeneralName> = new;
         match (r.optional_context(1)?) {
             Optional.Some(n) => {
                 return unless (n.constructed) fail<AuthorityKeyIdentifier>(n.offset, "authorityCertIssuer must be constructed");
@@ -491,7 +491,7 @@ export let Extensions = module (
             },
             Optional.None => {},
         }
-        let serial: uint8[list] = new;
+        let serial: List<uint8> = new;
         match (r.optional_context(2)?) {
             Optional.Some(s) => {
                 serial = s.integer_content()?;
@@ -508,11 +508,11 @@ export let Extensions = module (
     /// @brief nameConstraints: SEQUENCE { permittedSubtrees [0], excludedSubtrees [1] }, at least one present
     /// and none empty; each subtree's minimum must be 0 and its maximum absent.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_name_constraints = func(value: uint8[list]) -> Result<NameConstraints> {
+    export let parse_name_constraints = func(value: List<uint8>) -> Result<NameConstraints> {
         last e = sequence_of(value, "NameConstraints")?;
         let r = e.reader();
-        let permitted: GeneralSubtree[list] = new;
-        let excluded: GeneralSubtree[list] = new;
+        let permitted: List<GeneralSubtree> = new;
+        let excluded: List<GeneralSubtree> = new;
         let has_permitted = false;
         let has_excluded = false;
         match (r.optional_context(0)?) {
@@ -536,24 +536,24 @@ export let Extensions = module (
         return Result<NameConstraints>.Ok(new NameConstraints(permitted, excluded, has_permitted, has_excluded, value));
     };
 
-    let subtrees = func(e: der.Element) -> Result<GeneralSubtree[list]> {
-        return unless (e.constructed) fail<GeneralSubtree[list]>(e.offset, "GeneralSubtrees must be constructed");
-        let out: GeneralSubtree[list] = new;
+    let subtrees = func(e: der.Element) -> Result<List<GeneralSubtree>> {
+        return unless (e.constructed) fail<List<GeneralSubtree>>(e.offset, "GeneralSubtrees must be constructed");
+        let out: List<GeneralSubtree> = new;
         for (let child in e.children()?) {
             if (!child.is_universal(der.TagSequence)) {
-                return fail<GeneralSubtree[list]>(child.offset, "GeneralSubtree must be a SEQUENCE");
+                return fail<List<GeneralSubtree>>(child.offset, "GeneralSubtree must be a SEQUENCE");
             }
             let r = child.reader();
             last base = general_names.parse(r.next()?)?;
             match (r.optional_context(0)?) {
                 Optional.Some(m) => {
-                    return fail<GeneralSubtree[list]>(m.offset, "GeneralSubtree minimum must be omitted (0)");
+                    return fail<List<GeneralSubtree>>(m.offset, "GeneralSubtree minimum must be omitted (0)");
                 },
                 Optional.None => {},
             }
             match (r.optional_context(1)?) {
                 Optional.Some(m) => {
-                    return fail<GeneralSubtree[list]>(m.offset, "GeneralSubtree maximum must be absent");
+                    return fail<List<GeneralSubtree>>(m.offset, "GeneralSubtree maximum must be absent");
                 },
                 Optional.None => {},
             }
@@ -561,35 +561,35 @@ export let Extensions = module (
             out.append(new GeneralSubtree(base));
         }
         if (out.length == 0) {
-            return fail<GeneralSubtree[list]>(e.offset, "GeneralSubtrees must not be empty");
+            return fail<List<GeneralSubtree>>(e.offset, "GeneralSubtrees must not be empty");
         }
-        return Result<GeneralSubtree[list]>.Ok(out);
+        return Result<List<GeneralSubtree>>.Ok(out);
     };
 
     /// @brief certificatePolicies: SEQUENCE SIZE (1..MAX) OF PolicyInformation, each policy at most once.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_certificate_policies = func(value: uint8[list]) -> Result<PolicyInformation[list]> {
+    export let parse_certificate_policies = func(value: List<uint8>) -> Result<List<PolicyInformation>> {
         last e = sequence_of(value, "certificatePolicies")?;
-        let out: PolicyInformation[list] = new;
+        let out: List<PolicyInformation> = new;
         for (let info in e.children()?) {
             if (!info.is_universal(der.TagSequence)) {
-                return fail<PolicyInformation[list]>(info.offset, "PolicyInformation must be a SEQUENCE");
+                return fail<List<PolicyInformation>>(info.offset, "PolicyInformation must be a SEQUENCE");
             }
             let r = info.reader();
             last policy = (r.next_universal(der.TagOid, "policyIdentifier")?).oid()?;
             for (let seen in out) {
                 if (seen.policy.equals(policy)) {
-                    return fail<PolicyInformation[list]>(info.offset, "policy listed twice");
+                    return fail<List<PolicyInformation>>(info.offset, "policy listed twice");
                 }
             }
-            let qualifiers: PolicyQualifier[list] = new;
+            let qualifiers: List<PolicyQualifier> = new;
             match (r.optional_universal(der.TagSequence)?) {
                 Optional.Some(list) => {
                     for (let q in list.children()?) {
                         qualifiers.append(qualifier(q)?);
                     }
                     if (qualifiers.length == 0) {
-                        return fail<PolicyInformation[list]>(list.offset, "policyQualifiers must not be empty");
+                        return fail<List<PolicyInformation>>(list.offset, "policyQualifiers must not be empty");
                     }
                 },
                 Optional.None => {},
@@ -598,9 +598,9 @@ export let Extensions = module (
             out.append(new PolicyInformation(policy, qualifiers, info.encoded()));
         }
         if (out.length == 0) {
-            return fail<PolicyInformation[list]>(0, "certificatePolicies must not be empty");
+            return fail<List<PolicyInformation>>(0, "certificatePolicies must not be empty");
         }
-        return Result<PolicyInformation[list]>.Ok(out);
+        return Result<List<PolicyInformation>>.Ok(out);
     };
 
     let qualifier = func(q: der.Element) -> Result<PolicyQualifier> {
@@ -634,12 +634,12 @@ export let Extensions = module (
 
     /// @brief policyMappings: SEQUENCE SIZE (1..MAX) OF SEQUENCE { issuerDomainPolicy, subjectDomainPolicy }.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_policy_mappings = func(value: uint8[list]) -> Result<PolicyMapping[list]> {
+    export let parse_policy_mappings = func(value: List<uint8>) -> Result<List<PolicyMapping>> {
         last e = sequence_of(value, "PolicyMappings")?;
-        let out: PolicyMapping[list] = new;
+        let out: List<PolicyMapping> = new;
         for (let pair in e.children()?) {
             if (!pair.is_universal(der.TagSequence)) {
-                return fail<PolicyMapping[list]>(pair.offset, "policy mapping must be a SEQUENCE");
+                return fail<List<PolicyMapping>>(pair.offset, "policy mapping must be a SEQUENCE");
             }
             let r = pair.reader();
             last issuer = (r.next_universal(der.TagOid, "issuerDomainPolicy")?).oid()?;
@@ -648,14 +648,14 @@ export let Extensions = module (
             out.append(new PolicyMapping(issuer, subject));
         }
         if (out.length == 0) {
-            return fail<PolicyMapping[list]>(0, "policyMappings must not be empty");
+            return fail<List<PolicyMapping>>(0, "policyMappings must not be empty");
         }
-        return Result<PolicyMapping[list]>.Ok(out);
+        return Result<List<PolicyMapping>>.Ok(out);
     };
 
     /// @brief policyConstraints: SEQUENCE { requireExplicitPolicy [0], inhibitPolicyMapping [1] }, at least one.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_policy_constraints = func(value: uint8[list]) -> Result<PolicyConstraints> {
+    export let parse_policy_constraints = func(value: List<uint8>) -> Result<PolicyConstraints> {
         last e = sequence_of(value, "PolicyConstraints")?;
         let r = e.reader();
         let require = -1;
@@ -697,50 +697,50 @@ export let Extensions = module (
 
     /// @brief inhibitAnyPolicy: SkipCerts INTEGER (0..MAX).
     .[NoDiscard, Since("0.3.0")]
-    export let parse_inhibit_any_policy = func(value: uint8[list]) -> Result<int> {
+    export let parse_inhibit_any_policy = func(value: List<uint8>) -> Result<int> {
         last e = der.parse(value)?;
         return Result<int>.Ok(e.small_integer(1000000)? as int);
     };
 
     /// @brief cRLDistributionPoints: SEQUENCE SIZE (1..MAX) OF DistributionPoint.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_crl_distribution_points = func(value: uint8[list]) -> Result<DistributionPoint[list]> {
+    export let parse_crl_distribution_points = func(value: List<uint8>) -> Result<List<DistributionPoint>> {
         last e = sequence_of(value, "CRLDistributionPoints")?;
-        let out: DistributionPoint[list] = new;
+        let out: List<DistributionPoint> = new;
         for (let point in e.children()?) {
             if (!point.is_universal(der.TagSequence)) {
-                return fail<DistributionPoint[list]>(point.offset, "DistributionPoint must be a SEQUENCE");
+                return fail<List<DistributionPoint>>(point.offset, "DistributionPoint must be a SEQUENCE");
             }
             let r = point.reader();
-            let full: GeneralName[list] = new;
-            let relative: uint8[list] = new;
+            let full: List<GeneralName> = new;
+            let relative: List<uint8> = new;
             match (r.optional_context(0)?) {
                 Optional.Some(name) => {
                     last inner = name.explicit_inner()?;
                     if (inner.is_context(0)) {
-                        return unless (inner.constructed) fail<DistributionPoint[list]>(inner.offset, "fullName must be constructed");
+                        return unless (inner.constructed) fail<List<DistributionPoint>>(inner.offset, "fullName must be constructed");
                         for (let child in inner.children()?) {
                             full.append(general_names.parse(child)?);
                         }
                     } else if (inner.is_context(1)) {
                         relative = inner.encoded();
                     } else {
-                        return fail<DistributionPoint[list]>(inner.offset, "invalid DistributionPointName");
+                        return fail<List<DistributionPoint>>(inner.offset, "invalid DistributionPointName");
                     }
                 },
                 Optional.None => {},
             }
-            let reasons: uint8[list] = new;
+            let reasons: List<uint8> = new;
             match (r.optional_context(1)?) {
                 Optional.Some(bits) => {
                     reasons = (bits.bit_string_content()?).bytes;
                 },
                 Optional.None => {},
             }
-            let issuer: GeneralName[list] = new;
+            let issuer: List<GeneralName> = new;
             match (r.optional_context(2)?) {
                 Optional.Some(names) => {
-                    return unless (names.constructed) fail<DistributionPoint[list]>(names.offset, "cRLIssuer must be constructed");
+                    return unless (names.constructed) fail<List<DistributionPoint>>(names.offset, "cRLIssuer must be constructed");
                     for (let child in names.children()?) {
                         issuer.append(general_names.parse(child)?);
                     }
@@ -749,24 +749,24 @@ export let Extensions = module (
             }
             r.finish()?;
             if (full.length == 0 && relative.length == 0 && issuer.length == 0) {
-                return fail<DistributionPoint[list]>(point.offset, "DistributionPoint needs a name or cRLIssuer");
+                return fail<List<DistributionPoint>>(point.offset, "DistributionPoint needs a name or cRLIssuer");
             }
             out.append(new DistributionPoint(full, relative, reasons, issuer, point.encoded()));
         }
         if (out.length == 0) {
-            return fail<DistributionPoint[list]>(0, "cRLDistributionPoints must not be empty");
+            return fail<List<DistributionPoint>>(0, "cRLDistributionPoints must not be empty");
         }
-        return Result<DistributionPoint[list]>.Ok(out);
+        return Result<List<DistributionPoint>>.Ok(out);
     };
 
     /// @brief authorityInfoAccess or subjectInfoAccess: SEQUENCE SIZE (1..MAX) OF AccessDescription.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_info_access = func(value: uint8[list]) -> Result<AccessDescription[list]> {
+    export let parse_info_access = func(value: List<uint8>) -> Result<List<AccessDescription>> {
         last e = sequence_of(value, "AuthorityInfoAccessSyntax")?;
-        let out: AccessDescription[list] = new;
+        let out: List<AccessDescription> = new;
         for (let item in e.children()?) {
             if (!item.is_universal(der.TagSequence)) {
-                return fail<AccessDescription[list]>(item.offset, "AccessDescription must be a SEQUENCE");
+                return fail<List<AccessDescription>>(item.offset, "AccessDescription must be a SEQUENCE");
             }
             let r = item.reader();
             last method = (r.next_universal(der.TagOid, "accessMethod")?).oid()?;
@@ -775,12 +775,12 @@ export let Extensions = module (
             out.append(new AccessDescription(method, location));
         }
         if (out.length == 0) {
-            return fail<AccessDescription[list]>(0, "info access must not be empty");
+            return fail<List<AccessDescription>>(0, "info access must not be empty");
         }
-        return Result<AccessDescription[list]>.Ok(out);
+        return Result<List<AccessDescription>>.Ok(out);
     };
 
     /// @brief The RFC 6962 SCT list extension: an OCTET STRING holding the TLS-encoded list.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_sct_list = func(value: uint8[list]) -> Result<uint8[list]> => (der.parse(value)?).octet_string();
+    export let parse_sct_list = func(value: List<uint8>) -> Result<List<uint8>> => (der.parse(value)?).octet_string();
 );

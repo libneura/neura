@@ -18,19 +18,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TcpConnector** · [`export let TcpConnector = class implements Connector<SocketAddr, TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L20)
-  Dials `address()` for each `connect`. Tagged `.Final`.
-- **TcpConnector.TcpConnector** · [`export last timeout: Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L24)
+- **TcpConnector** · [`export const TcpConnector = class implements Connector<SocketAddr, TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L19)
+  Dials `address()` for each `connect`.
+- **TcpConnector.TcpConnector** · [`export last timeout: Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L23)
   The connect timeout; zero waits without limit.
-- **TcpConnector.TcpConnector** · [`export let init = func(address: SocketAddr, connect_timeout: Duration, options: SocketOptions)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L30)
+- **TcpConnector.TcpConnector** · [`export const init = func(address: SocketAddr, connect_timeout: Duration, options: SocketOptions)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L29)
   A connector for `address`. A negative timeout traps with "invalid argument: negative timeout"; options built for another kind than `SocketKind.TcpStream` trap with "invalid argument".
-- **TcpConnector.TcpConnector** · [`export let address = func -> SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L39)
+- **TcpConnector.TcpConnector** · [`export const address = func -> SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L38)
   The address this connector dials.
-- **TcpConnector.TcpConnector** · [`export let connect = func -> Result<TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L43)
+- **TcpConnector.TcpConnector** · [`export const connect = func -> Result<TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L42)
   Opens a new connection to `address()`. Tagged `.NoDiscard`.
-- **TcpConnector.TcpConnector** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L46)
+- **TcpConnector.TcpConnector** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L45)
   Text such as "TcpConnector(127.0.0.1:8080)".
-- **TcpConnector** · [`export let create = func(address: SocketAddr, timeout: Duration) -> TcpConnector`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L51)
+- **TcpConnector** · [`export let create = func(address: SocketAddr, timeout: Duration) -> TcpConnector`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L50)
   A connector for `address` with `timeout` and no options. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

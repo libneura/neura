@@ -28,15 +28,14 @@ export let TraceState = module (
     export const MinPropagated: int = 512;
 
     /// @brief An ordered list of vendor entries, leftmost first.
-    .Final
-    export let TraceState = class (
+    export const TraceState = class (
         /// @brief The keys in order.
-        last keys: string[list];
+        last keys: List<string>;
         /// @brief The values, parallel to `keys`.
-        last values: string[list];
+        last values: List<string>;
 
         /// @brief A state over parallel key and value lists (copied). Use `parse`, `empty` and `put`.
-        export let init = func(key_list: string[list], value_list: string[list]) {
+        export const init = func(key_list: List<string>, value_list: List<string>) {
             if (key_list.length != value_list.length || key_list.length > MaxMembers) {
                 trap_with_message("invalid argument: entries");
             }
@@ -50,23 +49,23 @@ export let TraceState = module (
 
         /// @brief The number of list-members.
         .NoDiscard
-        export let size = func -> int => keys.length;
+        export const size = func -> int => keys.length;
 
         /// @brief Whether there are no list-members.
         .NoDiscard
-        export let is_empty = func -> bool => keys.length == 0;
+        export const is_empty = func -> bool => keys.length == 0;
 
         /// @brief The key at `index` (0 is the leftmost).
         .NoDiscard
-        export let key_at = func(index: int) -> string => keys[index];
+        export const key_at = func(index: int) -> string => keys[index];
 
         /// @brief The value at `index`.
         .NoDiscard
-        export let value_at = func(index: int) -> string => values[index];
+        export const value_at = func(index: int) -> string => values[index];
 
         /// @brief The value of `key`.
         .NoDiscard
-        export let get = func(key: string) -> Optional<string> {
+        export const get = func(key: string) -> string? {
             last at = index_of(key);
             return if (at < 0) Optional<string>.None else Optional<string>.Some(values[at]);
         };
@@ -74,11 +73,11 @@ export let TraceState = module (
         /// @brief A state with `key` set to `value` and moved to the front; the right-most member is dropped when
         /// the list would exceed 32. Fails with a Parse error when the key or value is invalid.
         .NoDiscard
-        export let put = func(key: string, value: string) -> Result<TraceState> {
+        export const put = func(key: string, value: string) -> Result<TraceState> {
             return unless (is_valid_key(key)) fail(0, "invalid key '" + key + "'");
             return unless (is_valid_value(value)) fail(0, "invalid value for key '" + key + "'");
-            last new_keys: string[list] = new;
-            last new_values: string[list] = new;
+            last new_keys: List<string> = new;
+            last new_values: List<string> = new;
             new_keys.append(key);
             new_values.append(value);
             for (let i = 0; i < keys.length && new_keys.length < MaxMembers; i++) {
@@ -92,9 +91,9 @@ export let TraceState = module (
 
         /// @brief A state without `key`; the others keep their order.
         .NoDiscard
-        export let remove = func(key: string) -> TraceState {
-            last new_keys: string[list] = new;
-            last new_values: string[list] = new;
+        export const remove = func(key: string) -> TraceState {
+            last new_keys: List<string> = new;
+            last new_values: List<string> = new;
             for (let i = 0; i < keys.length; i++) {
                 if (keys[i] != key) {
                     new_keys.append(keys[i]);
@@ -107,9 +106,9 @@ export let TraceState = module (
         /// @brief A state whose header is at most `max_length` characters: whole members are removed, first those
         /// longer than 128 characters (right to left), then from the right (spec "tracestate Limits").
         .NoDiscard
-        export let truncated = func(max_length: int) -> TraceState {
-            last kept_keys: string[list] = new;
-            last kept_values: string[list] = new;
+        export const truncated = func(max_length: int) -> TraceState {
+            last kept_keys: List<string> = new;
+            last kept_values: List<string> = new;
             for (let i = 0; i < keys.length; i++) {
                 kept_keys.append(keys[i]);
                 kept_values.append(values[i]);
@@ -131,7 +130,7 @@ export let TraceState = module (
 
         /// @brief The header value: `key=value` members joined by commas without spaces ("" when empty).
         .NoDiscard
-        export let to_header = func -> string {
+        export const to_header = func -> string {
             let text = "";
             for (let i = 0; i < keys.length; i++) {
                 text += (if (i > 0) "," else "") + keys[i] + "=" + values[i];
@@ -140,7 +139,7 @@ export let TraceState = module (
         };
 
         /// @brief Equal when the members and their order are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: TraceState) {
                 return false;
             }
@@ -148,13 +147,13 @@ export let TraceState = module (
         };
 
         /// @brief The hash of the header value.
-        export override let hash_code = func -> uint32 => strings.hash(to_header());
+        export override const hash_code = func -> uint32 => strings.hash(to_header());
 
         /// @brief The header value.
-        export override let to_string = func -> string => to_header();
+        export override const to_string = func -> string => to_header();
 
         /// @brief The index of `key`, or -1.
-        let index_of = func(key: string) -> int {
+        const index_of = func(key: string) -> int {
             for (let i = 0; i < keys.length; i++) {
                 if (keys[i] == key) {
                     return i;
@@ -171,8 +170,8 @@ export let TraceState = module (
     /// @brief Parses a combined `tracestate` value by the rules described for the module.
     .NoDiscard
     export let parse = func(text: string) -> Result<TraceState> {
-        last keys: string[list] = new;
-        last values: string[list] = new;
+        last keys: List<string> = new;
+        last values: List<string> = new;
         let start = 0;
         while (start <= text.byte_length) {
             let end = start;
@@ -237,7 +236,7 @@ export let TraceState = module (
     };
 
     /// @brief The header length of the parallel lists.
-    let length_of = func(keys: string[list], values: string[list]) -> int {
+    let length_of = func(keys: List<string>, values: List<string>) -> int {
         let total = if (keys.length > 0) keys.length - 1 else 0;
         for (let i = 0; i < keys.length; i++) {
             total += keys[i].byte_length + 1 + values[i].byte_length;

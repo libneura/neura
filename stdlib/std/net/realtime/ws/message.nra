@@ -23,11 +23,11 @@ import Std.Encoding.Utf8 as utf8;
 .Since("0.3.0")
 export let Message = module (
     /// @brief A whole data message.
-    export let Message = enum (Text(string), Binary(uint8[list]));
+    export const Message = enum (Text(string), Binary(List<uint8>));
 
     /// @brief The payload bytes of a message: the UTF-8 bytes of text.
     .NoDiscard
-    export let bytes_of = func(message: Message) -> uint8[list] => match (message) {
+    export let bytes_of = func(message: Message) -> List<uint8> => match (message) {
         Message.Text(text) => strings.to_bytes(text),
         Message.Binary(data) => data,
     };
@@ -35,7 +35,7 @@ export let Message = module (
     /// @brief The frames of a message with fragments of at most `max_fragment` payload bytes (at least 1). An
     /// empty message is one empty final frame. A maximum below 1 traps with "invalid argument: max_fragment".
     .NoDiscard
-    export let fragment = func(message: Message, max_fragment: int) -> frames.Frame[list] {
+    export let fragment = func(message: Message, max_fragment: int) -> List<frames.Frame> {
         last first_code = match (message) {
             Message.Text(_) => frames.Text,
             Message.Binary(_) => frames.Binary,
@@ -47,16 +47,16 @@ export let Message = module (
     /// RSV1 set on the first frame when `compressed` (RFC 7692 section 6). A maximum below 1 traps with "invalid
     /// argument: max_fragment".
     .NoDiscard
-    export let fragment_payload = func(first_code: int, data: uint8[list], max_fragment: int, compressed: bool)
-        -> frames.Frame[list] {
+    export let fragment_payload = func(first_code: int, data: List<uint8>, max_fragment: int, compressed: bool)
+        -> List<frames.Frame> {
         if (max_fragment < 1) {
             trap_with_message("invalid argument: max_fragment");
         }
-        last list: frames.Frame[list] = new;
+        last list: List<frames.Frame> = new;
         let start = 0;
         do {
             last end = if (data.length - start > max_fragment) start + max_fragment else data.length;
-            last piece: uint8[list] = new;
+            last piece: List<uint8> = new;
             for (let i = start; i < end; i++) {
                 piece.append(data[i]);
             }
@@ -68,22 +68,22 @@ export let Message = module (
     };
 
     /// @brief Reassembles messages from data frames received in order.
-    .[Final, NotThreadSafe]
-    export let MessageAssembler = class (
+    .[NotThreadSafe]
+    export const MessageAssembler = class (
         /// @brief The largest message accepted, in bytes.
         last max_message_size: int;
         /// @brief The opcode of the open message, or -1 when none is open.
         let open_code: int = -1;
         /// @brief The bytes of the open message.
-        let pending: uint8[list] = new;
+        let pending: List<uint8> = new;
         /// @brief Whether the open message is compressed (RSV1 on its first frame).
         let compressed: bool = false;
         /// @brief The permessage-deflate codec, when the extension was agreed.
-        let codec: Optional<permessage.DeflateCodec> = Optional<permessage.DeflateCodec>.None;
+        let codec: permessage.DeflateCodec? = Optional<permessage.DeflateCodec>.None;
 
         /// @brief An assembler that accepts messages of at most `max_size` bytes. A negative maximum traps
         /// with "invalid argument: max_message_size".
-        export let init = func(max_size: int) {
+        export const init = func(max_size: int) {
             if (max_size < 0) {
                 trap_with_message("invalid argument: max_message_size");
             }
@@ -92,19 +92,19 @@ export let Message = module (
 
         /// @brief Decompresses messages whose first frame has RSV1 with the codec of an agreed
         /// permessage-deflate.
-        export let use_deflate = func(agreed: permessage.DeflateCodec) {
+        export const use_deflate = func(agreed: permessage.DeflateCodec) {
             codec = Optional<permessage.DeflateCodec>.Some(agreed);
         };
 
         /// @brief Whether a fragmented message is open.
         .NoDiscard
-        export let in_message = func -> bool => open_code >= 0;
+        export const in_message = func -> bool => open_code >= 0;
 
         /// @brief Adds a data frame (opcode 0, 1 or 2). Returns the message when the frame completes one, `None`
         /// when more fragments are needed, or the failure of a broken sequence. A control frame traps with
         /// "invalid argument: control frame".
         .NoDiscard
-        export let add = func(frame: frames.Frame) -> Result<Optional<Message>> {
+        export const add = func(frame: frames.Frame) -> Result<Message?> {
             if (frame.is_control()) {
                 trap_with_message("invalid argument: control frame");
             }
@@ -141,7 +141,7 @@ export let Message = module (
             for (let b in frame.payload) {
                 pending.append(b);
             }
-            return unless (frame.fin) Result<Optional<Message>>.Ok(Optional<Message>.None);
+            return unless (frame.fin) Result<Message?>.Ok(Optional<Message>.None);
             last code = open_code;
             let data = pending;
             open_code = -1;
@@ -155,7 +155,7 @@ export let Message = module (
                                 data = bytes;
                             },
                             Result.Err(problem) => {
-                                return Result<Optional<Message>>.Err(problem);
+                                return Result<Message?>.Err(problem);
                             },
                         }
                     },
@@ -163,22 +163,22 @@ export let Message = module (
                 }
             }
             if (code == frames.Binary) {
-                return Result<Optional<Message>>.Ok(Optional<Message>.Some(Message.Binary(data)));
+                return Result<Message?>.Ok(Optional<Message>.Some(Message.Binary(data)));
             }
             return if (utf8.validate(data) >= 0) fail(close_status.InvalidPayload, "a text message is not valid UTF-8")
-                else Result<Optional<Message>>.Ok(Optional<Message>.Some(Message.Text(strings.from_bytes_lossy(data))));
+                else Result<Message?>.Ok(Optional<Message>.Some(Message.Text(strings.from_bytes_lossy(data))));
         };
 
         /// @brief Whether a message is open and how many bytes it holds.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "MessageAssembler(" + (if (open_code >= 0) "open, " + pending.length.to_string() + " bytes" else "idle") + ")";
 
         /// @brief Drops the open message and returns the failure.
-        let fail = func(status: int, message: string) -> Result<Optional<Message>> {
+        const fail = func(status: int, message: string) -> Result<Message?> {
             open_code = -1;
             compressed = false;
             pending = new;
-            return Result<Optional<Message>>.Err(close_status.failure(status, message));
+            return Result<Message?>.Err(close_status.failure(status, message));
         };
     );
 );

@@ -2,62 +2,53 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-.[Final, Immutable]
-let Node = class (
-    export last value: int;
-    export last next: Node;
-    export let init = func(value: int, next: Node) => set;
-    export override let equals = func(other: class) -> bool {
+.[Immutable]
+const Node = class (export value: int, export next: Node?) (
+    export override const equals = func(other: class) -> bool {
         if (!(other is Node)) {
             return false;
         }
         const that = other as Node;
         return instance.value.equals(that.value) &&
-            (if (instance.next == nil) that.next == nil else instance.next.equals(that.next));
+            (if (instance.next == nil) that.next == nil else (instance.next as Node).equals(that.next));
     };
-    export override let hash_code = func() -> uint32 {
+    export override const hash_code = func() -> uint32 {
         let hash: uint32 = 1;
         hash = ((hash as uint64 * 31 + instance.value.hash_code() as uint64) & 4294967295) as uint32;
-        hash = ((hash as uint64 * 31 + (if (instance.next == nil) 0 else instance.next.hash_code() as uint64))
+        hash = ((hash as uint64 * 31 + (if (instance.next == nil) 0 else (instance.next as Node).hash_code() as uint64))
             & 4294967295) as uint32;
         return hash;
     };
-    export override let to_string = func() -> string =>
+    export override const to_string = func() -> string =>
         "Node(value: " + instance.value.to_string() + ", next: " +
-        (if (instance.next == nil) "nil" else instance.next.to_string()) + ")";
+        (if (instance.next == nil) "nil" else (instance.next as Node).to_string()) + ")";
 );
 
-.[Final, Immutable]
-let User = class (
-    export last id: int64;
-    export last name: string;
-    export last score: float64;
-    export last pair: (int, bool);
-    export last owner: Node;
-    export let init = func(id: int64, name: string, score: float64, pair: (int, bool), owner: Node) => set;
-    export override let equals = func(other: class) -> bool {
+.[Immutable]
+const User = class (export id: int64, export name: string, export score: float64, export pair: (int, bool), export owner: Node?) (
+    export override const equals = func(other: class) -> bool {
         if (!(other is User)) {
             return false;
         }
         const that = other as User;
         return instance.id.equals(that.id) && instance.name.equals(that.name) &&
             instance.score.equals(that.score) && instance.pair.equals(that.pair) &&
-            (if (instance.owner == nil) that.owner == nil else instance.owner.equals(that.owner));
+            (if (instance.owner == nil) that.owner == nil else (instance.owner as Node).equals(that.owner));
     };
-    export override let hash_code = func() -> uint32 {
+    export override const hash_code = func() -> uint32 {
         let hash: uint32 = 1;
         hash = ((hash as uint64 * 31 + instance.id.hash_code() as uint64) & 4294967295) as uint32;
         hash = ((hash as uint64 * 31 + instance.name.hash_code() as uint64) & 4294967295) as uint32;
         hash = ((hash as uint64 * 31 + instance.score.hash_code() as uint64) & 4294967295) as uint32;
         hash = ((hash as uint64 * 31 + instance.pair.hash_code() as uint64) & 4294967295) as uint32;
-        hash = ((hash as uint64 * 31 + (if (instance.owner == nil) 0 else instance.owner.hash_code() as uint64))
+        hash = ((hash as uint64 * 31 + (if (instance.owner == nil) 0 else (instance.owner as Node).hash_code() as uint64))
             & 4294967295) as uint32;
         return hash;
     };
-    export override let to_string = func() -> string =>
+    export override const to_string = func() -> string =>
         "User(id: " + instance.id.to_string() + ", name: " + instance.name.to_string() + ", score: " +
         instance.score.to_string() + ", pair: " + instance.pair.to_string() + ", owner: " +
-        (if (instance.owner == nil) "nil" else instance.owner.to_string()) + ")";
+        (if (instance.owner == nil) "nil" else (instance.owner as Node).to_string()) + ")";
 );
 
 export let Main = module : program.Entry (

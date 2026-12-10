@@ -22,9 +22,9 @@ import Std.Io.Console as console;
 import * from Std.Core.Optional;
 
 let Box = class (export let n: int = 1;);
-let Maybe = enum (Nothing, Just(Box));
+const Maybe = enum (Nothing, Just(Box));
 
-let pick = func(i: int, b: Box) -> {result} => if (i % 3 == 0) {absent} else {present};
+const pick = func(i: int, b: Box) -> {result} => if (i % 3 == 0) {absent} else {present};
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{

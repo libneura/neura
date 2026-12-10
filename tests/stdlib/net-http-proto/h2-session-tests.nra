@@ -23,31 +23,31 @@ import Std.Net.Realtime.Ws.WebSocket as ws;
 // An HTTP/2 client and server of Std.Net.Http.H2 talking h2c over loopback: a task serves the
 // connection it adopted while the test's task is the client.
 let H2SessionTests = module (
-    let text_of = func(data: uint8[list]) -> string => strings.from_bytes_lossy(data);
+    let text_of = func(data: List<uint8>) -> string => strings.from_bytes_lossy(data);
 
     // /hello answers "hello"; /echo answers the request body; /trailers adds grpc-status trailers; /fail is a
     // handler error.
-    let handle = func(request: messages.HttpRequest<uint8[list]>) -> Result<messages.HttpResponse<uint8[list]>> {
+    let handle = func(request: messages.HttpRequest<List<uint8>>) -> Result<messages.HttpResponse<List<uint8>>> {
         if (request.target == "/fail") {
-            return Result<messages.HttpResponse<uint8[list]>>.Err(errors.custom("test.fail", "the handler failed"));
+            return Result<messages.HttpResponse<List<uint8>>>.Err(errors.custom("test.fail", "the handler failed"));
         }
         last fields = new headers.Headers();
         fields.add("content-type", "text/plain");
-        let body: uint8[list] = strings.to_bytes("hello");
+        let body: List<uint8> = strings.to_bytes("hello");
         if (request.target == "/echo") {
             body = request.body;
             fields.add("x-method", methods.name(request.method));
             fields.add("x-host", test_host(request));
         }
-        last response = new messages.HttpResponse<uint8[list]>(200, fields, body, messages.Version.Http2);
+        last response = new messages.HttpResponse<List<uint8>>(200, fields, body, messages.Version.Http2);
         if (request.target == "/trailers") {
             response.trailers.add("grpc-status", "0");
             response.trailers.add("grpc-message", "fine");
         }
-        return Result<messages.HttpResponse<uint8[list]>>.Ok(response);
+        return Result<messages.HttpResponse<List<uint8>>>.Ok(response);
     };
 
-    let test_host = func(request: messages.HttpRequest<uint8[list]>) -> string => match (request.headers.get("host")) {
+    let test_host = func(request: messages.HttpRequest<List<uint8>>) -> string => match (request.headers.get("host")) {
         Optional.Some(value) => value,
         Optional.None => "",
     };
@@ -66,8 +66,8 @@ let H2SessionTests = module (
         }
     };
 
-    let request = func(method: methods.HttpMethod, target: string, body: uint8[list]) -> messages.HttpRequest<uint8[list]> =>
-        new messages.HttpRequest<uint8[list]>(method, target, new headers.Headers(), body, messages.Version.Http2);
+    let request = func(method: methods.HttpMethod, target: string, body: List<uint8>) -> messages.HttpRequest<List<uint8>> =>
+        new messages.HttpRequest<List<uint8>>(method, target, new headers.Headers(), body, messages.Version.Http2);
 
     // Runs `body` as the client of a fresh connection and returns what the server task reported.
     let with_server = func(body: func(h2.H2Client) -> void) -> string {
@@ -99,7 +99,7 @@ let H2SessionTests = module (
 
     export let test_exchanges_in_turn = func() -> void {
         last outcome = with_server(func(client: h2.H2Client) -> void {
-            last hello = test.assert_ok<messages.HttpResponse<uint8[list]>>(
+            last hello = test.assert_ok<messages.HttpResponse<List<uint8>>>(
                 client.exchange(request(methods.HttpMethod.Get, "/hello", new), 1024));
             test.assert_equal<int>(200, hello.status);
             test.assert_equal_string("hello", text_of(hello.body));
@@ -107,30 +107,30 @@ let H2SessionTests = module (
             test.assert_equal<int>(0, hello.trailers.size());
 
             // A body of 200,000 octets crosses the 65,535-octet stream windows both ways.
-            last big: uint8[list] = new;
+            last big: List<uint8> = new;
             for (let i = 0; i < 200000; i++) {
                 big.append((i % 251) as uint8);
             }
-            last echoed = test.assert_ok<messages.HttpResponse<uint8[list]>>(
+            last echoed = test.assert_ok<messages.HttpResponse<List<uint8>>>(
                 client.exchange(request(methods.HttpMethod.Post, "/echo", big), 300000));
             test.assert_equal<int>(200000, echoed.body.length);
             test.assert_equal<int>(199999 % 251, echoed.body[199999] as int);
             test.assert_equal_string("POST", test.assert_some<string>(echoed.headers.get("x-method")));
             test.assert_equal_string(client.authority, test.assert_some<string>(echoed.headers.get("x-host")));
 
-            last trailed = test.assert_ok<messages.HttpResponse<uint8[list]>>(
+            last trailed = test.assert_ok<messages.HttpResponse<List<uint8>>>(
                 client.exchange(request(methods.HttpMethod.Get, "/trailers", new), 1024));
             test.assert_equal_string("0", test.assert_some<string>(trailed.trailers.get("grpc-status")));
             test.assert_equal_string("fine", test.assert_some<string>(trailed.trailers.get("grpc-message")));
 
-            last failed = test.assert_ok<messages.HttpResponse<uint8[list]>>(
+            last failed = test.assert_ok<messages.HttpResponse<List<uint8>>>(
                 client.exchange(request(methods.HttpMethod.Get, "/fail", new), 1024));
             test.assert_equal<int>(500, failed.status);
 
             // A response body past the limit fails that exchange only.
-            test.assert_err<messages.HttpResponse<uint8[list]>>(
+            test.assert_err<messages.HttpResponse<List<uint8>>>(
                 client.exchange(request(methods.HttpMethod.Post, "/echo", big), 1000));
-            last again = test.assert_ok<messages.HttpResponse<uint8[list]>>(
+            last again = test.assert_ok<messages.HttpResponse<List<uint8>>>(
                 client.exchange(request(methods.HttpMethod.Get, "/hello", new), 1024));
             test.assert_equal<int>(200, again.status);
         });
@@ -139,8 +139,8 @@ let H2SessionTests = module (
 
     export let test_streams_read_out_of_order = func() -> void {
         last outcome = with_server(func(client: h2.H2Client) -> void {
-            last fields = func(path: string) -> (string, string)[list] {
-                last list: (string, string)[list] = new;
+            last fields = func(path: string) -> List<(string, string)> {
+                last list: List<(string, string)> = new;
                 list.append((":method", "GET"));
                 list.append((":scheme", "http"));
                 list.append((":authority", client.authority));
@@ -191,9 +191,9 @@ let H2SessionTests = module (
             for (let i = 0; i < 20; i++) {
                 big.headers.add("x-filler-" + i.to_string(), strings.repeat("v", 1000));
             }
-            last refused = test.assert_ok<messages.HttpResponse<uint8[list]>>(client.exchange(big, 1024));
+            last refused = test.assert_ok<messages.HttpResponse<List<uint8>>>(client.exchange(big, 1024));
             test.assert_equal<int>(431, refused.status);
-            last after = test.assert_ok<messages.HttpResponse<uint8[list]>>(
+            last after = test.assert_ok<messages.HttpResponse<List<uint8>>>(
                 client.exchange(request(methods.HttpMethod.Get, "/hello", new), 1024));
             test.assert_equal<int>(200, after.status);
         });
@@ -226,8 +226,8 @@ let H2SessionTests = module (
 
     // RULINGS-15 item 5: connect_http2 owns its connection. A fake server speaks raw frames on loopback and
     // reports whether the client closed the connection ("eof") or left it open until a timeout.
-    let frame_bytes = func(kind: int, flags: int, stream: int, payload: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    let frame_bytes = func(kind: int, flags: int, stream: int, payload: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         last length = payload.length;
         out.append((length >> 16) as uint8);
         out.append(((length >> 8) & 255) as uint8);
@@ -245,7 +245,7 @@ let H2SessionTests = module (
     };
 
     // Whether `data`, past the 24-octet preface, holds a frame of `kind` on stream 1.
-    let has_frame = func(data: uint8[list], kind: int) -> bool {
+    let has_frame = func(data: List<uint8>, kind: int) -> bool {
         let at = 24;
         while (at + 9 <= data.length) {
             last length = ((data[at] as int) << 16) | ((data[at + 1] as int) << 8) | (data[at + 2] as int);
@@ -258,8 +258,8 @@ let H2SessionTests = module (
     };
 
     // Reads until `kind` arrives on stream 1 (0 for none), then until the end or a timeout.
-    let fake_server = func(listener: listeners.TcpListener, settings: uint8[list], wait_for: int,
-        answer: uint8[list]) -> string {
+    let fake_server = func(listener: listeners.TcpListener, settings: List<uint8>, wait_for: int,
+        answer: List<uint8>) -> string {
         match (listener.accept()) {
             Result.Err(problem) => {
                 return "accept failed";
@@ -267,7 +267,7 @@ let H2SessionTests = module (
             Result.Ok(stream) => {
                 stream.read_timeout = durations.of_seconds(3);
                 let _ = stream.write(frame_bytes(4, 0, 0, settings));
-                last got: uint8[list] = new;
+                last got: List<uint8> = new;
                 let answered = wait_for == 0;
                 if (answered) {
                     let _ = stream.write(answer);
@@ -319,7 +319,7 @@ let H2SessionTests = module (
     };
 
     // Runs connect_http2 against a fake server; [client outcome, server report].
-    let against = func(settings: uint8[list], wait_for: int, answer: uint8[list], close_after: bool) -> (string, string) {
+    let against = func(settings: List<uint8>, wait_for: int, answer: List<uint8>, close_after: bool) -> (string, string) {
         last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
         let client_outcome = "";
         let server_outcome = "";
@@ -338,7 +338,7 @@ let H2SessionTests = module (
         test.assert_equal_string("ws.handshake", refused);
         test.assert_equal_string("eof", refused_server);
         // A 400 answer: refused by validate_response, and closed.
-        last enabled: uint8[list] = new([0, 8, 0, 0, 0, 1]);
+        last enabled: List<uint8> = new([0, 8, 0, 0, 0, 1]);
         last bad = frame_bytes(1, 5, 1, new([8, 3, b'4', b'0', b'0']));
         let (rejected, rejected_server) = against(enabled, 1, bad, false);
         test.assert_equal_string("ws.handshake", rejected);
@@ -403,12 +403,12 @@ let H2SessionTests = module (
             last connection = test.assert_ok<accepted.AcceptedConnection>(listener.accept_handle());
             last server_task = spawn serve_small(connection);
             last client = test.assert_ok<h2.H2Client>(client_task.join());
-            last body: uint8[list] = new;
+            last body: List<uint8> = new;
             for (let i = 0; i < 524288; i++) {
                 body.append((i % 251) as uint8);
             }
             // A 512 KiB upload and its echo: both ends wait for window again and again.
-            last echoed = test.assert_ok<messages.HttpResponse<uint8[list]>>(
+            last echoed = test.assert_ok<messages.HttpResponse<List<uint8>>>(
                 client.exchange(request(methods.HttpMethod.Post, "/echo", body), 1000000));
             test.assert_equal<int>(524288, echoed.body.length);
             let _ = client.close();
@@ -438,7 +438,7 @@ let H2SessionTests = module (
             Result.Ok(stream) => {
                 stream.read_timeout = durations.of_seconds(3);
                 let _ = stream.write(frame_bytes(4, 0, 0, new([0, 8, 0, 0, 0, 1])));
-                last got: uint8[list] = new;
+                last got: List<uint8> = new;
                 while (!has_frame(got, 1)) {
                     match (stream.read(16384)) {
                         Result.Ok(chunk) => {
@@ -578,7 +578,7 @@ let H2SessionTests = module (
         test.assert_equal_string("timed out", client_outcome);
     };
 
-    let frame = func(out: uint8[list], kind: int, flags: int, stream: int, payload: uint8[list]) {
+    let frame = func(out: List<uint8>, kind: int, flags: int, stream: int, payload: List<uint8>) {
         last length = payload.length;
         out.append((length >> 16) as uint8);
         out.append(((length >> 8) & 255) as uint8);
@@ -595,8 +595,8 @@ let H2SessionTests = module (
     };
 
     // GET / with :authority 127.0.0.1, from the static table.
-    let get_block = func -> uint8[list] {
-        last block: uint8[list] = new([130, 134, 132, 1, 9]);
+    let get_block = func -> List<uint8> {
+        last block: List<uint8> = new([130, 134, 132, 1, 9]);
         for (let b in strings.to_bytes("127.0.0.1")) {
             block.append(b);
         }
@@ -604,7 +604,7 @@ let H2SessionTests = module (
     };
 
     // The code of the first frame of `kind` on `stream` the bytes hold (GOAWAY: stream 0), or -1.
-    let code_of = func(data: uint8[list], kind: int, stream: int) -> int {
+    let code_of = func(data: List<uint8>, kind: int, stream: int) -> int {
         let at = 0;
         while (at + 9 <= data.length) {
             last length = ((data[at] as int) << 16) | ((data[at + 1] as int) << 8) | (data[at + 2] as int);
@@ -620,7 +620,7 @@ let H2SessionTests = module (
         return -1;
     };
 
-    let client_start = func -> uint8[list] {
+    let client_start = func -> List<uint8> {
         last out = strings.to_bytes(h2.Preface);
         frame(out, 4, 0, 0, new);
         return out;
@@ -628,7 +628,7 @@ let H2SessionTests = module (
 
     // What the stall cases send: 0 a request whose body stops, 1 a header block without its end on stream 3, 2 a
     // request with no window for its response.
-    let stall_script = func(stall: int) -> uint8[list] {
+    let stall_script = func(stall: int) -> List<uint8> {
         if (stall == 2) {
             last script = strings.to_bytes(h2.Preface);
             frame(script, 4, 0, 0, new([0, 4, 0, 0, 0, 0]));
@@ -647,7 +647,7 @@ let H2SessionTests = module (
         return script;
     };
 
-    let summary = func(read: uint8[list], ending: string) -> string => ending + " rst=" + code_of(read, 3, 1).to_string()
+    let summary = func(read: List<uint8>, ending: string) -> string => ending + " rst=" + code_of(read, 3, 1).to_string()
         + " goaway=" + code_of(read, 7, 0).to_string() + " headers=" + code_of(read, 1, 1).to_string();
 
     // A raw client that sends the script of `stall`, then nothing, and reads until the server closes or 5 seconds
@@ -655,7 +655,7 @@ let H2SessionTests = module (
     // first word of the HEADERS on stream 1 (-1 when none).
     let silent_client = func(port: int, stall: int) -> string {
         last script = stall_script(stall);
-        last read: uint8[list] = new;
+        last read: List<uint8> = new;
         match (streams.connect("127.0.0.1", port, durations.of_seconds(5))) {
             Result.Ok(stream) => {
                 test.assert_ok<Unit>(stream.write(script));
@@ -742,7 +742,7 @@ let H2SessionTests = module (
         // The first receive takes the "part" already sent; the second waits.
         let _ = stream.receive();
         let _ = stream.receive();
-        last fields: (string, string)[list] = new([(":status", "200")]);
+        last fields: List<(string, string)> = new([(":status", "200")]);
         return stream.send_headers(fields, true);
     };
 
@@ -776,17 +776,17 @@ let H2SessionTests = module (
         frame(script, 4, 0, 0, new([0, 4, 0, 0, 0, 100]));
         frame(script, 1, 4, 1, get_block());
         frame(script, 0, 0, 1, strings.to_bytes("part"));
-        last read: uint8[list] = new;
+        last read: List<uint8> = new;
         match (streams.connect("127.0.0.1", port, durations.of_seconds(5))) {
             Result.Ok(stream) => {
                 test.assert_ok<Unit>(stream.write(script));
                 for (let i = 0; i < 12; i++) {
                     pause_for(200);
-                    last more: uint8[list] = new;
+                    last more: List<uint8> = new;
                     frame(more, 8, 0, 1, new([0, 0, 0, 100]));
                     let _ = stream.write(more);
                 }
-                last rest: uint8[list] = new;
+                last rest: List<uint8> = new;
                 frame(rest, 0, 1, 1, strings.to_bytes("end"));
                 let _ = stream.write(rest);
                 stream.read_timeout = durations.of_seconds(5);
@@ -820,9 +820,9 @@ let H2SessionTests = module (
     // response.
     let sending_handler = func(stream: h2.H2ServerStream) -> Result<Unit> {
         let _ = stream.receive();
-        last fields: (string, string)[list] = new([(":status", "200")]);
+        last fields: List<(string, string)> = new([(":status", "200")]);
         stream.send_headers(fields, false)?;
-        last payload: uint8[list] = new;
+        last payload: List<uint8> = new;
         for (let i = 0; i < 1000; i++) {
             payload.append(120);
         }
@@ -873,7 +873,7 @@ let H2SessionTests = module (
     let settings_then_silent = func(listener: listeners.TcpListener) -> string {
         match (listener.accept()) {
             Result.Ok(stream) => {
-                last out: uint8[list] = new;
+                last out: List<uint8> = new;
                 frame(out, 4, 0, 0, new);
                 let _ = stream.write(out);
                 stream.read_timeout = durations.of_seconds(5);
@@ -899,7 +899,7 @@ let H2SessionTests = module (
         return "";
     };
 
-    let timed_out = func(outcome: Result<messages.HttpResponse<uint8[list]>>) -> bool => match (outcome) {
+    let timed_out = func(outcome: Result<messages.HttpResponse<List<uint8>>>) -> bool => match (outcome) {
         Result.Ok(_) => false,
         Result.Err(problem) => match (problem) {
             errors.Error.Io { kind, message: _, path: _ } => kind == errors.IoErrorKind.TimedOut,

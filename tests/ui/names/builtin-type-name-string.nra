@@ -1,0 +1,5 @@
+// A class named `string` would be unreachable as a type, since `string` is
+// the built-in string type wherever a type is read.
+let string = class (
+    export let text: int = 0;
+);

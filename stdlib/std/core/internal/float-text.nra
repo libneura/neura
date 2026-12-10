@@ -18,7 +18,7 @@ export let FloatText = module (
     /// @brief A parse outcome. `Bits` is a final bit pattern of the format. `Near` is a float64 that rounds to
     /// the correct result with one conversion: either the exact value, or a value no midpoint of the format
     /// separates from the exact value.
-    export let Parsed = enum (Failure(Error), Bits(uint64), Near(float64));
+    export const Parsed = enum (Failure(Error), Bits(uint64), Near(float64));
 
     /// @brief Ten to the power `exponent` for 0 through 22, the powers of ten that float64 holds exactly.
     /// Every product is exact because each of those powers is. A function, not a table, so that parsing
@@ -238,7 +238,7 @@ export let FloatText = module (
             position = 1;
         }
         // value = digits * 10^scale, plus a nonzero tail when `sticky`.
-        last digits: uint8[list] = new;
+        last digits: List<uint8> = new;
         let scale: int64 = 0;
         let sticky = false;
         let seen_digit = false;
@@ -330,7 +330,7 @@ export let FloatText = module (
     /// For float64 the result is Clinger's: both operands are exact and one operation rounds once. For narrower
     /// formats the float64 result is within 3 units in its last place of the exact value (at most three
     /// roundings), so when no midpoint of the format lies within 16 units, both round to the same value.
-    let fast_path = func(digits: uint8[list], scale: int64, sticky: bool, f: int, w: int) -> float64 {
+    let fast_path = func(digits: List<uint8>, scale: int64, sticky: bool, f: int, w: int) -> float64 {
         if (sticky || digits.length > 15) {
             return 0.0;
         }
@@ -393,7 +393,7 @@ export let FloatText = module (
 
     /// @brief The magnitude bits of digits * 10^scale (plus a positive tail when `sticky`), rounded once to the
     /// format, ties to even.
-    let exact_bits = func(digits: uint8[list], scale: int64, sticky: bool, f: int, w: int) -> uint64 {
+    let exact_bits = func(digits: List<uint8>, scale: int64, sticky: bool, f: int, w: int) -> uint64 {
         last bias = (1 << (w - 1)) - 1;
         last precision = f + 1;
         last count = digits.length as int64;

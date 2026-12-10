@@ -10,7 +10,7 @@ import SlhDsaVectors as vectors;
 // SLH-DSA against NIST's ACVP test sets SLH-DSA-keyGen-FIPS205, SLH-DSA-sigGen-FIPS205 and
 // SLH-DSA-sigVer-FIPS205 (support/, scripts/crypto-vectors/gen-pqc-slh-dsa.py).
 let SlhDsaSignSha2SmallTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let set_of = func(name: string) -> slh_dsa.ParameterSet {
         if (name == "SHA2-128s") {
@@ -94,7 +94,7 @@ let SlhDsaSignSha2SmallTests = module (
             last message = decode(rows[i + 4]);
             last context = decode(rows[i + 3]);
             last deterministic = rows[i + 5] == "-";
-            last signature: uint8[list];
+            last signature: List<uint8>;
             last valid: bool;
             if (kind == "pure") {
                 if (deterministic) {
@@ -114,7 +114,7 @@ let SlhDsaSignSha2SmallTests = module (
             } else {
                 if (deterministic) {
                     last pk = decode(rows[i + 7]);
-                    let pk_seed: uint8[list] = new;
+                    let pk_seed: List<uint8> = new;
                     for (let j = 0; j < pk.length / 2; j++) {
                         pk_seed.append(pk[j]);
                     }

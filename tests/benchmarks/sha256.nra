@@ -10,7 +10,7 @@ import Std.Digest.Sha256 as sha256;
 export let Sha256Benchmark = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         for (let i = 0; i < n; i = i + 1) {
             bytes.append((i % 251) as uint8);
         }

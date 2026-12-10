@@ -22,10 +22,10 @@ import * from Std.Net.Service;
 .Since("0.3.0")
 export let TracePropagationFilter = module (
     /// @brief Propagates the trace context of each request to the next service.
-    .[Final, NotThreadSafe]
-    export let TracePropagationFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[NotThreadSafe]
+    export const TracePropagationFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief Reads a header value (several fields combined with commas).
-        last get_header: func(Req, string) -> Optional<string>;
+        last get_header: func(Req, string) -> string?;
         /// @brief Returns the request with a header set, replacing earlier fields of the name; an empty value
         /// removes the field.
         last with_header: func(Req, string, string) -> Req;
@@ -41,7 +41,7 @@ export let TracePropagationFilter = module (
         let started_count: int64 = 0;
 
         /// @brief A filter over the two header functions and a random source.
-        export let init = func(reader: func(Req, string) -> Optional<string>, writer: func(Req, string, string) -> Req,
+        export const init = func(reader: func(Req, string) -> string?, writer: func(Req, string, string) -> Req,
             source: RandomSource, sample: bool) {
             get_header = reader;
             with_header = writer;
@@ -50,7 +50,7 @@ export let TracePropagationFilter = module (
         };
 
         /// @brief Extracts, continues or starts, injects, and calls `next`.
-        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             last received = contexts.extract<Req>(request, get_header);
             if (received.has_parent()) {
                 continued_count++;
@@ -63,25 +63,25 @@ export let TracePropagationFilter = module (
 
         /// @brief The context sent with the last request (empty before the first).
         .NoDiscard
-        export let last_sent = func -> contexts.TraceContext => sent;
+        export const last_sent = func -> contexts.TraceContext => sent;
 
         /// @brief Requests that continued a received trace so far.
         .NoDiscard
-        export let continued = func -> int64 => continued_count;
+        export const continued = func -> int64 => continued_count;
 
         /// @brief Requests that started a new trace so far.
         .NoDiscard
-        export let started = func -> int64 => started_count;
+        export const started = func -> int64 => started_count;
 
         /// @brief Text such as "TracePropagationFilter(3 continued, 1 started)".
-        export override let to_string = func -> string => "TracePropagationFilter(" + continued_count.to_string()
+        export override const to_string = func -> string => "TracePropagationFilter(" + continued_count.to_string()
             + " continued, " + started_count.to_string() + " started)";
     );
 
     /// @brief A filter reading headers with `get_header`, writing them with `with_header`, drawing ids from
     /// `random`, and sampling new traces when `sample_new`.
     .NoDiscard
-    export let of = func<Req, Resp>(get_header: func(Req, string) -> Optional<string>,
+    export let of = func<Req, Resp>(get_header: func(Req, string) -> string?,
         with_header: func(Req, string, string) -> Req, random: RandomSource, sample_new: bool)
         -> TracePropagationFilter<Req, Resp> =>
             new TracePropagationFilter<Req, Resp>(get_header, with_header, random, sample_new);

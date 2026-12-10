@@ -346,7 +346,7 @@ NEURA_TEST(structure, summaries_report_allocation_traps_host_scheduler_and_class
     const PurityAnalysis purity(program);
     const auto& quiet = summary_of(program, purity, "Facts.quiet");
     check_equal(static_cast<int>(quiet.allocation()), static_cast<int>(Allocation::Free), "quiet is allocation-free");
-    check(!quiet.traps && !quiet.host && !quiet.scheduler && !quiet.class_init && !quiet.hooks,
+    check(!quiet.traps && !quiet.host && !quiet.scheduler && !quiet.class_init,
           "quiet has no other fact");
 
     const auto& adds = summary_of(program, purity, "Facts.adds");
@@ -375,12 +375,6 @@ NEURA_TEST(structure, summaries_report_allocation_traps_host_scheduler_and_class
     check_equal(touches.class_init->span.line, line_of(summaries(environment) / "facts.nra", "Counter.created;"),
                 "the initializer is attributed to the access that runs it");
     check(!quiet.class_init && !adds.class_init, "functions that touch no class run no initializer");
-
-    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
-        if (const auto* found = purity.summary(id)) {
-            check(!found->hooks, "nothing sets the reserved hook fact: " + program.symbols[id].name);
-        }
-    }
 }
 
 NEURA_TEST(structure, summaries_reach_a_fixed_point_over_mutual_recursion) {
@@ -706,7 +700,7 @@ NEURA_TEST(structure, allocation_writes_the_soft_cell_fields) {
             program.symbols[field.owner].name.starts_with("SoftCell<"))
             soft_fields.insert(id);
     }
-    check_equal(soft_fields.size(), std::size_t{3}, "the soft cell of SoftPointer<int64[list]> has three fields");
+    check_equal(soft_fields.size(), std::size_t{3}, "the soft cell of SoftPointer<List<int64>> has three fields");
     const optimization::EffectAnalysis effects(program);
     const auto& allocating = effects.function(find_symbol(program, "Soft.allocating"));
     check(allocating.allocates, "the allocating function allocates");
@@ -719,10 +713,10 @@ NEURA_TEST(structure, allocation_writes_the_soft_cell_fields) {
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
         if (item.kind == SymbolKind::Function && item.name == "is_available" && item.owner < program.symbols.size() &&
-            program.symbols[item.owner].name == "SoftPointer<int64[list]>")
+            program.symbols[item.owner].name == "SoftPointer<List<int64>>")
             method = id;
     }
-    check(method != no_symbol, "SoftPointer<int64[list]>.is_available is in the program");
+    check(method != no_symbol, "SoftPointer<List<int64>>.is_available is in the program");
     const auto& available = effects.function(method);
     check(std::ranges::any_of(soft_fields, [&](SymbolId field) { return available.field_reads.contains(field); }),
           "is_available reads the soft cell");

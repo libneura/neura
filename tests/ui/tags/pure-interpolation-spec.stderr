@@ -3,8 +3,8 @@ error[E0917]: .Pure function 'label' is not pure: it reaches 'to_string', which 
     |
   5 | .Pure
     | ^^^^^ the function is marked .Pure here
-  6 | let label = func(n: int) -> string => $"value {n:>5} here";
-    |                                       -------------------- calls 'vformat'
+  6 | const label = func(n: int) -> string => $"value {n:>5} here";
+    |                                         -------------------- calls 'vformat'
    ::: $ROOT/stdlib/std/io/console.nra:52:31
     |
  48 |         formatting.try_vformat(pattern, args);
@@ -12,22 +12,22 @@ error[E0917]: .Pure function 'label' is not pure: it reaches 'to_string', which 
 ...
  52 |         result.expect<string>(try_vformat(pattern, args), "invalid format");
     |                               -------------------------- calls 'try_vformat'
-   ::: $ROOT/stdlib/std/io/internal/formatting.nra:444:16
+   ::: $ROOT/stdlib/std/io/internal/formatting.nra:442:16
     |
- 76 |                     last field = replacement(values);
+ 74 |                     last field = replacement(values);
     |                                  ------------------- calls 'replacement'
 ...
-121 |             last text = render_value(values[index], spec);
+119 |             last text = render_value(values[index], spec);
     |                         --------------------------------- calls 'render_value'
 ...
-290 |             Argument.Object(object) => render_text(object_text(object), spec),
+288 |             Argument.Object(object) => render_text(object_text(object), spec),
     |                                                    ------------------- calls 'object_text'
 ...
-444 |         return cursor.render(args);
+442 |         return cursor.render(args);
     |                ------------------- calls 'render'
 ...
-467 |         return if (value == nil) "nil" else value.to_string();
-    |                                             ----------------- calls 'to_string'
+465 |         return if (value == nil) "nil" else (value as class).to_string();
+    |                                             ---------------------------- calls 'to_string'
    ::: <class>:1:1
     = <class>:1:1: uses an object's identity here
     |

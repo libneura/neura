@@ -10,7 +10,6 @@
 #include "ir-optimization/optimizer.hpp"
 #include "launcher/container.hpp"
 #include "lift/hints.hpp"
-#include "neura-ir/class_hooks.hpp"
 #include "neura-ir/event_guard.hpp"
 #include "neura-ir/lifetime.hpp"
 #include "neura-ir/scoped_resources.hpp"
@@ -250,8 +249,24 @@ neura::IrProgram load_program(const Options& options) {
 }
 
 int emit_ir(const Options& options) {
+    if (options.nil_graph) neura::record_written_types(true);
     auto program = load_program(options);
     if (options.nil_table && options.output) throw std::runtime_error("--nil-table prints with the listing, not with -o");
+    if (options.nil_graph) {
+        // The graph replaces the listing; it reads the program as the table does.
+        if (options.output || options.nil_table)
+            throw std::runtime_error("--nil-graph prints alone, without -o or --nil-table");
+        if (options.optimize) {
+            neura::require_valid_lowered_ir(program, "before specialization");
+            // Like the table, the graph keeps C? as the enum it is written
+            // as, before the one-word step erases it.
+            neura::SpecializationLimits limits;
+            limits.one_word_optionals = false;
+            neura::specialize(program, limits);
+        }
+        neura::print_nil_graph(std::cout, program);
+        return 0;
+    }
     // The nil-state table reads the program as specialization leaves it,
     // before storage rewriting and optimization move or inline declarations.
     std::ostringstream nil_table;
@@ -275,7 +290,6 @@ int emit_ir(const Options& options) {
         neura::check_using_results(program);
         neura::check_storage(program, neura::StorageStage::Specialized);
         neura::materialize_reference_storage(program);
-        neura::elaborate_class_hooks(program);
         neura::optimize(program);
     }
     if (options.nil_table && !options.optimize) neura::print_nil_table(nil_table, program);
@@ -492,7 +506,6 @@ int task_safety_report(neura::IrProgram program) {
     neura::check_using_results(program);
     neura::check_storage(program, neura::StorageStage::Specialized);
     neura::materialize_reference_storage(program);
-    neura::elaborate_class_hooks(program);
     const neura::TaskAnalysis analysis(program);
     const auto file_of = [&](neura::SymbolId id) {
         for (std::size_t hops = 0; id < program.symbols.size() && hops < program.symbols.size(); ++hops) {
@@ -561,7 +574,6 @@ int check_program(neura::IrProgram program) {
     neura::check_using_results(program);
     neura::check_storage(program, neura::StorageStage::Specialized);
     neura::materialize_reference_storage(program);
-    neura::elaborate_class_hooks(program);
     return 0;
 }
 

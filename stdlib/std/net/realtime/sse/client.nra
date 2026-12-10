@@ -42,11 +42,11 @@ export let Client = module (
     export const EventStreamType: string = "text/event-stream";
 
     /// @brief The EventSource ready states.
-    export let ReadyState = enum (Connecting, Open, Closed);
+    export const ReadyState = enum (Connecting, Open, Closed);
 
     /// @brief One connection attempt: the URL and the cursor to resume from.
-    .[Final, Immutable]
-    export let SseRequest = class (
+    .[Immutable]
+    export const SseRequest = class (
         /// @brief The event-stream URL.
         export last url: string;
         /// @brief The last event ID; empty when the request carries no `Last-Event-ID`.
@@ -55,7 +55,7 @@ export let Client = module (
         export last attempt: int;
 
         /// @brief Stores the fields.
-        export let init = func(target: string, cursor: string, number: int) {
+        export const init = func(target: string, cursor: string, number: int) {
             url = target;
             last_event_id = cursor;
             attempt = number;
@@ -64,8 +64,8 @@ export let Client = module (
         /// @brief The request header lines: `Accept: text/event-stream`, `Cache-Control: no-store`, and
         /// `Last-Event-ID` when the cursor is not empty.
         .NoDiscard
-        export let header_lines = func -> string[list] {
-            last lines: string[list] = new;
+        export const header_lines = func -> List<string> {
+            last lines: List<string> = new;
             lines.append("Accept: " + EventStreamType);
             lines.append("Cache-Control: no-store");
             if (last_event_id.byte_length > 0) {
@@ -75,7 +75,7 @@ export let Client = module (
         };
 
         /// @brief Equal when the URL, cursor and attempt number are equal.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is request: SseRequest) {
                 return false;
             }
@@ -83,41 +83,40 @@ export let Client = module (
         };
 
         /// @brief Combines the three fields.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(strings.hash(url), strings.hash(last_event_id)),
                 hashing.of_int64(attempt as int64));
 
         /// @brief `SseRequest(url, Last-Event-ID "...", attempt n)`.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "SseRequest(" + url + ", Last-Event-ID \"" + last_event_id + "\", attempt " + attempt.to_string() + ")";
     );
 
     /// @brief The response to an attempt: status, media type, and the body as a chunk source that returns
     /// `None` at the end of the body.
-    .Final
-    export let SseResponse = class (
+    export const SseResponse = class (
         /// @brief The HTTP status code.
         export last status: int;
         /// @brief The Content-Type header value.
         export last content_type: string;
         /// @brief Reads the next chunk of the body.
-        export last body: func() -> Result<Optional<uint8[list]>>;
+        export last body: func() -> Result<List<uint8>?>;
 
         /// @brief Stores the fields.
-        export let init = func(code: int, media_type: string, reader: func() -> Result<Optional<uint8[list]>>) {
+        export const init = func(code: int, media_type: string, reader: func() -> Result<List<uint8>?>) {
             status = code;
             content_type = media_type;
             body = reader;
         };
 
         /// @brief `SseResponse(status, content type)`.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "SseResponse(" + status.to_string() + ", " + content_type + ")";
     );
 
     /// @brief A reconnecting event-stream client. Not for use by several tasks at once.
-    .[Final, NotThreadSafe]
-    export let EventSourceClient = class implements Closeable (
+    .[NotThreadSafe]
+    export const EventSourceClient = class implements Closeable (
         /// @brief The event-stream URL.
         export last url: string;
         /// @brief The ready state.
@@ -156,7 +155,7 @@ export let Client = module (
         /// @brief Waits between attempts.
         last clock: Clock;
         /// @brief Reads the open response's body.
-        let body: func() -> Result<Optional<uint8[list]>> = no_body;
+        let body: func() -> Result<List<uint8>?> = no_body;
         /// @brief Whether a response body is open.
         let has_body: bool = false;
         /// @brief Whether the next attempt waits first (every attempt but the first).
@@ -166,13 +165,13 @@ export let Client = module (
         /// @brief Whether the open stream gave an event yet.
         let gave_event: bool = false;
         /// @brief Events parsed but not yet returned, from `queue_index` on.
-        let queue: SseEvent[list] = new;
+        let queue: List<SseEvent> = new;
         /// @brief The next event of the queue to return.
         let queue_index: int = 0;
 
         /// @brief A client for `target` that resumes after `cursor` (empty for a new stream), fetching with
         /// `fetcher` and waiting on `timer`.
-        export let init = func(target: string, cursor: string, fetcher: func(SseRequest) -> Result<SseResponse>,
+        export const init = func(target: string, cursor: string, fetcher: func(SseRequest) -> Result<SseResponse>,
             timer: Clock) {
             url = target;
             last_event_id = cursor;
@@ -183,37 +182,37 @@ export let Client = module (
         /// @brief The next event, `None` once the stream has ended (status 204 or `close`), or an error that
         /// failed the connection.
         .NoDiscard
-        export let next = func -> Result<Optional<SseEvent>> {
+        export const next = func -> Result<SseEvent?> {
             while (true) {
                 if (queue_index < queue.length) {
                     last event = queue[queue_index];
                     queue_index = queue_index + 1;
-                    return Result<Optional<SseEvent>>.Ok(Optional<SseEvent>.Some(event));
+                    return Result<SseEvent?>.Ok(Optional<SseEvent>.Some(event));
                 }
                 if (state == ReadyState.Closed) {
-                    return Result<Optional<SseEvent>>.Ok(Optional<SseEvent>.None);
+                    return Result<SseEvent?>.Ok(Optional<SseEvent>.None);
                 }
                 if (!has_body) {
                     match (open()) {
                         Result.Ok(_) => {},
                         Result.Err(e) => {
-                            return Result<Optional<SseEvent>>.Err(e);
+                            return Result<SseEvent?>.Err(e);
                         },
                     }
                 } else {
                     match (read()) {
                         Result.Ok(_) => {},
                         Result.Err(e) => {
-                            return Result<Optional<SseEvent>>.Err(e);
+                            return Result<SseEvent?>.Err(e);
                         },
                     }
                 }
             }
-            return Result<Optional<SseEvent>>.Ok(Optional<SseEvent>.None);
+            return Result<SseEvent?>.Ok(Optional<SseEvent>.None);
         };
 
         /// @brief Closes the client: no further fetch is made and `next` returns `None`.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             state = ReadyState.Closed;
             has_body = false;
             body = no_body;
@@ -225,7 +224,7 @@ export let Client = module (
         /// @brief The wait before the next attempt: the reconnection time, doubled per consecutive failure up
         /// to `max_backoff_millis` when backoff is on, starting from at least `MinBackoffBaseMillis` then.
         .NoDiscard
-        export let next_delay_millis = func -> int64 {
+        export const next_delay_millis = func -> int64 {
             let delay = reconnection_millis;
             if (max_backoff_millis <= reconnection_millis) {
                 return delay;
@@ -243,7 +242,7 @@ export let Client = module (
         };
 
         /// @brief Makes one attempt (after the wait); opens the body, ends, fails, or records a failure.
-        let open = func -> Result<Unit> {
+        const open = func -> Result<Unit> {
             if (max_attempts > 0 && failures >= max_attempts) {
                 state = ReadyState.Closed;
                 return Result<Unit>.Err(errors.custom("sse.gave_up",
@@ -289,7 +288,7 @@ export let Client = module (
 
         /// @brief Reads one chunk of the open body and queues its events; a read error or the end of the body
         /// drops the body so that the next call reconnects.
-        let read = func -> Result<Unit> {
+        const read = func -> Result<Unit> {
             match (body()) {
                 Result.Err(_) => {
                     drop_body();
@@ -331,7 +330,7 @@ export let Client = module (
         };
 
         /// @brief Counts a failed attempt, stopping at the largest int.
-        let count_failure = func {
+        const count_failure = func {
             if (failures < 2147483647) {
                 failures = failures + 1;
             }
@@ -339,7 +338,7 @@ export let Client = module (
 
         /// @brief Forgets the open body and its undispatched block; a stream that gave no event is a failed
         /// attempt.
-        let drop_body = func {
+        const drop_body = func {
             if (has_body && !gave_event) {
                 count_failure();
             }
@@ -350,27 +349,27 @@ export let Client = module (
         };
 
         /// @brief Fails the connection: closed, no reconnection.
-        let fail = func(message: string) -> Result<Unit> {
+        const fail = func(message: string) -> Result<Unit> {
             state = ReadyState.Closed;
             return Result<Unit>.Err(errors.custom("sse.failed", message));
         };
 
         /// @brief `EventSourceClient(url, state)`.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "EventSourceClient(" + url + ", " + state.to_string() + ")";
     );
 
     /// @brief Decodes each event of a client into a `T` with a decoding hook, such as a JSON decoder for
     /// streamed model tokens.
-    .[Final, NotThreadSafe]
-    export let TypedEventSource = class<T> implements Closeable (
+    .[NotThreadSafe]
+    export const TypedEventSource = class<T> implements Closeable (
         /// @brief The client that supplies the events.
         export last source: EventSourceClient;
         /// @brief Turns an event into a value.
         last decode: func(SseEvent) -> Result<T>;
 
         /// @brief Reads `client`, decoding with `decoder`.
-        export let init = func(client: EventSourceClient, decoder: func(SseEvent) -> Result<T>) {
+        export const init = func(client: EventSourceClient, decoder: func(SseEvent) -> Result<T>) {
             source = client;
             decode = decoder;
         };
@@ -378,24 +377,24 @@ export let Client = module (
         /// @brief The next decoded value, `None` at the end, or the client's or decoder's error. After a decoder
         /// error the client stays open and the next call reads the following event.
         .NoDiscard
-        export let next = func -> Result<Optional<T>> {
+        export const next = func -> Result<T?> {
             return match (source.next()) {
-                Result.Err(e) => Result<Optional<T>>.Err(e),
+                Result.Err(e) => Result<T?>.Err(e),
                 Result.Ok(item) => match (item) {
-                    Optional.None => Result<Optional<T>>.Ok(Optional<T>.None),
+                    Optional.None => Result<T?>.Ok(Optional<T>.None),
                     Optional.Some(event) => match (decode(event)) {
-                        Result.Ok(value) => Result<Optional<T>>.Ok(Optional<T>.Some(value)),
-                        Result.Err(e) => Result<Optional<T>>.Err(e),
+                        Result.Ok(value) => Result<T?>.Ok(Optional<T>.Some(value)),
+                        Result.Err(e) => Result<T?>.Err(e),
                     },
                 },
             };
         };
 
         /// @brief Closes the client.
-        export let close = func -> Result<Unit> => source.close();
+        export const close = func -> Result<Unit> => source.close();
 
         /// @brief `TypedEventSource(url)`.
-        export override let to_string = func -> string => "TypedEventSource(" + source.url + ")";
+        export override const to_string = func -> string => "TypedEventSource(" + source.url + ")";
     );
 
     /// @brief A client for a new stream at `url`.
@@ -413,5 +412,5 @@ export let Client = module (
     };
 
     /// @brief The body of no response: always at its end.
-    let no_body = func -> Result<Optional<uint8[list]>> => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+    let no_body = func -> Result<List<uint8>?> => Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
 );

@@ -38,9 +38,9 @@ FOREIGN = ('Std.DynamicForeign', 'Std.Reflect.Ffi')
 
 LIBRARY = '''
 export let Accounts = module (
-    export let Owner = record (name: string, age: int32);
+    export const Owner = record (name: string, age: int32);
     export let Account = class (
-        export let owner: Owner = nil;
+        export let owner: Owner? = nil;
         .SerialName("total")
         export let balance: int64 = 0;
         .Sensitive
@@ -66,9 +66,12 @@ export let Main = module : program.Entry (
         let text = bridge.encode(variants.of(account));
         console.print_line(text);
         let back: accounts.Account = bridge.decode_as<accounts.Account>(text);
-        console.print_line(back.owner.to_string() + " " + back.balance.to_string());
+        console.print_line((back.owner as accounts.Owner).to_string() + " " + back.balance.to_string());
         let described = types.of<accounts.Account>();
-        console.print_line(described.qualified_name + " " + described.field("pin").attributes[0].name);
+        const pin = described.field("pin");
+        if (pin != nil) {{
+            console.print_line(described.qualified_name + " " + pin.attributes[0].name);
+        }}
         return program.ExitCode.Ok;
     }};
 );
@@ -153,7 +156,7 @@ def public_aliases():
     return result
 
 
-BUILTIN_NAMES = {'func', 'void', 'any', 'class', 'nil', 'list', 'string', 'bool', 'int8', 'int16', 'int32', 'int64',
+BUILTIN_NAMES = {'func', 'void', 'any', 'class', 'nil', 'List', 'string', 'bool', 'int8', 'int16', 'int32', 'int64',
                  'uint8', 'uint16', 'uint32', 'uint64', 'float16', 'bfloat16', 'float32', 'float64'}
 
 def public_names():
@@ -161,7 +164,7 @@ def public_names():
     names = set()
     for file in (STDLIB / 'std').rglob('*.nra'):
         if not internal_path(file.relative_to(STDLIB).as_posix()):
-            names.update(re.findall(r'export (?:(?:static|override|sealed|synchronized|extension) )*let(?:\.\w+)? (\w+)\b',
+            names.update(re.findall(r'export (?:(?:static|override|sealed|synchronized|extension) )*(?:let|const)(?:\.\w+)? (\w+)\b',
                                     file.read_text(encoding='utf-8')))
     return names
 
@@ -198,7 +201,7 @@ import Std.Net.Quic.QuicConnection as quic_connection;
 import Std.Net.Quic.QuicEndpoint as quic_endpoint;
 import Std.Net.Quic.QuicStream as quic_stream;
 
-let held: pending.Pending<int>[list] = new;
+let held: List<pending.Pending<int>> = new;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -258,10 +261,7 @@ class ReflectBoundaryTests(unittest.TestCase):
         source = '''import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Reflect.Dynamic.Variant as variants;
-let Button = class (
-    export last press: func() -> int32;
-    export let init = func(press: func() -> int32) => set;
-);
+let Button = class (export press: func() -> int32);
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
@@ -291,9 +291,7 @@ let App = module:program.Entry (
             'invoke': ('''import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Reflect.Dynamic.Variant as variants;
-let Button = class (
-    export last press: func() -> int32;
-    export let init = func(press: func() -> int32) => set;
+let Button = class (export press: func() -> int32) (
     export let handler = func -> func() -> int32 => press;
 );
 let App = module:program.Entry (
@@ -363,8 +361,8 @@ let App = module:program.Entry (
         console.print_line("twice " + shape.invoke_named("twice", new([variants.of(3 as int32)])).to_string());
         shape.set_field_named("number", variants.of(5 as int32));
         console.print_line("set " + shape.field_named("number").to_string());
-        console.print_line("callback dynamic " + types.of<Shape>().field("callback").dynamic.to_string() +
-            ", apply invocable " + types.of<Shape>().method("apply").invocable.to_string());
+        console.print_line("callback dynamic " + (types.of<Shape>().field("callback")?.dynamic ?? true).to_string() +
+            ", apply invocable " + (types.of<Shape>().method("apply")?.invocable ?? true).to_string());
         if (args.length > 0 && args[0] == "read") {{
             let read = shape.field_named("callback");
         }} else {{
@@ -501,7 +499,7 @@ let App = module:program.Entry (
         for file in (STDLIB / 'std').rglob('*.nra'):
             path = file.relative_to(STDLIB).as_posix()
             text = file.read_text(encoding='utf-8')
-            seals += len(re.findall(r'^\s+let Seal = enum', text, re.M))
+            seals += len(re.findall(r'^\s+const Seal = enum', text, re.M))
             # No file re-exports a seal under any name: an exported alias whose right side ends in `.Seal`. This
             # covers the shared seals of Std.Concurrent.Internal.Started and Std.Net.Quic.Internal.HostCalls too.
             self.assertNotRegex(text, r'export let \w+ = (\w+\.)?Seal\s*;', path)

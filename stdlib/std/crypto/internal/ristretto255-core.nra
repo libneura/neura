@@ -9,19 +9,18 @@ import Std.Crypto.Internal.HashToCurveXmd as xmd;
 /// @brief RFC 9496 ristretto255 over the shared Edwards25519 implementation. Internal.
 export let Ristretto255Core = module (
     /// @brief Field scratch belongs to one operation or task. Scalars are canonical ordinary eight-limb values.
-    .Final
-    export let Group = class (
+    export const Group = class (
         last curve: edwards.Group;
         last field: mp.Modulus;
-        last d: uint32[list];
-        last sqrt_m1: uint32[list];
-        last sqrt_ad_minus_one: uint32[list];
-        last invsqrt_a_minus_d: uint32[list];
-        last one_minus_d_sq: uint32[list];
-        last d_minus_one_sq: uint32[list];
-        last sqrt_exponent: uint32[list];
+        last d: List<uint32>;
+        last sqrt_m1: List<uint32>;
+        last sqrt_ad_minus_one: List<uint32>;
+        last invsqrt_a_minus_d: List<uint32>;
+        last one_minus_d_sq: List<uint32>;
+        last d_minus_one_sq: List<uint32>;
+        last sqrt_exponent: List<uint32>;
 
-        export let init = func {
+        export const init = func {
             crypto_policy.require(Algorithm.Ristretto255);
             curve = new;
             field = curve.field;
@@ -35,36 +34,36 @@ export let Ristretto255Core = module (
             sqrt_exponent = mp.shift_right(mp.plain_sub(field.m, mp.small(5, 8)), 3);
         };
 
-        export let identity = func -> edwards.Point => curve.identity();
-        export let base = func -> edwards.Point => curve.base();
-        export let add = func(p: edwards.Point, q: edwards.Point) -> edwards.Point => curve.add(p, q);
-        export let subtract = func(p: edwards.Point, q: edwards.Point) -> edwards.Point => curve.subtract(p, q);
-        export let negate = func(p: edwards.Point) -> edwards.Point => curve.negate(p);
-        export let select = func(choice: uint32, first: edwards.Point, second: edwards.Point) -> edwards.Point =>
+        export const identity = func -> edwards.Point => curve.identity();
+        export const base = func -> edwards.Point => curve.base();
+        export const add = func(p: edwards.Point, q: edwards.Point) -> edwards.Point => curve.add(p, q);
+        export const subtract = func(p: edwards.Point, q: edwards.Point) -> edwards.Point => curve.subtract(p, q);
+        export const negate = func(p: edwards.Point) -> edwards.Point => curve.negate(p);
+        export const select = func(choice: uint32, first: edwards.Point, second: edwards.Point) -> edwards.Point =>
             curve.select_point(choice, first, second);
 
-        export let multiply = func(scalar: uint32[list], point: edwards.Point) -> edwards.Point =>
+        export const multiply = func(scalar: List<uint32>, point: edwards.Point) -> edwards.Point =>
             curve.multiply(scalar, point);
 
-        export let multiply_base = func(scalar: uint32[list]) -> edwards.Point => curve.multiply_base(scalar);
+        export const multiply_base = func(scalar: List<uint32>) -> edwards.Point => curve.multiply_base(scalar);
         /// @brief Shared doublings with indexed table reads. Only use this with public scalars.
-        export let multiply_two = func(a: uint32[list], p: edwards.Point, b: uint32[list], q: edwards.Point)
+        export const multiply_two = func(a: List<uint32>, p: edwards.Point, b: List<uint32>, q: edwards.Point)
             -> edwards.Point => curve.multiply_two(a, p, b, q);
 
         /// @brief The quotient-group equality of RFC 9496 section 4.3.3.
-        export let equal = func(p: edwards.Point, q: edwards.Point) -> bool {
+        export const equal = func(p: edwards.Point, q: edwards.Point) -> bool {
             last cross = mp.equal(field.mul(p.x, q.y), field.mul(p.y, q.x));
             last straight = mp.equal(field.mul(p.y, q.y), field.mul(p.x, q.x));
             return (cross | straight) == 1;
         };
 
-        export let is_identity = func(point: edwards.Point) -> bool => equal(point, identity());
+        export const is_identity = func(point: edwards.Point) -> bool => equal(point, identity());
 
-        let negative = func(value: uint32[list]) -> uint32 => field.from_mont(value)[0] & 1;
-        let absolute = func(value: uint32[list]) -> uint32[list] =>
+        const negative = func(value: List<uint32>) -> uint32 => field.from_mont(value)[0] & 1;
+        const absolute = func(value: List<uint32>) -> List<uint32> =>
             mp.select(negative(value), field.neg(value), value);
 
-        let sqrt_ratio = func(u: uint32[list], v: uint32[list]) -> (uint32, uint32[list]) {
+        const sqrt_ratio = func(u: List<uint32>, v: List<uint32>) -> (uint32, List<uint32>) {
             last v3 = field.mul(field.sqr(v), v);
             last v7 = field.mul(field.sqr(v3), v);
             last root = field.mul(field.mul(u, v3), field.pow(field.mul(u, v7), sqrt_exponent));
@@ -78,7 +77,7 @@ export let Ristretto255Core = module (
         };
 
         /// @brief Decodes only canonical public encodings.
-        export let decode = func(bytes: uint8[list]) -> Optional<edwards.Point> {
+        export const decode = func(bytes: List<uint8>) -> edwards.Point? {
             if (bytes.length != 32) {
                 return Optional<edwards.Point>.None;
             }
@@ -106,7 +105,7 @@ export let Ristretto255Core = module (
 
         /// @brief Canonical compression. Sign selection is branch-free in source; the runtime does not
         /// guarantee constant time.
-        export let encode = func(point: edwards.Point) -> uint8[list] {
+        export const encode = func(point: edwards.Point) -> List<uint8> {
             last u1 = field.mul(field.add(point.z, point.y), field.sub(point.z, point.y));
             last u2 = field.mul(point.x, point.y);
             let (_, invsqrt) = sqrt_ratio(field.one, field.mul(u1, field.sqr(u2)));
@@ -122,7 +121,7 @@ export let Ristretto255Core = module (
             return mp.to_bytes_le(field.from_mont(s), 32);
         };
 
-        let map = func(bytes: uint8[list]) -> edwards.Point {
+        const map = func(bytes: List<uint8>) -> edwards.Point {
             let value = mp.from_bytes_le(bytes, 8);
             value[7] = value[7] & 2147483647;
             last t = field.to_mont(value);
@@ -143,33 +142,33 @@ export let Ristretto255Core = module (
         };
 
         /// @brief RFC 9496's 64-byte element derivation.
-        export let from_uniform = func(bytes: uint8[list]) -> edwards.Point {
+        export const from_uniform = func(bytes: List<uint8>) -> edwards.Point {
             if (bytes.length != 64) {
                 trap_with_message("invalid argument: ristretto255 derivation requires 64 bytes");
             }
             return curve.add(map(words.slice(bytes, 0, 32)), map(words.slice(bytes, 32, 64)));
         };
 
-        export let hash_to_group = func(message: uint8[list], dst: uint8[list]) -> edwards.Point =>
+        export const hash_to_group = func(message: List<uint8>, dst: List<uint8>) -> edwards.Point =>
             from_uniform(xmd.expand_sha512(message, dst, 64));
 
-        export let scalar_reduce = func(bytes: uint8[list]) -> uint32[list] => curve.scalar_reduce(bytes);
-        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export const scalar_reduce = func(bytes: List<uint8>) -> List<uint32> => curve.scalar_reduce(bytes);
+        export const scalar_canonical = func(bytes: List<uint8>) -> List<uint32>? {
             if (bytes.length != 32) {
-                return Optional<uint32[list]>.None;
+                return Optional<List<uint32>>.None;
             }
             return curve.scalar_canonical(bytes);
         };
 
-        export let scalar_bytes = func(scalar: uint32[list]) -> uint8[list] => curve.scalar_bytes(scalar);
-        export let scalar_order = func -> mp.Modulus => curve.order;
+        export const scalar_bytes = func(scalar: List<uint32>) -> List<uint8> => curve.scalar_bytes(scalar);
+        export const scalar_order = func -> mp.Modulus => curve.order;
 
-        export let scalar_add = func(a: uint32[list], b: uint32[list]) -> uint32[list] => curve.order.add(a, b);
-        export let scalar_subtract = func(a: uint32[list], b: uint32[list]) -> uint32[list] => curve.order.sub(a, b);
-        export let scalar_multiply = func(a: uint32[list], b: uint32[list]) -> uint32[list] =>
+        export const scalar_add = func(a: List<uint32>, b: List<uint32>) -> List<uint32> => curve.order.add(a, b);
+        export const scalar_subtract = func(a: List<uint32>, b: List<uint32>) -> List<uint32> => curve.order.sub(a, b);
+        export const scalar_multiply = func(a: List<uint32>, b: List<uint32>) -> List<uint32> =>
             curve.order.mul(a, curve.order.to_mont(b));
 
-        export let scalar_invert = func(scalar: uint32[list]) -> uint32[list] {
+        export const scalar_invert = func(scalar: List<uint32>) -> List<uint32> {
             if (mp.is_zero(scalar) == 1) {
                 trap_with_message("invalid argument: cannot invert a zero ristretto255 scalar");
             }
@@ -177,6 +176,6 @@ export let Ristretto255Core = module (
             return order.from_mont(order.inv(order.to_mont(scalar)));
         };
 
-        export override let to_string = func -> string => "Ristretto255.Group";
+        export override const to_string = func -> string => "Ristretto255.Group";
     );
 );

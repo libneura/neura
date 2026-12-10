@@ -2,4 +2,4 @@
 // a QUIC connection's host handle, is .Internal (E0911).
 import Std.Net.Realtime.WebTransport.Session as session;
 
-let forge = func(handle: int64) -> session.WebTransportSession => new session.WebTransportSession(handle, 0, true);
+const forge = func(handle: int64) -> session.WebTransportSession => new session.WebTransportSession(handle, 0, true);

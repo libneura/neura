@@ -1,0 +1,9 @@
+error[E0202]: expected an identifier
+ --> $DIR/header-unfinished.nra:2:30
+  |
+2 | let Point = class (x: int, y:
+  |                              ^ expected an identifier here
+3 |
+  | - found the end of the file
+
+For more information about this error, try `neura explain E0202`.

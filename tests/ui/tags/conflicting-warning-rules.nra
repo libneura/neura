@@ -2,6 +2,6 @@
 // once by name and once by code.
 .Allow(deprecated)
 .Deny(W0001)
-let count = func() -> int32 {
+const count = func() -> int32 {
     return 1;
 };

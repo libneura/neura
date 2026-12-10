@@ -38,8 +38,8 @@ export let Masque = module (
     export const UdpPayloadContext: uint64 = 0;
 
     /// @brief An extended CONNECT request: the pseudo-header fields and the regular fields.
-    .[Final, NotThreadSafe]
-    export let ConnectRequest = class (
+    .[NotThreadSafe]
+    export const ConnectRequest = class (
         /// @brief `:method`, always CONNECT.
         export last method: string = "CONNECT";
         /// @brief `:protocol`, the upgrade token.
@@ -54,7 +54,7 @@ export let Masque = module (
         export last fields: header_map.Headers;
 
         /// @brief Stores the pseudo-header values and adds `capsule-protocol: ?1`.
-        export let init = func(token: string, request_scheme: string, proxy_authority: string, request_path: string) {
+        export const init = func(token: string, request_scheme: string, proxy_authority: string, request_path: string) {
             protocol = token;
             scheme = request_scheme;
             authority = proxy_authority;
@@ -66,8 +66,8 @@ export let Masque = module (
         /// @brief The pseudo-header names in the order of the RFC examples: :method, :protocol, :scheme, :path,
         /// :authority.
         .NoDiscard
-        export let pseudo_names = func -> string[list] {
-            last names: string[list] = new;
+        export const pseudo_names = func -> List<string> {
+            last names: List<string> = new;
             names.append(":method");
             names.append(":protocol");
             names.append(":scheme");
@@ -78,8 +78,8 @@ export let Masque = module (
 
         /// @brief The pseudo-header values, parallel to `pseudo_names`.
         .NoDiscard
-        export let pseudo_values = func -> string[list] {
-            last values: string[list] = new;
+        export const pseudo_values = func -> List<string> {
+            last values: List<string> = new;
             values.append(method);
             values.append(protocol);
             values.append(scheme);
@@ -89,7 +89,7 @@ export let Masque = module (
         };
 
         /// @brief Equal pseudo-header values and fields.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: ConnectRequest) {
                 return false;
             }
@@ -97,14 +97,14 @@ export let Masque = module (
         };
 
         /// @brief Combines the pseudo-header values and the fields.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(strings.hash(to_string()), fields.hash_code());
 
         /// @brief The HEADERS lines as in the RFC figures, "name = value" joined by "; ".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last names = pseudo_names();
             last values = pseudo_values();
-            last lines: string[list] = new;
+            last lines: List<string> = new;
             for (let i = 0; i < names.length; i++) {
                 lines.append(names[i] + " = " + values[i]);
             }
@@ -116,36 +116,36 @@ export let Masque = module (
     );
 
     /// @brief A proxied UDP or IP flow descriptor whose transport operations return `Io(Unsupported)`.
-    .[Final, NotThreadSafe]
-    export let Tunnel = class (
+    .[NotThreadSafe]
+    export const Tunnel = class (
         /// @brief The request associated with the descriptor.
         export last request: ConnectRequest;
 
         /// @brief Records a request only; this value owns no native tunnel.
-        export let init = func(opening: ConnectRequest) {
+        export const init = func(opening: ConnectRequest) {
             request = opening;
         };
 
         /// @brief Returns `Io(Unsupported)` because MASQUE QUIC DATAGRAM transport is unavailable.
         /// @stub needs HTTP/3 datagrams over QUIC
         .[NoDiscard, Since("0.3.1")]
-        export let send_datagram = func(datagram: uint8[list]) -> Result<Unit> =>
+        export const send_datagram = func(datagram: List<uint8>) -> Result<Unit> =>
             Result<Unit>.Err(unavailable("MASQUE datagram transport is unavailable"));
 
         /// @brief Returns `Io(Unsupported)` because MASQUE QUIC DATAGRAM transport is unavailable.
         /// @stub needs HTTP/3 datagrams over QUIC
         .[NoDiscard, Since("0.3.1")]
-        export let receive_datagram = func -> Result<uint8[list]> =>
-            Result<uint8[list]>.Err(unavailable("MASQUE datagram transport is unavailable"));
+        export const receive_datagram = func -> Result<List<uint8>> =>
+            Result<List<uint8>>.Err(unavailable("MASQUE datagram transport is unavailable"));
 
         /// @brief Returns `Io(Unsupported)` because this value owns no native MASQUE tunnel to close.
         /// @stub needs HTTP/3 request stream close
         .[NoDiscard, Since("0.3.1")]
-        export let close = func -> Result<Unit> =>
+        export const close = func -> Result<Unit> =>
             Result<Unit>.Err(unavailable("MASQUE tunnel close is unavailable"));
 
         /// @brief The protocol and path.
-        export override let to_string = func -> string => "Tunnel{" + request.protocol + " " + request.path + "}";
+        export override const to_string = func -> string => "Tunnel{" + request.protocol + " " + request.path + "}";
     );
 
     /// @brief The default CONNECT-UDP path for a target (RFC 9298 section 2), for example
@@ -216,7 +216,7 @@ export let Masque = module (
 
     /// @brief An HTTP Datagram payload carrying a UDP payload: Context ID 0, then the bytes (RFC 9298 section 5).
     .[NoDiscard]
-    export let encode_udp_datagram = func(payload: uint8[list]) -> uint8[list] {
+    export let encode_udp_datagram = func(payload: List<uint8>) -> List<uint8> {
         last bytes = h3.encode_varint(UdpPayloadContext);
         for (let b in payload) {
             bytes.append(b);
@@ -228,16 +228,16 @@ export let Masque = module (
     /// (UnexpectedEnd) without a complete Context ID; Err (Syntax) for another Context ID, which the receiver
     /// drops or buffers.
     .NoDiscard
-    export let decode_udp_datagram = func(datagram: uint8[list]) -> Result<uint8[list]> {
+    export let decode_udp_datagram = func(datagram: List<uint8>) -> Result<List<uint8>> {
         last context = h3.decode_varint(datagram, 0)?;
         if (context.value != UdpPayloadContext) {
-            return Result<uint8[list]>.Err(failure(ParseErrorKind.Syntax, 0, "context ID is not 0"));
+            return Result<List<uint8>>.Err(failure(ParseErrorKind.Syntax, 0, "context ID is not 0"));
         }
-        last payload: uint8[list] = new;
+        last payload: List<uint8> = new;
         for (let i = context.next; i < datagram.length; i++) {
             payload.append(datagram[i]);
         }
-        return Result<uint8[list]>.Ok(payload);
+        return Result<List<uint8>>.Ok(payload);
     };
 
     /// @brief Returns `Io(Unsupported)` because MASQUE needs HTTP/3 request streams and QUIC DATAGRAM

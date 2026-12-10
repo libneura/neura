@@ -16,7 +16,7 @@ export let SpectralNorm = module:program.Entry (
     };
 
     // out = A v
-    let multiply = func(n: int, v: float64[list], out: float64[list]) {
+    let multiply = func(n: int, v: List<float64>, out: List<float64>) {
         for (let i = 0; i < n; i = i + 1) {
             let sum = 0.0;
             for (let j = 0; j < n; j = j + 1) {
@@ -27,7 +27,7 @@ export let SpectralNorm = module:program.Entry (
     };
 
     // out = A^T v
-    let multiply_transposed = func(n: int, v: float64[list], out: float64[list]) {
+    let multiply_transposed = func(n: int, v: List<float64>, out: List<float64>) {
         for (let i = 0; i < n; i = i + 1) {
             let sum = 0.0;
             for (let j = 0; j < n; j = j + 1) {

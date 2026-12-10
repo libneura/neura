@@ -31,9 +31,9 @@ let StreamChunkingTests = module (
         test.assert_ok<unit.Unit>(writer.write_line("second"));
         test.assert_ok<unit.Unit>(client.close());
         let reader = utf8_reader.create(new bound(server.read));
-        test.assert_equal_string("first", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(reader.read_line())));
-        test.assert_equal_string("second", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(reader.read_line())));
-        test.assert_none<string>(test.assert_ok<optional.Optional<string>>(reader.read_line()));
+        test.assert_equal_string("first", test.assert_some<string>(test.assert_ok<string?>(reader.read_line())));
+        test.assert_equal_string("second", test.assert_some<string>(test.assert_ok<string?>(reader.read_line())));
+        test.assert_none<string>(test.assert_ok<string?>(reader.read_line()));
         test.assert_ok<unit.Unit>(server.close());
         test.assert_ok<unit.Unit>(listener.close());
     };

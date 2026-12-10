@@ -1,7 +1,6 @@
-// W0006: a store to the field, or a call that could make one through another
-// reference to the holder, ends the narrowing, and a binding that is assigned
-// somewhere is not narrowed at all. For an owner field the help does not
-// suggest binding the field, which would copy the owner out (E0461).
+// E0592: a store to the field ends the narrowing. The compiler reports the first E0592 of a file, so
+// field-narrowing-ends, -call and -assigned are one case each. For an owner field the help does not suggest binding
+// the field, which would copy the owner out (E0461).
 import * from Std.Core.Pointer;
 
 let Point = class (
@@ -9,25 +8,17 @@ let Point = class (
 );
 
 let Holder = class (
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 );
 
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-let helper = func(holder: Holder) {};
+const helper = func(holder: Holder) {};
 
-let run = func(holder: Holder, other: Holder, third: Holder) -> int64 {
+const run = func(holder: Holder) -> int64 {
     if (holder.owner) {
         holder.owner = nil;
         return take(holder.owner.move());
-    }
-    if (third.owner) {
-        helper(third);
-        return take(third.owner.move());
-    }
-    if (other.owner) {
-        other = new Holder();
-        return take(other.owner.move());
     }
     return 0;
 };

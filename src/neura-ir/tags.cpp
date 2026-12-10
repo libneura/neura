@@ -65,6 +65,9 @@ std::string in_quotes(std::string_view name) { return "'" + std::string(name) + 
 // retired `.Sealed` included, is named with it.
 std::string written_tag(const TagSyntax& tag) {
     if (!tag.word) return "." + tag.name;
+    // The introducer `const` stands for Final (CoreLanguage.md, Closed and
+    // open declarations).
+    if (tag.name == "Final") return "'const'";
     std::string word = tag.name;
     word.front() = static_cast<char>(word.front() - 'A' + 'a');
     return "'" + word + "'";
@@ -744,7 +747,9 @@ void attach_tags(IrProgram& program, SymbolId id, TagTarget target, const std::v
             error.note("`neura tags` lists every tag");
             throw error;
         }
-        if (!(info->targets & bit(target))) {
+        // `const` closes a function member of a module too, which no
+        // written tag could reach.
+        if (!(info->targets & bit(target)) && !(tag.word && info->id == TagId::Final)) {
             throw Diagnostic(tag.name_span, written_tag(tag) + " does not apply to " +
                                                 article(tag_target_name(target)))
                 .with_code("E0901").label(written_tag(tag) + " applies to " + describe_tag_targets(info->targets))
@@ -892,11 +897,11 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
         const auto& parent = program.symbols[super];
         const auto& child = program.symbols[id];
         if (base && has_tag(parent, TagId::Final)) {
-            auto error = Diagnostic(at, "class " + in_quotes(child.name) + " extends the final class " +
-                                            in_quotes(parent.name))
-                .with_code("E0912").label("extends a final class");
+            auto error = Diagnostic(at, "class " + in_quotes(child.name) + " extends the class " +
+                                            in_quotes(parent.name) + ", which is declared 'const'")
+                .with_code("E0912").label("extends a class declared 'const'");
             if (const auto tag = tag_span(parent, TagId::Final))
-                error.label(*tag, in_quotes(parent.name) + " is marked .Final here");
+                error.label(*tag, in_quotes(parent.name) + " is declared 'const' here");
             error.help("extend another class, or hold a " + in_quotes(parent.name) + " in a field instead");
             throw error;
         }
@@ -942,12 +947,13 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
                                              : "overrides";
                 if (has_tag(overridden, TagId::Final)) {
                     auto error = Diagnostic(declared->name, "method " + in_quotes(item.name) + " " + verb +
-                                                                " a final method")
-                        .with_code("E0913").label(verb + " a final method");
+                                                                " a method declared 'const'")
+                        .with_code("E0913").label(verb + " a method declared 'const'");
                     if (const auto tag = tag_span(overridden, TagId::Final))
-                        error.label(*tag, in_quotes(overridden.name) + " is marked .Final here");
-                    error.help(verb == "implements" ? "give the method another name, or remove .Final from the interface's method"
-                                                     : "give the method another name, or remove .Final from the base method");
+                        error.label(*tag, in_quotes(overridden.name) + " is declared 'const' here");
+                    error.help(verb == "implements"
+                                   ? "give the method another name, or declare the interface's method with 'let'"
+                                   : "give the method another name, or declare the base method with 'let'");
                     throw error;
                 }
                 // An override uses the member it replaces: one that is

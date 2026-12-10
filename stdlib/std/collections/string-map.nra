@@ -16,7 +16,7 @@ import Std.Core.Optional as optional;
 .Since("0.1.0")
 export let StringMap = module (
     /// @brief A private token type that restricts construction to module factories.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief A mutable hash table that visits entries in insertion order.
     .NotThreadSafe
@@ -24,9 +24,9 @@ export let StringMap = module (
         /// @brief Never replaced, so iterators can read its modification count.
         last core: hash_core.HashCore;
         /// @brief The keys indexed by dense entry number, including entries pending compaction.
-        let stored_keys: string[list] = new;
+        let stored_keys: List<string> = new;
         /// @brief The values indexed by the same dense entry numbers as their keys.
-        let stored_values: V[list] = new;
+        let stored_values: List<V> = new;
         /// @brief Whether this instance's text conversion is running.
         let printing: bool = false;
 
@@ -53,7 +53,7 @@ export let StringMap = module (
 
         /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
         .NoDiscard
-        export let get = func(key: string) -> optional.Optional<V> {
+        export let get = func(key: string) -> V? {
             last slot = find(key, spread(key.hash_code()));
             if (slot < 0) {
                 return optional.Optional<V>.None;
@@ -88,7 +88,7 @@ export let StringMap = module (
         };
 
         /// @brief Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-        export let put = func(key: string, value: V) -> optional.Optional<V> {
+        export let put = func(key: string, value: V) -> V? {
             last hash = spread(key.hash_code());
             last slot = find(key, hash);
             if (slot >= 0) {
@@ -112,7 +112,7 @@ export let StringMap = module (
         };
 
         /// @brief Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-        export let remove = func(key: string) -> optional.Optional<V> {
+        export let remove = func(key: string) -> V? {
             last slot = find(key, spread(key.hash_code()));
             if (slot < 0) {
                 return optional.Optional<V>.None;
@@ -123,8 +123,8 @@ export let StringMap = module (
         };
 
         /// @brief Copies the keys to a new built-in list in insertion order.
-        export let keys = func -> string[list] {
-            last result: string[list] = new;
+        export let keys = func -> List<string> {
+            last result: List<string> = new;
             last live = core.live;
             last length = live.length;
             let entry = 0;
@@ -138,8 +138,8 @@ export let StringMap = module (
         };
 
         /// @brief Copies the values to a new built-in list in insertion order.
-        export let values = func -> V[list] {
-            last result: V[list] = new;
+        export let values = func -> List<V> {
+            last result: List<V> = new;
             last live = core.live;
             last length = live.length;
             let entry = 0;
@@ -153,8 +153,8 @@ export let StringMap = module (
         };
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in insertion order.
-        export let entries = func -> (string, V)[list] {
-            last result: (string, V)[list] = new;
+        export let entries = func -> List<(string, V)> {
+            last result: List<(string, V)> = new;
             last live = core.live;
             last length = live.length;
             let entry = 0;
@@ -205,7 +205,7 @@ export let StringMap = module (
         /// @return The number of removed entries.
         export let remove_if = func(drop: func(string, V) -> bool) -> int {
             last expected = core.modifications;
-            last chosen: int[list] = new;
+            last chosen: List<int> = new;
             last length = core.live.length;
             let entry = 0;
             while (entry < length) {
@@ -272,7 +272,7 @@ export let StringMap = module (
         /// @brief Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`.
         /// @pre The callback leaves the map structure unchanged.
         /// @return The result of the callback.
-        export let compute = func(key: string, f: func(string, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V> {
+        export let compute = func(key: string, f: func(string, V?) -> V?) -> V? {
             last hash = spread(key.hash_code());
             last slot = find(key, hash);
             let current = optional.Optional<V>.None;
@@ -384,7 +384,7 @@ export let StringMap = module (
                 return "(this collection)";
             }
             printing = true;
-            last parts: string[list] = new;
+            last parts: List<string> = new;
             last live = core.live;
             let entry = 0;
             while (entry < live.length) {
@@ -470,16 +470,16 @@ export let StringMap = module (
         /// @brief The live table metadata, including its modification count.
         last core: hash_core.HashCore;
         /// @brief The key storage captured when the iterator was created.
-        last source_keys: string[list];
+        last source_keys: List<string>;
         /// @brief The value storage captured when the iterator was created.
-        last source_values: V[list];
+        last source_values: List<V>;
         /// @brief The source version recorded when the iterator was created.
         last expected: uint64;
         /// @brief The dense entry position from which the next live entry search starts.
         let position: int = 0;
 
         /// @brief Captures the current entry storage and table version.
-        export let init = func(table: hash_core.HashCore, keys: string[list], values: V[list]) {
+        export let init = func(table: hash_core.HashCore, keys: List<string>, values: List<V>) {
             core = table;
             source_keys = keys;
             source_values = values;
@@ -525,8 +525,8 @@ export let StringMap = module (
     let spread = func(hash: uint32) -> uint32 => hash ^ (hash >> 16);
 
     /// @brief Copies entries from `old` at the indices in `order`.
-    let reordered = func<T>(old: T[list], order: int[list]) -> T[list] {
-        last result: T[list] = new;
+    let reordered = func<T>(old: List<T>, order: List<int>) -> List<T> {
+        last result: List<T> = new;
         last count = order.length;
         let i = 0;
         while (i < count) {
@@ -537,7 +537,7 @@ export let StringMap = module (
     };
 
     /// @brief `[a, b]` text of the parts with braces in place of the brackets.
-    let braced = func(parts: string[list]) -> string {
+    let braced = func(parts: List<string>) -> string {
         last text = parts.to_string();
         return "{" + text.slice(1, text.byte_length - 1) + "}";
     };

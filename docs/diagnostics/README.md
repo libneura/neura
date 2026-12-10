@@ -40,14 +40,15 @@ Errors about the grammar.
 | [E0212](E0212.md) | braces that do not enclose a range |
 | [E0213](E0213.md) | malformed binding clause |
 | [E0214](E0214.md) | parameter without a type |
-| [E0215](E0215.md) | malformed class hook clause |
-| [E0216](E0216.md) | class hook outside a declared class |
+| [E0215](E0215.md) | retired malformed class hook clause |
+| [E0216](E0216.md) | retired class hook outside a declared class |
 | [E0217](E0217.md) | malformed startup block |
 | [E0218](E0218.md) | misplaced startup block |
 | [E0219](E0219.md) | malformed defer statement |
 | [E0220](E0220.md) | malformed using statement |
 | [E0221](E0221.md) | malformed generator or yield |
 | [E0222](E0222.md) | yield outside a generator |
+| [E0224](E0224.md) | retired listed destructuring |
 | [E0225](E0225.md) | positional argument after a named argument |
 | [E0226](E0226.md) | default value on a parameter that takes none |
 | [E0227](E0227.md) | malformed interpolated string |
@@ -80,6 +81,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0231](E0231.md) | pattern form that is not supported |
 | [E0232](E0232.md) | postfix ? that needs parentheses |
 | [E0233](E0233.md) | malformed optional access |
+| [E0234](E0234.md) | retired tag .Final |
 | [E0260](E0260.md) | character literal that is not one byte |
 | [E0261](E0261.md) | malformed character literal |
 | [E0262](E0262.md) | ..= statement whose destination is not a string |
@@ -115,6 +117,9 @@ Errors about declarations, scopes, and name resolution.
 | [E0292](E0292.md) | retired comparison chain |
 | [E0293](E0293.md) | '&' not bound as a reference |
 | [E0294](E0294.md) | retired modifier tag |
+| [E0295](E0295.md) | removed class hook clause |
+| [E0296](E0296.md) | retired constructor shorthand |
+| [E0297](E0297.md) | retired list suffix |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |
 | [E0303](E0303.md) | duplicate parameter or field name |
@@ -263,15 +268,15 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0534](E0534.md) | untyped field in a fields-only anonymous class |
 | [E0536](E0536.md) | destructuring declared with last |
 | [E0537](E0537.md) | constructor shorthand names no instance field |
-| [E0538](E0538.md) | duplicate class hook clause |
-| [E0539](E0539.md) | class hook replaces an inherited one without `override` |
-| [E0540](E0540.md) | `override` on a class hook that overrides nothing |
-| [E0541](E0541.md) | class hook on a class with synchronized methods |
-| [E0542](E0542.md) | class hook that does not yield its class |
-| [E0543](E0543.md) | class hook that returns a new object |
-| [E0544](E0544.md) | class hook that may suspend |
-| [E0545](E0545.md) | hooked class storage without an initializer |
-| [E0546](E0546.md) | hooked class reference at a bodyless function |
+| [E0538](E0538.md) | retired duplicate class hook clause |
+| [E0539](E0539.md) | retired class hook replaces an inherited one without `override` |
+| [E0540](E0540.md) | retired `override` on a class hook that overrides nothing |
+| [E0541](E0541.md) | retired class hook on a class with synchronized methods |
+| [E0542](E0542.md) | retired class hook that does not yield its class |
+| [E0543](E0543.md) | retired class hook that returns a new object |
+| [E0544](E0544.md) | retired class hook that may suspend |
+| [E0545](E0545.md) | retired hooked class storage without an initializer |
+| [E0546](E0546.md) | retired hooked class reference at a bodyless function |
 | [E0550](E0550.md) | event emitted under a monitor guard |
 | [E0560](E0560.md) | parameter names differ from the overridden method |
 | [E0561](E0561.md) | incompatible default in an override or implementation |
@@ -292,8 +297,12 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0593](E0593.md) | use of a partly constructed instance |
 | [E0594](E0594.md) | overridable code run on a constructor's instance |
 | [E0595](E0595.md) | static field without an initializer |
+| [E0598](E0598.md) | a place assigned twice in one multiple assignment |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
+| [E0582](E0582.md) | let on a declaration that is closed |
+| [E0583](E0583.md) | const on an interface |
+| [E0589](E0589.md) | declaration takes a built-in type name |
 
 ## E06xx: Concurrency
 
@@ -372,8 +381,8 @@ Errors about `#` tags before declarations ([Tags](../lang/Tags.md)).
 | [E0909](E0909.md) | tags without a declaration |
 | [E0910](E0910.md) | malformed tag |
 | [E0911](E0911.md) | use of an internal declaration outside its library |
-| [E0912](E0912.md) | extension of a final class |
-| [E0913](E0913.md) | override of a final method |
+| [E0912](E0912.md) | extension of a const class |
+| [E0913](E0913.md) | override of a const method |
 | [E0914](E0914.md) | extension of a sealed type outside its module |
 | [E0915](E0915.md) | unknown warning in a tag |
 | [E0916](E0916.md) | result tag on a function without a result |

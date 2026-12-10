@@ -8,11 +8,11 @@ import Std.Program as program;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
 
-let User = record (id: int, name: string);
-let Team = record (lead: User?, deputy: User??, size: int);
+const User = record (id: int, name: string);
+const Team = record (lead: User?, deputy: User??, size: int);
 let TeamJson = derive json.Codec<Team>;
 
-let show = func(text: string) -> string => match (TeamJson.decode(text)) {
+const show = func(text: string) -> string => match (TeamJson.decode(text)) {
     Result.Ok(team) => (if (team.lead == nil) "lead absent" else "lead present") + ", " + match (team.deputy) {
         nil => "deputy absent",
         Optional.Some(nil) => "deputy null",
@@ -21,7 +21,7 @@ let show = func(text: string) -> string => match (TeamJson.decode(text)) {
     Result.Err(error) => "error " + error.to_string(),
 };
 
-let written = func(team: Team) -> string => match (TeamJson.encode(team)) {
+const written = func(team: Team) -> string => match (TeamJson.encode(team)) {
     Result.Ok(text) => text,
     Result.Err(error) => "error " + error.to_string(),
 };

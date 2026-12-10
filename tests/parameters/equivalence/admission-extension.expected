@@ -1,0 +1,12 @@
+evaluate receiver -
+evaluate r
+evaluate l
+call join
+l-r
+evaluate v
+evaluate ]
+evaluate [
+[v]
+evaluate w
+evaluate (
+(w)

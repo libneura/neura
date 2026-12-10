@@ -1,7 +1,7 @@
 // A reserved word may name a member: after '.' or '?.', as the declared
 // name of a member of a class, record, interface or module, and as a label
 // that names a member (docs/diagnostics/E0284.md). Nothing here is E0284.
-let Span = record (first: int, last: int);
+const Span = record (first: int, last: int);
 
 let Log = class (
     export let last: int = 0;
@@ -19,22 +19,22 @@ let Lists = module (
     export let select = func(n: int) -> int => n + 1;
 );
 
-let use = func(log: Log, span: Span) -> int {
+const use = func(log: Log, span: Span) -> int {
     log.record(span.last);
     let wider = new Span(first: span.first, last: span.last + 1);
-    let maybe: Log = nil;
+    let maybe: Log? = nil;
     maybe?.record(1);
     return Lists.select(wider.last) + log.last;
 };
 
 // A label that names a member or a payload field.
-let Pair = enum (Both { first: int, last: int }, Neither);
+const Pair = enum (Both { first: int, last: int }, Neither);
 
-let made = func() -> Pair => Pair.Both { first: 1, last: 2 };
+const made = func() -> Pair => Pair.Both { first: 1, last: 2 };
 
-let widen = func(span: Span) -> Span => with (span) { last: 9 };
+const widen = func(span: Span) -> Span => with (span) { last: 9 };
 
-let sum = func(p: Pair) -> int {
+const sum = func(p: Pair) -> int {
     match (p) {
         Pair.Both { first: a, last: end } => { return a + end; },
         Pair.Neither => { return 0; }

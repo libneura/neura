@@ -1,0 +1,8 @@
+let Shapes = module (
+    let Hidden = class (export size: int);
+
+    export let make = func(size: int) -> int {
+        let hidden = new Hidden(size);
+        return hidden.size;
+    };
+);

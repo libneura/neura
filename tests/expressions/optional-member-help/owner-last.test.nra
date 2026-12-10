@@ -5,8 +5,8 @@ let Point = class (
 let Holder = class (
     export last owner: UniquePointer<Point>? = nil;
 );
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
-let run = func(holder: Holder) -> int64 {
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+const run = func(holder: Holder) -> int64 {
     if (holder.owner != nil) {
         return take(holder.owner.move());
     }

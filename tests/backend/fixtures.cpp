@@ -150,7 +150,7 @@ Image logic_model() {
     return image;
 }
 
-// Types: 0 void, 1 bool, 2 int32, 3 text, 4 text[], 5 int32[list], 6 uint64.
+// Types: 0 void, 1 bool, 2 int32, 3 text, 4 text[], 5 List<int32>, 6 uint64.
 Image version_model() {
     Image image;
     image.minor_version = 1;

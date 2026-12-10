@@ -15,8 +15,7 @@ let Attributes = module:program.Entry (
         };
     );
 
-    let Box = class<T> (
-        export let value: T;
+    let Box = class<T> (export let value: T) (
         export let get = func() -> T {
             return value;
         };
@@ -51,7 +50,7 @@ let Attributes = module:program.Entry (
         let point = new Point();
         point.set_x(4);
         console.print_line("x = " + point.get_x().to_string());
-        let box = new Box<int32>();
+        let box = new Box<int32>(0);
         box.put(checksum(2));
         console.print_line("box = " + box.get().to_string());
         console.print_line(SumLabel + sum_to(10).to_string());

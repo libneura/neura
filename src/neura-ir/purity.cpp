@@ -1,5 +1,4 @@
 #include "purity.hpp"
-#include "class_hooks.hpp"
 #include "pointer_safety.hpp"
 #include "frozen.hpp"
 
@@ -34,8 +33,8 @@ bool comparison(const std::string& op) {
 
 std::string display(const IrType& type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List) {
-        return (type.arguments.empty() ? std::string("?") : display(type.arguments.front())) +
-               (type.kind == TypeKind::Array ? "[]" : "[list]");
+        const auto element = type.arguments.empty() ? std::string("?") : display(type.arguments.front());
+        return type.kind == TypeKind::Array ? element + "[]" : "List<" + element + ">";
     }
     return type.name.empty() ? std::string("value") : type.name;
 }
@@ -145,7 +144,7 @@ bool PurityAnalysis::Summary::same(const Summary& other) const {
         allocates.has_value() != other.allocates.has_value() || allocation_unknown != other.allocation_unknown ||
         traps.has_value() != other.traps.has_value() || host.has_value() != other.host.has_value() ||
         scheduler.has_value() != other.scheduler.has_value() ||
-        class_init.has_value() != other.class_init.has_value() || hooks.has_value() != other.hooks.has_value() ||
+        class_init.has_value() != other.class_init.has_value() ||
         !(optimizer == other.optimizer) || !(escapes == other.escapes) || !(leaks == other.leaks) ||
         !(shared_graph == other.shared_graph)) {
         return false;
@@ -203,9 +202,6 @@ public:
 private:
     const PurityAnalysis& a_;
     std::map<SymbolId, Roots> locals_;
-    // What the destination of the admission being evaluated held: a set
-    // clause's `instance`. Set by the store or the accessor call around it.
-    std::optional<Roots> previous_;
     Roots fresh_graph_;
     // Like fresh_graph_, for the objects of a callee that escape by a route
     // that purity does not follow; only retention reads it.
@@ -344,7 +340,6 @@ private:
         take(out_.host, callee->host);
         take(out_.scheduler, callee->scheduler);
         take(out_.class_init, callee->class_init);
-        take(out_.hooks, callee->hooks);
     }
     // The optimizer's view of a call: only a function with a body is known.
     void merge_optimizer(SymbolId target) {
@@ -508,10 +503,6 @@ private:
             return;
         }
         const auto& destination = node.operands.front();
-        // A store of an admitted value runs the set clause with what the
-        // destination held.
-        if (destination.op != IrOp::Pending && node.operands.back().op == IrOp::HookAdmit)
-            previous_ = eval(destination);
         if (destination.op == IrOp::Pending) {
             // A cleanup's return list replaces the value being returned.
             const auto value = eval(node.operands.back());
@@ -702,14 +693,6 @@ private:
         case IrOp::CallClosure:
             unknown_operation(node, "calls a function value");
             break;
-        case IrOp::HookRead:
-        case IrOp::HookAdmit:
-            // An event calls each clause it may run; its facts join in eval.
-            if (const auto targets = a_.hook_targets(node); !targets.empty()) {
-                trap(node, "runs a class hook, which may reach the frame-depth limit");
-                for (const auto target : targets) merge_optimizer(target);
-            }
-            break;
         case IrOp::ExternalCall:
             if (a_.valid(node.symbol) && kernel_bound(a_.symbol(node.symbol))) {
                 out_.optimizer.allocates = out_.optimizer.traps = true;
@@ -736,15 +719,6 @@ private:
             unknown_operation(node, "runs code the analysis does not follow");
             break;
         }
-    }
-
-    // `object.field = x` through a setter adapter admits `x` to the field,
-    // whose stored reference is the set clause's `instance`.
-    void prime_accessor_admission(const IrNode& call) {
-        if (call.operands.size() < 2 || call.operands.back().op != IrOp::HookAdmit ||
-            !a_.valid(call.operands.back().symbol))
-            return;
-        previous_ = typed(a_.symbol(call.operands.back().symbol).type, step(eval(call.operands.front())));
     }
 
     // What a call of a function value (slot 0) may return: anything, and
@@ -888,7 +862,6 @@ public:
             return {};
         }
         case IrOp::Call: {
-            prime_accessor_admission(node);
             const auto slots = operands(node, 1);
             if (Roots borrowed; unique_borrow(node, node.symbol, {slots.begin() + 1, slots.end()}, borrowed)) {
                 merge_optimizer(node.symbol);
@@ -900,7 +873,6 @@ public:
             return result;
         }
         case IrOp::VirtualCall: {
-            prime_accessor_admission(node);
             const auto slots = operands(node, 0);
             if (a_.function_value_call(node)) {
                 // A function value whose body is unknown here may write
@@ -962,31 +934,6 @@ public:
                 impure(Reason{"makes a host request", node.span});
             }
             return typed(node.type, unknown());
-        case IrOp::HookRead:
-        case IrOp::HookAdmit: {
-            // The destination's old value belongs to this admission, not to
-            // one inside its operand.
-            auto held = node.op == IrOp::HookAdmit ? std::exchange(previous_, std::nullopt) : std::nullopt;
-            const auto value = node.operands.empty() ? Roots{} : eval(node.operands.front());
-            const auto targets = a_.hook_targets(node);
-            if (targets.empty()) return value;
-            const auto& clause = a_.symbol(targets.front());
-            const auto owner = hook_owner(clause);
-            may(out_.hooks, std::string("runs the '") + (node.op == IrOp::HookRead ? "get" : "set") +
-                                "' hook of '" + (a_.valid(owner) ? a_.symbol(owner).name : clause.name) + "'",
-                node.span);
-            // Slot 1 is the operand (`instance` of a getter, `value` of a
-            // setter); a setter's `instance` is what the destination held,
-            // which a store or an accessor call names, and is unknown
-            // otherwise.
-            Roots previous = unknown();
-            if (held) previous.join(*held);
-            std::vector<Roots> slots{Roots{}, value, previous, Roots{}};
-            auto result = typed(node.type, apply(targets, slots, node.span));
-            for (const auto target : targets) merge_facts(target, node.span);
-            result.join(value);
-            return result;
-        }
         case IrOp::ConformanceCall:
             // Deferred, as a value member of a type parameter is: each
             // specialization calls its implementation directly.
@@ -1185,14 +1132,9 @@ public:
     }
 };
 
-std::vector<SymbolId> PurityAnalysis::hook_targets(const IrNode& node) const {
-    return hooks_ ? hooks_->targets(node) : std::vector<SymbolId>{};
-}
-
 PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque,
                                std::set<SymbolId> tracked)
     : program_(program), opaque_(std::move(opaque)), dispatch_(program), modules_(program),
-      hooks_(program.hooks_elaborated ? std::make_shared<const HookIndex>(program) : nullptr),
       tracked_(std::move(tracked)) {
     for (const auto& body : program.bodies) bodies_[body.owner].push_back(&body);
     const auto is_opaque = [&](SymbolId id) {
@@ -1428,7 +1370,6 @@ std::optional<PurityAnalysis::Cause> PurityAnalysis::origin(SymbolId function, F
         case Fact::Host: found = &current->host; break;
         case Fact::Scheduler: found = &current->scheduler; break;
         case Fact::ClassInit: found = &current->class_init; break;
-        case Fact::Hooks: found = &current->hooks; break;
         }
         if (!found || !*found) break;
         last = &**found;
@@ -1567,10 +1508,6 @@ void PurityAnalysis::callees(const IrNode& node, std::vector<SymbolId>& out) con
         break;
     case IrOp::VirtualCall:
         for (const auto id : targets(node)) out.push_back(id);
-        break;
-    case IrOp::HookRead:
-    case IrOp::HookAdmit:
-        for (const auto id : hook_targets(node)) out.push_back(id);
         break;
     case IrOp::BaseInitialize:
         for (const auto id : construction(!node.operands.empty() && node.operands.front().type.kind == TypeKind::Object

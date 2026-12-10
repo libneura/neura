@@ -15,7 +15,7 @@ export let IdnaMapping = module (
 
     /// @brief Runs Map and Normalize, without validating the resulting domain.
     export let map_name = func(domain: string) -> string {
-        last ordered: uint32[list] = new;
+        last ordered: List<uint32> = new;
         for (let scalar in strings.scalars(domain)) {
             last mapping = data.Mapping;
             last row = lower_row(mapping, 16, scalar);
@@ -33,8 +33,8 @@ export let IdnaMapping = module (
     };
 
     /// @brief The scalars in Unicode Normalization Form C, without mapping (UTS 46 section 4.1, criterion 1).
-    export let nfc = func(scalars: uint32[list]) -> uint32[list] {
-        last ordered: uint32[list] = new;
+    export let nfc = func(scalars: List<uint32>) -> List<uint32> {
+        last ordered: List<uint32> = new;
         for (let scalar in scalars) {
             decompose(scalar, ordered);
         }
@@ -105,7 +105,7 @@ export let IdnaMapping = module (
     };
 
     // Canonical ordering is stable for marks with equal combining classes.
-    let append_ordered = func(output: uint32[list], scalar: uint32) {
+    let append_ordered = func(output: List<uint32>, scalar: uint32) {
         last combining = combining_class(scalar);
         output.append(scalar);
         if (combining == 0) {
@@ -119,7 +119,7 @@ export let IdnaMapping = module (
         output[index] = scalar;
     };
 
-    let decompose = func(scalar: uint32, output: uint32[list]) {
+    let decompose = func(scalar: uint32, output: List<uint32>) {
         if (scalar >= SBase && scalar < SBase + SCount) {
             last offset = scalar - SBase;
             append_ordered(output, LBase + offset / NCount);
@@ -172,8 +172,8 @@ export let IdnaMapping = module (
         return 0;
     };
 
-    let compose = func(input: uint32[list]) -> uint32[list] {
-        last result: uint32[list] = new;
+    let compose = func(input: List<uint32>) -> List<uint32> {
+        last result: List<uint32> = new;
         let starter_index = -1;
         let previous_class: uint32 = 0;
         for (let scalar in input) {

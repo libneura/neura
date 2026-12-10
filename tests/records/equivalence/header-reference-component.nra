@@ -1,0 +1,21 @@
+// A header's components are bound before the body's initializers run, so
+// an initializer reads a reference component as it reads any other.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Cell = class (export slot: &int) (
+    export let snapshot: int = slot + 1;
+    export let twice: int = snapshot * 2;
+);
+
+let stored = 4;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let cell = new Cell(&stored);
+        stored = 10;
+        console.print_line(cell.snapshot.to_string() + " " + cell.twice.to_string() + " " +
+                           cell.slot.to_string());
+        return program.ExitCode.Ok;
+    };
+);

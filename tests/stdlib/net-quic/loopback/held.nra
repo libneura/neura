@@ -30,11 +30,11 @@ import * from Std.Core.Unit;
 
 const Size = 65536;
 
-let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig => result.expect<config.QuicConfig>(
+const quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig => result.expect<config.QuicConfig>(
     config.create(settings, connections.StackStreamLimit, connections.StackStreamLimit, 0u64, durations.of_seconds(30),
         1200, config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
 
-let tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
+const tls_settings = func(server: bool, certificate: string, key: string) -> tls.TlsConfig {
     let builder = tls.builder();
     builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
     builder.set_alpn(new(["spike"]));
@@ -48,7 +48,7 @@ let tls_settings = func(server: bool, certificate: string, key: string) -> tls.T
     return result.expect<tls.TlsConfig>(if (server) builder.build_server() else builder.build_client(), "TLS configuration");
 };
 
-let client = func(port: int, certificate: string) -> bool {
+const client = func(port: int, certificate: string) -> bool {
     let target = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), port);
     let connection = result.expect<connections.QuicConnection>(connections.connect(target,
         quic_config(tls_settings(false, certificate, "")), optional.Optional<tickets.SessionTicket>.None, new),
@@ -57,7 +57,7 @@ let client = func(port: int, certificate: string) -> bool {
     // In 16 writes of 4 KiB, so that the client never holds the whole 64 KiB
     // in the heap the two peers share in this one program.
     for (let part: int = 0; part < 16; part++) {
-        let data: uint8[list] = new;
+        let data: List<uint8> = new;
         for (let i: int = 0; i < Size / 16; i++) {
             data.append(((part * 4096 + i) % 251) as uint8);
         }
@@ -87,7 +87,7 @@ export let Main = module:program.Entry (
             let _ = pending.start_sleep(durations.of_millis(20)).wait();
             // Live in both modes until the end, so each run's peak is reached
             // here, where only the taken answer differs.
-            let ballast: int64[list] = new;
+            let ballast: List<int64> = new;
             for (let i: int = 0; i < 20000; i++) {
                 ballast.append(i as int64);
             }

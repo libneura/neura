@@ -13,15 +13,15 @@ import Std.Core.StringBuilder as builders;
 .Since("0.3.0")
 export let Pem = module (
     /// @brief One PEM block: a label and the DER bytes.
-    .[Final, Since("0.3.0")]
-    export let PemBlock = class (
+    .[Since("0.3.0")]
+    export const PemBlock = class (
         /// @brief The label, such as "CERTIFICATE" or "PRIVATE KEY".
         export last label: string;
         /// @brief The decoded bytes.
-        export last der: uint8[list];
+        export last der: List<uint8>;
 
         /// @brief A block; a label outside RFC 7468's grammar traps with "invalid argument: PEM label".
-        export let init = func(block_label: string, bytes: uint8[list]) {
+        export const init = func(block_label: string, bytes: List<uint8>) {
             if (!valid_label(block_label)) {
                 trap_with_message("invalid argument: PEM label");
             }
@@ -29,7 +29,7 @@ export let Pem = module (
             der = bytes;
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: PemBlock) {
                 return false;
             }
@@ -44,7 +44,7 @@ export let Pem = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h = label.hash_code();
             for (let b in der) {
                 h = ((((h as uint64) * 31) + (b as uint64)) & 4294967295) as uint32;
@@ -53,7 +53,7 @@ export let Pem = module (
         };
 
         /// @brief A fixed placeholder for a PEM block that may contain a private key.
-        export override let to_string = func -> string => "PemBlock(<redacted>)";
+        export override const to_string = func -> string => "PemBlock(<redacted>)";
     );
 
     let fail = func<T>(offset: int, message: string) -> Result<T> =>
@@ -82,10 +82,10 @@ export let Pem = module (
     /// @brief Every block in the text, in order. A BEGIN line without its END line, a mismatched label, or a
     /// line inside a block that breaks the strict grammar is a `Parse` error at the offset of the line.
     .[NoDiscard, Since("0.3.0")]
-    export let decode_all = func(text: string) -> Result<PemBlock[list]> {
-        let blocks: PemBlock[list] = new;
-        let lines: string[list] = new;
-        let starts: int[list] = new;
+    export let decode_all = func(text: string) -> Result<List<PemBlock>> {
+        let blocks: List<PemBlock> = new;
+        let lines: List<string> = new;
+        let starts: List<int> = new;
         let start = 0;
         last n = text.byte_length;
         for (let i = 0; i <= n; i++) {
@@ -107,21 +107,21 @@ export let Pem = module (
             if (!is_ascii(line)) {
                 // Explanatory text may hold any characters; a BEGIN line never does.
                 if (contains(line, "-----BEGIN")) {
-                    return fail<PemBlock[list]>(starts[index], "malformed PEM BEGIN line");
+                    return fail<List<PemBlock>>(starts[index], "malformed PEM BEGIN line");
                 }
                 index++;
                 continue;
             }
             if (!(line.byte_length >= 16 && line.slice(0, 11) == "-----BEGIN " && ends_with_dashes(line))) {
                 if (contains(line, "-----BEGIN")) {
-                    return fail<PemBlock[list]>(starts[index], "malformed PEM BEGIN line");
+                    return fail<List<PemBlock>>(starts[index], "malformed PEM BEGIN line");
                 }
                 index++;
                 continue;
             }
             last label = line.slice(11, line.byte_length - 5);
             if (!valid_label(label)) {
-                return fail<PemBlock[list]>(starts[index] + 11, "invalid PEM label");
+                return fail<List<PemBlock>>(starts[index] + 11, "invalid PEM label");
             }
             last begin = index;
             index++;
@@ -131,26 +131,26 @@ export let Pem = module (
             while (index < lines.length) {
                 last body_line = lines[index];
                 if (!is_ascii(body_line)) {
-                    return fail<PemBlock[list]>(starts[index], "invalid character in PEM line");
+                    return fail<List<PemBlock>>(starts[index], "invalid character in PEM line");
                 }
                 if (body_line.byte_length >= 9 && body_line.slice(0, 9) == "-----END ") {
                     if (body_line != ("-----END " + label + "-----")) {
-                        return fail<PemBlock[list]>(starts[index], "PEM END label does not match BEGIN");
+                        return fail<List<PemBlock>>(starts[index], "PEM END label does not match BEGIN");
                     }
                     ended = true;
                     break;
                 }
                 if (short_seen) {
-                    return fail<PemBlock[list]>(starts[index], "PEM line after a short line");
+                    return fail<List<PemBlock>>(starts[index], "PEM line after a short line");
                 }
                 if (body_line.byte_length == 0 || body_line.byte_length > 64) {
-                    return fail<PemBlock[list]>(starts[index], "PEM line must have 1 to 64 characters");
+                    return fail<List<PemBlock>>(starts[index], "PEM line must have 1 to 64 characters");
                 }
                 for (let i = 0; i < body_line.byte_length; i++) {
                     last c = body_line.byte_at(i);
                     if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 43 || c == 47
                         || c == 61)) {
-                        return fail<PemBlock[list]>(starts[index] + i, "invalid character in PEM line");
+                        return fail<List<PemBlock>>(starts[index] + i, "invalid character in PEM line");
                     }
                 }
                 if (body_line.byte_length < 64) {
@@ -159,31 +159,31 @@ export let Pem = module (
                 body += body_line;
                 index++;
             }
-            return unless (ended) fail<PemBlock[list]>(starts[begin], "PEM block has no END line");
+            return unless (ended) fail<List<PemBlock>>(starts[begin], "PEM block has no END line");
             if (body.byte_length == 0) {
-                return fail<PemBlock[list]>(starts[begin], "empty PEM block");
+                return fail<List<PemBlock>>(starts[begin], "empty PEM block");
             }
             match (base64.decode(body)) {
                 Result.Ok(bytes) => {
                     if (base64.encode(bytes) != body) {
-                        return fail<PemBlock[list]>(starts[begin + 1], "PEM Base64 is not canonical");
+                        return fail<List<PemBlock>>(starts[begin + 1], "PEM Base64 is not canonical");
                     }
                     blocks.append(new PemBlock(label, bytes));
                 },
                 Result.Err(e) => {
-                    return fail<PemBlock[list]>(starts[begin + 1], "invalid PEM Base64");
+                    return fail<List<PemBlock>>(starts[begin + 1], "invalid PEM Base64");
                 },
             }
             index++;
         }
-        return Result<PemBlock[list]>.Ok(blocks);
+        return Result<List<PemBlock>>.Ok(blocks);
     };
 
     /// @brief The bytes of the only block with the label. No such block, or more than one, is a `Parse` error.
     .[NoDiscard, Since("0.3.0")]
-    export let decode = func(text: string, label: string) -> Result<uint8[list]> {
+    export let decode = func(text: string, label: string) -> Result<List<uint8>> {
         last blocks = decode_all(text)?;
-        let found: uint8[list] = new;
+        let found: List<uint8> = new;
         let count = 0;
         for (let block in blocks) {
             if (block.label == label) {
@@ -192,14 +192,14 @@ export let Pem = module (
             }
         }
         if (count != 1) {
-            return fail<uint8[list]>(0, if (count == 0) ("no PEM block labelled " + label) else ("more than one PEM block labelled " + label));
+            return fail<List<uint8>>(0, if (count == 0) ("no PEM block labelled " + label) else ("more than one PEM block labelled " + label));
         }
-        return Result<uint8[list]>.Ok(found);
+        return Result<List<uint8>>.Ok(found);
     };
 
     /// @brief The PEM text of a block: BEGIN line, Base64 in lines of 64, END line, each ending in LF.
     .[NoDiscard, Since("0.3.0")]
-    export let encode = func(label: string, der: uint8[list]) -> string {
+    export let encode = func(label: string, der: List<uint8>) -> string {
         if (!valid_label(label)) {
             trap_with_message("invalid argument: PEM label");
         }

@@ -1,5 +1,5 @@
 // A binding declared in an inner block is a different binding.
-let f = func(x: int?) -> int {
+const f = func(x: int?) -> int {
     if (x != nil) {
         let x: int? = nil;
         return x + 1;

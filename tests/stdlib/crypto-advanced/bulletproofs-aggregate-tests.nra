@@ -8,18 +8,18 @@ import Std.Core.UInt64 as uint64s;
 import BulletproofsAggregateVectors as vectors;
 
 let BulletproofsAggregateTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
-    let byte_rows = func(text: string) -> uint8[list][list] {
-        let result: uint8[list][list] = new;
+    let byte_rows = func(text: string) -> List<List<uint8>> {
+        let result: List<List<uint8>> = new;
         for (let element in strings.split(text, ",")) {
             result.append(bytes(element));
         }
         return result;
     };
 
-    let values = func(text: string) -> uint64[list] {
-        let result: uint64[list] = new;
+    let values = func(text: string) -> List<uint64> {
+        let result: List<uint64> = new;
         for (let element in strings.split(text, ",")) {
             result.append(test.assert_ok(uint64s.parse(element)));
         }
@@ -54,18 +54,18 @@ let BulletproofsAggregateTests = module (
         let transcript: merlin.Transcript = new(bytes(row[1]));
         last commitments = byte_rows(row[5]);
         last proof = bytes(row[6]);
-        let reordered: uint8[list][list] = new([commitments[1], commitments[0]]);
+        let reordered: List<List<uint8>> = new([commitments[1], commitments[0]]);
         test.assert(!bulletproofs.verify_aggregate(transcript, 8, reordered, proof));
-        let replaced: uint8[list][list] = new([commitments[0], bytes(row[7])]);
+        let replaced: List<List<uint8>> = new([commitments[0], bytes(row[7])]);
         test.assert(!bulletproofs.verify_aggregate(transcript, 8, replaced, proof));
         test.assert(!bulletproofs.verify_aggregate(transcript, 8, commitments, bytes(row[8])));
         let wrong_transcript: merlin.Transcript = new(bytes("00"));
         test.assert(!bulletproofs.verify_aggregate(wrong_transcript, 8, commitments, proof));
         test.assert(!bulletproofs.verify(transcript, 16, commitments[0], proof));
 
-        let wrong_count: uint8[list][list] = new([commitments[0], commitments[1], commitments[1]]);
+        let wrong_count: List<List<uint8>> = new([commitments[0], commitments[1], commitments[1]]);
         test.assert(!bulletproofs.verify_aggregate(transcript, 8, wrong_count, proof));
-        let malformed: uint8[list][list] = new([commitments[0], bytes("ff")]);
+        let malformed: List<List<uint8>> = new([commitments[0], bytes("ff")]);
         test.assert(!bulletproofs.verify_aggregate(transcript, 8, malformed, proof));
         proof.append(0);
         test.assert(!bulletproofs.verify_aggregate(transcript, 8, commitments, proof));
@@ -76,7 +76,7 @@ let BulletproofsAggregateTests = module (
         let transcript: merlin.Transcript = new(bytes(row[1]));
         last material = bytes(row[4]);
         last blinds = byte_rows(row[3]);
-        let out_of_range: uint64[list] = new([0, 256]);
+        let out_of_range: List<uint64> = new([0, 256]);
         let _ = test.assert_err(bulletproofs.prove_aggregate_with(transcript, 8, out_of_range, blinds, material));
 
         last input = values(row[2]);

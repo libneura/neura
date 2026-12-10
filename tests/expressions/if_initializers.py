@@ -23,11 +23,17 @@ with tempfile.TemporaryDirectory(prefix="if-initializers-", dir=Path.cwd()) as d
     neura("build", "--error-format=short", FIXTURES / "branches.nra", "-o", "branches.nvr")
     result = neura("run", "--runtime=off", "--tier=0", "branches.nvr")
     assert result.stdout.splitlines() == [b"1", b"outer", b"2", b"42", b"2"], result.stdout
+    # `const` initializers, one name and several: each value evaluated once,
+    # in order, before the condition.
+    neura("build", "--error-format=short", FIXTURES / "constants.nra", "-o", "constants.nvr")
+    result = neura("run", "--runtime=off", "--tier=0", "constants.nvr")
+    assert result.stdout.splitlines() == [b"a", b"6", b"a", b"b", b"c", b"4"], result.stdout
 
     # Brackets around an expected diagnostic span are markers for this table.
     cases = (
         ("if (let x = true[] x) {}", "E0201", 0),
-        ("if ([const] x = true; x) {}", "E0204", 5),
+        ("if ([last] x = true; x) {}", "E0202", 4),
+        ("if (const x = true; x) { [x] = false; }", "E0401", 1),
         ("if (let x = true; [let] y = false; x) {}", "E0204", 3),
         ("while ([let] x = true; x) {}", "E0204", 3),
         ("if (let x = true; [0]) {}", "E0403", 1),
@@ -41,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix="if-initializers-", dir=Path.cwd()) as d
         source = "    " + marked
         column = source.index("[") + 1
         (work / "rejected.nra").write_text(
-            "let check_header = func() {\n" + source.replace("[", "", 1).replace("]", "", 1) + "\n};\n",
+            "const check_header = func() {\n" + source.replace("[", "", 1).replace("]", "", 1) + "\n};\n",
             encoding="utf-8",
         )
         short = neura("check", "--error-format=short", "rejected.nra", success=False)

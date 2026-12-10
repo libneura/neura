@@ -9,17 +9,17 @@ import * from Std.Core.Result;
 .Since("0.1.0")
 export let Logger = module (
     /// @brief In order; levels compare by ordinal. Off disables a logger and is never a record's level.
-    export let LogLevel = enum (Trace, Debug, Info, Warn, Error, Off);
+    export const LogLevel = enum (Trace, Debug, Info, Warn, Error, Off);
 
     /// @brief A named logger with its own threshold, sink, and optional clock.
-    .[Final, NotThreadSafe]
-    export let Logger = class (
+    .[NotThreadSafe]
+    export const Logger = class (
         /// @brief The name printed on each emitted record.
         last logger_name: string;
         /// @brief The callback that receives each formatted record.
         last sink: func(string) -> void;
         /// @brief nil for a logger without timestamps.
-        last source: Clock;
+        last source: Clock?;
 
         /// @brief The minimum level enabled for this logger. Assigning it changes the level of future records;
         /// Off disables the logger.
@@ -27,7 +27,7 @@ export let Logger = module (
         export let level: LogLevel;
 
         /// @brief Configures the logger's name, destination, threshold, and optional time source.
-        export let init = func(name: string, target: func(string) -> void, level: LogLevel, time_source: Clock = nil) {
+        export const init = func(name: string, target: func(string) -> void, level: LogLevel, time_source: Clock? = nil) {
             logger_name = name;
             sink = target;
             instance.level = level;
@@ -37,7 +37,7 @@ export let Logger = module (
         /// @brief True when a record at `level` would reach the sink: the level is not Off and is at least the
         /// logger's level.
         .Pure
-        export let is_enabled = func(level: LogLevel) -> bool =>
+        export const is_enabled = func(level: LogLevel) -> bool =>
             level != LogLevel.Off && (level as int) >= (instance.level as int);
 
         /// @brief Sends one record when the level is enabled: with a clock, the instant's text (or - when the
@@ -45,36 +45,36 @@ export let Logger = module (
         /// name and the message each control character (U+0000 to U+001F and U+007F) and each line or paragraph
         /// separator (U+2028, U+2029) is written as `\u` and four uppercase hexadecimal digits, such as `\u000A`,
         /// so the record is one line.
-        export let log = func(level: LogLevel, message: string) {
+        export const log = func(level: LogLevel, message: string) {
             if (is_enabled(level)) {
                 emit(level, message);
             }
         };
 
         /// @brief Calls `make` only when the level is enabled.
-        export let log_lazy = func(level: LogLevel, make: func() -> string) {
+        export const log_lazy = func(level: LogLevel, make: func() -> string) {
             if (is_enabled(level)) {
                 emit(level, make());
             }
         };
 
         /// @brief Logs a Trace record if that level is enabled.
-        export let trace = func(message: string) => log(LogLevel.Trace, message);
+        export const trace = func(message: string) => log(LogLevel.Trace, message);
 
         /// @brief Logs a Debug record if that level is enabled.
-        export let debug = func(message: string) => log(LogLevel.Debug, message);
+        export const debug = func(message: string) => log(LogLevel.Debug, message);
 
         /// @brief Logs an Info record if that level is enabled.
-        export let info = func(message: string) => log(LogLevel.Info, message);
+        export const info = func(message: string) => log(LogLevel.Info, message);
 
         /// @brief Logs a Warn record if that level is enabled.
-        export let warn = func(message: string) => log(LogLevel.Warn, message);
+        export const warn = func(message: string) => log(LogLevel.Warn, message);
 
         /// @brief Logs an Error record if that level is enabled.
-        export let error = func(message: string) => log(LogLevel.Error, message);
+        export const error = func(message: string) => log(LogLevel.Error, message);
 
         /// @brief Formats and sends one already-enabled record to the sink.
-        let emit = func(level: LogLevel, message: string) {
+        const emit = func(level: LogLevel, message: string) {
             let line = level_name(level) + " " + one_line(logger_name) + ": " + one_line(message);
             last clock = source;
             if (clock != nil) {
@@ -85,7 +85,7 @@ export let Logger = module (
         };
 
         /// @brief Names the logger.
-        export override let to_string = func -> string => "Logger(" + logger_name + ")";
+        export override const to_string = func -> string => "Logger(" + logger_name + ")";
     );
 
     /// @brief A logger without timestamps.
@@ -112,7 +112,7 @@ export let Logger = module (
         if (first < 0) {
             return text;
         }
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         for (let i = 0; i < first; i++) {
             out.append(text.byte_at(i));
         }
@@ -167,7 +167,7 @@ export let Logger = module (
     };
 
     /// @brief Appends the uppercase hexadecimal digit of `digit` (0 to 15).
-    let append_hex_digit = func(out: uint8[list], digit: int) {
+    let append_hex_digit = func(out: List<uint8>, digit: int) {
         out.append((if (digit < 10) 48 + digit else 55 + digit) as uint8);
     };
 

@@ -1,11 +1,11 @@
-.[Immutable, Final]
-let Flag = class (
+.[Immutable]
+const Flag = class (
     export last enabled: bool = true;
 );
 
 let Base = module (
     .Pure
-    export let value = func(flag: Flag) -> bool => true;
+    export let value = func(flag: Flag?) -> bool => true;
 
     export let ConstantTrue = law (
         for? flag: Flag;
@@ -16,7 +16,7 @@ let Base = module (
 
 let Derived = module:Base (
     .Pure
-    export override let value = func(flag: Flag) -> bool => flag.enabled;
+    export override let value = func(flag: Flag?) -> bool => (flag as Flag).enabled;
 );
 
 let Use = module (

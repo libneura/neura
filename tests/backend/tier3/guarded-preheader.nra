@@ -9,9 +9,9 @@ import Std.Core.Result as result;
 
 export let GuardedPreheader = module:program.Entry (
     let Buffer = class (
-        export let values: float64[list];
+        export let values: List<float64>;
 
-        export let init = func(initial: float64[list]) {
+        export let init = func(initial: List<float64>) {
             values = initial;
         };
     );
@@ -19,11 +19,11 @@ export let GuardedPreheader = module:program.Entry (
     // The destination and input may alias. The replacement cannot change
     // a float64 list's storage width, handle, or length.
     .NoInline
-    let update = func(destination: Buffer, input: Buffer, start: int, stop: int) -> float64 {
+    let update = func(destination: Buffer?, input: Buffer?, start: int, stop: int) -> float64 {
         let sum = 0.0;
         for (let i = start; i < stop; i += 1) {
-            destination.values[i] = destination.values[i] + 0.5;
-            sum = sum + input.values[i];
+            (destination as Buffer).values[i] = (destination as Buffer).values[i] + 0.5;
+            sum = sum + (input as Buffer).values[i];
         }
         return sum;
     };
@@ -41,7 +41,7 @@ export let GuardedPreheader = module:program.Entry (
 
     // The write through other can change the field read through input.
     .NoInline
-    let replace = func(input: Buffer, other: Buffer, new_values: float64[list], start: int,
+    let replace = func(input: Buffer, other: Buffer, new_values: List<float64>, start: int,
         stop: int) -> float64 {
         let sum = 0.0;
         for (let i = start; i < stop; i += 1) {
@@ -55,7 +55,7 @@ export let GuardedPreheader = module:program.Entry (
 
     // The list reached through input can grow through its separate alias.
     .NoInline
-    let extend = func(input: Buffer, other: float64[list], start: int, stop: int) -> float64 {
+    let extend = func(input: Buffer, other: List<float64>, start: int, stop: int) -> float64 {
         let sum = 0.0;
         for (let i = start; i < stop; i += 1) {
             other.append(0.5);
@@ -96,26 +96,26 @@ export let GuardedPreheader = module:program.Entry (
         }
 
         warm();
-        last values: float64[list] = new([1.0, 2.0, 3.0, 4.0]);
+        last values: List<float64> = new([1.0, 2.0, 3.0, 4.0]);
         last destination = new Buffer(values);
         if (mode == "write" || mode == "high" || mode == "negative") {
             last sum = update(destination, destination, start, stop);
             console.println("{} {:x} {:x} {:x}", mode, sum.to_bits(),
                 values[0].to_bits(), values[3].to_bits());
         } else if (mode == "zero") {
-            last absent: Buffer = nil;
+            last absent: Buffer? = nil;
             print_bits(mode, update(absent, absent, start, stop));
         } else if (mode == "late") {
             last short_source = new Buffer(new([10.0, 20.0]));
             print_bits(mode, update(destination, short_source, start, stop));
         } else if (mode == "mutate") {
-            last replacement: float64[list] = new([10.0, 20.0, 30.0, 40.0]);
+            last replacement: List<float64> = new([10.0, 20.0, 30.0, 40.0]);
             print_bits(mode, replace(destination, destination, replacement, start, stop));
         } else if (mode == "shrink") {
-            last replacement: float64[list] = new([10.0, 20.0]);
+            last replacement: List<float64> = new([10.0, 20.0]);
             print_bits(mode, replace(destination, destination, replacement, start, stop));
         } else if (mode == "grow") {
-            last backing: float64[list] = new([1.0]);
+            last backing: List<float64> = new([1.0]);
             last source = new Buffer(backing);
             last sum = extend(source, backing, start, stop);
             console.println("{} {:x} {}", mode, sum.to_bits(), backing.length);

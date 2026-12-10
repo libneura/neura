@@ -1,7 +1,7 @@
 error[E0490]: a value of type any is never a (int32, int32)
- --> $DIR/is-optional-any-never.nra:2:41
+ --> $DIR/is-optional-any-never.nra:2:43
   |
-2 | let read = func(value: any?) -> bool => value is (int, int);
-  |                                         ^^^^^^^^^^^^^^^^^^^ an any never holds a value of type (int32, int32)
+2 | const read = func(value: any?) -> bool => value is (int, int);
+  |                                           ^^^^^^^^^^^^^^^^^^^ an any never holds a value of type (int32, int32)
 
 For more information about this error, try `neura explain E0490`.

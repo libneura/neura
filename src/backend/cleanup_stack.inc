@@ -18,50 +18,40 @@ void FunctionCompiler::return_statement(const IrNode& node) {
         return;
     }
     const auto& operand = node.operands.front();
-    // Two kinds of return keep the select's merge block: a hook's, whose
-    // result check reads the returned node itself, and one that leaves a
-    // block with cleanups (`defer`, `using`), whose code each arm would
-    // otherwise repeat, with its slots.
-    const bool hook = origin_.role == Role::Function && hook_owner(c_.symbol(origin_.symbol)) != no_symbol;
-    if (operand.op == IrOp::SelectValue && !hook && !has_cleanup()) {
-        return_arms(node, operand, {});
+    // A return that leaves a block with cleanups (`defer`, `using`) keeps
+    // the select's merge block, whose code each arm would otherwise repeat,
+    // with its slots.
+    if (operand.op == IrOp::SelectValue && !has_cleanup()) {
+        return_arms(node, operand);
         return;
     }
-    return_value(values(operand), operand, node);
+    return_value(values(operand), node);
 }
 
 // A return whose value is a select_value returns from each arm: the
 // condition, then the chosen arm (an arm that is itself a select_value the
 // same way, to any depth), then the return's own work as for a written
 // return of that arm. Evaluation order is the select's; there is no merge
-// block and no result slot. Each arm's value is fitted to the type of every
-// select around it, innermost first, as the select would have fitted it.
-void FunctionCompiler::return_arms(const IrNode& node, const IrNode& select, std::vector<const IrType*> fits) {
+// block and no result slot.
+void FunctionCompiler::return_arms(const IrNode& node, const IrNode& select) {
     auto condition = expression(select.operands.front());
     const auto when_true = new_block();
     const auto when_false = new_block();
     branch(condition, when_true, when_false);
-    fits.insert(fits.begin(), &select.type);
     for (const auto& [block, arm] : {std::pair{when_true, &select.body.front()}, {when_false, &select.alternative.front()}}) {
         begin(block, arm->span);
         if (arm->op == IrOp::SelectValue) {
-            return_arms(node, *arm, fits);
+            return_arms(node, *arm);
             continue;
         }
         auto value = values(*arm);
-        for (const auto* type : fits) value = fit_reference(std::move(value), *type);
-        return_value(std::move(value), *arm, node);
+        return_value(std::move(value), node);
     }
 }
 
-void FunctionCompiler::return_value(Values value, const IrNode& source, const IrNode& node) {
+void FunctionCompiler::return_value(Values value, const IrNode& node) {
     ExitSpec exit;
     exit.kind = nvr::ExitKind::Return;
-    if (origin_.role == Role::Function) {
-        value = fit_reference(std::move(value), c_.symbol(origin_.symbol).type);
-        if (hook_owner(c_.symbol(origin_.symbol)) != no_symbol)
-            value = normalize_hook_result(std::move(value), source, node.span);
-    }
     if (result_region_slot_ != absent) {
         for (auto& word : value) spill(word);
         const auto nothing = c_.scalar(nvr::TypeKind::Void);

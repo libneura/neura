@@ -2,4 +2,4 @@
 let Owner = class (
     export let name: string = "";
 );
-let name = func(owners: Owner?[], at: int) -> string => owners[at].name;
+const name = func(owners: Owner?[], at: int) -> string => owners[at].name;

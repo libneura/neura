@@ -29,9 +29,9 @@ The following public declarations are taken from the module source; each links t
   The scalar value of the character starting at the offset. An offset outside the string is a built-in bounds trap; a continuation byte traps with "invalid argument: offset is not a character boundary". Tagged `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let is_boundary = func(s: string, offset: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L55)
   True for 0, for the byte length, and for every offset whose byte is not a continuation byte; false outside 0 through the byte length. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let scalars = func(s: string) -> uint32[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L64)
+- **Strings** · [`export let scalars = func(s: string) -> List<uint32>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L64)
   The scalar values in order. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let scalar_offsets = func(s: string) -> (int, uint32)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L78)
+- **Strings** · [`export let scalar_offsets = func(s: string) -> List<(int, uint32)>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L78)
   Each character's starting offset with its scalar value. Tagged `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let slice = func(s: string, start: int, end: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L92)
   The built-in slice: both ends on boundaries and start not above end. Tagged `.Pure`, `.ThreadSafe`.
@@ -55,13 +55,13 @@ The following public declarations are taken from the module source; each links t
   The offset of the first occurrence at or after `from`, or -1. An empty needle matches at `from`. `from` must be a boundary from 0 through the byte length. Linear in the distance searched: a loop that calls it with `from` after each occurrence is linear in the text. Tagged `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let last_index_of = func(s: string, needle: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L143)
   The offset of the last occurrence, or -1. An empty needle matches at the byte length. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let split = func(s: string, separator: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L151)
+- **Strings** · [`export let split = func(s: string, separator: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L151)
   Every piece between non-overlapping occurrences of the separator, left to right. Empty pieces are kept; the empty string gives one piece. An empty separator traps with "invalid argument: empty separator". Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let split_limit = func(s: string, separator: string, limit: int) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L157)
+- **Strings** · [`export let split_limit = func(s: string, separator: string, limit: int) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L157)
   As split, with at most `limit` pieces; the last piece holds the rest. A limit below 1 traps with "invalid argument: limit below 1". Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let lines = func(s: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L167)
+- **Strings** · [`export let lines = func(s: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L167)
   Splits at LF. A CR immediately before an LF is removed, and the empty piece after a final LF is dropped. The empty string gives one empty line, as split does. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let join = func(parts: string[list], separator: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L192)
+- **Strings** · [`export let join = func(parts: List<string>, separator: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L192)
   The parts with the separator between each pair. When the accumulated bytes exceed 2,147,483,647, the join traps with "joined text exceeds the maximum text length". Tagged `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let repeat = func(s: string, count: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L218)
   `count` copies of the string. A negative count traps with "invalid argument: negative count". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
@@ -71,9 +71,9 @@ The following public declarations are taken from the module source; each links t
   Removes ASCII space and bytes 9 through 13 from the start. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let trim_end = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L255)
   Removes ASCII space and bytes 9 through 13 from the end. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let strip_prefix = func(s: string, prefix: string) -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L259)
+- **Strings** · [`export let strip_prefix = func(s: string, prefix: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L259)
   The rest of the string when it starts with the prefix. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let strip_suffix = func(s: string, suffix: string) -> optional.Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L268)
+- **Strings** · [`export let strip_suffix = func(s: string, suffix: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L268)
   The start of the string when it ends with the suffix. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let replace = func(s: string, target: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L278)
   Replaces every non-overlapping occurrence, left to right. An empty target traps with "invalid argument: empty target". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
@@ -91,13 +91,13 @@ The following public declarations are taken from the module source; each links t
   Copies of `pad` after the string, with the rules of pad_start. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let reverse = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L329)
   The scalar values in reverse order. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let to_bytes = func(s: string) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L346)
+- **Strings** · [`export let to_bytes = func(s: string) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L346)
   A copy of the UTF-8 bytes. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let from_bytes = func(bytes: uint8[list]) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L357)
+- **Strings** · [`export let from_bytes = func(bytes: List<uint8>) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L357)
   The text the bytes encode, or an Encoding error whose offset is the start of the first ill-formed sequence (the length of the longest valid prefix). Its message is "invalid start byte", "invalid continuation byte", or "unexpected end of data". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let from_bytes_lossy = func(bytes: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L372)
+- **Strings** · [`export let from_bytes_lossy = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L372)
   The text the bytes encode, with each maximal ill-formed subsequence (Unicode's "maximal subpart" practice) replaced by one U+FFFD. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let from_scalars = func(values: uint32[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L401)
+- **Strings** · [`export let from_scalars = func(values: List<uint32>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/strings.nra#L401)
   The text of the scalar values. A surrogate or a value above 0x10FFFF traps with "invalid argument: not a Unicode scalar value". Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -167,8 +167,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -196,7 +196,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `split(s, separator)` | A built-in list of strings: every piece between occurrences, left to right without overlap. Empty pieces are kept, so `a,,b,` gives four pieces and the empty string gives one. An empty separator traps. |
 | `split_limit(s, separator, limit)` | At most `limit` pieces; the last holds the remainder. `limit` below 1 traps. |
 | `lines(s)` | Splits at LF; a CR immediately before an LF is removed; a final empty piece after a trailing LF is dropped. |
-| `join(parts: string[list], separator) → string` | Joins the parts in order. When the accumulated bytes exceed 2,147,483,647, it traps with `joined text exceeds the maximum text length`. |
+| `join(parts: List<string>, separator) → string` | Joins the parts in order. When the accumulated bytes exceed 2,147,483,647, it traps with `joined text exceeds the maximum text length`. |
 | `repeat(s, count) → string` | A negative count traps. |
 | `trim(s)`, `trim_start(s)`, `trim_end(s)` | Remove space, tab, LF, vertical tab, form feed, and CR. |
 | `strip_prefix(s, prefix)`, `strip_suffix(s, suffix)` `→ Optional<string>` | The remainder when the affix is present. |
@@ -205,9 +205,9 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `pad_start(s, width, pad: string)`, `pad_end(...)` | Pads to `width` scalar values with copies of `pad`, which must be one scalar value. |
 | `reverse(s) → string` | Reverses the order of scalar values. |
 | `to_bytes(s)` | A built-in list of `uint8`, a copy. |
-| `from_bytes(bytes: uint8[list]) → Result<string>` | `Encoding` error with the offset of the first invalid byte. |
-| `from_bytes_lossy(bytes: uint8[list]) → string` | Each maximal invalid sequence becomes one U+FFFD. |
-| `from_scalars(scalars: uint32[list]) → string` | Traps for a value that is not a Unicode scalar value. |
+| `from_bytes(bytes: List<uint8>) → Result<string>` | `Encoding` error with the offset of the first invalid byte. |
+| `from_bytes_lossy(bytes: List<uint8>) → string` | Each maximal invalid sequence becomes one U+FFFD. |
+| `from_scalars(scalars: List<uint32>) → string` | Traps for a value that is not a Unicode scalar value. |
 
 Functions that return several strings return a built-in list, not an `ArrayList`: the built-in for-each works on it, and `Std.Text` then needs nothing from `Std.Collections`.
 
@@ -296,12 +296,12 @@ When compaction happens:
 | --- | --- | --- | --- |
 | `IntMap<V>` | `int` | `Int32.hash` and `==`, called directly | Nothing |
 | `StringMap<V>` | `string` | `Strings.hash` and `Strings.equals` | T1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
+| `Map<K, V>`, `Set<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
+| `Map<K, V>`, `Set<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
 
-- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `HashMap` exists.
-- `HashMap` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
-- `HashSet` owns a `HashCore` and a keys list. `HashMap` owns a `HashCore`, a keys list, and a values list.
+- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `Map` exists.
+- `Map` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
+- `Set` owns a `HashCore` and a keys list. `Map` owns a `HashCore`, a keys list, and a values list.
 - `with_capacity` variants of each constructor choose the smallest power-of-two `T` that is at least `max(8, 2n)`; a negative `n` or one above 2^29 traps.
 - Setting a value for an existing key overwrites the value only: the entry keeps its position and the modification count does not change. A key removed and added again goes to the end of the order.
 - Iteration visits entry numbers in order and skips dead entries.
@@ -312,7 +312,7 @@ When compaction happens:
 Everything here needs T1 except the `Json` value type itself.
 
 - **`Utf8`:** `encode(s)` (a built-in `uint8` list); `decode(bytes) → Result<string>`; `decode_lossy(bytes) → string`; `validate(bytes) → int` (the offset of the first invalid byte, or -1). `validate` works on bytes alone. The kernel `neura.encoding.utf8_validate` computes it (P2a).
-- **`Hex`:** `encode(bytes) → string` (lowercase); `decode(text) → Result<uint8[list]>` (either case; an odd length or a non-hex character fails with an `Encoding` error). The kernels `neura.encoding.hex_encode` and `hex_decode` compute it (P2a).
+- **`Hex`:** `encode(bytes) → string` (lowercase); `decode(text) → Result<List<uint8>>` (either case; an odd length or a non-hex character fails with an `Encoding` error). The kernels `neura.encoding.hex_encode` and `hex_decode` compute it (P2a).
 - **`Base64`:** the standard and URL-safe alphabets of RFC 4648. `encode`, `encode_url`, and their `_unpadded` forms; `decode` and `decode_url`. Decoding is strict: padded forms require correct padding, unpadded forms reject padding, whitespace is rejected, and unused trailing bits must be zero. The kernels `neura.encoding.base64_encode` and `base64_decode` compute every form (P2a).
 - **`Csv`** (RFC 4180): `parse(text)` returns a `Result` of a built-in list of built-in lists of strings, and `write(rows) → string`. Fields are separated by commas and records by LF or CRLF. A quoted field may contain commas, line breaks, and doubled quotes. A quote inside an unquoted field, or text after a closing quote, fails with a `Parse` error. A final line break does not add an empty record. The writer quotes a field only when it contains a comma, a quote, a CR, or an LF, and ends each record with LF.
 - **Internal `Deflate`** (`Std.Encoding.Internal.Deflate`, 0.3.1): DEFLATE (RFC 1951), raw and in the zlib (RFC 1950) and gzip (RFC 1952) formats, for the library's own use; programs cannot import it (`E0702`). `Std.Net.Realtime.Ws.PermessageDeflate`, `Std.Net.Rpc.Framing` and `Std.Crypto.Token.Jwe` (`zip`) use it. Every decompressor takes the largest output it may produce and fails with the Custom error `encoding.deflate.output_limit` as soon as more would be needed; malformed data fails with an `Encoding` error at the input offset being read. Decoding applies the checks of zlib's reference decoder `puff.c`. A zlib stream with a preset dictionary is refused, and its header's window size is enforced. Only one gzip member is read, and data after it is refused. `Inflater` and `Deflater` take a window of 8 to 15 bits and keep it between calls for context takeover. The compressor uses hash chains and picks stored, fixed or dynamic Huffman per block. Its output depends only on its input: the zlib header is `78 9C`, and the gzip header has MTIME 0 and OS 255. The test `backend-encoding-deflate-internal` checks it against Python's `zlib` in both directions.
@@ -376,7 +376,7 @@ The module `Json`:
 - **Compaction rule 1** also compacts when live entries plus tombstones fill `E`. Trailing releases leave tombstones behind, so without this addition the index could fill and a lookup for a missing key would not terminate.
 - **Modification counts are `uint64`**, as [section 5.4](Stdlib-Design#54-iteration) states; compaction and `trim()` advance them, so an iterator traps after either. `clear()` returns to the table size chosen at construction.
 - **Bulk removal.** `remove_if` and `retain_if` call the callback on every entry, then release the chosen entries and compact at most once. `compute` returns the result of its callback. A `with_keys` collection hashes with its stored function, so `hash_code` agrees with its equality.
-- **IntMap and StringMap** are generated from `hash-map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
+- **IntMap and StringMap** are generated from `map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
 - **Extra members.** `with_keys_and_capacity`; `trim` and `validate` on every hash collection; `TreeMap.key_iterator`, `key_range`, and `descending_keys`, which `TreeSet` uses to avoid a tuple per element; `Sequence.from_iterator`, a public `Sequence` constructor from two functions, and `Sequence.iterator()` so that a sequence works once in for-each. Constructors of these collections take a module-private token, so only their module functions build them.
 - **Sequence choices.** `range(from, to)` on a sorted collection is empty when `to` is not above `from`. `windowed` emits only full windows. `zip` and `chain` mark the other sequence used. `from_list` fails fast on a structural change to its list. `sum_float64` starts from the first element, so `[-0.0]` sums to `-0.0`, and an empty sequence sums to `0.0`. Maps and sets have no `sequence()` member; `ArrayList` and `LinkedList` build theirs with `from_iterator`.
 - **Trap details.** `duplicate key`, `negative count`, `chunk size`, and `window size` after `invalid argument: `; `invalid state: hash table …` and `invalid state: tree …` for a failed `validate()`.

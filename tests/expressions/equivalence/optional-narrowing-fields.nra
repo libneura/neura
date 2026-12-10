@@ -26,9 +26,9 @@ let Holder = class (
     };
 );
 let calls = new Leaf();
-let touch = func() -> int => calls.n;
+const touch = func() -> int => calls.n;
 
-let through = func(c: Config, other: Config) -> int {
+const through = func(c: Config, other: Config) -> int {
     let total = 0;
     if (c.endpoint != nil) {
         total += touch() + c.endpoint.n;

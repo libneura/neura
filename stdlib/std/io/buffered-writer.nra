@@ -16,14 +16,14 @@ export let BufferedWriter = module (
     export const MinimumCapacity: int = 16;
 
     /// @brief Wraps a byte sink and batches small writes.
-    .[Final, NotThreadSafe]
-    export let BufferedWriter = class (
+    .[NotThreadSafe]
+    export const BufferedWriter = class (
         /// @brief The destination that receives the outgoing bytes.
-        last sink: func(uint8[list]) -> Result<Unit>;
+        last sink: func(List<uint8>) -> Result<Unit>;
         /// @brief The configured maximum buffer size in bytes.
         last capacity: int;
         /// @brief Stores the buffered bytes.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
 
         /// @brief The number of bytes waiting for flush. Read-only.
         .Since("0.2.0")
@@ -31,7 +31,7 @@ export let BufferedWriter = module (
             | get: buffer.length;
 
         /// @brief Use create or with_capacity.
-        export let init = func(output: func(uint8[list]) -> Result<Unit>, size: int) {
+        export const init = func(output: func(List<uint8>) -> Result<Unit>, size: int) {
             if (size < MinimumCapacity) {
                 trap_with_message("invalid argument: capacity below 16");
             }
@@ -41,7 +41,7 @@ export let BufferedWriter = module (
 
         /// @brief Buffers small writes and forwards larger ones after flushing pending bytes.
         .NoDiscard
-        export let write = func(data: uint8[list]) -> Result<Unit> {
+        export const write = func(data: List<uint8>) -> Result<Unit> {
             if (buffer.length + data.length > capacity) {
                 match (flush()) {
                     Result.Ok(_) => {},
@@ -59,28 +59,28 @@ export let BufferedWriter = module (
 
         /// @brief Passes the buffered bytes to the sink.
         .NoDiscard
-        export let flush = func -> Result<Unit> {
+        export const flush = func -> Result<Unit> {
             if (buffer.length == 0) {
                 return bytes.ok();
             }
             last full = buffer;
-            last empty: uint8[list] = new;
+            last empty: List<uint8> = new;
             buffer = empty;
             return sink(full);
         };
 
         /// @brief Names the writer and the bytes it holds.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "BufferedWriter(" + buffer.length.to_string() + " of " + capacity.to_string() + " buffered)";
     );
 
     /// @brief A writer collecting up to 8,192 bytes.
     .[Pure, ThreadSafe]
-    export let create = func(sink: func(uint8[list]) -> Result<Unit>) -> BufferedWriter =>
+    export let create = func(sink: func(List<uint8>) -> Result<Unit>) -> BufferedWriter =>
         new(sink, DefaultCapacity);
 
     /// @brief A capacity below 16 traps with "invalid argument: capacity below 16".
     .[Pure, ThreadSafe]
-    export let with_capacity = func(sink: func(uint8[list]) -> Result<Unit>, capacity: int) -> BufferedWriter =>
+    export let with_capacity = func(sink: func(List<uint8>) -> Result<Unit>, capacity: int) -> BufferedWriter =>
         new(sink, capacity);
 );

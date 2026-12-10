@@ -5,16 +5,16 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Optional;
 let Box = class ( export let n: int = 1; );
-let one = func(b: Box?) -> string => match (b) {
+const one = func(b: Box?) -> string => match (b) {
     nil => "absent",
     Optional.Some(box) => "box " + box.n.to_string(),
 };
-let two = func(b: Box??) -> string => match (b) {
+const two = func(b: Box??) -> string => match (b) {
     nil => "outer",
     Optional.Some(nil) => "inner",
     Optional.Some(Optional.Some(box)) => "both " + box.n.to_string(),
 };
-let three = func(n: int?) -> string => match (n) {
+const three = func(n: int?) -> string => match (n) {
     Optional.Some(v) => "value " + v.to_string(),
     nil => "none",
 };

@@ -8,7 +8,7 @@ import Std.Test as test;
 import Std.Collections.TreeMap as tree_map;
 
 let SequenceTests = module (
-    let list = func(items: int[list]) -> sequence.Sequence<int> {
+    let list = func(items: List<int>) -> sequence.Sequence<int> {
         return sequence.from_list<int>(items);
     };
 
@@ -16,7 +16,7 @@ let SequenceTests = module (
         return v % 2 == 0;
     };
 
-    let text = func(o: optional.Optional<int>) -> string {
+    let text = func(o: int?) -> string {
         return optional.to_string<int>(o);
     };
 
@@ -52,8 +52,8 @@ let SequenceTests = module (
         test.assert_equal_string("[1, 4, 9, 16]", squares.to_string());
         test.assert_equal_string("[2, 4, 6]", sequence.range(1, 7).filter(even).to_list().to_string());
         test.assert_equal_string("[]", list(new([1, 3])).filter(even).to_list().to_string());
-        let spread = list(new([0, 2, 1])).flat_map<string>(func(v: int) -> string[list] {
-            let result: string[list] = new;
+        let spread = list(new([0, 2, 1])).flat_map<string>(func(v: int) -> List<string> {
+            let result: List<string> = new;
             let i = 0;
             while (i < v) {
                 result.append(v.to_string());
@@ -172,7 +172,7 @@ let SequenceTests = module (
     // any, all, and none stop at the first deciding element.
     export let test_any_all_none = func() -> void {
         let pulled = cell.of<int>(0);
-        let counted = func(items: int[list]) -> sequence.Sequence<int> {
+        let counted = func(items: List<int>) -> sequence.Sequence<int> {
             return sequence.from_list<int>(items).peek(new func(v: int) -> void {
                 pulled.value = pulled.value + 1;
             });
@@ -213,7 +213,7 @@ let SequenceTests = module (
         let by_first = func(x: (int, string), y: (int, string)) -> ordering.Ordering {
             return int32.compare(x[0], y[0]);
         };
-        let items: (int, string)[list] = new([(2, "a"), (1, "b"), (2, "c"), (1, "d")]);
+        let items: List<(int, string)> = new([(2, "a"), (1, "b"), (2, "c"), (1, "d")]);
         let low = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).min(by_first));
         let high = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).max(by_first));
         test.assert_equal_string("(1, b)", low.to_string());
@@ -242,12 +242,12 @@ let SequenceTests = module (
         test.assert_equal_string("x", sequence.join(sequence.from_list<string>(new(["x"])), "-"));
         test.assert_equal_int32(5050, sequence.sum_int32(sequence.range(1, 101)));
         test.assert_equal_int32(0, sequence.sum_int32(sequence.empty<int>()));
-        let big: int64[list] = new([9000000000, 1, -2]);
+        let big: List<int64> = new([9000000000, 1, -2]);
         test.assert_equal_int64(8999999999, sequence.sum_int64(sequence.from_list<int64>(big)));
-        let floats: float64[list] = new([0.1, 0.2, 0.3]);
+        let floats: List<float64> = new([0.1, 0.2, 0.3]);
         // Left to right: (0.1 + 0.2) + 0.3.
         test.assert_equal_float64((0.1 + 0.2) + 0.3, sequence.sum_float64(sequence.from_list<float64>(floats)));
-        let negative_zero: float64[list] = new([-0.0]);
+        let negative_zero: List<float64> = new([-0.0]);
         test.assert_equal_float64(-0.0, sequence.sum_float64(sequence.from_list<float64>(negative_zero)));
         test.assert_equal_float64(0.0, sequence.sum_float64(sequence.empty<float64>()));
     };

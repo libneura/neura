@@ -11,7 +11,7 @@ let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-let read = func<T>(make: func() -> T) -> Result<T> {
+const read = func<T>(make: func() -> T) -> Result<T> {
     using (const source = new Resource()) {
         return Result<T>.Ok(make());
     }
@@ -19,7 +19,7 @@ let read = func<T>(make: func() -> T) -> Result<T> {
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let names = read<string[list]>(func() -> string[list] => new);
+        let names = read<List<string>>(func() -> List<string> => new);
         let numbers = read<int[]>(func() -> int[] => [1, 2, 3]);
         return program.ExitCode.Ok;
     };

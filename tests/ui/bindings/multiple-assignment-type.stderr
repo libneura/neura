@@ -1,0 +1,9 @@
+error[E0403]: expected string, got int32
+ --> $DIR/multiple-assignment-type.nra:5:15
+  |
+4 |     let s = "";
+  |         - 's' is declared here with type string
+5 |     a, s = 1, 2;
+  |               ^ expected string, found int32
+
+For more information about this error, try `neura explain E0403`.

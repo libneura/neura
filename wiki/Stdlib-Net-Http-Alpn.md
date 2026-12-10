@@ -30,25 +30,25 @@ The following public declarations are taken from the module source; each links t
   The identifier of HTTP/2 over TLS as text (RFC 9113 section 3).
 - **Alpn** · [`export const H3Id: string = "h3"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L32)
   The identifier of HTTP/3 as text (RFC 9114 section 11.1).
-- **Alpn** · [`export let Selection = enum (Selected(uint8[list]), NoApplicationProtocol)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L35)
+- **Alpn** · [`export const Selection = enum (Selected(List<uint8>), NoApplicationProtocol)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L35)
   The outcome of server-side selection (section 3.2).
-- **Alpn** · [`export let http11 = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L39)
+- **Alpn** · [`export let http11 = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L39)
   The bytes of "http/1.1": 0x68 0x74 0x74 0x70 0x2f 0x31 0x2e 0x31 (RFC 7301 section 6). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Alpn** · [`export let h2 = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L43)
+- **Alpn** · [`export let h2 = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L43)
   The bytes of "h2": 0x68 0x32 (RFC 9113 section 3). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Alpn** · [`export let h3 = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L47)
+- **Alpn** · [`export let h3 = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L47)
   The bytes of "h3": 0x68 0x33 (RFC 9114 section 11.1). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Alpn** · [`export let bytes_of = func(name: string) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L51)
+- **Alpn** · [`export let bytes_of = func(name: string) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L51)
   The bytes of a text protocol name (its UTF-8 encoding). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Alpn** · [`export let encode = func(names: uint8[list][list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L62)
+- **Alpn** · [`export let encode = func(names: List<List<uint8>>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L62)
   The ProtocolNameList holding `names` in order (section 3.1). Err (OutOfRange) for no names, an empty name or one over 255 bytes (at the index of the name), or a list over 65,535 bytes. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Alpn** · [`export let decode = func(wire: uint8[list]) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L93)
+- **Alpn** · [`export let decode = func(wire: List<uint8>) -> Result<List<List<uint8>>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L93)
   The names of a ProtocolNameList (section 3.1). Errors at the offending byte offset: UnexpectedEnd for fewer than two bytes or a name cut short, Syntax when the length prefix disagrees with the size, Empty for an empty list, OutOfRange for a zero-length name. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Alpn** · [`export let decode_server_selection = func(wire: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L129)
+- **Alpn** · [`export let decode_server_selection = func(wire: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L129)
   The protocol of a ServerHello ALPN extension: a ProtocolNameList with exactly one name (section 3.1). Errors are those of `decode`, and Syntax when the list holds more than one name. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Alpn** · [`export let select = func(server_preference: uint8[list][list], client_offer: uint8[list][list]) -> Selection`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L141)
+- **Alpn** · [`export let select = func(server_preference: List<List<uint8>>, client_offer: List<List<uint8>>) -> Selection`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L141)
   Server-side selection (section 3.2): the first of `server_preference` that `client_offer` contains, or `NoApplicationProtocol`. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Alpn** · [`export let same = func(a: uint8[list], b: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L154)
+- **Alpn** · [`export let same = func(a: List<uint8>, b: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alpn.nra#L154)
   Whether two names hold the same bytes. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

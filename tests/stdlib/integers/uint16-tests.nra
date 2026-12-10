@@ -530,7 +530,7 @@ let UInt16Tests = module (
         }
     };
 
-    let check_optional = func(actual: optional.Optional<uint16>, present: bool, expected: uint16, what: string, index: int) -> void {
+    let check_optional = func(actual: uint16?, present: bool, expected: uint16, what: string, index: int) -> void {
         match (actual) {
             optional.Optional.None => {
                 check(!present, what, index);

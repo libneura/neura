@@ -5,32 +5,32 @@ let Entry = class (
     export last ready = true;
 );
 
-let call_derived = func(value: Derived) -> bool => value.find();
-let call_implementation = func(value: Implementation) -> bool => value.find();
-let call_inherited = func(value: InheritedImplementation) -> bool => value.find();
+const call_derived = func(value: Derived) -> bool => value.find();
+const call_implementation = func(value: Implementation) -> bool => value.find();
+const call_inherited = func(value: InheritedImplementation) -> bool => value.find();
 
 let Base = class (
-    export let find = func(key: Entry = nil) -> bool => key == nil;
+    export let find = func(key: Entry? = nil) -> bool => key == nil;
 );
 
 let Derived = class : Base (
-    export override let find = func(key: Entry) -> bool => key == nil;
+    export override let find = func(key: Entry? = nil) -> bool => key == nil;
 );
 
 let Repeated = class : Derived (
-    export override let find = func(key: Entry = nil) -> bool => key == nil;
+    export override let find = func(key: Entry? = nil) -> bool => key == nil;
 );
 
 let Finder = interface (
-    export let find = func(key: Entry = nil) -> bool;
+    export let find = func(key: Entry? = nil) -> bool;
 );
 
 let Implementation = class implements Finder (
-    export let find = func(key: Entry) -> bool => key == nil;
+    export let find = func(key: Entry? = nil) -> bool => key == nil;
 );
 
 let ExistingImplementation = class (
-    export let find = func(key: Entry) -> bool => key == nil;
+    export let find = func(key: Entry? = nil) -> bool => key == nil;
 );
 
 let InheritedImplementation = class : ExistingImplementation implements Finder ();
@@ -43,11 +43,9 @@ let App = module : program.Entry (
         let interface_view: Finder = implementation;
         let inherited: InheritedImplementation = new;
         let inherited_view: Finder = inherited;
-        let umbrella: class = derived;
         if (base.find() && call_derived(derived) && interface_view.find() &&
             call_implementation(implementation) && call_inherited(inherited) &&
-            inherited_view.find() && !derived.equals(nil) &&
-            !derived.equals() && !umbrella.equals()) {
+            inherited_view.find()) {
             console.println("inherited nil");
         }
         return program.ExitCode.Ok;

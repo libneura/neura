@@ -42,15 +42,15 @@ import Std.Crypto.Pki.DerWriter as writer;
 export let Ocsp = module (
     /// @brief The CertID hash.
     .Since("0.3.0")
-    export let CertIdHash = enum (Sha1, Sha256, Sha384, Sha512);
+    export const CertIdHash = enum (Sha1, Sha256, Sha384, Sha512);
 
     /// @brief The responseStatus values of RFC 6960, section 4.2.1 (4 is unused).
     .Since("0.3.0")
-    export let ResponseStatus = enum (Successful, MalformedRequest, InternalError, TryLater, SigRequired, Unauthorized);
+    export const ResponseStatus = enum (Successful, MalformedRequest, InternalError, TryLater, SigRequired, Unauthorized);
 
     /// @brief The certStatus of a SingleResponse.
     .Since("0.3.0")
-    export let CertStatus = enum (Good, Revoked, Unknown);
+    export const CertStatus = enum (Good, Revoked, Unknown);
 
     /// @brief How long after its thisUpdate a response without nextUpdate is accepted, in seconds: 7 days.
     /// Without nextUpdate a response states no end of its validity, so a captured `good` answer could be replayed
@@ -61,15 +61,15 @@ export let Ocsp = module (
     export const DefaultMaxAgeSeconds: int64 = 604800;
 
     /// @brief A CertID: hash algorithm, issuer name hash, issuer key hash and serial number. Compared by value.
-    .[Final, Since("0.3.0")]
-    export let CertId = class (
+    .[Since("0.3.0")]
+    export const CertId = class (
         export last hash_algorithm: Oid;
-        export last issuer_name_hash: uint8[list];
-        export last issuer_key_hash: uint8[list];
+        export last issuer_name_hash: List<uint8>;
+        export last issuer_key_hash: List<uint8>;
         /// @brief The serial number's two's-complement content bytes.
-        export last serial: uint8[list];
+        export last serial: List<uint8>;
 
-        export let init = func(algorithm: Oid, name_hash: uint8[list], key_hash: uint8[list], serial_number: uint8[list]) {
+        export const init = func(algorithm: Oid, name_hash: List<uint8>, key_hash: List<uint8>, serial_number: List<uint8>) {
             hash_algorithm = algorithm;
             issuer_name_hash = name_hash;
             issuer_key_hash = key_hash;
@@ -77,13 +77,13 @@ export let Ocsp = module (
         };
 
         /// @brief The DER of the CertID (hash parameters NULL, as openssl and RFC 6960 examples write them).
-        export let encode = func -> uint8[list] => writer.sequence(new([writer.sequence(new([writer.oid(hash_algorithm),
+        export const encode = func -> List<uint8> => writer.sequence(new([writer.sequence(new([writer.oid(hash_algorithm),
             writer.null()])), writer.octet_string(issuer_name_hash), writer.octet_string(issuer_key_hash),
             writer.tlv(0, false, 2, serial)]));
 
         /// @brief Whether this CertID names the certificate issued by the issuer (with this CertID's hash). Both
         /// certificates are read from their encodings; an encoding that does not parse names nothing.
-        export let matches = func(certificate: Certificate, issuer: Certificate) -> bool {
+        export const matches = func(certificate: Certificate, issuer: Certificate) -> bool {
             last hash = hash_of(hash_algorithm.dotted);
             match (hash) {
                 Optional.Some(h) => {
@@ -107,7 +107,7 @@ export let Ocsp = module (
             return false;
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: CertId) {
                 return false;
             }
@@ -115,29 +115,29 @@ export let Ocsp = module (
                 && same(that.issuer_key_hash, issuer_key_hash) && same(that.serial, serial);
         };
 
-        export override let hash_code = func -> uint32 => der.hash_range(issuer_key_hash, 0, issuer_key_hash.length)
+        export override const hash_code = func -> uint32 => der.hash_range(issuer_key_hash, 0, issuer_key_hash.length)
             ^ der.hash_range(serial, 0, serial.length);
 
-        export override let to_string = func -> string => "CertId(" + oids.name_of(hash_algorithm.dotted) + ", serial "
+        export override const to_string = func -> string => "CertId(" + oids.name_of(hash_algorithm.dotted) + ", serial "
             + hex_of(serial) + ")";
     );
 
     /// @brief One SingleResponse.
-    .[Final, Since("0.3.0")]
-    export let SingleResponse = class (
+    .[Since("0.3.0")]
+    export const SingleResponse = class (
         export last cert_id: CertId;
         export last status: CertStatus;
         /// @brief The revocationTime of a revoked certificate.
-        export last revocation_time: Optional<instant.Instant>;
+        export last revocation_time: instant.Instant?;
         /// @brief The CRLReason code (RFC 5280, section 5.3.1), or -1 when absent.
         export last revocation_reason: int;
         export last this_update: instant.Instant;
-        export last next_update: Optional<instant.Instant>;
+        export last next_update: instant.Instant?;
         /// @brief The singleExtensions.
-        export last extensions: Extension[list];
+        export last extensions: List<Extension>;
 
-        export let init = func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int,
-            this_time: instant.Instant, next_time: Optional<instant.Instant>) {
+        export const init = func(id: CertId, cert_status: CertStatus, revoked_at: instant.Instant?, reason: int,
+            this_time: instant.Instant, next_time: instant.Instant?) {
             cert_id = id;
             status = cert_status;
             revocation_time = revoked_at;
@@ -145,8 +145,8 @@ export let Ocsp = module (
             this_update = this_time;
             next_update = next_time;
             extensions = new;
-        } or func(id: CertId, cert_status: CertStatus, revoked_at: Optional<instant.Instant>, reason: int,
-            this_time: instant.Instant, next_time: Optional<instant.Instant>, single_extensions: Extension[list]) {
+        } or func(id: CertId, cert_status: CertStatus, revoked_at: instant.Instant?, reason: int,
+            this_time: instant.Instant, next_time: instant.Instant?, single_extensions: List<Extension>) {
             cert_id = id;
             status = cert_status;
             revocation_time = revoked_at;
@@ -157,7 +157,7 @@ export let Ocsp = module (
         };
 
         /// @brief Equal when the CertID, status, reason and times are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: SingleResponse) {
                 return false;
             }
@@ -166,35 +166,35 @@ export let Ocsp = module (
                 && same_time(that.revocation_time, revocation_time);
         };
 
-        export override let hash_code = func -> uint32 => cert_id.hash_code() ^ this_update.hash_code();
+        export override const hash_code = func -> uint32 => cert_id.hash_code() ^ this_update.hash_code();
 
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last word = if (status == CertStatus.Good) "good" else (if (status == CertStatus.Revoked) "revoked" else "unknown");
             return "SingleResponse(" + word + ", " + this_update.to_string() + ")";
         };
     );
 
     /// @brief A BasicOCSPResponse.
-    .[Final, Since("0.3.0")]
-    export let BasicResponse = class (
+    .[Since("0.3.0")]
+    export const BasicResponse = class (
         /// @brief The DER of ResponseData, which the signature covers.
-        export last tbs_bytes: uint8[list];
+        export last tbs_bytes: List<uint8>;
         /// @brief The responder by name, or None when it is named by key hash.
-        export last responder_name: Optional<Name>;
+        export last responder_name: Name?;
         /// @brief The responder's KeyHash (SHA-1 of its public key bits), or empty.
-        export last responder_key_hash: uint8[list];
+        export last responder_key_hash: List<uint8>;
         export last produced_at: instant.Instant;
-        export last responses: SingleResponse[list];
+        export last responses: List<SingleResponse>;
         /// @brief The response extensions.
-        export last extensions: Extension[list];
+        export last extensions: List<Extension>;
         export last signature_algorithm: AlgorithmIdentifier;
-        export last signature: uint8[list];
+        export last signature: List<uint8>;
         /// @brief The certificates sent with the response (such as a delegated responder's).
-        export last certificates: Certificate[list];
+        export last certificates: List<Certificate>;
 
-        export let init = func(tbs: uint8[list], by_name: Optional<Name>, by_key: uint8[list], produced: instant.Instant,
-            items: SingleResponse[list], exts: Extension[list], algorithm: AlgorithmIdentifier, signature_bytes: uint8[list],
-            certs: Certificate[list]) {
+        export const init = func(tbs: List<uint8>, by_name: Name?, by_key: List<uint8>, produced: instant.Instant,
+            items: List<SingleResponse>, exts: List<Extension>, algorithm: AlgorithmIdentifier, signature_bytes: List<uint8>,
+            certs: List<Certificate>) {
             tbs_bytes = tbs;
             responder_name = by_name;
             responder_key_hash = by_key;
@@ -207,7 +207,7 @@ export let Ocsp = module (
         };
 
         /// @brief The nonce extension's value (the OCTET STRING contents), or empty.
-        export let nonce = func -> uint8[list] {
+        export const nonce = func -> List<uint8> {
             for (let e in extensions) {
                 if (e.oid.matches(oids.OcspNonce)) {
                     match (der.parse(e.value)) {
@@ -225,58 +225,58 @@ export let Ocsp = module (
         };
 
         /// @brief Equal when the signed data and the signature are.
-        export override let equals = func(other: class) -> bool => other is BasicResponse
+        export override const equals = func(other: class) -> bool => other is BasicResponse
             && same((other as BasicResponse).tbs_bytes, tbs_bytes) && same((other as BasicResponse).signature, signature);
 
-        export override let hash_code = func -> uint32 => der.hash_range(tbs_bytes, 0, tbs_bytes.length);
+        export override const hash_code = func -> uint32 => der.hash_range(tbs_bytes, 0, tbs_bytes.length);
 
-        export override let to_string = func -> string => $"BasicResponse({responses.length} responses)";
+        export override const to_string = func -> string => $"BasicResponse({responses.length} responses)";
     );
 
     /// @brief An OCSPResponse: the status and, when successful, the basic response.
-    .[Final, Since("0.3.0")]
-    export let OcspResponse = class (
+    .[Since("0.3.0")]
+    export const OcspResponse = class (
         export last status: ResponseStatus;
-        export last basic: Optional<BasicResponse>;
-        export last der_bytes: uint8[list];
+        export last basic: BasicResponse?;
+        export last der_bytes: List<uint8>;
 
-        export let init = func(response_status: ResponseStatus, body: Optional<BasicResponse>, encoded: uint8[list]) {
+        export const init = func(response_status: ResponseStatus, body: BasicResponse?, encoded: List<uint8>) {
             status = response_status;
             basic = body;
             der_bytes = encoded;
         };
 
-        export override let equals = func(other: class) -> bool => other is OcspResponse
+        export override const equals = func(other: class) -> bool => other is OcspResponse
             && same((other as OcspResponse).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
-        export override let to_string = func -> string => $"OcspResponse({der_bytes.length} bytes)";
+        export override const to_string = func -> string => $"OcspResponse({der_bytes.length} bytes)";
     );
 
     /// @brief A parsed OCSPRequest (unsigned requests; a signature is kept but not checked).
-    .[Final, Since("0.3.0")]
-    export let OcspRequest = class (
-        export last cert_ids: CertId[list];
+    .[Since("0.3.0")]
+    export const OcspRequest = class (
+        export last cert_ids: List<CertId>;
         /// @brief The nonce, or empty.
-        export last nonce: uint8[list];
-        export last der_bytes: uint8[list];
+        export last nonce: List<uint8>;
+        export last der_bytes: List<uint8>;
 
-        export let init = func(ids: CertId[list], nonce_bytes: uint8[list], encoded: uint8[list]) {
+        export const init = func(ids: List<CertId>, nonce_bytes: List<uint8>, encoded: List<uint8>) {
             cert_ids = ids;
             nonce = nonce_bytes;
             der_bytes = encoded;
         };
 
-        export override let equals = func(other: class) -> bool => other is OcspRequest
+        export override const equals = func(other: class) -> bool => other is OcspRequest
             && same((other as OcspRequest).der_bytes, der_bytes);
 
-        export override let hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
-        export override let to_string = func -> string => $"OcspRequest({cert_ids.length} certificates)";
+        export override const to_string = func -> string => $"OcspRequest({cert_ids.length} certificates)";
     );
 
-    let same = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -288,7 +288,7 @@ export let Ocsp = module (
         return true;
     };
 
-    let same_time = func(a: Optional<instant.Instant>, b: Optional<instant.Instant>) -> bool {
+    let same_time = func(a: instant.Instant?, b: instant.Instant?) -> bool {
         match (a) {
             Optional.Some(x) => {
                 match (b) {
@@ -314,7 +314,7 @@ export let Ocsp = module (
         return false;
     };
 
-    let hex_of = func(bytes: uint8[list]) -> string {
+    let hex_of = func(bytes: List<uint8>) -> string {
         last digits = "0123456789abcdef";
         let text = "";
         for (let b in bytes) {
@@ -328,7 +328,7 @@ export let Ocsp = module (
 
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
-    let hash_of = func(dotted: string) -> Optional<CertIdHash> {
+    let hash_of = func(dotted: string) -> CertIdHash? {
         if (dotted == oids.Sha1) {
             return Optional<CertIdHash>.Some(CertIdHash.Sha1);
         }
@@ -344,7 +344,7 @@ export let Ocsp = module (
         return Optional<CertIdHash>.None;
     };
 
-    let digest = func(hash: CertIdHash, bytes: uint8[list]) -> uint8[list] {
+    let digest = func(hash: CertIdHash, bytes: List<uint8>) -> List<uint8> {
         match (hash) {
             CertIdHash.Sha1 => {
                 return sha1.digest(bytes);
@@ -419,15 +419,15 @@ export let Ocsp = module (
     /// @brief The DER of an unsigned OCSPRequest for the CertIDs, with the nonce extension (RFC 8954: 1 to 32
     /// bytes) when `nonce` is not empty. No CertID, or a nonce over 32 bytes, traps.
     .[NoDiscard, Since("0.3.0")]
-    export let build_request = func(ids: CertId[list], nonce: uint8[list]) -> uint8[list] {
+    export let build_request = func(ids: List<CertId>, nonce: List<uint8>) -> List<uint8> {
         if (ids.length == 0 || nonce.length > 32) {
             trap_with_message("invalid argument: an OCSP request needs a CertID and a nonce of at most 32 bytes");
         }
-        let requests: uint8[list][list] = new;
+        let requests: List<List<uint8>> = new;
         for (let id in ids) {
             requests.append(writer.sequence(new([id.encode()])));
         }
-        let fields: uint8[list][list] = new([writer.sequence(requests)]);
+        let fields: List<List<uint8>> = new([writer.sequence(requests)]);
         if (nonce.length > 0) {
             last ext = new Extension(oid_module.of(oids.OcspNonce), false, writer.octet_string(nonce));
             fields.append(writer.explicit(2, writer.sequence(new([ext.encode()]))));
@@ -448,21 +448,21 @@ export let Ocsp = module (
         return Result<CertId>.Ok(new CertId(algorithm.oid, name_hash, key_hash, serial));
     };
 
-    let parse_extensions = func(e: der.Element) -> Result<Extension[list]> {
+    let parse_extensions = func(e: der.Element) -> Result<List<Extension>> {
         last list = e.explicit_inner()?;
         if (!list.is_universal(der.TagSequence)) {
-            return fail<Extension[list]>(list.offset, "Extensions must be a SEQUENCE");
+            return fail<List<Extension>>(list.offset, "Extensions must be a SEQUENCE");
         }
-        let out: Extension[list] = new;
+        let out: List<Extension> = new;
         for (let item in list.children()?) {
             out.append(extensions.parse_extension(item)?);
         }
-        return Result<Extension[list]>.Ok(out);
+        return Result<List<Extension>>.Ok(out);
     };
 
     /// @brief Parses an OCSPRequest.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_request = func(bytes: uint8[list]) -> Result<OcspRequest> {
+    export let parse_request = func(bytes: List<uint8>) -> Result<OcspRequest> {
         last top = der.parse(bytes)?;
         if (!top.is_universal(der.TagSequence)) {
             return fail<OcspRequest>(0, "OCSPRequest must be a SEQUENCE");
@@ -483,7 +483,7 @@ export let Ocsp = module (
         }
         let _ = tr.optional_context(1)?;
         last list = tr.next_universal(der.TagSequence, "requestList")?;
-        let ids: CertId[list] = new;
+        let ids: List<CertId> = new;
         for (let request in list.children()?) {
             if (!request.is_universal(der.TagSequence)) {
                 return fail<OcspRequest>(request.offset, "Request must be a SEQUENCE");
@@ -493,7 +493,7 @@ export let Ocsp = module (
             let _ = rr.optional_context(0)?;
             rr.finish()?;
         }
-        let nonce: uint8[list] = new;
+        let nonce: List<uint8> = new;
         match (tr.optional_context(2)?) {
             Optional.Some(x) => {
                 for (let e in parse_extensions(x)?) {
@@ -513,7 +513,7 @@ export let Ocsp = module (
 
     /// @brief Parses an OCSPResponse; a successful one must carry a BasicOCSPResponse.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_response = func(bytes: uint8[list]) -> Result<OcspResponse> {
+    export let parse_response = func(bytes: List<uint8>) -> Result<OcspResponse> {
         last top = der.parse(bytes)?;
         if (!top.is_universal(der.TagSequence)) {
             return fail<OcspResponse>(0, "OCSPResponse must be a SEQUENCE");
@@ -560,7 +560,7 @@ export let Ocsp = module (
         return Result<OcspResponse>.Ok(new OcspResponse(status, basic, top.encoded()));
     };
 
-    let is_some = func(value: Optional<BasicResponse>) -> bool {
+    let is_some = func(value: BasicResponse?) -> bool {
         match (value) {
             Optional.Some(v) => {
                 return true;
@@ -579,7 +579,7 @@ export let Ocsp = module (
         return e.time();
     };
 
-    let parse_basic = func(bytes: uint8[list]) -> Result<BasicResponse> {
+    let parse_basic = func(bytes: List<uint8>) -> Result<BasicResponse> {
         last top = der.parse(bytes)?;
         if (!top.is_universal(der.TagSequence)) {
             return fail<BasicResponse>(0, "BasicOCSPResponse must be a SEQUENCE");
@@ -588,7 +588,7 @@ export let Ocsp = module (
         last tbs = r.next_universal(der.TagSequence, "tbsResponseData")?;
         last algorithm = identifiers.parse(r.next_universal(der.TagSequence, "signatureAlgorithm")?)?;
         last bits = (r.next_universal(der.TagBitString, "signature")?).bit_string()?;
-        let certs: Certificate[list] = new;
+        let certs: List<Certificate> = new;
         match (r.optional_context(0)?) {
             Optional.Some(x) => {
                 last list = x.explicit_inner()?;
@@ -603,7 +603,7 @@ export let Ocsp = module (
     };
 
     /// @brief The BasicResponse whose ResponseData is `tbs`, with the signature parts and certificates given.
-    let read_signed = func(tbs: der.Element, algorithm: AlgorithmIdentifier, signature: uint8[list], certs: Certificate[list])
+    let read_signed = func(tbs: der.Element, algorithm: AlgorithmIdentifier, signature: List<uint8>, certs: List<Certificate>)
         -> Result<BasicResponse> {
         let tr = tbs.reader();
         match (tr.optional_context(0)?) {
@@ -614,7 +614,7 @@ export let Ocsp = module (
         }
         last responder = tr.next()?;
         let by_name = Optional<Name>.None;
-        let by_key: uint8[list] = new;
+        let by_key: List<uint8> = new;
         if (responder.is_context(1)) {
             by_name = Optional<Name>.Some(names.parse(responder.explicit_inner()?)?);
         } else if (responder.is_context(2)) {
@@ -624,11 +624,11 @@ export let Ocsp = module (
         }
         last produced = generalized_time(tr.next()?)?;
         last list = tr.next_universal(der.TagSequence, "responses")?;
-        let items: SingleResponse[list] = new;
+        let items: List<SingleResponse> = new;
         for (let single in list.children()?) {
             items.append(parse_single(single)?);
         }
-        let exts: Extension[list] = new;
+        let exts: List<Extension> = new;
         match (tr.optional_context(1)?) {
             Optional.Some(x) => {
                 exts = parse_extensions(x)?;
@@ -647,7 +647,7 @@ export let Ocsp = module (
         if (!tbs.is_universal(der.TagSequence)) {
             return fail<BasicResponse>(0, "tbsResponseData must be a SEQUENCE");
         }
-        let certs: Certificate[list] = new;
+        let certs: List<Certificate> = new;
         for (let c in given.certificates) {
             // Parsed with `parse`, as `parse_response` read them.
             certs.append(certificates.parse(c.der_bytes)?);
@@ -697,7 +697,7 @@ export let Ocsp = module (
             },
             Optional.None => {},
         }
-        let exts: Extension[list] = new;
+        let exts: List<Extension> = new;
         match (r.optional_context(1)?) {
             Optional.Some(x) => {
                 exts = parse_extensions(x)?;
@@ -720,14 +720,14 @@ export let Ocsp = module (
     /// @see [Std.Crypto.Pki.Ocsp](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Ocsp)
     .[NoDiscard, Since("0.3.0")]
     export let verify = func(response: OcspResponse, certificate: Certificate, issuer: Certificate,
-        at: instant.Instant, skew_seconds: int64, nonce: uint8[list]) -> Result<SingleResponse> {
+        at: instant.Instant, skew_seconds: int64, nonce: List<uint8>) -> Result<SingleResponse> {
         return verify(response, certificate, issuer, new algorithm_verifier.AlgorithmVerifier(), at, skew_seconds, nonce,
             DefaultMaxAgeSeconds);
     } or func(response: OcspResponse, certificate: Certificate, issuer: Certificate,
-        verifier: SignatureVerifier, at: instant.Instant, skew_seconds: int64, nonce: uint8[list]) -> Result<SingleResponse> {
+        verifier: SignatureVerifier, at: instant.Instant, skew_seconds: int64, nonce: List<uint8>) -> Result<SingleResponse> {
         return verify(response, certificate, issuer, verifier, at, skew_seconds, nonce, DefaultMaxAgeSeconds);
     } or func(response: OcspResponse, certificate: Certificate, issuer: Certificate,
-        verifier: SignatureVerifier, at: instant.Instant, skew_seconds: int64, nonce: uint8[list], max_age_seconds: int64)
+        verifier: SignatureVerifier, at: instant.Instant, skew_seconds: int64, nonce: List<uint8>, max_age_seconds: int64)
         -> Result<SingleResponse> {
         if (max_age_seconds < 0) {
             trap_with_message("invalid argument: an OCSP maximum age must not be negative");
@@ -786,7 +786,7 @@ export let Ocsp = module (
         return Result<SingleResponse>.Ok(single);
     };
 
-    let to_result = func(found: Optional<SingleResponse>) -> Result<SingleResponse> {
+    let to_result = func(found: SingleResponse?) -> Result<SingleResponse> {
         match (found) {
             Optional.Some(s) => {
                 return Result<SingleResponse>.Ok(s);
@@ -798,7 +798,7 @@ export let Ocsp = module (
         return failure<SingleResponse>("ocsp.no_response", "the response has no status for the certificate");
     };
 
-    let must = func(value: Optional<BasicResponse>) -> BasicResponse {
+    let must = func(value: BasicResponse?) -> BasicResponse {
         match (value) {
             Optional.Some(v) => {
                 return v;

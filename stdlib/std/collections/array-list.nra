@@ -14,17 +14,17 @@ export let ArrayList = module (
     .NotThreadSafe
     export let ArrayList = class<T> implements MutableList<T> (
         /// @brief The list shared with the constructor input and returned by `items()`.
-        last storage: T[list];
+        last storage: List<T>;
         /// @brief Whether this instance's text conversion is running.
         let printing: bool = false;
 
         /// @brief Adopts `values` without copying, as `wrap` does.
-        export let init = func(values: T[list]) {
+        export let init = func(values: List<T>) {
             storage = values;
         };
 
         /// @brief Returns the live backing list shared with this wrapper. A built-in for-each over it traps with reason 5 on structural changes.
-        export let items = func -> T[list] => storage;
+        export let items = func -> List<T> => storage;
 
         /// @brief Returns the number of elements.
         export let size = func -> int => storage.length;
@@ -58,7 +58,7 @@ export let ArrayList = module (
 
         /// @brief Returns the first element as `Some`, or `None` when empty.
         .NoDiscard
-        export let first_or_none = func -> optional.Optional<T> {
+        export let first_or_none = func -> T? {
             if (storage.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -67,7 +67,7 @@ export let ArrayList = module (
 
         /// @brief Returns the last element as `Some`, or `None` when empty.
         .NoDiscard
-        export let last_or_none = func -> optional.Optional<T> {
+        export let last_or_none = func -> T? {
             if (storage.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -101,7 +101,7 @@ export let ArrayList = module (
 
         /// @brief Appends each element in order. Reads by position up to the starting
         /// length, so adding the list's own items() doubles it.
-        export let add_all = func(items: T[list]) {
+        export let add_all = func(items: List<T>) {
             last count = items.length;
             let i = 0;
             while (i < count) {
@@ -197,7 +197,7 @@ export let ArrayList = module (
             if (start < 0 || start > end || end > storage.length) {
                 trap_with_message("invalid argument: range");
             }
-            last result: T[list] = new;
+            last result: List<T> = new;
             let i = start;
             while (i < end) {
                 result.append(storage[i]);
@@ -207,8 +207,8 @@ export let ArrayList = module (
         };
 
         /// @brief A new built-in list in order.
-        export let to_list = func -> T[list] {
-            last result: T[list] = new;
+        export let to_list = func -> List<T> {
+            last result: List<T> = new;
             last count = storage.length;
             let i = 0;
             while (i < count) {
@@ -371,14 +371,14 @@ export let ArrayList = module (
     /// @brief Compares the backing list's version before every step.
     let ArrayListIterator = class<T> implements Iterator<T> (
         /// @brief The live backing list being traversed.
-        last source: T[list];
+        last source: List<T>;
         /// @brief The source version recorded when the iterator was created.
         last expected: uint64;
         /// @brief The zero-based position of the next element.
         let position: int = 0;
 
         /// @brief Records the backing list and its current structural version.
-        export let init = func(values: T[list]) {
+        export let init = func(values: List<T>) {
             source = values;
             expected = values.version;
         };
@@ -411,13 +411,13 @@ export let ArrayList = module (
 
     /// @brief Creates an empty list with independent backing storage.
     export let create = func<T> -> ArrayList<T> {
-        last values: T[list] = new;
+        last values: List<T> = new;
         return new ArrayList<T>(values);
     };
 
     /// @brief Copies `items`.
-    export let of = func<T>(items: T[list]) -> ArrayList<T> {
-        last values: T[list] = new;
+    export let of = func<T>(items: List<T>) -> ArrayList<T> {
+        last values: List<T> = new;
         last count = items.length;
         let i = 0;
         while (i < count) {
@@ -432,7 +432,7 @@ export let ArrayList = module (
         if (count < 0) {
             trap_with_message("invalid argument: negative count");
         }
-        last values: T[list] = new;
+        last values: List<T> = new;
         let i = 0;
         while (i < count) {
             values.append(value);
@@ -442,5 +442,5 @@ export let ArrayList = module (
     };
 
     /// @brief Adopts `items` as the live backing list shared with the wrapper.
-    export let wrap = func<T>(items: T[list]) -> ArrayList<T> => new(items);
+    export let wrap = func<T>(items: List<T>) -> ArrayList<T> => new(items);
 );

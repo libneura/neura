@@ -41,13 +41,13 @@ let LimitsTests = module (
     let target = func -> socket_addr.SocketAddr =>
         result.expect<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:443"), "address");
 
-    let connect_failure = func(quic: config.QuicConfig, early_bytes: uint8[list]) -> string =>
+    let connect_failure = func(quic: config.QuicConfig, early_bytes: List<uint8>) -> string =>
         error.message(test.assert_err<connections.QuicConnection>(connections.connect(target(), quic,
             optional.Optional<ticket.SessionTicket>.None, early_bytes)));
 
     export let test_unsupported_settings_are_refused_by_create = func {
         last limit = connections.StackStreamLimit;
-        last messages: string[list] = new;
+        last messages: List<string> = new;
         for (let server in [false, true]) {
             messages.append(create_failure(server, limit, 65535, config.CongestionAlgorithm.NewReno, false));
             messages.append(create_failure(server, limit, 0, config.CongestionAlgorithm.Cubic, false));
@@ -103,7 +103,7 @@ let LimitsTests = module (
         test.assert_equal_string("100000 1024 64 8", quic.stream_lifetime.to_string() + " "
             + quic.max_open_streams.to_string() + " " + quic.max_handshakes.to_string() + " "
             + quic.max_handshakes_per_source.to_string());
-        last refused: string[list] = new;
+        last refused: List<string> = new;
         for (let limit in [0 as int64, 0 - 1, 65537]) {
             refused.append(error.message(test.assert_err<config.QuicConfig>(quic.with_open_streams(limit))));
         }

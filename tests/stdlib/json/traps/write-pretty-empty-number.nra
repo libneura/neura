@@ -7,7 +7,7 @@ import Std.Program as program;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(json.write_pretty(json.JsonValue.Number("-0"), 2));
-        let members: (string, json.JsonValue)[list] = new([("n", json.JsonValue.Number(""))]);
+        let members: List<(string, json.JsonValue)> = new([("n", json.JsonValue.Number(""))]);
         console.print_line(json.write_pretty(json.JsonValue.Object(members), 2));
         console.print_line("after");
         return program.ExitCode.Ok;

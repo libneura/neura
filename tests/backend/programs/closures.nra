@@ -28,21 +28,27 @@ let Closures = module:program.Entry (
         };
     };
 
-    let Counter = class (
+    // A closure that calls a method is stored once the object is built: a
+    // field initializer runs on a partly built object, so its closure may
+    // not reach a method.
+    const Counter = class (
         let value: int = 0;
-        export let stored: func(int) -> int = new func(by: int) -> int {
-            return increment(by);
+        export let stored: func(int) -> int = new func(by: int) -> int => by;
+        export const init = func() {
+            stored = new func(by: int) -> int {
+                return increment(by);
+            };
         };
-        export let increment = func(by: int) -> int {
+        export const increment = func(by: int) -> int {
             value = value + by;
             return value;
         };
-        export let callback = func() -> func(int) -> int {
+        export const callback = func() -> func(int) -> int {
             return new func(by: int) -> int {
                 return increment(by);
             };
         };
-        export let read_other = func(other: Counter) -> func() -> int {
+        export const read_other = func(other: Counter) -> func() -> int {
             return new func() -> int {
                 return other.value;
             };

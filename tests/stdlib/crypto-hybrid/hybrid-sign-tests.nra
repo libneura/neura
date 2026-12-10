@@ -5,7 +5,7 @@ import Std.Test as test;
 import HybridSignVectors as vectors;
 
 let HybridSignTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_composite_key_generation_and_signatures = func {
         last material = vectors.material;

@@ -250,7 +250,7 @@ let TraceContextTests = module (
     };
 
     // HTTP request header functions over the Std.Net.Http.Message request type.
-    let http_get = func(request: messages.HttpRequest<string>, name: string) -> optional.Optional<string> =>
+    let http_get = func(request: messages.HttpRequest<string>, name: string) -> string? =>
         request.headers.joined(name);
 
     let http_with = func(request: messages.HttpRequest<string>, name: string, value: string)
@@ -315,7 +315,7 @@ let TraceContextTests = module (
 
     // RPC metadata functions. Metadata has no replace operation, so this writer only adds; the request below carries
     // no trace metadata of its own.
-    let rpc_get = func(request: calls.RpcRequest, name: string) -> optional.Optional<string> {
+    let rpc_get = func(request: calls.RpcRequest, name: string) -> string? {
         last all = request.metadata.get_all(name);
         return if (all.length == 0) optional.Optional<string>.None else optional.Optional<string>.Some(strings.join(all, ","));
     };
@@ -331,7 +331,7 @@ let TraceContextTests = module (
         result.Result<string>.Ok(optional.value_or<string>(request.metadata.get("traceparent"), "-"));
 
     export let test_filter_over_rpc_metadata = func {
-        last empty_message: uint8[list] = new;
+        last empty_message: List<uint8> = new;
         last request = calls.unary_request(test.assert_ok<calls.MethodPath>(calls.parse_path("/pkg.Greeter/Hello")),
             empty_message, new meta.Metadata(), optional.Optional<durations.Duration>.None);
         last filter = propagation.of<calls.RpcRequest, string>(rpc_get, rpc_with, random.seeded(9), true);

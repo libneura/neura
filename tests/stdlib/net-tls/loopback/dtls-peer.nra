@@ -35,7 +35,7 @@ export let DtlsPeer = module:program.Entry (
         export let local_address = func -> result.Result<socket_addr.SocketAddr> => wire.local_address();
         export let read_timeout = func -> duration.Duration => wire.read_timeout();
         export let set_read_timeout = func(timeout: duration.Duration) => wire.set_read_timeout(timeout);
-        export let send_to = func(data: uint8[list], target: socket_addr.SocketAddr) -> result.Result<int> =>
+        export let send_to = func(data: List<uint8>, target: socket_addr.SocketAddr) -> result.Result<int> =>
             wire.send_to(data, target);
 
         export let close = func -> result.Result<unit.Unit> => wire.close();
@@ -113,7 +113,7 @@ export let DtlsPeer = module:program.Entry (
         }
     };
 
-    let check_verified_chain = func(stream: transport.Transport<uint8[list], uint8[list]>, ca: string)
+    let check_verified_chain = func(stream: transport.Transport<List<uint8>, List<uint8>>, ca: string)
         -> result.Result<unit.Unit> {
         last chain = handshake.dtls_peer_certificate_chain(stream);
         if (ca.byte_length == 0) {
@@ -139,7 +139,7 @@ export let DtlsPeer = module:program.Entry (
         return result.Result<unit.Unit>.Ok(unit.Unit.Value);
     };
 
-    let exercise_open = func(stream: transport.Transport<uint8[list], uint8[list]>, server: bool, scenario: string, ca: string,
+    let exercise_open = func(stream: transport.Transport<List<uint8>, List<uint8>>, server: bool, scenario: string, ca: string,
         wire: udp.UdpSocket, faulting_wire: FaultingDatagram) -> result.Result<string> {
         if (scenario == "mutual" || (scenario == "round-trip" && server && ca.byte_length == 0)) {
             check_verified_chain(stream, ca)?;
@@ -181,7 +181,7 @@ export let DtlsPeer = module:program.Entry (
         return result.Result<unit.Unit>.Err(errors.custom("test.dtls.control", "expected go"));
     };
 
-    let expect_message = func(stream: transport.Transport<uint8[list], uint8[list]>, expected: string)
+    let expect_message = func(stream: transport.Transport<List<uint8>, List<uint8>>, expected: string)
         -> result.Result<unit.Unit> {
         match (stream.receive()?) {
             optional.Optional.Some(data) => {
@@ -202,7 +202,7 @@ export let DtlsPeer = module:program.Entry (
     // length after READY to select application records without decrypting them.
     let wire_text = func(text: string) -> string => strings.pad_end(text, 256, " ") + "\n";
 
-    let exchange = func(stream: transport.Transport<uint8[list], uint8[list]>, server: bool, scenario: string)
+    let exchange = func(stream: transport.Transport<List<uint8>, List<uint8>>, server: bool, scenario: string)
         -> result.Result<string> {
         barrier()?;
         if (scenario == "loss-reorder") {

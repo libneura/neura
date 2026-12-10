@@ -360,8 +360,8 @@ private:
         case IrOp::TextSlice: case IrOp::TextFromUtf8: case IrOp::TextEqual: case IrOp::ReinterpretFloat:
         case IrOp::TrapMessage: case IrOp::Nil: case IrOp::ClassHash: case IrOp::ClassText:
         case IrOp::ValueEquals: case IrOp::ValueHash: case IrOp::ValueText: case IrOp::ReferencePlace:
-        case IrOp::TaskScope: case IrOp::Spawn: case IrOp::SchedulerCall: case IrOp::HookRead:
-        case IrOp::HookAdmit: case IrOp::AnyPack: case IrOp::AnyTag: case IrOp::Cleanup: case IrOp::Yield:
+        case IrOp::TaskScope: case IrOp::Spawn: case IrOp::SchedulerCall:
+        case IrOp::AnyPack: case IrOp::AnyTag: case IrOp::Cleanup: case IrOp::Yield:
         case IrOp::ConcatText: case IrOp::TypeOf: case IrOp::Reflect: case IrOp::RetainCellStorage:
         case IrOp::RetainObjectStorage: case IrOp::RegisterSoftCell:
             return Yield::Nothing;
@@ -610,7 +610,7 @@ private:
     }
 
     // A program class may extend a library class only as source can: not a
-    // `.Final` or `sealed` one (E0912, E0913). Its constructors run the base's
+    // `const` or `sealed` one (E0912, E0913). Its constructors run the base's
     // as verify_ir requires of every derived class.
     void check_library_base(SymbolId cls, SymbolId base) {
         if (has_tag(symbol(base), TagId::Final) || has_tag(symbol(base), TagId::Sealed))

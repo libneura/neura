@@ -10,14 +10,13 @@ import Std.Internal.Kernels.Digest as kernels;
 export let Sha256 = module (
     /// @brief A running digest. `finish` ends it: a later update or finish traps with "invalid state: digest
     /// finished".
-    .Final
-    export let Sha256 = class (
+    export const Sha256 = class (
         /// @brief The kernel's running state: the hash words, the message length, the bytes of an incomplete
         /// block, and whether the digest is finished, in the 112-byte layout of neura_digest.h.
-        last state: uint8[list] = new;
+        last state: List<uint8> = new;
 
         /// @brief Initializes the state of a fresh digest.
-        export let init = func {
+        export const init = func {
             for (let i = 0; i < 112; i++) {
                 state.append(0);
             }
@@ -25,15 +24,15 @@ export let Sha256 = module (
         };
 
         /// @brief Adds the bytes to the message.
-        export let update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             kernels.sha256_update(state, bytes);
         };
 
         /// @brief Pads the message, ends the digest, and returns the 32 bytes of the hash.
-        export let finish = func -> uint8[list] => kernels.sha256_finish(state);
+        export const finish = func -> List<uint8> => kernels.sha256_finish(state);
 
         /// @brief Names the hasher.
-        export override let to_string = func -> string => "Sha256";
+        export override const to_string = func -> string => "Sha256";
     );
 
     /// @brief A new digest with no bytes added.
@@ -42,5 +41,5 @@ export let Sha256 = module (
 
     /// @brief The 32-byte hash of the bytes.
     .[NoDiscard, Pure, ThreadSafe]
-    export let of = func(bytes: uint8[list]) -> uint8[list] => kernels.sha256(bytes);
+    export let of = func(bytes: List<uint8>) -> List<uint8> => kernels.sha256(bytes);
 );

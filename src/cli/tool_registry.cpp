@@ -299,7 +299,7 @@ const char* usage_text() {
            "       neura prove [-I source-root] [--proof-fuel N] <file.nra>... | <file.nir>\n"
            "       neura docs <file.nra>... [-o <file.json>]\n"
            "       neura docs --doxygen <file.nra>\n"
-           "       neura emit-ir [-I source-root] [--no-optimize] [--nil-table] <file.nra>... [-o <file.nir>]\n"
+           "       neura emit-ir [-I source-root] [--no-optimize] [--nil-table | --nil-graph] <file.nra>... [-o <file.nir>]\n"
            "       neura emit-ir [--no-optimize] <file.nir>\n"
            "       neura build [-I source-root] [--no-optimize] [--no-nil-check-elision]\n"
            "                   [--no-source-map] [--no-lift-hints] <file.nra>... -o <file.nvr>\n"

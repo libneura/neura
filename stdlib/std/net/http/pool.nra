@@ -26,7 +26,7 @@ import Std.Text.Strings as strings;
 .Since("0.3.0")
 export let Pool = module (
     /// @brief What to do after an attempt: stop with its outcome, or wait and try again.
-    export let RetryDecision = enum (Stop, RetryAfter(durations.Duration));
+    export const RetryDecision = enum (Stop, RetryAfter(durations.Duration));
 
     /// @brief The origin key of a URL: lowercase "scheme://host:port", with port 80 or 443 filled in; "" when
     /// the URL is not absolute http or https.
@@ -68,22 +68,22 @@ export let Pool = module (
     };
 
     /// @brief Per-origin limits on exchanges in flight.
-    .[Final, NotThreadSafe]
-    export let HostLimits = class (
+    .[NotThreadSafe]
+    export const HostLimits = class (
         /// @brief The limit for origins without their own.
         export last default_limit: int;
         /// @brief Origins with their own limit.
-        last limited_keys: string[list] = new;
+        last limited_keys: List<string> = new;
         /// @brief Their limits, parallel to `limited_keys`.
-        last limits: int[list] = new;
+        last limits: List<int> = new;
         /// @brief Origins with exchanges in flight.
-        last active_keys: string[list] = new;
+        last active_keys: List<string> = new;
         /// @brief Their counts, parallel to `active_keys`.
-        last counts: int[list] = new;
+        last counts: List<int> = new;
 
         /// @brief Limits of 6 per origin (the common browser value), or `per_origin`. A limit below 1 traps
         /// with "invalid argument: limit".
-        export let init = func {
+        export const init = func {
             default_limit = 6;
         } or func(per_origin: int) {
             check_limit(per_origin);
@@ -91,7 +91,7 @@ export let Pool = module (
         };
 
         /// @brief Gives the origin of `url` its own limit.
-        export let set_limit = func(url: string, limit: int) {
+        export const set_limit = func(url: string, limit: int) {
             check_limit(limit);
             last key = origin_key(url);
             for (let i = 0; i < limited_keys.length; i++) {
@@ -105,7 +105,7 @@ export let Pool = module (
         };
 
         /// @brief The limit of the origin of `url`.
-        export let limit_for = func(url: string) -> int {
+        export const limit_for = func(url: string) -> int {
             last key = origin_key(url);
             for (let i = 0; i < limited_keys.length; i++) {
                 if (limited_keys[i] == key) {
@@ -116,13 +116,13 @@ export let Pool = module (
         };
 
         /// @brief The exchanges in flight to the origin of `url`.
-        export let in_flight = func(url: string) -> int {
+        export const in_flight = func(url: string) -> int {
             last at = active_index(origin_key(url));
             return if (at < 0) 0 else counts[at];
         };
 
         /// @brief Takes a slot for the origin of `url`; false at the limit.
-        export let try_acquire = func(url: string) -> bool {
+        export const try_acquire = func(url: string) -> bool {
             last key = origin_key(url);
             last limit = limit_for(url);
             last at = active_index(key);
@@ -140,7 +140,7 @@ export let Pool = module (
 
         /// @brief Returns a slot; releasing an origin without a slot traps with "invalid state: release without
         /// acquire".
-        export let release = func(url: string) {
+        export const release = func(url: string) {
             last at = active_index(origin_key(url));
             if (at < 0 || counts[at] == 0) {
                 trap_with_message("invalid state: release without acquire");
@@ -149,10 +149,10 @@ export let Pool = module (
         };
 
         /// @brief The text "HostLimits(default N)".
-        export override let to_string = func -> string => "HostLimits(default " + default_limit.to_string() + ")";
+        export override const to_string = func -> string => "HostLimits(default " + default_limit.to_string() + ")";
 
         /// @brief The position of `key` among the active origins, or -1.
-        let active_index = func(key: string) -> int {
+        const active_index = func(key: string) -> int {
             for (let i = 0; i < active_keys.length; i++) {
                 if (active_keys[i] == key) {
                     return i;
@@ -163,8 +163,8 @@ export let Pool = module (
     );
 
     /// @brief When and how long to retry.
-    .[Final, NotThreadSafe]
-    export let RetryPolicy = class (
+    .[NotThreadSafe]
+    export const RetryPolicy = class (
         /// @brief The most attempts, the first included.
         export last max_attempts: int;
         /// @brief The wait before the second attempt.
@@ -176,7 +176,7 @@ export let Pool = module (
 
         /// @brief 3 attempts, 100 ms doubling up to 2 s; or the given values. Fewer than 1 attempt or a
         /// negative wait traps with "invalid argument: retry policy".
-        export let init = func {
+        export const init = func {
             max_attempts = 3;
             base_wait = durations.of_millis(100);
             max_wait = durations.of_seconds(2);
@@ -190,17 +190,17 @@ export let Pool = module (
         };
 
         /// @brief Sets whether an `Idempotency-Key` field makes a request retryable.
-        export let set_honor_idempotency_key = func(honor: bool) {
+        export const set_honor_idempotency_key = func(honor: bool) {
             honor_idempotency_key = honor;
         };
 
         /// @brief Whether `request` may be repeated after it may have reached the server.
-        export let is_repeatable = func(request: http.ClientRequest) -> bool =>
+        export const is_repeatable = func(request: http.ClientRequest) -> bool =>
             methods.is_idempotent_name(request.method)
             || (honor_idempotency_key && request.headers.contains("Idempotency-Key"));
 
         /// @brief The computed wait after attempt `attempt` (1-based): base times 2^(attempt-1), at most the cap.
-        export let backoff = func(attempt: int) -> durations.Duration {
+        export const backoff = func(attempt: int) -> durations.Duration {
             last cap = max_wait.to_nanos();
             let wait = base_wait.to_nanos();
             for (let i = 1; i < attempt && wait < cap; i++) {
@@ -212,7 +212,7 @@ export let Pool = module (
         /// @brief The decision after attempt `attempt` ended with `outcome`; `now` resolves an HTTP-date
         /// `Retry-After`.
         .NoDiscard
-        export let decide = func(request: http.ClientRequest, attempt: int, outcome: Result<http.Response>,
+        export const decide = func(request: http.ClientRequest, attempt: int, outcome: Result<http.Response>,
             now: clocks.Clock) -> RetryDecision {
             if (attempt >= max_attempts) {
                 return RetryDecision.Stop;
@@ -224,7 +224,7 @@ export let Pool = module (
         };
 
         /// @brief The decision for a response.
-        let decide_status = func(request: http.ClientRequest, attempt: int, response: http.Response, now: clocks.Clock)
+        const decide_status = func(request: http.ClientRequest, attempt: int, response: http.Response, now: clocks.Clock)
             -> RetryDecision {
             last status = response.status;
             if (!(status == 429 || status == 502 || status == 503 || status == 504) || !is_repeatable(request)) {
@@ -242,7 +242,7 @@ export let Pool = module (
         };
 
         /// @brief The decision for a transport error.
-        let decide_error = func(request: http.ClientRequest, attempt: int, problem: errors.Error) -> RetryDecision {
+        const decide_error = func(request: http.ClientRequest, attempt: int, problem: errors.Error) -> RetryDecision {
             last retryable = match (problem) {
                 errors.Error.Io { kind, message, path } => kind == errors.IoErrorKind.ConnectionRefused
                     || ((kind == errors.IoErrorKind.ConnectionReset || kind == errors.IoErrorKind.TimedOut)
@@ -253,14 +253,14 @@ export let Pool = module (
         };
 
         /// @brief The text "RetryPolicy(N attempts)".
-        export override let to_string = func -> string => "RetryPolicy(" + max_attempts.to_string() + " attempts)";
+        export override const to_string = func -> string => "RetryPolicy(" + max_attempts.to_string() + " attempts)";
     );
 
     /// @brief The wait a `Retry-After` field asks for: delay-seconds, or an HTTP-date minus the clock's now (zero
     /// when past, and `Duration.Max` for a date further ahead than a Duration holds); None when absent or invalid
     /// (RFC 9110 section 10.2.3).
     .NoDiscard
-    export let retry_after = func(response: http.Response, now: clocks.Clock) -> Optional<durations.Duration> {
+    export let retry_after = func(response: http.Response, now: clocks.Clock) -> durations.Duration? {
         last field = response.headers.get("Retry-After");
         last text = match (field) {
             Optional.Some(t) => t,
@@ -292,7 +292,7 @@ export let Pool = module (
     };
 
     /// @brief The wait until the HTTP-date `text`, zero when past; None when invalid.
-    let until = func(text: string, current: instants.Instant) -> Optional<durations.Duration> => match (dates.parse(text, current)) {
+    let until = func(text: string, current: instants.Instant) -> durations.Duration? => match (dates.parse(text, current)) {
         Result.Ok(when) => Optional<durations.Duration>.Some(non_negative(when.saturating_duration_since(current))),
         Result.Err(_) => Optional<durations.Duration>.None,
     };
@@ -303,8 +303,8 @@ export let Pool = module (
 
     /// @brief A client that limits exchanges per origin and retries by a policy, over a transport; a
     /// `Std.Net.Service<ClientRequest, Response>` and itself a `Transport`.
-    .[Final, NotThreadSafe]
-    export let PooledClient = class implements services.Service<http.ClientRequest, http.Response>, http.Transport (
+    .[NotThreadSafe]
+    export const PooledClient = class implements services.Service<http.ClientRequest, http.Response>, http.Transport (
         /// @brief The transport.
         last transport: http.Transport;
         /// @brief The per-origin limits.
@@ -317,7 +317,7 @@ export let Pool = module (
         let last_attempts: int = 0;
 
         /// @brief A pooled client.
-        export let init = func(carrier: http.Transport, origin_limits: HostLimits, retries: RetryPolicy, time: clocks.Clock) {
+        export const init = func(carrier: http.Transport, origin_limits: HostLimits, retries: RetryPolicy, time: clocks.Clock) {
             transport = carrier;
             limits = origin_limits;
             policy = retries;
@@ -327,7 +327,7 @@ export let Pool = module (
         /// @brief Sends `request`: fails with "http.pool.busy" when its origin is at its limit; otherwise
         /// attempts until the policy stops, sleeping between attempts, and returns the last outcome.
         .NoDiscard
-        export let send = func(request: http.ClientRequest) -> Result<http.Response> {
+        export const send = func(request: http.ClientRequest) -> Result<http.Response> {
             last_attempts = 0;
             if (origin_key(request.url).byte_length == 0) {
                 return Result<http.Response>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput,
@@ -364,16 +364,16 @@ export let Pool = module (
         };
 
         /// @brief `send`, as a transport.
-        export let fetch = func(request: http.ClientRequest) -> Result<http.Response> => send(request);
+        export const fetch = func(request: http.ClientRequest) -> Result<http.Response> => send(request);
 
         /// @brief `send`, as a service.
-        export let call = func(request: http.ClientRequest) -> Result<http.Response> => send(request);
+        export const call = func(request: http.ClientRequest) -> Result<http.Response> => send(request);
 
         /// @brief The number of attempts the last `send` made.
-        export let attempts = func -> int => last_attempts;
+        export const attempts = func -> int => last_attempts;
 
         /// @brief The text "PooledClient".
-        export override let to_string = func -> string => "PooledClient";
+        export override const to_string = func -> string => "PooledClient";
     );
 
     /// @brief Traps unless `limit` is at least 1.

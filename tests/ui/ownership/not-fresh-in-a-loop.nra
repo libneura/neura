@@ -7,10 +7,10 @@ let Point = class (
 );
 
 let Holder = class (
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 );
 
-let run = func(first: Holder, second: Holder) {
+const run = func(first: Holder, second: Holder) {
     let target = new Point();
     for (let i: int = 0; i < 2; i++) {
         let made: UniquePointer<Point> = new(target);

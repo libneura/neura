@@ -1,0 +1,19 @@
+// A comment after the retired '.Final' (E0234): the fix applies, and where
+// the declaration has documentation the comment goes above it, so that it
+// does not part the documentation from the declaration.
+// nothing extends it
+/// A shape.
+const Shape = class ();
+
+// nothing extends it
+/// A box.
+.NotThreadSafe
+const Box = class ();
+
+// a plain comment
+/// A crate.
+.NotThreadSafe
+const Crate = class ();
+
+// no documentation: the comment stays
+const Plain = class ();

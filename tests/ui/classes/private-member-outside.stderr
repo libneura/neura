@@ -1,11 +1,11 @@
 error[E0305]: unknown or inaccessible member 'helper' of Base
-  --> $DIR/private-member-outside.nra:12:47
+  --> $DIR/private-member-outside.nra:12:49
    |
  5 |     let helper = func() -> int => 1;
    |         ------ 'helper' is declared here without 'export'
 ...
-12 | let through_base = func(item: Base) -> int => item.helper();
-   |                                               ^^^^^^^^^^^ 'helper' is not exported
+12 | const through_base = func(item: Base) -> int => item.helper();
+   |                                                 ^^^^^^^^^^^ 'helper' is not exported
    |
 help: consider exporting it
    |

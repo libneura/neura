@@ -8,8 +8,8 @@ import Std.Crypto.Asymmetric.X25519 as x25519;
 // built per call (the compiler checks every spawned call). A file of its own, because a program with tasks
 // runs without the fast tiers.
 let TasksTests = module (
-    let seed = func(first: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let seed = func(first: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             out.append(((first + 3 * i) % 256) as uint8);
         }

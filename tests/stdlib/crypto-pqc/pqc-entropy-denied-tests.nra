@@ -10,8 +10,8 @@ import Std.Test as test;
 // Without the entropy capability, every convenience entry that draws from Entropy.os_bytes returns its error,
 // and the deterministic entries still work.
 let PqcEntropyDeniedTests = module (
-    let zeros = func(count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let zeros = func(count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(0);
         }

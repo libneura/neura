@@ -6,7 +6,7 @@ import Std.Program as program;
 import * from Std.Core.Variadic;
 
 let Box = class ( export let n: int = 1; );
-let describe = func(args: ...) -> string {
+const describe = func(args: ...) -> string {
     let text = "";
     for (let arg in args) {
         text += match (arg) {

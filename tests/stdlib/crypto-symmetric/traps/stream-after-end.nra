@@ -7,7 +7,7 @@ import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let key: uint8[list] = new;
+        let key: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             key.append(i as uint8);
         }

@@ -6,7 +6,7 @@ import Std.Test as test;
 import FrostVectors as vectors;
 
 let FrostRejectionTests = module (
-    let bytes = func(text: string) -> uint8[list] => cases.bytes(text);
+    let bytes = func(text: string) -> List<uint8> => cases.bytes(text);
 
     export let test_invalid_encoding_and_enrollment = func {
         last rows = vectors.bad_commitment;

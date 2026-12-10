@@ -102,6 +102,9 @@ struct Hints {
     // and the ')' of a multiline record that needs a trailing ',' before it.
     std::set<std::size_t> record_bodies;
     std::set<std::size_t> trailing_commas;
+    // The ',' before the ')' of a class header written on one line, which
+    // the formatter drops: the only token it removes.
+    std::set<std::size_t> dropped_commas;
     // The opening delimiters whose items are separated by ',' one per line
     // when the delimiter is laid out over several lines: an enum's or a
     // record's components, the arms of a match or a select, and the
@@ -208,10 +211,15 @@ private:
         for (const auto& argument : value.arguments) type(argument);
         // An optional suffix joins the type before it, and so does a
         // collection suffix after one: `C?`, `C??`, `C?[]`. Other collection
-        // suffixes keep their spacing (`class [list]`).
-        for (std::size_t i = 0; i < value.suffixes.size() && i < value.suffix_spans.size(); ++i)
-            if (value.suffixes[i] == TypeSuffix::Optional || (i > 0 && value.suffixes[i - 1] == TypeSuffix::Optional))
+        // suffixes keep their spacing (`class []`). A list written
+        // `List<T>` begins before its element, so it joins nothing:
+        // `List<C?>` keeps the space before `List`.
+        for (std::size_t i = 0; i < value.suffixes.size() && i < value.suffix_spans.size(); ++i) {
+            const bool after = i == 0 || value.suffix_spans[i].offset > value.suffix_spans[i - 1].offset;
+            if (value.suffixes[i] == TypeSuffix::Optional ||
+                (i > 0 && after && value.suffixes[i - 1] == TypeSuffix::Optional))
                 hints_.postfix.insert(value.suffix_spans[i].offset);
+        }
     }
 
     void types(const std::vector<TypeSyntax>& values) {
@@ -229,7 +237,7 @@ private:
         case Declaration::Kind::Class:
         case Declaration::Kind::Module:
         case Declaration::Kind::Interface:
-            if (!value.record) return !value.members.empty() || !value.hooks.empty() || !value.startup_blocks.empty();
+            if (!value.record) return !value.members.empty() || !value.startup_blocks.empty();
             return false;
         case Declaration::Kind::Enum:
             return false;
@@ -462,12 +470,26 @@ private:
         const Token* previous_token = nullptr;
         const bool single_line = source_.substr(value.span.offset, value.span.length).find_first_of("\r\n") ==
                                  std::string_view::npos;
+        const bool header_single_line =
+            !value.header_open || source_.substr(value.header_open->offset,
+                                                 value.header_close->offset - value.header_open->offset)
+                                          .find_first_of("\r\n") == std::string_view::npos;
         if (!value.law) in_span(value.span, [&](const Token& token) {
             if (!head && (token.text == "class" || token.text == "module" || token.text == "interface" ||
                           token.text == "enum" || token.text == "singleton" || token.text == "func" ||
                           (value.record && token.span.offset == value.record->keyword.offset) ||
                           (value.generator && token.text == "iterator"))) head = true;
-            else if (head && !found_body) {
+            else if (head && !found_body && value.header_open && token.span.offset >= value.header_open->offset &&
+                     token.span.offset < value.header_close->offset) {
+                // A class header is spaced as a record's components are.
+                if (token.span.offset == value.header_open->offset) {
+                    hints_.record_bodies.insert(token.span.offset);
+                    if (!header_single_line) {
+                        hints_.comma_lists.insert(token.span.offset);
+                        hints_.bodies.insert(token.span.offset);
+                    }
+                }
+            } else if (head && !found_body) {
                 if (token.text == "<" || token.text == ">") hints_.angles.insert(token.span.offset);
                 if (token.text == "<") ++angle_depth;
                 if (token.text == ">" && angle_depth > 0) --angle_depth;
@@ -506,14 +528,22 @@ private:
             if (last && last->text != "," && last->text != "(") hints_.trailing_commas.insert(close);
         }
 
-        // Class hook clauses: each on its own line at the members' depth,
-        // with one blank line before the first member.
-        for (const auto& hook : value.hooks) {
-            hints_.before.insert(hook.span.offset);
-            if (hook.expression) expression(*hook.expression);
-            for (const auto& item : hook.body) statement(item);
+        // A class header written over several lines has one component per
+        // line and a trailing comma, as a record has; one written on one line
+        // has no trailing comma.
+        if (value.header_open) {
+            const auto close = value.header_close->offset;
+            const Token* last = nullptr;
+            for (const auto& token : tokens_) {
+                if (token.span.offset >= close) break;
+                last = &token;
+            }
+            if (!header_single_line && last && last->text != "," && last->text != "(")
+                hints_.trailing_commas.insert(close);
+            if (header_single_line && last && last->text == "," && last->kind == TokenKind::Symbol)
+                hints_.dropped_commas.insert(last->span.offset);
         }
-        if (!value.hooks.empty() && !value.members.empty()) hints_.blank_before.insert(first_offset(value.members.front()));
+
         for (std::size_t i = 0; i < value.members.size(); ++i) {
             const auto& member = value.members[i];
             if (member.generated) continue;
@@ -530,7 +560,9 @@ private:
                     source_.substr(previous.span.offset, previous.span.length).find_first_of("\r\n") != std::string_view::npos;
                 if (multiline) hints_.blank_before.insert(first_offset(member));
             }
-            declaration(member, value.kind == Declaration::Kind::Enum || value.record != nullptr);
+            const bool component = value.header_open && member.span.offset > value.header_open->offset &&
+                                   member.span.offset < value.header_close->offset;
+            declaration(member, value.kind == Declaration::Kind::Enum || value.record != nullptr || component);
         }
         if (value.law) law(*value.law, value.kind, value.span);
         for (const auto& body : value.body) statement(body);
@@ -704,6 +736,12 @@ private:
         }
         if (value.declaration) declaration(*value.declaration, inline_tags);
         if (value.binding_type) type(*value.binding_type);
+        // A multiple declaration's group shares one written type, copied to
+        // each of its names: visited once.
+        for (std::size_t i = 0; i < value.binding_types.size(); ++i)
+            if (value.binding_types[i] && (i == 0 || !value.binding_types[i - 1] ||
+                                           value.binding_types[i - 1]->span.offset != value.binding_types[i]->span.offset))
+                type(*value.binding_types[i]);
         for (const auto& item : value.expressions) expression(item);
         for (const auto& item : value.body) statement(item);
         for (const auto& item : value.alternative) statement(item);
@@ -1474,14 +1512,20 @@ std::string format_source(std::string_view source, const std::string& file, Form
     std::vector<std::size_t> tag_sigils;
     const auto syntax = parse(tokens, &tag_sigils);
     const auto hints = SyntaxHints(tokens, source, tag_sigils).collect(syntax);
-    auto formatted = render(source, tokens, hints, options);
+    // The trailing ',' of a class header on one line is dropped.
+    std::vector<Token> kept;
+    kept.reserve(tokens.size());
+    for (const auto& token : tokens)
+        if (!hints.dropped_commas.contains(token.span.offset)) kept.push_back(token);
+    auto formatted = render(source, kept, hints, options);
     const auto result = lex(formatted, file);
     // The only token the formatter adds is the trailing ',' of a multiline
-    // record, directly before its ')'.
-    if (tokens.size() + hints.trailing_commas.size() != result.size())
+    // record or class header, directly before its ')', and the only one it
+    // removes is that of a class header on one line.
+    if (kept.size() + hints.trailing_commas.size() != result.size())
         throw std::runtime_error("formatter refused a change to source tokenization");
-    for (std::size_t i = 0, j = 0; i < tokens.size(); ++i, ++j) {
-        const auto& before = tokens[i];
+    for (std::size_t i = 0, j = 0; i < kept.size(); ++i, ++j) {
+        const auto& before = kept[i];
         if (hints.trailing_commas.contains(before.span.offset) && j + 1 < result.size() && result[j].text == "," &&
             result[j].kind == TokenKind::Symbol)
             ++j;

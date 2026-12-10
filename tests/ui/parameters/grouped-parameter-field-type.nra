@@ -1,0 +1,11 @@
+// In a group `owner, balance: int` each name takes the group's type, so
+// storing 'owner' in a string field is E0403.
+let Account = class (
+    export let owner: string;
+    export let balance: int;
+
+    export let init = func(owner, balance: int) {
+        instance.owner = owner;
+        instance.balance = balance;
+    };
+);

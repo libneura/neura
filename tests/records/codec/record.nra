@@ -4,11 +4,11 @@ import Std.Program as program;
 import * from Std.Core.Optional;
 import * from Std.Core.Result;
 
-let User = record (id: uint64, name: string, active: bool);
-let Team = record (lead: Optional<User>, score: Optional<int>);
+const User = record (id: uint64, name: string, active: bool);
+const Team = record (lead: User??, score: int?);
 let UserJson = derive json.Codec<User> { field User.name: "display_name"; };
 let TeamJson = derive json.Codec<Team>;
-let Event = enum (Idle, Moved(int, int), Named { user: User, flag: bool });
+const Event = enum (Idle, Moved(int, int), Named { user: User, flag: bool });
 let EventJson = derive json.Codec<Event> {
     variant Event.Named: "member";
     field Event.Named.flag: "enabled";
@@ -23,7 +23,7 @@ let App = module:program.Entry (
         }
         match (TeamJson.decode("{\"lead\":null,\"extra\":1,\"extra\":2}")) {
             Result.Ok(team) => {
-                if (!(team.lead === Optional<User>.Some(nil)) || !(team.score === Optional<int>.None)) {
+                if (!(team.lead === Optional<User?>.Some(nil)) || !(team.score === Optional<int>.None)) {
                     return program.ExitCode.Failure;
                 }
                 match (TeamJson.encode(team)) {

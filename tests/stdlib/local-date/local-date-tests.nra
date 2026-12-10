@@ -375,7 +375,7 @@ let LocalDateTests = module (
         test.assert(a.equals(b) && a != b && a.hash_code() == b.hash_code());
         let expected = hashing.combine(hashing.combine(hashing.combine(17, 2024), 3), 1);
         test.assert(a.hash_code() == expected);
-        test.assert(!a.equals(nil) && !a.equals(local_date.of(2024, 3, 2)));
+        test.assert(!a.equals(local_date.of(2024, 3, 2)));
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);
         test.assert(a.compare_to(local_date.of(2024, 3, 2)) == ordering.Ordering.Less);
         test.assert(a.compare_to(local_date.of(2024, 2, 29)) == ordering.Ordering.Greater);

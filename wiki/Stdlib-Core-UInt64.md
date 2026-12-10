@@ -37,15 +37,15 @@ The following public declarations are taken from the module source; each links t
   Square-and-multiply with checked multiplication (an overflow traps with reason 1). The factor is squared only while exponent bits remain, so each intermediate divides the result. A negative exponent traps; pow(0, 0) is 1. Tagged `.Pure`, `.ThreadSafe`.
 - **UInt64** · [`export let gcd = func(a: uint64, b: uint64) -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L81)
   Euclid's algorithm. gcd(0, 0) is 0. Tagged `.Pure`, `.ThreadSafe`.
-- **UInt64** · [`export let checked_add = func(a: uint64, b: uint64) -> Optional<uint64>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L94)
+- **UInt64** · [`export let checked_add = func(a: uint64, b: uint64) -> uint64?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L94)
   None where the operator would trap. Each test runs before the operation, so nothing overflows. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **UInt64** · [`export let checked_sub = func(a: uint64, b: uint64) -> Optional<uint64>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L100)
+- **UInt64** · [`export let checked_sub = func(a: uint64, b: uint64) -> uint64?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L100)
   Returns the difference in Some, or None when it falls outside the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **UInt64** · [`export let checked_mul = func(a: uint64, b: uint64) -> Optional<uint64>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L106)
+- **UInt64** · [`export let checked_mul = func(a: uint64, b: uint64) -> uint64?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L106)
   Returns the product in Some, or None when it falls outside the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **UInt64** · [`export let checked_div = func(a: uint64, b: uint64) -> Optional<uint64>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L112)
+- **UInt64** · [`export let checked_div = func(a: uint64, b: uint64) -> uint64?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L112)
   Returns the quotient in Some, or None when the divisor is zero. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **UInt64** · [`export let checked_rem = func(a: uint64, b: uint64) -> Optional<uint64>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L118)
+- **UInt64** · [`export let checked_rem = func(a: uint64, b: uint64) -> uint64?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L118)
   Returns the remainder in Some, or None when the divisor is zero. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **UInt64** · [`export let wrapping_add = func(a: uint64, b: uint64) -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/core/u-int64.nra#L125)
   The result modulo 2^64 (section 7.2). `room` is Max - a, which cannot underflow; when b exceeds it, b - room - 1 is the wrapped sum. Tagged `.Pure`, `.ThreadSafe`.

@@ -3,9 +3,9 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Expression = enum (Number(int), Sum((Expression, Expression)));
+const Expression = enum (Number(int), Sum((Expression, Expression)));
 
-let evaluate = func(expression: Expression) -> int => match (expression) {
+const evaluate = func(expression: Expression) -> int => match (expression) {
     Expression.Number(value) => value,
     Expression.Sum((left, right)) => evaluate(left) + evaluate(right),
 };

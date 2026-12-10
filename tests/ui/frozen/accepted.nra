@@ -3,14 +3,9 @@
 import Std.Collections.Frozen as frozen;
 
 .Immutable
-let Stock = class (
-    export last name: string;
-    export last count: int32;
+let Stock = class (export name: string, export count: int32);
 
-    export let init = func(name: string, count: int32) => set;
-);
-
-let Size = enum (Small, Large(int32));
+const Size = enum (Small, Large(int32));
 
 let empty = frozen.copy_of<int64>([]);
 let names = frozen.of<string>("a", "b");
@@ -18,7 +13,7 @@ let pairs = frozen.of<(string, string)>(("a", "b"));
 let stocks = frozen.of<Stock>(new Stock("bolt", 3));
 let sizes = frozen.of<Size>(Size.Small, Size.Large(2));
 let grid = frozen.of<frozen.FrozenList<int64>>(frozen.of<int64>(1, 2), frozen.empty<int64>());
-let wrap = func<T>(items: T[]) -> frozen.FrozenList<T> => frozen.copy_of<T>(items);
+const wrap = func<T>(items: T[]) -> frozen.FrozenList<T> => frozen.copy_of<T>(items);
 let wrapped = wrap<string>(["c"]);
 
 // A template iterates a FrozenList (Html030, the @for source).
@@ -37,4 +32,4 @@ let view = rows(frozen.of<string>("bolt", "nut"));
 // A generic enum of immutable arguments.
 import Std.Core.Optional as optional;
 
-let maybe = new ui.State<optional.Optional<string>>(optional.Optional<string>.None);
+let maybe = new ui.State<string?>(optional.Optional<string>.None);

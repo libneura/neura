@@ -15,6 +15,9 @@ tree's standard library and one program, tests/program.nra:
 - tags respelled from `.Name` to the group `.[Name]` on a called function, on
   a function that nothing calls and on a class: the listings are the same, and only the
   first tag is in an image;
+- an edit in a called function, which changes the image: listed with
+  --expected, only --expected-images accepts the image, and not when a
+  second edit is outside the list;
 - a string literal whose text reads like positions: a change there is a
   difference;
 - an edit in a library module that the program does not import, which the
@@ -48,11 +51,11 @@ UNCALLED = """\
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let pick = func<T>(x: T, y: T, c: int) -> T {
+const pick = func<T>(x: T, y: T, c: int) -> T {
     if (c == 0 || c == 1) { return x; }
     return y;
 };
-let unused = func(c: int) -> bool { for (let d in [0, 1]) { if (c == d) { return true; } } return false; };
+const unused = func(c: int) -> bool { for (let d in [0, 1]) { if (c == d) { return true; } } return false; };
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -68,7 +71,7 @@ RESPELLED = """\
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let either = func<T>(flag: bool, x: T, y: T) -> T {
+const either = func<T>(flag: bool, x: T, y: T) -> T {
     if (!flag) { return y; }
     return x;
 };
@@ -88,15 +91,15 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 .Pure
-let total = func(n: int) -> int {
+const total = func(n: int) -> int {
     if (n == 0) { return 0; }
     return n + total(n - 1);
 };
 
 .Pure
-let unused = func(n: int) -> int => n + 1;
+const unused = func(n: int) -> int => n + 1;
 
-.Final
+.Stable
 let Point = class (
     export let x: int = 0;
 );
@@ -244,9 +247,9 @@ def main() -> int:
 
         # Tags respelled from `.Name` to a group of one, `.[Name]` (the `#` sigil this case first respelled is
         # retired, E0272, so a program written with it no longer builds at the base).
-        grouped = TAGGED.replace(".Pure", ".[Pure]").replace(".Final", ".[Final]")
-        called, uncalled_tag = line_of(grouped, "let total") - 1, line_of(grouped, "let unused") - 1
-        class_tag = line_of(grouped, ".[Final]")
+        grouped = TAGGED.replace(".Pure", ".[Pure]").replace(".Stable", ".[Stable]")
+        called, uncalled_tag = line_of(grouped, "const total") - 1, line_of(grouped, "const unused") - 1
+        class_tag = line_of(grouped, ".[Stable]")
         base = commit(repository, stdlib, {"tests/program.nra": TAGGED}, "tags")
         tip = commit(repository, base, {"tests/program.nra": grouped}, "tags, respelled")
         status, output = run(repository, base, tip)
@@ -258,6 +261,28 @@ def main() -> int:
         for line in (uncalled_tag, class_tag):
             check(f"tags: the tag on line {line} is in the listing only",
                   f"site in no image (the listing comparison covers it): tests/program.nra:{line}\n" in output, output)
+
+        # A difference in an image: accepted with --expected-images where the
+        # listing differs only at the expected sites.
+        changed = TAGGED.replace("if (n == 0) { return 0; }", "if (n == 0) { return 1; }")
+        site = line_of(changed, "return 1;")
+        base = commit(repository, stdlib, {"tests/program.nra": TAGGED}, "image")
+        tip = commit(repository, base, {"tests/program.nra": changed}, "image, changed")
+        expected = Path(scratch) / "expected.txt"
+        expected.write_text(f"tests/program.nra:{site}\n", encoding="utf-8")
+        status, output = run(repository, base, tip, "--expected", str(expected))
+        check("image: an expected site alone does not accept the image",
+              status == 1 and "images without a source map differ" in output, output)
+        status, output = run(repository, base, tip, "--expected", str(expected), "--expected-images")
+        check("image: --expected-images accepts it", status == 0
+              and "image differs, and its listing only at expected sites" in output
+              and "images accepted for differing only there: 1." in output, output)
+        both = changed.replace("n + total(n - 1)", "n + total(n - 1) * 2")
+        tip = commit(repository, base, {"tests/program.nra": both}, "image, changed twice")
+        status, output = run(repository, base, tip, "--expected", str(expected), "--expected-images")
+        check("image: a second edit outside the list fails", status == 1
+              and "images without a source map differ" in output
+              and f"  tests/program.nra:{line_of(both, '* 2')}: " in output, output)
 
         # Text in a string literal that reads like positions is compared.
         base = commit(repository, stdlib, {"tests/program.nra": POSITIONS_IN_TEXT}, "text")

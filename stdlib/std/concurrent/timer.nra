@@ -9,31 +9,31 @@ import Std.Time.SystemClock as system_clock;
 .Since("0.1.0")
 export let Timer = module (
     /// @brief What a wait reports.
-    export let TimerOutcome = enum (Fired, Cancelled);
+    export const TimerOutcome = enum (Fired, Cancelled);
 
     /// @brief A timer that fires once, at a reading of the monotonic clock.
-    .[Final, ThreadSafe]
-    export let Timer = class (
+    .[ThreadSafe]
+    export const Timer = class (
         /// @brief A timer that fires when the monotonic clock reads `at` nanoseconds. Use after or at.
-        export let init = func(at: int64) {
+        export const init = func(at: int64) {
             open_timer(instance, at);
         };
 
         /// @brief Waits until the timer has fired. Returns at once when it already has.
-        export let wait = func -> TimerOutcome => wait_selected(wait_timer(instance));
+        export const wait = func -> TimerOutcome => wait_selected(wait_timer(instance));
 
         /// @brief What a select waits on for this timer. Used by the select statement.
         .[Hidden, Pure]
-        export let select_handle = func -> Timer => instance;
+        export const select_handle = func -> Timer => instance;
 
         /// @brief The outcome of a wait that a select committed. Used by the select statement.
         .[Hidden, Pure]
-        export let wait_selected = func(code: uint32) -> TimerOutcome {
+        export const wait_selected = func(code: uint32) -> TimerOutcome {
             return if (code == 0) TimerOutcome.Fired else TimerOutcome.Cancelled;
         };
 
         /// @brief Names the timer.
-        export override let to_string = func -> string => "Timer";
+        export override const to_string = func -> string => "Timer";
     );
 
     /// @brief A timer that fires once the duration has passed. Needs the clock capability.

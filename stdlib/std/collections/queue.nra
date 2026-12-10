@@ -14,9 +14,9 @@ export let Queue = module (
         let dequeue = func -> T;
         /// @brief Returns the next element as `Some` without removing it, or `None` when empty.
         .NoDiscard
-        let peek = func -> optional.Optional<T>;
+        let peek = func -> T?;
         /// @brief Removes the next element and returns it as `Some`, or returns `None` when empty.
-        let try_dequeue = func -> optional.Optional<T>;
+        let try_dequeue = func -> T?;
         /// @brief Removes all queued elements.
         let clear = func;
     );

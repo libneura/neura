@@ -5,7 +5,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Box = class ( export let n: int = 7; );
-let hold = func(value: any?) -> string {
+const hold = func(value: any?) -> string {
     if (value == nil) {
         return "absent";
     }

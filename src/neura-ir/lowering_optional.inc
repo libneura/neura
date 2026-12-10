@@ -194,6 +194,13 @@ Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& o
         const bool vowel = !named.empty() && std::string_view("aeiou").find(named.front()) != std::string_view::npos;
         error.help("or test it first: inside 'if (" + source_text(operand.span).value_or("x") + " != nil) { ... }' it is " +
                    (vowel ? "an " : "a ") + named);
+    } else if (context.initializer != no_symbol && !context.closure &&
+               symbol(context.initializer).kind == SymbolKind::Field) {
+        // A field initializer has no locals; an earlier `last` field is
+        // narrowed there as a local is in a body.
+        error.help("or give it to a 'last' field before this one and test that: a test does not narrow " +
+                   source_text(operand.span).value_or(std::string("it")) +
+                   ", since a call can change it ('last value = " + source_text(operand.span).value_or("x") + ";')");
     } else {
         error.help("or bind it to a local and test that: a test does not narrow " +
                    source_text(operand.span).value_or(std::string("it")) +

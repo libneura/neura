@@ -731,6 +731,8 @@ private:
     void check_mut_receiver(const IrNode& receiver, SymbolId method, const Context& context);
     void declare_mut_method(SymbolId id, const Declaration& decl, SymbolId record);
     void reject_stored_record_borrow(const IrType& type, const Span& span, const char* what) const;
+    bool record_borrow(const IrType& type) const;
+    void reject_captured_record_borrow(const IrType& type, const Span& span) const;
     void capture_record_root(IrNode& place, std::vector<IrNode>& instructions, Context& context);
     IrNode record_place_from(const IrNode& place, const IrNode& old) const;
     IrNode rebuilt_record(const IrNode& place, IrNode replacement, const IrNode& old);
@@ -2489,6 +2491,7 @@ IrNode Lowering::capture(ClosureEnvironment& environment, SymbolId key, IrNode i
     if (scope_bound(input.type))
         throw Diagnostic(span, "a value of type " + describe(input.type) +
                                " cannot leave its scope: a lambda cannot capture it").with_code("E0605");
+    reject_captured_record_borrow(input.type, span);
     const auto field = add(SymbolKind::Field, "$capture" + std::to_string(environment.inputs.size()),
                            span, environment.layout);
     symbol(field).type = input.type;
@@ -7326,6 +7329,15 @@ IrNode Lowering::spawn(const Expr& expr, Context& context, bool handle) {
         if (scope_bound(input.type))
             throw Diagnostic(input.span, "a value of type " + describe(input.type) +
                                          " cannot leave its scope: it cannot be passed to spawn").with_code("E0605");
+        // A record borrow is not transferable (task analysis), and the task's
+        // captures, which would hold it, are fields that the verifier refuses.
+        if (record_borrow(input.type))
+            throw Diagnostic(input.span, "a value of type " + describe(input.type) +
+                                         " is not transferable, so it cannot be given to a spawned task")
+                .with_code("E0602")
+                .label("not transferable")
+                .note("a record is borrowed by a parameter for one call, and a task does not share it")
+                .help("give the task a copy of the record, and assign the result back after 'join'");
         const auto span = input.span;
         const auto field = add(SymbolKind::Field, "$capture" + std::to_string(environment.inputs.size()),
                                span, environment.layout);

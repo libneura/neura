@@ -1,0 +1,10 @@
+// A spawned task is not given a record borrow.
+import Std.Concurrent.Task as task;
+const P = record (let x: int, let y: int);
+const bump = func(p: &P) -> int { p.x += 1; return p.x; };
+const run = func(p: &P) -> int {
+    scope {
+        const t = spawn bump(&p);
+        return t.join();
+    }
+};

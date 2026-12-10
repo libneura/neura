@@ -591,6 +591,17 @@ private:
             }
             if (!entry.attributes.empty()) check_attributes(id, entry);
             check_type_references(entry.type, entry.span);
+            // A record is borrowed only by a parameter (Types.md, Records):
+            // no field, of a class, a record or a closure's captures, holds
+            // the box. Later stages store a borrowed field in a box of its
+            // own, so this holds for IR as lowered, before records are erased.
+            if (!program_.records_erased && entry.kind == SymbolKind::Field && is_primitive_reference(entry.type) &&
+                valid(entry.type.symbol)) {
+                const auto held = record_box_value(entry.type.symbol);
+                if (held && held->kind == TypeKind::Record)
+                    report(entry.span, "field " + name(id) + " has the type " + describe(entry.type) +
+                                           ", a record borrow, which only a parameter may have");
+            }
             if (entry.bound) {
                 check_type_references(*entry.bound, entry.span);
             }

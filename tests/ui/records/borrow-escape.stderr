@@ -1,10 +1,10 @@
-error[E0452]: reference to a local retained by a call
- --> $DIR/borrow-escape.nra:6:51
+error[E0428]: a record is borrowed only by a parameter, and '&P' is the type of a lambda's capture
+ --> $DIR/borrow-escape.nra:5:74
   |
-6 | const f = func() -> int { let p = P(1, 2); return watch(&p)(); };
-  |                                                   ^^^^^^^^^
-  |                           ---------------- borrow starts here
+5 | const watch = func(p: &P) -> func() -> int { return new func() -> int => p.x; };
+  |                                                                          ^ the borrow is captured here
   |
-  = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+  = note: a lambda may outlive the call that the borrow lasts for
+  = help: copy the record into a local before the lambda, or give the lambda an '&P' parameter
 
-For more information about this error, try `neura explain E0452`.
+For more information about this error, try `neura explain E0428`.

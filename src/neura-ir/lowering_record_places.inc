@@ -258,6 +258,27 @@ void Lowering::reject_stored_record_borrow(const IrType& type, const Span& span,
         .help("take '" + describe(type) + "' as a parameter, or hold a copy of the record");
 }
 
+// A lambda, a `new func` or a bound method that captures a record borrow
+// (E0428): the capture is a field of the closure, which may outlive the call
+// that the borrow lasts for. Whether it does is not looked at: a closure that
+// is only called within that call is refused too. `&T` of a type parameter is
+// refused at an instance whose `T` is a record (specialize.cpp).
+bool Lowering::record_borrow(const IrType& type) const {
+    if (!is_primitive_reference(type) || type.symbol == no_symbol) return false;
+    const auto value = own_member(type.symbol, "$value");
+    return value != no_symbol && symbol(value).type.kind == TypeKind::Record;
+}
+
+void Lowering::reject_captured_record_borrow(const IrType& type, const Span& span) const {
+    if (!record_borrow(type)) return;
+    throw Diagnostic(span, "a record is borrowed only by a parameter, and '" + describe(type) +
+                               "' is the type of a lambda's capture").with_code("E0428")
+        .label("the borrow is captured here")
+        .note("a lambda may outlive the call that the borrow lasts for")
+        .help("copy the record into a local before the lambda, or give the lambda an '" + describe(type) +
+              "' parameter");
+}
+
 // The receiver of a call of the `mut` method `method`: a writable place,
 // which the call borrows (Types.md, Records): a `let` local, parameter,
 // global or static, a `let` field of a class instance, a record that an `&R`

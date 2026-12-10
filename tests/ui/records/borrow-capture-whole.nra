@@ -1,0 +1,3 @@
+// A lambda that reads the whole borrowed record captures the borrow, not a copy.
+const P = record (let x: int, let y: int);
+const later = func(p: &P) -> func() -> P { return new func() -> P => p; };

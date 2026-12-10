@@ -1,0 +1,10 @@
+error[E0602]: a value of type &P is not transferable, so it cannot be given to a spawned task
+ --> $DIR/borrow-spawn.nra:7:31
+  |
+7 |         const t = spawn bump(&p);
+  |                               ^ not transferable
+  |
+  = note: a record is borrowed by a parameter for one call, and a task does not share it
+  = help: give the task a copy of the record, and assign the result back after 'join'
+
+For more information about this error, try `neura explain E0602`.

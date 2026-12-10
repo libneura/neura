@@ -7913,6 +7913,48 @@ export const run = func() -> int {
           }),
           "p.bump() was found");
     refused(temporary, "a mut call on a construction", "is not a writable place", true);
+// A record is borrowed only by a parameter, for one call: a field of a class,
+// a record's component or a closure's capture whose type is the borrow box
+// would keep the borrow past that call. Source refuses each (E0428); in .nir
+// the verifier refuses the field.
+NEURA_TEST(nir, record_borrow_field_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-borrow-fields";
+    fs::create_directories(directory);
+    const auto source = directory / "fields.nra";
+    std::ofstream(source) << R"(const P = record (let x: int);
+const Q = record (let n: int);
+const H = class (export let held: P);
+export const f = func(p: &P, n: int) -> int {
+    const g = func() -> int => n;
+    return g() + p.x;
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "fields.nir")).empty(), "the honest program verifies after .nir");
+    const auto named = [](const IrProgram& program, std::string_view name, SymbolKind kind) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == kind) return id;
+        return no_symbol;
+    };
+    const auto parameter = named(honest, "p", SymbolKind::Parameter);
+    check(parameter != no_symbol, "the parameter p was found");
+    const auto borrow = honest.symbols[parameter].type;
+    const auto refused = [&](std::string_view field, std::string_view label) {
+        auto forged = honest;
+        const auto id = named(forged, field, SymbolKind::Field);
+        check(id != no_symbol, std::string(label) + ": the field was found");
+        if (id == no_symbol) return;
+        forged.symbols[id].type = borrow;
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+            return issue.message.find("a record borrow, which only a parameter may have") != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier refuses the field" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    refused("held", "a class's field");
+    refused("n", "a record's component");
+    refused("$capture0", "a closure's capture");
     fs::remove_all(directory);
 }
 

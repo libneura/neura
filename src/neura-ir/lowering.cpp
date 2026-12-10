@@ -6145,9 +6145,13 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         if (is_primitive_reference(target))
             throw Diagnostic(expr.type->span, "a primitive reference must be bound to storage").with_code("E0428");
         if (expr.operands.front().kind == ExprKind::Nil) return nil_cast(expr, target);
-        // The operand of `as char` is read as an argument for a uint32
-        // parameter: a literal expression adapts (lowering_char.inc).
-        const bool code_point = expr.kind == ExprKind::Cast && target.kind == TypeKind::Char &&
+        // The operand of `as char`, or of `as char?`, which converts to char
+        // and lifts, is read as an argument for a uint32 parameter: a
+        // literal expression adapts (lowering_char.inc).
+        const auto* char_payload = optional_payload(target);
+        const bool code_point = expr.kind == ExprKind::Cast &&
+                                (target.kind == TypeKind::Char ||
+                                 (char_payload && char_payload->kind == TypeKind::Char)) &&
                                 integer_literal_expression(expr.operands.front());
         auto source = value(expr.operands.front(), context, code_point ? &uint32_type : nullptr);
         // The retired `Character` named by this cast's type, for the cast's

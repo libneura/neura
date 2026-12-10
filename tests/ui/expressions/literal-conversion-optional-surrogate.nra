@@ -1,0 +1,3 @@
+// `as char?` converts to char and lifts, so its literal operand is checked
+// as for `as char`: a surrogate is no Unicode scalar value (E0424).
+let surrogate = 55296 as char?;

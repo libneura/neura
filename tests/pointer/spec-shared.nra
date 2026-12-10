@@ -68,7 +68,7 @@ let App = module:program.Entry (
             let alias = root.clone();
 
             let parent_ref = child.with_read(
-                func(node: Node) -> WeakPointer<Node> => node.parent
+                func(node: Node) -> WeakPointer<Node>? => node.parent
             );
 
             let upgraded = (parent_ref as WeakPointer<Node>).upgrade();

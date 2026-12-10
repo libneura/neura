@@ -191,49 +191,50 @@ let Mutable = class (
     export let n: int = 0;
 );
 
-let nil_unique = func(pointer: UniquePointer<Mutable>) {
-    let _ = pointer.with_read<int>(func(target: Mutable) -> int => target.n);
+let nil_unique = func(pointer: UniquePointer<Mutable>?) {
+    let _ = (pointer as UniquePointer<Mutable>).with_read<int>(func(target: Mutable) -> int => target.n);
 };
-let nil_shared = func(pointer: SharedPointer<Fixed>) {
-    let _ = pointer.read();
+let nil_shared = func(pointer: SharedPointer<Fixed>?) {
+    let _ = (pointer as SharedPointer<Fixed>).read();
 };
-let nil_weak = func(pointer: WeakPointer<Fixed>) {
-    let _ = pointer.is_alive();
+let nil_weak = func(pointer: WeakPointer<Fixed>?) {
+    let _ = (pointer as WeakPointer<Fixed>).is_alive();
 };
-let nil_soft = func(pointer: SoftPointer<Fixed>) {
-    let _ = pointer.is_available();
+let nil_soft = func(pointer: SoftPointer<Fixed>?) {
+    let _ = (pointer as SoftPointer<Fixed>).is_available();
 };
-let nil_atomic = func(pointer: AtomicPointer<Fixed>) {
-    pointer.load().release();
+let nil_atomic = func(pointer: AtomicPointer<Fixed>?) {
+    (pointer as AtomicPointer<Fixed>).load().release();
 };
-let nil_locked = func(pointer: LockedPointer<int64>) {
-    let _ = pointer.read();
+let nil_locked = func(pointer: LockedPointer<int64>?) {
+    let _ = (pointer as LockedPointer<int64>).read();
 };
 let nil_text = func(kind: string) -> string {
     if (kind == "unique-text") {
-        let pointer: UniquePointer<Mutable> = nil;
-        return pointer.to_string();
+        let pointer: UniquePointer<Mutable>? = nil;
+        return (pointer as UniquePointer<Mutable>).to_string();
     } else if (kind == "shared-text") {
-        let pointer: SharedPointer<Fixed> = nil;
-        return pointer.to_string();
+        let pointer: SharedPointer<Fixed>? = nil;
+        return (pointer as SharedPointer<Fixed>).to_string();
     } else if (kind == "weak-text") {
-        let pointer: WeakPointer<Fixed> = nil;
-        return pointer.to_string();
+        let pointer: WeakPointer<Fixed>? = nil;
+        return (pointer as WeakPointer<Fixed>).to_string();
     } else if (kind == "soft-text") {
-        let pointer: SoftPointer<Fixed> = nil;
-        return pointer.to_string();
+        let pointer: SoftPointer<Fixed>? = nil;
+        return (pointer as SoftPointer<Fixed>).to_string();
     } else if (kind == "atomic-text") {
-        let pointer: AtomicPointer<Fixed> = nil;
-        return pointer.to_string();
+        let pointer: AtomicPointer<Fixed>? = nil;
+        return (pointer as AtomicPointer<Fixed>).to_string();
     }
-    let pointer: LockedPointer<int64> = nil;
-    return pointer.to_string();
+    let pointer: LockedPointer<int64>? = nil;
+    return (pointer as LockedPointer<int64>).to_string();
 };
 """
 
     def test_a_method_of_a_nil_pointer_traps(self):
         # Neura0.3.1.md 6.3, item 16 and 3.2, for the six types of 2.4 to 2.9:
-        # a method call on nil is trap 139 in every tier, in both builds.
+        # a method call on nil is trap 139 in every tier, in both builds. A pointer type is never absent now, so the
+        # call goes through `p as P` on a `P?` that is absent, which traps there.
         body = """
         let kind = args[0];
         if (kind == "unique") { nil_unique(nil); }
@@ -245,8 +246,7 @@ let nil_text = func(kind: string) -> string {
         else { console.println("{}", nil_text(kind)); }
 """
         for flags in ((), ("--no-optimize",)):
-            self.build(program(body, self.NIL_DECLARATIONS), *flags,
-                       warnings=tuple(("W0007", "nil") for _ in range(6)) + tuple(("W0006", "pointer") for _ in range(6)))
+            self.build(program(body, self.NIL_DECLARATIONS), *flags)
             for kind in ("unique", "shared", "weak", "soft", "atomic", "locked"):
                 with self.subTest(flags=flags, kind=kind):
                     self.run_modes(139, "", "nil class reference", (kind,))
@@ -266,13 +266,13 @@ let nil_text = func(kind: string) -> string {
         } else if (args[0] == "max") {
             view.set(2147483647, 10);
         } else if (args[0] == "nil-cell") {
-            let absent: cell.Cell<int> = nil;
-            let invalid: Pointer<int> = new(absent);
+            let absent: cell.Cell<int>? = nil;
+            let invalid: Pointer<int> = new(absent as cell.Cell<int>);
         } else {
-            let absent: Pointer<int> = nil;
-            absent.read();
+            let absent: Pointer<int>? = nil;
+            (absent as Pointer<int>).read();
         }
-'''), warnings=(("W0007", "absent"), ("W0006", "absent")))
+'''))
         for case in ("negative", "range", "end", "max"):
             self.run_modes(139, "", "source bounds failure (trap reason 2)", (case,))
         self.run_modes(139, "", "nil class reference", ("nil",))
@@ -381,7 +381,14 @@ let invoke_generic = func<T>(value: T) {
         self.assertEqual(emitted.returncode, 0, emitted.stderr)
         artifact = module.read_bytes()
         self.assertEqual(artifact[:6], b"NEIR\x01\x00")
-        self.assertLess(int.from_bytes(artifact[6:8], "little"), 17)
+        # The generic native argument adds no NeuraIR version: the module has the minor of the same program
+        # that calls the handle directly, which the class types it names set (1.22 since non-null types).
+        direct = self.path / "native-direct.nra"
+        direct.write_text(source.replace("invoke_generic<int64>(5);", "native().invoke(5 as int64);"), encoding="utf-8")
+        baseline = self.path / "native-direct.nir"
+        emitted = self.command("emit-ir", direct, "-o", baseline)
+        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+        self.assertEqual(int.from_bytes(artifact[6:8], "little"), int.from_bytes(baseline.read_bytes()[6:8], "little"))
         self.assertIn(b"$native_argument", artifact)
 
         rebuilt = self.path / "native-generic.nvr"
@@ -669,7 +676,7 @@ let probe = func(weak: WeakPointer<Config>) -> bool {
     def test_shared_pointer_images_and_artifacts(self):
         self.build(program("""
         let owner: SharedPointer<Node> = new(new Node(4));
-        console.println("{}", owner.read().value);
+        console.print_line(owner.read().value.to_string());
 """, self.SHARED_DECLARATIONS))
         image = self.image.read_bytes()
         self.assertEqual(image[:4], b"NEUR")
@@ -1231,7 +1238,7 @@ let use = func(cache: SoftPointer<Box>) -> bool {
         self.build(program("""
         let strong = make(2);
         let cache: SoftPointer<Blob> = new(strong);
-        console.println("{}", cache.is_available());
+        console.print_line(cache.is_available().to_string());
 """, self.SOFT_DECLARATIONS))
         image = self.image.read_bytes()
         self.assertEqual(int.from_bytes(image[6:8], "little"), 13)
@@ -1544,9 +1551,10 @@ let Proofs = module (
         # 1.19) and is a class, never absent (1.21), so a program that
         # imports it is written as 1.22.
         self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x16\x00")
+        # The listing still reads; nil-narrowing facts (NNIL) are retired with the nil analysis, so the
+        # narrowed optional records none.
         listing = self.command("emit-ir", "--no-optimize", ir)
         self.assertEqual(listing.returncode, 0, listing.stderr)
-        self.assertIn("non_nil_uses {", listing.stdout)
         verdict = self.command("prove", ir)
         self.assertEqual(verdict.returncode, 0, verdict.stderr)
         self.assertIn("PROVEN   Proofs.Reflexive", verdict.stdout)
@@ -1670,13 +1678,15 @@ let reject = func {
     def test_pointer_images_declare_nvr_1_11(self):
         # The writer selects 1.11 for retain-cell-storage itself and for the
         # stale-view trap (writer.cpp, required_minor_version), with no task
-        # and no TRNS cell layout in the image.
+        # and no TRNS cell layout in the image. The version tests print without
+        # console formatting, whose StringBuilder unwraps an optional and so
+        # needs NVR 1.15, declared as 1.16.
         for name, body in (
             ("pointer", "        let ptr: Pointer<int64> = new(cell.of<int64>(1));\n"
-                        "        console.println(\"{}\", ptr.as_const().read());\n"),
+                        "        console.print_line(ptr.as_const().read().to_string());\n"),
             ("list view", "        let list: int64[list] = new([1, 2]);\n"
                           "        let view: ListPointer<int64> = new(list, 0, 2);\n"
-                          "        console.println(\"{}\", view.value_at(1));\n"),
+                          "        console.print_line(view.value_at(1).to_string());\n"),
         ):
             with self.subTest(image=name):
                 self.build(program(body))
@@ -1685,7 +1695,7 @@ let reject = func {
                 self.assertEqual(int.from_bytes(header[4:6], "little"), 1)
                 self.assertEqual(int.from_bytes(header[6:8], "little"), 11)
         # The same program without a pointer needs an earlier minor version.
-        self.build(program("        console.println(\"{}\", 1);\n"))
+        self.build(program("        console.print_line(1.to_string());\n"))
         self.assertLess(int.from_bytes(self.image.read_bytes()[6:8], "little"), 11)
 
     def test_static_rejections(self):

@@ -161,7 +161,7 @@ A `last` instance field follows the same rules within each `init`; [Object lifec
 
 ### Multiple declarations
 
-One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file, or the initializer of an `if` or a `for` loop: `for (let i, j = 0, n - 1; i < j; i, j = i + 1, j - 1) { }`. A class or module member and a declaration with modifiers or tags declare one name each (`E0202`, and `E0909` for tags).
+One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file, or the initializer of an `if` or a `for` loop: `for (let i, j = 0, n - 1; i < j; i, j = i + 1, j - 1) { }`. A multiple declaration is a statement, not a member list: a class or module member, a class header's component, and a declaration with modifiers or tags declare one name each, so each member is declared on its own (`E0202`, and `E0909` for tags).
 
 ```text
 multiple-declaration := ("let" | "const" | "last") group ("," group)* ["=" value ("," value)*] ";"
@@ -443,7 +443,7 @@ A bare `items: ...` packs mixed types into an array of `Std.Core.Variadic.Argume
 
 ### If initializers
 
-An `if` condition may open with one `let` declaration and a `;` before the condition. The declaration is evaluated once, before the condition. Its names are in scope in the condition, the `if` body, and every `else` branch, and nowhere after the statement.
+An `if` condition may open with one `let` or `const` declaration and a `;` before the condition. The declaration is evaluated once, before the condition. Its names are in scope in the condition, the `if` body, and every `else` branch, and nowhere after the statement.
 
 <!-- example: check -->
 ```neura
@@ -460,7 +460,7 @@ const describe = func(key: int32) -> int32 {
 };
 ```
 
-The declaration is a `let` that binds one name or destructures, under the ordinary rules for `let`. `const`, `last`, a second declaration, and any other statement are rejected there. An `else if` may carry its own initializer, and it also sees the names of the initializers before it. `while` and `return if` take no initializer.
+The declaration is a `let` or a `const` that binds one name, binds [several names](#multiple-declarations), or destructures, under the ordinary rules for that word: a `const` name is a constant scoped to the `if`, as in a `for` initializer. `last` ([E0202](../diagnostics/E0202.md)), a second declaration, and any other statement are rejected there. An `else if` may carry its own initializer, and it also sees the names of the initializers before it. `while` and `return if` take no initializer.
 
 ### Nil conditions
 

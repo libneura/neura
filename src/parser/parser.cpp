@@ -1631,7 +1631,7 @@ private:
             if (!destructure) error.note("tags apply to declarations only, not to statements or expressions");
             throw error;
         }
-        if (let_initializer && !at("let")) expected("'let' in an 'if' initializer");
+        if (let_initializer && !at("let") && !at("const")) expected("'let' or 'const' in an 'if' initializer");
         auto result = declaration(owner);
         if (result.name == "_") {
             throw Diagnostic(tags_span, "tags cannot apply to '_'").with_code("E0909")
@@ -2929,7 +2929,15 @@ private:
     // (docs/design/Expressions030.md, Narrowing).
     Expr if_condition(Statement& result_statement) {
         expect("(");
-        if (at("let") || at_tag_sigil()) {
+        // An initializer is declared 'let' or 'const', as a 'for' loop's is
+        // (CoreLanguage.md, Control flow); a 'last' name would be assigned
+        // later, which an initializer has no room for.
+        const bool last = at_last_declaration() || at_last_destructuring();
+        if (last)
+            record(Diagnostic(current().span, "an 'if' initializer cannot be declared 'last'").with_code("E0202")
+                       .label("'last' declares a name that is assigned later")
+                       .help("declare it 'let', or 'const' if it is not assigned again"));
+        if (last || at("let") || at("const") || at_tag_sigil()) {
             struct RestoreDepth {
                 unsigned& depth;
                 ~RestoreDepth() { --depth; }

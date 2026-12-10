@@ -1,0 +1,8 @@
+// A match.is on an any? needs a final '_' arm, as one on an any does.
+let Box = class (
+    export let n: int = 1;
+);
+let describe = func(value: any?) -> int => match.is (value) {
+    nil => 0,
+    box: Box => box.n,
+};

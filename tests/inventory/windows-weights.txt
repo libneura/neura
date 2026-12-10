@@ -86,6 +86,7 @@ expressions-range-loop-stack 158  # measured: Tier 1 Windows shards, run 4621658
 app-ui-dom-browser 30  # estimate: unmeasured on Windows; the DOM adapter tests in two browsers, 2 s on Linux
 expressions-string-joins 25  # estimate: not yet measured on Windows (about 40 neura runs)
 expressions-returned-conditionals 20  # estimate: not yet measured on Windows (about 70 neura runs)
+expressions-interpolation-text 10  # estimate: five small programs, two builds each, four runs per build
 expressions-nil-elision 150  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-regalloc 147  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 project-build 144  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

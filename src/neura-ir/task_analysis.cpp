@@ -7,6 +7,7 @@
 #include "host_binding.hpp"
 #include "kernel_signature.hpp"
 #include "monitors.hpp"
+#include "purity.hpp"
 #include "tags.hpp"
 
 #include <algorithm>
@@ -822,6 +823,7 @@ void TaskAnalysis::check() const {
         auto error = Diagnostic(at, std::move(text)).with_code("E0601").label("this call must be task-safe");
         for (const auto& [callee, span] : hops) error.label(span, "calls '" + symbol(callee).name + "'");
         error.label(reason.span, reason.operation + " here");
+        if (const auto help = formatting_help(program_, reason.calls)) error.help(*help);
         error.note("`neura check --task-safety` reports for every function whether it is task-safe, and why not");
         return error;
     };

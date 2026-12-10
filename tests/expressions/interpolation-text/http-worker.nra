@@ -1,0 +1,30 @@
+// An HTTP/1 request head parse runs as the worker of a parallel map. The
+// parser reports a head over its limit with an interpolated message, which
+// reaches no class's to_string, so the parse computes in isolation.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+import Std.Net.Http.Wire as wire;
+import Std.Text.Strings as strings;
+import * from Std.Core.Result;
+
+// The method and target of a request head, or the status of its rejection.
+let summary = func(text: string) -> string => match (wire.parse_request_head(strings.to_bytes(text))) {
+    Result.Ok(head) => head.method + " " + head.target,
+    Result.Err(problem) => "rejected " + wire.rejection_status(problem).to_string(),
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let requests: string[] = [
+            "GET /hello.txt HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+            "POST /form HTTP/1.1\r\nHost: example.org\r\nContent-Length: 0\r\n\r\n",
+            "GET /no-host HTTP/1.1\r\n\r\n"
+        ];
+        last results = parallel.map<string, string>(requests, summary, parallel.limits(100000000, 100000));
+        for (let i = 0; i < results.length; i++) {
+            console.print_line(results[i]);
+        }
+        return program.ExitCode.Ok;
+    };
+);

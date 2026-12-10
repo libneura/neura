@@ -62,6 +62,7 @@
 #include <tuple>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 
 namespace neura {
 namespace {
@@ -885,6 +886,7 @@ private:
     std::string function_text(const IrType& type) const;
     // Interpolated strings.
     IrNode interpolation(const Expr& expr, Context& context);
+    std::optional<IrNode> direct_interpolation(const Expr& expr, std::vector<IrNode> holes, Context& context);
     // nameof.
     IrNode name_of(const Expr& expr, Context& context);
     IrNode type_of(const Expr& expr, Context& context);

@@ -51,7 +51,9 @@ already written `X?` is left as it is.
 
 What it decides
 - Seeds: `nil` stored, passed, returned or used as an initializer; a
-  comparison with `nil`; a field no constructor path assigns (reference
+  comparison with `nil` (`x === nil` and `x !== nil` too, which call
+  `x.equals(nil)` today and test presence after the change; a test of a
+  captured binding inside a closure seeds the captured declaration); a field no constructor path assigns (reference
   type; a field a helper method assigns is listed and never marked); a
   class static's `nil` default; `null_segment()` and the segment producers
   from an address (`of_address`, `get_address`), whose results become
@@ -66,8 +68,10 @@ What it decides
 - A declaration whose written type is a type parameter `T` of the generic
   it is in, and which a value from outside the generic marks, is not
   rewritten: the type argument of that instance is (`Cell<Builder>` becomes
-  `Cell<Builder?>` at every place the instance is written), and every
-  declaration of type `T` in that instance follows. One that the generic's
+  `Cell<Builder?>` at every place the instance is written, including the
+  type argument of a generic function whose result or parameter type builds
+  the instance: `create<Builder?>()` for `create = func<T> -> Cell<T>`), and
+  every declaration of type `T` in that instance follows. One that the generic's
   own code makes absent (a `nil` in its body) is rewritten `T?`.
 - Author rows: a declaration of a public library module (not under
   `internal/`) that is reachable from outside its file (it and every
@@ -84,6 +88,9 @@ What it writes (every edit is listed in the report with its reason)
   initializer;
 - `(e as C)` around each receiver whose value can now be absent (a member
   read or call, a member store), which keeps today's trap; never `?.`;
+- `(x as C?)?.m` for `x?.m` whose receiver the new typing proves present
+  (`?.` on a non-optional is E0494): the lift keeps the expression's type
+  `M?` and its value, so a `?? d`, a match or a test after it is unchanged;
 - `as D?` for a cast of such a value that is not itself a receiver, which
   keeps today's pass-through of nil; a cast used as a receiver keeps `as D`;
 - `Optional<X>` to `X?` wherever a type is written (`Optional<Optional<X>>`
@@ -163,6 +170,12 @@ SEED_REASONS = {"nil", "compared-with-nil", "never-stored", "default-nil", "null
 # Uses that an absent value does not change: it is discarded, tested, or
 # compared, which every equality operator allows with an optional operand.
 SAFE_USES = {"discard", "class_is", "binary", "short_circuit", "comparison_chain"}
+# The text after the left operand of an identity comparison with `nil`.
+IDENTITY_NIL = re.compile(rb'\s*(?:===|!==)\s*(nil)\b(?!\s*(?:\?\.|\.|\(|\[))')
+# The text after a receiver that is the left operand of an equality
+# operator: `a === b` calls `a.equals(b)` today, and from the change on every
+# equality operator tests absence first (DESIGN 2.3), so it needs no cast.
+EQUALITY_AFTER = re.compile(rb'\s*(?:===|!==|==|!=)(?!=)')
 
 
 def unquote(text):
@@ -488,8 +501,12 @@ class Migration:
             instance = canonical_paths(row["instance"], self.sources)
             # A compiler-made slot (a parameter of a function type's `$invoke`)
             # carries no instance; its type tells the instances apart, so that a
-            # nil in one instance does not reach the others through it.
-            by_type = canonical_paths(row["type"], self.sources) if row["synthetic"] and not instance else ""
+            # nil in one instance does not reach the others through it. So
+            # does the result of a generic function's instance, which carries
+            # no instance either and is named as printed (`reordered<Blob>`
+            # for two programs' different `Blob`s).
+            by_type = canonical_paths(row["type"], self.sources) \
+                if (row["synthetic"] or row["template"]) and not instance else ""
             key = (file, row["offset"], row["kind"], row["name"], row["elem"], instance, by_type)
             local[ident] = key
             if key in self.nodes:
@@ -525,11 +542,52 @@ class Migration:
                 c = program.casts[edge["cast"]]
                 cast = self.site(c["file"], c["offset"], c["length"])
             self.edges[source].add((target, edge["kind"], place, edge["narrowed"], cast))
+        # A closure reads a captured binding through a compiler-made field
+        # (`$capture0`), stored from its constructor's parameter, which the
+        # captured declaration is passed to. A test of the capture inside the
+        # closure (`if (entry)`) is a test of that declaration: the seed goes
+        # back to it, through closures nested in closures.
+        into_capture = collections.defaultdict(list)
+        for edge in program.edges:
+            target = program.slots.get(edge["to"])
+            if target is not None and target["synthetic"] and target["name"].startswith("$capture"):
+                into_capture[edge["to"]].append(edge["from"])
+
+        def captured(ident):
+            found, seen, frontier = [], {ident}, [ident]
+            while frontier:
+                for source in into_capture.get(frontier.pop(), ()):
+                    if source in seen or source not in program.slots:
+                        continue
+                    seen.add(source)
+                    row = program.slots[source]
+                    if row["synthetic"] and row["name"].startswith("$capture"):
+                        frontier.append(source)
+                    elif source in local:
+                        found.append(local[source])
+            return found
         for seed in program.seeds:
             target = local.get(seed["to"])
             if target is not None:
-                self.seeds[target].add((seed["reason"], seed["edge"],
-                                        self.site(seed["file"], seed["offset"], seed["length"])))
+                site = self.site(seed["file"], seed["offset"], seed["length"])
+                self.seeds[target].add((seed["reason"], seed["edge"], site))
+                if seed["to"] in into_capture:
+                    for source in captured(seed["to"]):
+                        self.seeds[source].add((seed["reason"], seed["edge"], site))
+        # `x === nil` and `x !== nil` call `x.equals(nil)` in the typing
+        # before the change, so the graph has a receiver use of `x` and no
+        # comparison. After it they test presence (DESIGN 2.3), as `x == nil`
+        # does: a comparison of `x` with nil, a seed.
+        for use in program.uses:
+            if use["kind"] != "receiver" or use["generated"] or not use["file"] or use["slot"] not in local:
+                continue
+            site = self.site(use["file"], use["offset"], use["length"])
+            text = self.sources.text(site[0])
+            if text is None:
+                continue
+            m = IDENTITY_NIL.match(text, site[1] + site[2])
+            if m:
+                self.seeds[local[use["slot"]]].add(("compared-with-nil", "seed", (site[0], m.start(1), 3)))
         # A derived JSON codec decodes `null` to nil today: a record field
         # it decodes is seeded, an `Optional<R>` field holds three states.
         for row in program.json:
@@ -1109,9 +1167,16 @@ def plan(migration):
         if parameter:
             targ_sites[(parameter, canon)].append((file, offset, length))
             targ_by_file[file].append((file, offset, length, canon, parameter))
+    # A generic function's type argument builds the instance its result or
+    # parameter type names: `create<class>()` with `create = func<T> ->
+    # ArrayDeque<T>` writes the instance `ArrayDeque<class>` as its type
+    # argument, so that is a place the instance is written.
+    builds = function_parameter_links(migration)
     for key in sorted(k for k in migration.marked if k[0] == "targ"):
         _, parameter, argument = key
-        sites = targ_sites.get((parameter, argument), [])
+        sites = list(targ_sites.get((parameter, argument), []))
+        for other in sorted(builds.get(parameter, ())):
+            sites += [s for s in targ_sites.get((other, argument), []) if s not in sites]
         if not sites:
             report["refused-targ"].append((parameter, argument, "the instance is never written with this argument"))
             continue
@@ -1167,6 +1232,9 @@ def plan(migration):
             continue
         if kind == "receiver":
             if cast is not None:
+                continue
+            text = sources.text(site[0])
+            if text is not None and EQUALITY_AFTER.match(text, site[1] + site[2]):
                 continue
             receiver_sites.setdefault(site, (canon, slot))
             continue
@@ -1251,6 +1319,65 @@ def plan(migration):
         wrapped.add(site)
         cast_at(edits, text, site, expression, spelling, "payload")
         report["payloads"].append((site, expression, spelling, slot))
+
+    # 3c. `x?.m` on a receiver the new typing proves present: `?.` on a
+    # non-optional is an error (E0494, DESIGN 2.3). The compiler stores the
+    # receiver of each `?.` in a `$optional` slot; when every value stored
+    # there is a declaration left non-optional, or a read the narrowing rule
+    # proves present, the receiver is lifted, `(x as C?)?.m` (DESIGN 2.3.1,
+    # `C` as `C?`). That keeps the expression's type (`M?`, which a `?? d`, a
+    # match or a comparison after it needs) and its value: the receiver is
+    # present, so the member is read as before and a `?? d` never takes `d`.
+    into_optional = collections.defaultdict(list)
+    for source, targets in migration.edges.items():
+        for target, kind, site, narrowed, cast in targets:
+            node = nodes.get(target)
+            if node is not None and node.synthetic and node.name.startswith("$optional"):
+                into_optional[(node.file, node.offset, node.length)].append((source, kind, site, narrowed, target))
+    for place, flows in sorted(into_optional.items()):
+        if not kept(place[0]):
+            continue
+        present = all(not absent(source, narrowed) for source, kind, site, narrowed, target in flows)
+        if not present:
+            continue
+        if any(nodes.get(source) is None or nodes[source].tparam or OPTIONAL_DECLARATION.match(nodes[source].type)
+               for source, *_ in flows):
+            continue    # an optional already, or one a type argument decides
+        sites = {site for _, _, site, _, _ in flows}
+        # The type as the text writes it: in a generic's body the template's
+        # (`Cell<T>`), the same for every instance.
+        canons = {written_canon(nodes[source]) if nodes[source].type == nodes[target].type else nodes[target].type
+                  for source, *_, target in flows}
+        why = None
+        if len(sites) != 1 or len(canons) != 1:
+            why = "the receiver is stored from more than one place or type"
+        site = next(iter(sites))
+        canon = next(iter(canons))
+        file, offset, length = site
+        text = sources.text(file)
+        expression = text[offset:offset + length].decode("utf-8", "replace") if text is not None else ""
+        if why is None and (not expression or not balanced(expression) or
+                            not re.match(rb'\s*\?\.', text[offset + length:offset + length + 8])):
+            why = "receiver extent not exact"
+        spelling = None
+        if why is None:
+            spelling = spell(spellings, canon, file, sources, edits)
+        if why is None and spelling is None:
+            why = "no spelling of " + short(canon) + " in the file"
+        if why is not None:
+            report["refused-lift"].append((site, why, expression))
+            continue
+        simple = re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*|\s*\(.*\)|\s*\[.*\])*',
+                              expression, re.S) or (expression.startswith("(") and expression.endswith(")") and
+                                                    balanced(expression[1:-1]))
+        label = f"optional access {expression}?. -> ({expression} as {spelling}?)?."
+        if simple:
+            edits.add(file, offset, 0, b"(", -length, label)
+            edits.add(file, offset + length, 0, f" as {spelling}?)".encode(), length, label)
+        else:
+            edits.add(file, offset, 0, b"((", -length, label)
+            edits.add(file, offset + length, 0, f") as {spelling}?)".encode(), length, label)
+        report["lifted-access"].append((site, expression, spelling))
 
     # 4. Casts of such a value. One whose value flows into a declaration
     # left as written is the cast step 3b writes: it keeps `as D`.
@@ -1434,6 +1561,95 @@ def template_extent(sources, parameter):
     return extent
 
 
+GENERIC_NAME = re.compile(r'([A-Za-z_][A-Za-z0-9_]*@[^#<>,]*#\d+)<')
+
+
+def type_applications(canon):
+    """Each generic applied in a canonical type: (generic, [arguments]),
+    nested ones included (`Box@f#1<List@g#2<$T@h#3>>` gives both)."""
+    for m in GENERIC_NAME.finditer(canon or ""):
+        arguments, depth, start = [], 0, m.end()
+        for i in range(m.end(), len(canon)):
+            c = canon[i]
+            if c == "<":
+                depth += 1
+            elif c == ">" and canon[i - 1] != "-":
+                if depth == 0:
+                    arguments.append(canon[start:i])
+                    break
+                depth -= 1
+            elif c == "," and depth == 0:
+                arguments.append(canon[start:i])
+                start = i + 1
+        else:
+            continue
+        yield m[1], arguments
+
+
+_generic_parameters = {}
+
+
+def generic_parameters(sources, generic):
+    """The type parameters of the generic declared at `Name@file#offset`, in
+    order, as `$P@file#offset`; None when its text is not read."""
+    if generic in _generic_parameters:
+        return _generic_parameters[generic]
+    found = None
+    m = re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*@([^#<>,]*)#(\d+)', generic)
+    text = sources.text(m[1]) if m else None
+    if text is not None:
+        stream = tokens(text, int(m[2]))
+        for kind, value, begin, end in stream:
+            if value in (b";", b"{", b"(") or begin > int(m[2]) + 4096:
+                break
+            if value != b"<":
+                continue
+            found, depth, expect = [], 0, True
+            for kind, value, begin, end in stream:
+                if value in (b"<", b"(", b"["):
+                    depth += 1
+                elif value in (b">", b")", b"]"):
+                    if depth == 0:
+                        break
+                    depth -= 1
+                elif value == b"," and depth == 0:
+                    expect = True
+                elif expect and depth == 0 and kind == "name":
+                    found.append(f"${value.decode()}@{m[1]}#{begin}")
+                    expect = False
+            break
+    _generic_parameters[generic] = found
+    return found
+
+
+def function_parameter(sources, parameter):
+    """Whether `$P@file#offset` is a type parameter of a function (`func<P>`),
+    not of a class, interface or record."""
+    m = TEMPLATE_PARAMETER.fullmatch(parameter or "")
+    text = sources.text(m[1]) if m else None
+    return text is not None and re.search(rb'\bfunc\s*<[^;{}()=]*$', text[max(0, int(m[2]) - 512):int(m[2])]) is not None
+
+
+def function_parameter_links(migration):
+    """For each type parameter of a generic type, the type parameters of
+    generic functions whose result or parameter types apply that generic to
+    them: `create = func<T> -> ArrayDeque<T>` links ArrayDeque's `T` to
+    create's `T`, read from the template of each declaration in an instance."""
+    links = collections.defaultdict(set)
+    sources = migration.sources
+    for node in migration.nodes.values():
+        if not node.template:
+            continue
+        for generic, arguments in type_applications(node.template):
+            for position, argument in enumerate(arguments):
+                if not TEMPLATE_PARAMETER.fullmatch(argument) or not function_parameter(sources, argument):
+                    continue
+                parameters = generic_parameters(sources, generic)
+                if parameters and position < len(parameters) and parameters[position] != argument:
+                    links[parameters[position]].add(argument)
+    return links
+
+
 def written_canon(node):
     """The type to spell for a declaration: in an instance of a generic, the
     type its template writes (`Node<K, V>`, not `Node<Code, int>`)."""
@@ -1534,14 +1750,15 @@ def write_report(out, migration, edits, report, applied):
                                  else reason.split(" ")[0] for edits_ in edits.by_file.values() for *_, reason in edits_)
     w(f"rewrites: declarations {len(report['declarations'])}, receivers {len(report['receivers'])}, casts "
       f"{len(report['casts'])}, flows into declarations left as written {len(report['flows'])}, casts of nil {len(report['nil-casts'])}, enum payloads {len(report['payloads'])}, Optional spellings {len(report['optional-spelling'])}, foreign "
-      f"{len(report['foreign'])}, type-argument sites {sum(len(s) for _, _, s in report['type-arguments'])}\n")
+      f"{len(report['foreign'])}, type-argument sites {sum(len(s) for _, _, s in report['type-arguments'])}, "
+      f"optional accesses on a present receiver {len(report['lifted-access'])}\n")
     w(f"declarations whose type follows from the initializer (no edit): {len(report['inferred'])}\n")
     w(f"marked declarations already written optional (no edit of their own): {len(report['already-optional'])}\n")
     w(f"casts used as a receiver or into a declaration left as written (kept, they trap as the read did): "
       f"{len(report['casts-kept'])}\n")
     refused = (len(report['refused']) + len(report['refused-use']) + len(report['refused-cast']) +
                len(report['refused-optional']) + len(report['refused-foreign']) + len(report['refused-targ']) +
-               len(edits.refused))
+               len(report['refused-lift']) + len(edits.refused))
     w(f"refused sites: {refused}\n")
     w(f"listed, never rewritten: Some(e) {len(report['some'])}, written equals {len(report['equals'])}, "
       f"uses in a generic made optional {len(report['template-use'])}, fields assigned in a helper "
@@ -1640,6 +1857,9 @@ def write_report(out, migration, edits, report, applied):
     w("\nflows into a declaration left as written that it cannot wrap (a nil, or no text to wrap):\n")
     for site, reason, key in sorted(report["flows-listed"], key=lambda r: (r[0], r[1], r[2])):
         w(f"  {place(site)} {reason} into {node_label(key)}\n")
+    w("\noptional accesses on a receiver that is never absent, written '(x as C?)?.':\n")
+    for site, expression, spelling in report["lifted-access"]:
+        w(f"  {place(site)} ({expression} as {spelling}?)?.\n")
     w("\ncasts rewritten to 'as D?':\n")
     for site, expression in report["casts"]:
         w(f"  {place(site)} {expression}\n")
@@ -1663,6 +1883,8 @@ def write_report(out, migration, edits, report, applied):
         w(f"  {place(site)} Optional spelling: {why}\n")
     for site, expression in report["refused-foreign"]:
         w(f"  {place(site)} foreign: {expression}\n")
+    for site, why, expression in sorted(report["refused-lift"]):
+        w(f"  {place(site)} optional access on a receiver that is never absent: {why} ({expression})\n")
     for parameter, argument, why in report["refused-targ"]:
         w(f"  type argument {short(argument)} for {short(parameter)}: {why}\n")
     for file, offset, why, reason in sorted(edits.refused):

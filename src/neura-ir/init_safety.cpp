@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +35,21 @@ public:
     InitSafety(const IrProgram& program, const std::function<bool(SymbolId)>& opaque)
         : program_(program), opaque_(opaque) {
         for (std::size_t i = 0; i < program.bodies.size(); ++i) bodies_.emplace(program.bodies[i].owner, i);
+    }
+
+    // The constructor `id` as the check's root, reading only its first
+    // `length` instructions.
+    std::optional<Violation> constructor(SymbolId id, const Slots& slots, std::size_t length) {
+        const auto body = bodies_.find(id);
+        if (body == bodies_.end()) return std::nullopt;
+        const auto& instructions = program_.bodies[body->second].instructions;
+        if (length >= instructions.size()) return function(id, slots);
+        Frame frame;
+        frame.receiver = !slots.empty() && slots[0];
+        const auto& parameters = symbol(id).parameters;
+        for (std::size_t i = 0; i < parameters.size(); ++i)
+            if (i + 1 < slots.size() && slots[i + 1]) frame.held.insert(parameters[i]);
+        return walk(std::span<const IrNode>(instructions.data(), length), frame);
     }
 
     std::optional<Violation> function(SymbolId id, const Slots& slots) {
@@ -102,7 +118,7 @@ private:
 
     // Runs the walk until the set of holding locals stops growing, so that
     // an alias made late in a loop is seen at its top.
-    std::optional<Violation> walk(const std::vector<IrNode>& body, Frame& frame) {
+    std::optional<Violation> walk(std::span<const IrNode> body, Frame& frame) {
         for (;;) {
             frame.grew = false;
             if (auto found = statements(body, frame)) return found;
@@ -110,7 +126,7 @@ private:
         }
     }
 
-    std::optional<Violation> statements(const std::vector<IrNode>& region, Frame& frame) {
+    std::optional<Violation> statements(std::span<const IrNode> region, Frame& frame) {
         for (const auto& node : region) {
             bool held = false;
             if (auto found = expression(node, frame, held)) return found;
@@ -327,7 +343,8 @@ private:
 
 void check_init_safety(const IrProgram& program, std::size_t first_body,
                        const std::function<bool(SymbolId)>& subclassable,
-                       const std::function<bool(SymbolId)>& opaque) {
+                       const std::function<bool(SymbolId)>& opaque,
+                       const std::function<std::size_t(SymbolId)>& own_length) {
     std::optional<InitSafety> safety;
     for (std::size_t i = first_body; i < program.bodies.size(); ++i) {
         const auto id = program.bodies[i].owner;
@@ -340,7 +357,7 @@ void check_init_safety(const IrProgram& program, std::size_t first_body,
         if (!safety) safety.emplace(program, opaque);
         Slots slots(function.parameters.size() + 1, false);
         slots[0] = true;
-        const auto found = safety->function(id, slots);
+        const auto found = safety->constructor(id, slots, own_length(id));
         if (!found) continue;
         const auto& name = program.symbols[cls].name;
         auto error = Diagnostic(found->at, "the constructor of '" + name + "', which can be subclassed, " +

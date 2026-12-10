@@ -984,6 +984,10 @@ private:
     void declare_record(SymbolId id, const Declaration& decl);
     // Class headers (Types.md, Class headers); lowering_records.inc.
     std::map<SymbolId, SymbolId> header_constructors_;
+    // The number of instructions of a header's constructor that it writes
+    // itself, before the field initializers lower_header_constructor moves
+    // into it (R2 checks those as initializers, R3 does not).
+    std::map<SymbolId, std::size_t> header_constructor_lengths_;
     void declare_header_constructor(SymbolId id, const Declaration& decl);
     void lower_header_constructor(SymbolId id, std::vector<IrNode>& initializers);
     std::vector<SymbolId> derivations_;
@@ -7754,7 +7758,10 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         const auto& item = symbol(cls);
         return !has_tag(item, TagId::Final) && !has_attribute(item, AttributeId::ClassAnonymous) &&
                !item.name.starts_with('$') && entries_[cls].singleton_instance == no_symbol;
-    }, prebuilt);
+    }, prebuilt, [&](SymbolId constructor) {
+        const auto found = header_constructor_lengths_.find(constructor);
+        return found == header_constructor_lengths_.end() ? std::numeric_limits<std::size_t>::max() : found->second;
+    });
     // No event is emitted under a monitor guard (Lifetime030.md, Events).
     check_event_guards(program_);
     check_render_factories(program_, prebuilt);

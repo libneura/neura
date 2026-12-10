@@ -99,7 +99,8 @@ class PrivateMemberTests(unittest.TestCase):
         result = run('emit-ir', 'old-base.nra', '-o', written, cwd=self.scratch)
         self.assertEqual(result.returncode, 0, result.stderr)
         data = written.read_bytes()
-        path = str((self.scratch / 'old-base.nra').resolve()).encode()
+        # The module names its source with forward slashes on every platform.
+        path = (self.scratch / 'old-base.nra').resolve().as_posix().encode()
         named = b'private-members/old-base.nra'
         self.assertIn(path, data)
         data = data.replace(struct.pack('<I', len(path)) + path, struct.pack('<I', len(named)) + named)

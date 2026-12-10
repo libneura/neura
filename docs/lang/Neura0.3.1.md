@@ -655,7 +655,7 @@ A list view and its subviews hold the structural version recorded at constructio
 
 **0.3.1 decision.** The three released pointer types support ordinary upcasts to `class`, `any`, and implemented interfaces. `typeof` and type descriptors identify the pointer class. Reflection exposes no backing fields or native handle.
 
-Static use of a managed pointer at the `Std.DynamicForeign` boundary is an error. For an erased argument, native argument packing checks the object's runtime class and uses its existing argument-layout failure for a managed pointer before a foreign call.
+Static use of a managed pointer at the `Std.DynamicForeign` boundary is an error. The rule is checked at each instantiation of a generic: a type argument that is or holds a managed pointer (a `Pointer<int>` for a `T: class`, a `T?` or a `Box<T>`) makes a native argument of that type E0403 at the instantiating call. For an erased argument, native argument packing checks the object's runtime class and uses its existing argument-layout failure for a managed pointer before a foreign call.
 
 `Pointer<T>`, `ConstPointer<T>`, and `ListPointer<T>` values are never shared between live tasks. Each class is `#NotThreadSafe`. Giving one to a spawned task, sending one on a channel or in a `select` send arm, or passing one to a parallel item produces E0602. Reading one through a `const` global from a spawned call or a parallel worker produces E0601. A join result moves them from the finished task to the joining task. Isolated parallel work uses its own heap and cannot use a live view of the original storage.
 

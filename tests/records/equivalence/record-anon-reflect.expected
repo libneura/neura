@@ -1,0 +1,9 @@
+Record record (x: int32, y: string) | record (x: int32, y: string) words 2 [x: int32 last] [y: string last] init/2
+Record record (x: int32, y: string) | record (x: int32, y: string) words 2 [x: int32 last] [y: string last] init/2
+a 1
+true
+record (x: int32, y: string)(x: 7, y: c)
+{"x":1,"y":"a"}
+record (x: int32, y: string)(x: 1, y: a) true
+{"point":{"x":2,"y":"q"},"n":3}
+Holder(point: record (x: int32, y: string)(x: 2, y: q), n: 3) true

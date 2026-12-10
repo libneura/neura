@@ -346,7 +346,14 @@ void Lowering::expand_derivation(SymbolId id) {
     CodecImports schema_imports;
     std::map<std::string, std::string> display;
     std::set<std::string> occupied;
+    // An anonymous record is spelled by its type syntax, with its arguments
+    // as the field types, after the other names are printed.
+    std::map<std::string, std::vector<std::string>> anonymous;
     for (const auto& [target, placeholder] : type_names) {
+        if (anonymous_record_name(symbol(target).name)) {
+            anonymous.emplace(placeholder, anonymous_record_fields(symbol(target).name));
+            continue;
+        }
         const auto name = codec_source_name(target, ctx, decl, schema_imports);
         display.emplace(placeholder, name);
         occupied.insert(name.substr(0, name.find('.')));
@@ -371,6 +378,54 @@ void Lowering::expand_derivation(SymbolId id) {
         if (const auto alias = display.find(token.text); alias != display.end())
             printed.replace(token.span.offset, token.span.length, alias->second);
     }
+    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    for (bool again = !anonymous.empty(); again;) {
+        again = false;
+        for (const auto& [placeholder, fields] : anonymous) {
+            for (auto at_name = printed.find(placeholder + "<"); at_name != std::string::npos;
+                 at_name = printed.find(placeholder + "<", at_name + 1)) {
+                if (at_name > 0 && word(printed[at_name - 1])) continue;
+                std::vector<std::string> arguments(1);
+                std::size_t depth = 0, end = at_name + placeholder.size() + 1;
+                for (; end < printed.size(); ++end) {
+                    const char c = printed[end];
+                    if (c == '<' || c == '(') ++depth;
+                    else if ((c == '>' || c == ')') && depth > 0) --depth;
+                    else if (c == '>') break;
+                    if (c == ',' && depth == 0) arguments.emplace_back();
+                    else if (!(arguments.back().empty() && c == ' ')) arguments.back() += c;
+                }
+                if (end == printed.size() || arguments.size() != fields.size()) continue;
+                // Its construction is a value, `record { x: a, y: b }`.
+                std::vector<std::string> values(1);
+                std::size_t close = end + 1;
+                if (close < printed.size() && printed[close] == '(') {
+                    depth = 0;
+                    for (++close; close < printed.size(); ++close) {
+                        const char c = printed[close];
+                        if (c == '(' || c == '<' || c == '[') ++depth;
+                        else if ((c == ')' || c == '>' || c == ']') && depth > 0) --depth;
+                        else if (c == ')') break;
+                        if (c == ',' && depth == 0) values.emplace_back();
+                        else if (!(values.back().empty() && c == ' ')) values.back() += c;
+                    }
+                }
+                if (close < printed.size() && printed[close] == ')' && values.size() == fields.size()) {
+                    std::string text = "record { ";
+                    for (std::size_t i = 0; i < fields.size(); ++i)
+                        text += (i ? ", " : "") + fields[i] + ": " + values[i];
+                    printed.replace(at_name, close + 1 - at_name, text + " }");
+                } else {
+                    std::string text = "record (";
+                    for (std::size_t i = 0; i < fields.size(); ++i)
+                        text += (i ? ", " : "") + fields[i] + ": " + arguments[i];
+                    printed.replace(at_name, end + 1 - at_name, text + ")");
+                }
+                again = true;
+                break;
+            }
+        }
+    }
     for (const auto& [module, binding] : schema_imports)
         imports += "    import " + binding.second + " as " + binding.first + ";\n";
     printed.insert(printed.find('\n') + 1, imports);
@@ -378,7 +433,9 @@ void Lowering::expand_derivation(SymbolId id) {
     DerivedCodec info{id, decl.span, syntax.close_brace, std::move(printed), {}};
     for (const auto& shape : shapes) {
         if (shape.type.symbol == no_symbol) continue;
-        const auto prefix = codec_source_name(shape.type.symbol, ctx, decl, schema_imports) + ".";
+        const auto prefix = (anonymous_record_name(symbol(shape.type.symbol).name)
+                                 ? describe(shape.type)
+                                 : codec_source_name(shape.type.symbol, ctx, decl, schema_imports)) + ".";
         for (const auto& slot : shape.slots)
             info.members.push_back({slot.symbol, {}, prefix + slot.name, slot.wire, false, false});
         for (const auto& variant : shape.variants) {

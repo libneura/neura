@@ -152,6 +152,7 @@ kernels-text
 laws-class-existentials
 laws-ordered-quantifiers
 laws-proof-core
+laws-forged-match
 laws-qualification
 lexer-islands
 lifecycle-archives

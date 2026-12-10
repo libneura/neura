@@ -410,6 +410,7 @@ kernels-text 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 laws-class-existentials 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 laws-ordered-quantifiers 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 laws-proof-core 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+laws-forged-match 20  # estimated: about 1,100 proves of forged modules (80 s on one Linux thread) and a few builds
 lexer-islands 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-unit-generation 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-unit-journal 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

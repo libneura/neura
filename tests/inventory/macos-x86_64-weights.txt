@@ -376,6 +376,7 @@ stdlib-bool 1
 value-members-layered-enums 1
 laws-ordered-quantifiers 1
 laws-proof-core 1
+laws-forged-match 20  # estimated: about 1,100 proves of forged modules (80 s on one Linux thread) and a few builds
 tooling-lsp_format_regressions 1
 lifecycle-unit-lease 1
 nvm-wait-source 1

@@ -638,6 +638,14 @@ struct LawCheckSession::Checker {
                 const auto tag = normal(right).index;
                 if (tag >= choices.size()) return;
                 refine_constructor(scope, inspected, choices[tag], result);
+                // A tag read once and tested again (a fast match keeps it in
+                // a local) is decided once its value's constructor is: after
+                // the tests of every other variant failed, the last arm's
+                // own tag test is known, and its trap is never reached by
+                // the prover's own reasoning rather than by its shape.
+                const auto& now = normal(known(inspected, scope));
+                if (now.head == Head::Constructor)
+                    refine(scope, left, number(enum_ordinal(session.program, now.symbol)));
             } else if (normal(left).type.kind == TypeKind::Enum) {
                 if (normal(left).head == Head::Constructor && normal(right).head != Head::Constructor)
                     std::swap(left, right);
@@ -973,13 +981,6 @@ struct LawCheckSession::Checker {
                 return statements(node.body, 0, node.body.size(), std::move(state), mode, remaining);
             case IrOp::Branch: {
                 if (node.operands.size() != 1) ill_typed(node.span, "malformed branch in law call");
-                // The trap that ends a match with no arm for the value: every
-                // value of the subject's type has an arm, so the branch is
-                // never taken for the values a law ranges over.
-                if (node.body.size() == 1 && node.body.front().op == IrOp::TrapMessage && node.alternative.empty() &&
-                    node.body.front().operands.size() == 1 && node.body.front().operands.front().op == IrOp::String &&
-                    node.body.front().operands.front().text == unmatched_trap_reason)
-                    return statements(node.alternative, 0, 0, std::move(state), mode, remaining);
                 const auto condition = pure_value(node.operands.front(), state, mode);
                 const auto run = [&](bool yes) {
                     auto local = state;

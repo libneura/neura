@@ -1,0 +1,103 @@
+// Exhaustive matches without `_` in pure functions: the prover decides each
+// last arm's own test from the earlier arms' facts, so every law is proved.
+let M = module (
+    export const Color = enum (Red, Green, Blue);
+
+    export const Nat = enum (Zero, Succ(Nat));
+
+    .Pure
+    let is_zero = func(n: Nat) -> bool => match (n) {
+        Nat.Zero => true,
+        Nat.Succ(_) => false,
+    };
+
+    .Pure
+    let rank = func(c: Color) -> bool => match (c) {
+        Color.Red => true,
+        Color.Green => false,
+        Color.Blue => true,
+    };
+
+    .Pure
+    let flip = func(b: bool) -> bool => match (b) {
+        true => false,
+        false => true,
+    };
+
+    .Pure
+    let present = func(c: Color?) -> bool => match (c) {
+        nil => false,
+        Color.Red => true,
+        Color.Green => true,
+        Color.Blue => true,
+    };
+
+    .Pure
+    let both = func(b: bool, c: Color) -> bool => match ((b, c)) {
+        (true, Color.Red) => true,
+        (true, _) => false,
+        (false, Color.Green) => true,
+        (false, Color.Red) => false,
+        (false, Color.Blue) => false,
+    };
+
+    export let RankRed = law (
+        for c: Color;
+        claim: { rank(Color.Red) == true : bool };
+    );
+    export let FlipTwice = law (
+        for b: bool;
+        claim: { flip(flip(b)) == b : bool };
+    );
+        | proof: {
+            match (b) {
+                true => {==},
+                false => {==},
+            }
+        };
+    export let NilAbsent = law (
+        for c: Color;
+        claim: { present(nil) == false : bool };
+    );
+    export let BothFalseRed = law (
+        for c: Color;
+        claim: { both(false, Color.Red) == false : bool };
+    );
+    export let RankAll = law (
+        for c: Color;
+        claim: { rank(c) == rank(c) : bool };
+    );
+        | proof: {
+            match (c) {
+                Color.Red => {==},
+                Color.Green => {==},
+                Color.Blue => {==},
+            }
+        };
+    export let BlueNever = law (
+        for b: bool;
+        claim: { both(b, Color.Blue) == false : bool };
+    );
+        | proof: {
+            match (b) {
+                true => {==},
+                false => {==},
+            }
+        };
+    export let PresentAll = law (
+        for c: Color;
+        claim: { present(c) == true : bool };
+    );
+        | proof: {
+            match (c) {
+                Color.Red => {==},
+                Color.Green => {==},
+                Color.Blue => {==},
+            }
+        };
+    export let SuccNotZero = law (
+        for n: Nat;
+        claim: { is_zero(Nat.Succ(n)) == false : bool };
+    );
+        | proof: {==};
+);

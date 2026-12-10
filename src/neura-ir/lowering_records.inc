@@ -680,7 +680,8 @@ void Lowering::declare_header_constructor(SymbolId id, const Declaration& decl) 
 // the class's instance initializers after it stores the components, so a
 // field initializer of the body reads the components (Types.md, Class
 // headers). Its body takes them, in order, each field initializer as a
-// store to the field, and the class keeps none. A constant field so stored
+// store to the field, and the class keeps only the absent values that
+// optional `let` fields start with. A constant field so stored
 // is a deferred `last` field, which receives its value by the
 // constructor's store: the class is the one whose `init` assigns the
 // components and then those fields.
@@ -692,7 +693,17 @@ void Lowering::lower_header_constructor(SymbolId id, std::vector<IrNode>& initia
                                     [&](const IrBody& item) { return item.owner == constructor; });
     if (found == program_.bodies.rend()) return;
     const auto body = std::prev(found.base());
+    // An optional `let` field without an initializer, a component among
+    // them, starts absent before any constructor runs, as in a class whose
+    // `init` is written out: that store stays with the class's initializers,
+    // so it never follows, and replaces, the component's store.
+    std::vector<IrNode> absent;
     for (auto& initializer : initializers) {
+        if (initializer.op == IrOp::Initialize && initializer.symbol < entries_.size() &&
+            entries_[initializer.symbol].starts_absent) {
+            absent.push_back(std::move(initializer));
+            continue;
+        }
         if (initializer.op != IrOp::Initialize || symbol(initializer.symbol).kind != SymbolKind::Field) {
             body->instructions.push_back(std::move(initializer));
             continue;
@@ -710,5 +721,5 @@ void Lowering::lower_header_constructor(SymbolId id, std::vector<IrNode>& initia
         store.operands.push_back(std::move(initializer.operands.front()));
         body->instructions.push_back(std::move(store));
     }
-    initializers.clear();
+    initializers = std::move(absent);
 }

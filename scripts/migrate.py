@@ -493,6 +493,19 @@ CATEGORIES = {
         prose=r"`[^`\n]*\blet\.as\b[^`\n]*`",
         spelling=r"\blet\.as\b|\bor\s+as\b[^=;]*=",
     ),
+    # The retired anonymous class (E0298) with a body of exported 'let'
+    # fields becomes an anonymous record: its type 'record (x: T)' and, where
+    # 'new' constructed it with every field's initializer, the value
+    # 'record { x: v }'. Any other body has no fix. Its own tests keep the
+    # class.
+    "anonymous-records": Category(
+        codes=("E0298",),
+        skip=HISTORY + ("tests/ui/classes/retired-anonymous*", "docs/diagnostics/E0298.md",
+                        "docs/diagnostics/E053[0-4].md", "docs/lang/Neura0.3.1.md"),
+        prose=r"\banonymous class",
+        # From the body's 'class' to the 'new' that constructs it.
+        spelling=r"\bclass\s*\([\s\S]*?\)(?:\s*=\s*new\b|\s*\(\s*\))?",
+    ),
 }
 
 def combined(names: list[str]) -> Category:

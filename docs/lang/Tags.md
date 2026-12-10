@@ -56,7 +56,7 @@ let Ticket = class (
 );
 ```
 
-[download.nra](../../examples/tags/download.nra) shows tags with `last` fields, accessors, and anonymous classes in one program.
+[download.nra](../../examples/tags/download.nra) shows tags with `last` fields and accessors, beside an anonymous record, in one program.
 
 A field of an [anonymous record](Types.md#anonymous-records) takes documentation tags only, which are kept nowhere: every anonymous record with the same fields is one type, whose fields keep no tags.
 

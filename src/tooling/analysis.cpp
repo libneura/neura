@@ -8,6 +8,7 @@
 #include "neura-ir/float.hpp"
 #include "neura-ir/nominal.hpp"
 #include "neura-ir/tags.hpp"
+#include "neura-ir/value_record.hpp"
 #include "parser/html_template.hpp"
 #include "util/line_endings.hpp"
 #include "util/work_counts.hpp"
@@ -115,6 +116,13 @@ std::string type_text(const IrType &type) {
             text += (i ? ", " : "") + type_text(type.arguments[i]);
         return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
+    // An anonymous record as it is written: `record (x: A, y: B)`.
+    if (type.kind == TypeKind::Record && anonymous_record_name(type.name)) {
+        std::vector<std::string> arguments;
+        for (const auto &argument : type.arguments)
+            arguments.push_back(type_text(argument));
+        return anonymous_record_text(type.name, arguments);
+    }
     std::string name = type.name;
     if (name.empty())
         switch (type.kind) {
@@ -152,6 +160,16 @@ std::string type_text(const IrType &type) {
 }
 std::string syntax_type(const TypeSyntax &type) {
     std::string name = type.reference ? "&" : "";
+    if (type.record_fields) {
+        // An anonymous record as it is written (Types.md, Anonymous records).
+        name += "record (";
+        for (std::size_t i = 0; i < type.record_fields->size() && i < type.arguments.size(); ++i)
+            name += (i ? ", " : "") + (*type.record_fields)[i].name + ": " + syntax_type(type.arguments[i]);
+        name += ')';
+        for (auto suffix : type.suffixes)
+            name += suffix_text(suffix);
+        return name;
+    }
     if (type.name == "[tuple]") {
         // A tuple as it is written (Types.md, Tuples): `(A, B)`, or `(A,)`.
         name += '(';

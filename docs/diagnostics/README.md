@@ -226,7 +226,7 @@ Errors about types, values, calls, and statements.
 
 ## E05xx: Classes and lifecycle
 
-Errors about inheritance, interfaces, construction, destruction, field accessors, and anonymous classes.
+Errors about inheritance, interfaces, construction, destruction, field accessors, and records.
 
 | Code | Error |
 | --- | --- |

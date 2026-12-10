@@ -256,6 +256,47 @@ if(NOT original STREQUAL rebuilt)
     message(FATAL_ERROR "a program with an extension set changed through its IR round trip")
 endif()
 
+# A .Pure generic in a prebuilt module is checked for each type argument a
+# program uses it with, after specialization of the linked program: its own
+# check counted the text of a hole of its type parameter as pure, and
+# describe<Loud> runs Loud's to_string, which prints.
+file(WRITE "${source}/generic-texts.nra" [=[
+let Texts = module (
+    .Pure
+    export let describe = func<T>(x: T) -> string => $"<{x}>";
+);
+]=])
+neura(emit-ir "${source}/generic-texts.nra" -o "${artifacts}/generic-texts.nir")
+set(generic_app [=[
+import "generic-texts.nir" as texts;
+import Std.Io.Console as console;
+import Std.Program as program;
+let Loud = class (
+    export override let to_string = func -> string {
+        console.print_line("loud runs");
+        return "loud";
+    };
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(texts.describe<int>(3));
+        @LOUD@
+        return program.ExitCode.Ok;
+    };
+);
+]=])
+string(REPLACE "@LOUD@" "" generic_int "${generic_app}")
+file(WRITE "${artifacts}/generic-int.nra" "${generic_int}")
+neura(build "${artifacts}/generic-int.nra" -o "${TEST_DIR}/generic-int.nvr")
+neura(run "${TEST_DIR}/generic-int.nvr")
+if(NOT output STREQUAL "<3>\n")
+    message(FATAL_ERROR "a pure generic of a prebuilt module produced:\n${output}")
+endif()
+string(REPLACE "@LOUD@" "console.print_line(texts.describe<Loud>(new Loud()));" generic_loud "${generic_app}")
+file(WRITE "${artifacts}/generic-loud.nra" "${generic_loud}")
+reject("generic-texts.nra:2:5: error\\[E0917\\]: .Pure function 'describe<Loud>' is not pure"
+    check "${artifacts}/generic-loud.nra")
+
 file(WRITE "${artifacts}/missing-module.nra" [=[
 import "first.nir".Missing as missing;
 ]=])

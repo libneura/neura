@@ -1570,15 +1570,13 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
 // Std.Io.Console.vformat writes for the same holes, without a call that can
 // reach every class's to_string, so an interpolation is as pure and as
 // isolated as the to_string calls its holes make. A hole with a
-// specification, a nested hole, or a hole of a type parameter keeps
-// vformat: nothing is returned.
+// specification or a nested hole keeps vformat: nothing is returned. A hole
+// of a type parameter arrives as its value's text, which each specialization
+// makes with its type's own to_string.
 std::optional<IrNode> Lowering::direct_interpolation(const Expr& expr, std::vector<IrNode> holes, Context& context) {
     const auto& syntax = *expr.interpolation;
     for (const auto& hole : syntax.holes) {
         if (!hole.specification.empty() || hole.specification_span || !hole.nested.empty()) return std::nullopt;
-    }
-    for (const auto& hole : holes) {
-        if (hole.type.kind == TypeKind::TypeParameter) return std::nullopt;
     }
     // The pattern's pieces: text with its doubled braces made single, and
     // `{index}` for a hole.

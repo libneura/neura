@@ -616,6 +616,8 @@ void TaskAnalysis::callees(const IrNode& node, std::vector<std::pair<SymbolId, S
     case IrOp::ValueHash:
     case IrOp::ValueText:
         // The members that equality, hashing, and text of the value run.
+        // Specialization leaves none of a type parameter outside a generic
+        // declaration, so none is deferred here.
         if (!node.operands.empty()) {
             bool deferred = false;
             for (const auto id : dispatch_.value_members(node.operands.front().type, node.op, deferred)) add(id);

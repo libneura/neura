@@ -28,8 +28,8 @@ replays it with every capability denied, and checks the trace:
    cancelled started read gives Cancelled; every started operation is a
    `started` request in the trace, and the replay reproduces the run;
 9. a started 64 KiB read's answer is held outside the heap until it is taken
-   (loopback/held.nra): the run that takes it peaks at least the answer's
-   cells above the run that never does, and with --max-held-answer-cells
+   (loopback/held.nra): the run that takes it reports a peak of the heap with the
+   answer in it and the run that never does reports the answer's cells, and with --max-held-answer-cells
    below the answer the taking run traps HeapLimit at its wait while the
    other ends normally;
 10. checks 8 and 9 hold in tiers 0, 1, 2, 2 with the JIT and NEURA_TIER3=off
@@ -217,9 +217,22 @@ def held_answer(neura, root, program):
         taken = "took 65536 bytes\n" if mode == "take" else "left the answer\n"
         assert result.stdout == "client acknowledged: true\n" + taken + "ballast 20000\n", (mode, result.stdout)
         peaks[mode] = int(re.search(r"peak heap cells (\d+)", result.stderr).group(1))
-    # The answer is 65,536 bytes in one list: 65,537 cells once taken.
-    assert peaks["take"] - peaks["leave"] >= 65537, peaks
-    assert peaks["leave"] < 65536, peaks
+    # The answer is 65,536 bytes in one list: 65,537 cells once taken. The
+    # reported peak is the larger of the heap's and the held answers' (a run
+    # needs a limit that holds both), so the run that leaves the answer
+    # reports exactly the answer's cells, and the one that takes it reports
+    # the heap with the answer and the ballast in it.
+    assert peaks["leave"] == 65537, peaks
+    assert peaks["take"] >= 65537 + 20000, peaks
+    # Held, the answer costs no heap cells: with a heap limit under the
+    # answer and a held limit over it, the run that leaves it completes and
+    # the one that takes it traps where it takes.
+    kept = [str(neura), "run", "--allow-net", "--allow-fs", "--max-heap-cells", "40000", "--max-held-answer-cells",
+            "70000", str(image)] + program
+    left_in_small_heap = subprocess.run(kept + ["leave"], text=True, capture_output=True, timeout=120)
+    assert left_in_small_heap.returncode == 0, (left_in_small_heap.stdout, left_in_small_heap.stderr)
+    taken_in_small_heap = subprocess.run(kept + ["take"], text=True, capture_output=True, timeout=120)
+    assert taken_in_small_heap.returncode == 137, (taken_in_small_heap.stdout, taken_in_small_heap.stderr)
     limited = subprocess.run([str(neura), "run", "--allow-net", "--allow-fs", "--max-held-answer-cells", "10000",
                               str(image)] + program + ["take"], text=True, capture_output=True, timeout=120)
     assert limited.returncode == 137, (limited.returncode, limited.stdout, limited.stderr)
@@ -281,7 +294,7 @@ def tiers(neura, root, program):
             replayed = run_env([str(neura), "run", "--deny-all", *options, "--replay", str(trace), str(held)]
                                + program + [mode], environment)
             assert replayed.stdout == live.stdout, (label, mode, live.stdout, replayed.stdout)
-        assert peaks["take"] - peaks["leave"] >= 65537 and peaks["leave"] < 65536, (label, peaks)
+        assert peaks["leave"] == 65537 and peaks["take"] >= 65537 + 20000, (label, peaks)
         print(f"  {label}: started output and replay identical; held peaks {peaks['take']} taken, "
               f"{peaks['leave']} left", flush=True)
     shadow = run_env([str(neura), "run", "--allow-net", "--allow-fs", str(started)] + program,

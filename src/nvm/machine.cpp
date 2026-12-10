@@ -753,7 +753,13 @@ public:
 
     std::uint64_t steps() const { return steps_; }
     std::uint64_t live_heap_cells() const { return live_cells_; }
-    std::uint64_t peak_heap_cells() const { return peak_cells_; }
+    // The peak heap cells --stats and the trace report: the heap's high-water
+    // mark, or the most cells of answers held for the run at once if more,
+    // since --max-held-answer-cells defaults to the heap limit and a run needs
+    // a limit that holds both. The held mark is not in `peak_cells_`, which
+    // the tier shadow compares: it replays completions after the run has taken
+    // them, so its held count differs.
+    std::uint64_t peak_heap_cells() const { return std::max(peak_cells_, peak_held_cells_); }
     std::uint64_t collections() const { return collections_; }
     std::uint64_t next_collection() const { return next_collection_; }
     std::uint64_t soft_evictions() const { return soft_evictions_; }
@@ -1423,6 +1429,7 @@ private:
             } else {
                 record.answer_cells = cells;
                 scheduler_->held_answer_cells += cells;
+                peak_held_cells_ = std::max(peak_held_cells_, scheduler_->held_answer_cells);
             }
         }
         ++scheduler_->held;
@@ -5638,6 +5645,7 @@ private:
     FleetHeapCells* fleet_heap_ = nullptr;
     // The largest live heap size the run reached, in cells.
     std::uint64_t peak_cells_ = 0;
+    std::uint64_t peak_held_cells_ = 0;
     Heap::TextCounters text_baseline_{};
     std::vector<std::uint64_t> function_steps_;
     std::uint64_t next_collection_ = std::min<std::uint64_t>(256, limits_.max_heap_cells);

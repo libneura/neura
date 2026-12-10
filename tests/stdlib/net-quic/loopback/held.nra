@@ -5,9 +5,10 @@
 // server starts one read of up to 65,536 bytes, which the provider answers at
 // once from its buffer, and sleeps so that the answer is delivered. `take`
 // then waits for it, which converts it into heap cells; `leave` never does,
-// and the answer is dropped when the task ends. The peak heap cells of the two
-// runs differ by at least the answer's cells: both keep a 20,000-cell list
-// live from the take to the end, so that each run's peak is reached there. With --max-held-answer-cells
+// and the answer is dropped when the task ends. The peak heap cells --stats
+// reports are the larger of the heap's and the held answer's cells: `leave`
+// reports the answer's 65,537, `take` the heap with the answer and a
+// 20,000-cell list live from the take to the end. With --max-held-answer-cells
 // below the answer, `take` traps HeapLimit at its wait and `leave` ends
 // normally: an over-limit answer that nobody looks at only drops.
 import Std.Net.Quic.QuicConfig as config;

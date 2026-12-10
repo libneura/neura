@@ -1954,22 +1954,25 @@ NEURA_TEST(concurrency, a_started_request_costs_8_cells_and_its_answer_is_charge
     check_equal(held.trace.peak_heap_cells - none.trace.peak_heap_cells, std::uint64_t{8},
                 "a delivered, untaken request costs 8 cells");
     // Concurrency.md section 10.3: a 65,540-byte answer delivered and
-    // never taken is host data, outside the peak heap cells; taken, it is in.
+    // never taken is host data, not heap cells; taken, it is. The reported
+    // peak is the larger of the heap's and the held answers' (a run needs a
+    // limit that holds both, since --max-held-answer-cells defaults to the
+    // heap limit), so the untaken answer shows as its own 65,541 cells, which
+    // are the held mark and not a heap cell: the limits below show it.
     const auto baseline = peak("answer-none");
     const auto untaken = peak("answer-untaken");
     const auto taken = peak("answer-taken");
     std::cout << "peak heap cells: answer-none " << baseline.trace.peak_heap_cells << ", answer-untaken "
               << untaken.trace.peak_heap_cells << ", answer-taken " << taken.trace.peak_heap_cells << "\n";
-    check_equal(untaken.trace.peak_heap_cells - baseline.trace.peak_heap_cells, std::uint64_t{8},
-                "the untaken answer adds only its record's 8 cells");
-    check(taken.trace.peak_heap_cells >= untaken.trace.peak_heap_cells + 65'540,
+    check_equal(untaken.trace.peak_heap_cells, std::uint64_t{65'541}, "the untaken answer is reported as its held cells");
+    check(taken.trace.peak_heap_cells >= baseline.trace.peak_heap_cells + 65'540,
           "the taken answer is in the peak heap cells");
-    // A heap limit that the untaken answer fits under, with the held-answer
-    // limit raised above the answer (by default it is the heap limit): the
-    // take converts the answer and traps, as a fault of the taking task at
-    // the take.
+    // A heap limit that the untaken answer's record fits under, with the
+    // held-answer limit raised above the answer (by default it is the heap
+    // limit): the answer costs no heap cells, and the take converts it and
+    // traps, as a fault of the taking task at the take.
     nvm::RunLimits small;
-    small.max_heap_cells = untaken.trace.peak_heap_cells + 1'000;
+    small.max_heap_cells = baseline.trace.peak_heap_cells + 8 + 1'000;
     small.max_held_answer_cells = 100'000;
     check(peak("answer-untaken", small).trace.outcome.completed, "the untaken answer fits under the limit");
     const auto converted = peak("answer-taken", small);

@@ -1,0 +1,4 @@
+// Each argument of a variadic `...any` is packed as an any, which is never
+// absent, so a bare nil there needs a typed optional.
+let count = func(values: ...any) -> int => values.length;
+let counted = count(1, nil);

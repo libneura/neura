@@ -3,6 +3,7 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "host_binding.hpp"
+#include "pointer_safety.hpp"
 #include "reference_storage.hpp"
 
 #include <map>
@@ -133,15 +134,37 @@ private:
         return kind == SymbolKind::Local || kind == SymbolKind::Parameter ? value.symbol : no_symbol;
     }
 
+    // A local, a parameter or a global, or a field of one or of the
+    // receiver: reading it twice in a row gives the same reference.
+    static bool place(const IrNode& value) {
+        if (!value.body.empty() || !value.alternative.empty()) return false;
+        if (value.op == IrOp::Load) return value.operands.empty();
+        if (value.op == IrOp::Field && value.operands.size() == 1)
+            return value.operands.front().op == IrOp::Receiver || place(value.operands.front());
+        return false;
+    }
+
     // The present reference of a one-word optional, `value` already erased:
     // a nil there is the absent value, and reading it traps as the unwrap
     // does, so that no value of a never-absent type is ever nil. The value
     // is held in a constant local, tested, and read:
     //   { let $present = value; if ($present == nil) fail; $present }
+    // The local adds no class hook event: the read of `value` is the one
+    // the projection had. An owner (a UniquePointer) in a place is tested
+    // and read in place instead, `{ if (value == nil) fail; value }`, since
+    // copying it to a local would be a use the ownership check refuses.
     // The optimizer's nil proof removes the test where an earlier test of
     // the same unchanging value decides it (nil_proof.hpp).
     IrNode present(IrNode value, const Span& span, std::uint32_t inline_site) {
         const auto type = value.type;
+        if (type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique &&
+            place(value)) {
+            auto test = make_node(IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, span);
+            test.text = "==";
+            test.operands.push_back(value);
+            test.operands.push_back(make_node(IrOp::Nil, type, span));
+            return checked(std::move(test), std::move(value), type, span, inline_site);
+        }
         IrSymbol local{};
         local.kind = SymbolKind::Local;
         local.name = "$present";
@@ -154,6 +177,7 @@ private:
 
         auto load = make_node(IrOp::Load, type, span);
         load.symbol = id;
+        load.inline_site = inline_site;
         auto hold = make_node(IrOp::Initialize, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
         hold.symbol = id;
         hold.operands.push_back(std::move(value));
@@ -161,6 +185,14 @@ private:
         test.text = "==";
         test.operands.push_back(load);
         test.operands.push_back(make_node(IrOp::Nil, type, span));
+        auto result = checked(std::move(test), std::move(load), type, span, inline_site);
+        result.body.insert(result.body.begin(), std::move(hold));
+        result.body.front().inline_site = inline_site;
+        return result;
+    }
+
+    // `{ if (test) fail; value }`.
+    static IrNode checked(IrNode test, IrNode value, const IrType& type, const Span& span, std::uint32_t inline_site) {
         auto fail = make_node(IrOp::Fail, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
         fail.text = "absent-reference";
         fail.type_arguments.push_back(type);
@@ -169,10 +201,9 @@ private:
         check.body.push_back(std::move(fail));
         auto result = make_node(IrOp::ScopedValue, type, span);
         result.inline_site = inline_site;
-        result.body.push_back(std::move(hold));
+        check.inline_site = inline_site;
         result.body.push_back(std::move(check));
-        result.body.push_back(std::move(load));
-        for (auto& item : result.body) item.inline_site = inline_site;
+        result.body.push_back(std::move(value));
         return result;
     }
 

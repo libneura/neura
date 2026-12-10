@@ -5,8 +5,8 @@ The forges come from the backend test `writes_absent_reference_forges_for_the_cl
 each moves a guarded projection of a present optional class reference to an
 absent one, so that, unchecked, a nil would reach a function's result, a
 field, a call's argument, a select's arm, an array's element, an enum's
-payload, an `any`, a closure's capture, or the store of the defect's
-reproducer, directly or in an imported artifact (`main.nra` imports `lib.nir`).
+payload, an `any`, a closure's capture, an owner passed on, or the store of
+the defect's reproducer, directly or in an imported artifact (`main.nra` imports `lib.nir`).
 Each is built optimized and with --no-optimize and run at tiers 0, 1 and 2 with
 the JIT on and off: every run traps with the nil reference's reason at the
 projection, before the output that follows it.

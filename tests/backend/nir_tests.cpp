@@ -2513,6 +2513,7 @@ namespace {
 constexpr std::string_view absent_reference_sinks = R"(import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Optional;
+import * from Std.Core.Pointer;
 
 let Box = class (
     export let n: int32 = 7;
@@ -2588,6 +2589,15 @@ let sink_capture = func(present: Box?, absent: Box?) -> int32 {
     return f();
 };
 
+let take = func(owner: UniquePointer<Box>) -> int32 => 1;
+
+let sink_owner = func(present: UniquePointer<Box>?, absent: UniquePointer<Box>?) -> int32 {
+    if (present == nil) {
+        return 0;
+    }
+    return take(present);
+};
+
 let sink_unwrap = func(present: Box?, absent: Box?) -> int32 {
     let b = present as Box;
     return keep(b);
@@ -2643,6 +2653,10 @@ export let Main = module:program.Entry (
         let a = sink_any(present, absent);
         console.print_line("after any");
         console.print_line($"{sink_capture(present, absent)} after capture");
+        let made: UniquePointer<Box> = new(new Box());
+        let owned: UniquePointer<Box>? = made;
+        let unowned: UniquePointer<Box>? = nil;
+        console.print_line($"{sink_owner(owned, unowned)} after owner");
         console.print_line($"{sink_unwrap(present, absent)} after unwrap");
         console.print_line($"{proof_store(present, absent)} after proof-store");
         console.print_line($"{proof_loop(present, absent)} after proof-loop");
@@ -2921,7 +2935,7 @@ std::vector<AbsentReferenceForge> absent_reference_forges(const fs::path& direct
     };
     const auto sinks = lower_files({write_source("sinks.nra", absent_reference_sinks)});
     std::vector<AbsentReferenceForge> forges;
-    for (const auto sink : {"result", "field", "argument", "select", "element", "payload", "any", "capture"}) {
+    for (const auto sink : {"result", "field", "argument", "select", "element", "payload", "any", "capture", "owner"}) {
         auto program = read_nir(write_nir(sinks), "sinks.nir");
         const auto line = move_projections(program, "sink_" + std::string(sink), "present", "absent");
         forges.push_back({sink, std::move(program), "sinks.nra", line, "after " + std::string(sink)});

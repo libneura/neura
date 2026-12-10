@@ -220,9 +220,10 @@ def held_answer(neura, root, program):
     # The answer is 65,536 bytes in one list: 65,537 cells once taken. The
     # reported peak is the larger of the heap's and the held answers' (a run
     # needs a limit that holds both), so the run that leaves the answer
-    # reports exactly the answer's cells, and the one that takes it reports
-    # the heap with the answer and the ballast in it.
-    assert peaks["leave"] == 65537, peaks
+    # reports the answer's held cells, which count its bytes and the few
+    # entries and fields that carry them (NVR.md, "Held answers"), and the
+    # one that takes it reports the heap with the answer and the ballast.
+    assert 65537 <= peaks["leave"] < 65537 + 64, peaks
     assert peaks["take"] >= 65537 + 20000, peaks
     # Held, the answer costs no heap cells: with a heap limit under the
     # answer and a held limit over it, the run that leaves it completes and
@@ -294,7 +295,7 @@ def tiers(neura, root, program):
             replayed = run_env([str(neura), "run", "--deny-all", *options, "--replay", str(trace), str(held)]
                                + program + [mode], environment)
             assert replayed.stdout == live.stdout, (label, mode, live.stdout, replayed.stdout)
-        assert peaks["leave"] == 65537 and peaks["take"] >= 65537 + 20000, (label, peaks)
+        assert 65537 <= peaks["leave"] < 65537 + 64 and peaks["take"] >= 65537 + 20000, (label, peaks)
         print(f"  {label}: started output and replay identical; held peaks {peaks['take']} taken, "
               f"{peaks['leave']} left", flush=True)
     shadow = run_env([str(neura), "run", "--allow-net", "--allow-fs", str(started)] + program,

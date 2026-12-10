@@ -57,15 +57,15 @@ Besides the keywords, these words are reserved: `record`, `last`, `virtual`, `ex
 
 - directly after `.` or `?.`, as in `items.last()` and `source.iterator()`;
 - as the declared name of such a member of a class, record, interface or module;
-- as a label that names a member or a payload field: a record component in `new Span(first: 1, last: 9)`, a field in `with(span) { last: 9 }`, a variant's named payload in `Pair.Both { first: 1, last: 2 }` and in the pattern `Pair.Both { first: a, last: end }`.
+- as a label that names a member or a payload field: a record component in `Span(first: 1, scope: 9)`, a field in `with(span) { scope: 9 }`, a variant's named payload in `Pair.Both { first: 1, last: 2 }` and in the pattern `Pair.Both { first: a, last: end }`.
 
 Anything else a program names with one (a local, a parameter, a file-level declaration, an enum variant, a generic parameter, an import alias or a pattern's binding) is [E0284](../diagnostics/E0284.md). So is a declaration that introduces a type or a namespace (a class, record, interface, enum, type alias or module), even as a member of a module. A use of a member so named by its bare name, without a receiver, is E0284 too, `nameof(last)` included; `instance.last`, `Counter.last` for a static member and `Lists.select` for a member of a module reach it. The shorthand pattern `{ last }` binds a local named `last`, so it is E0284 too; write `{ last: end }`. A named argument of a function, `f(last: 1)`, is reported once, at the parameter. The fix that `neura check --fix` applies renames a local, a parameter, a global or a function and its uses, argument labels included, to the word with `_` appended; a type, a variant, a generic parameter, an import alias and a shorthand binding need a name chosen by hand. For a bare member use the fix writes the receiver in front (`instance.`, the class's name for a static member, the module's name for a member of a module) where that name reaches the member there.
 
 <!-- example: check -->
 ```neura
-const Span = record (first: int, last: int);
+const Span = record (first: int, scope: int);
 
-const widen = func(span: Span) -> Span => new Span(first: span.first, last: span.last + 1);
+const widen = func(span: Span) -> Span => Span(first: span.first, scope: span.scope + 1);
 ```
 
 ### Modifiers
@@ -855,9 +855,11 @@ const plain = func(shape: Shape, ready: bool) -> bool => shape !is Circle && !re
 
 `a !== b` is `!(a === b)` ([design](../design/Expressions030.md#value-inequality), implemented, proposed): the same `equals` call, the same diagnostics, and the same program. `!==` is one token.
 
+A [record](Types.md#records) has no identity, so `===` and `!==` on a record or a `T?` of one are [E0597](../diagnostics/E0597.md); `==` and `!=` compare its components, and `.equals()` does too, with floats compared by bit pattern.
+
 <!-- example: check -->
 ```neura
-const Point = record (x: int, y: int);
+let Point = class (export x: int, export y: int);
 
 const moved = func(from: Point, to: Point) -> bool => from !== to;
 ```
@@ -1104,7 +1106,7 @@ export let Main = module : program.Entry (
         let held: any = 7 as int64;
         console.print_line(typeof(shape).name + " " + typeof(none).name + " " + typeof(held).name);
         console.print_line(typeof(int32[]).name + " " + typeof([1, 2]).kind.to_string());
-        console.print_line((typeof(shape) === typeof(new Circle())).to_string());
+        console.print_line((typeof(shape) == typeof(new Circle())).to_string());
         return program.ExitCode.Ok;
     };
 );
@@ -1121,7 +1123,7 @@ true
 | A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. An optional, absent or present, is described by its static type, such as `Shape?` of kind `Enum`; once a test narrows it, it is a class reference again and is described by its class. `typeof` never traps. |
 | Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`List<int32>`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
 | A type operand is described statically. | A built-in type name, a class, interface, record, enum or type parameter, a dotted path to one, an applied generic (`Box<int32>`), an array or a tuple type. A name that is both a type and a value is the type. |
-| `===` compares types. | `TypeInfo` is a record, so `typeof(a) === typeof(b)` compares kind and names and `==` compares identity. |
+| `==` compares types. | `TypeInfo` is a record, so `typeof(a) == typeof(b)` compares its components, the kind and the names. `===` on a record is [E0597](../diagnostics/E0597.md). |
 | The description is program data. | The kind and names are constants of the image: they stay when names and source maps are stripped and are the same through `.nir`. |
 | `typeof` is a reserved word. | `typeof` without `(`, `typeof()`, and an operand with no type (a `void` call, a module, a function name that is not called) are `E0267`. |
 

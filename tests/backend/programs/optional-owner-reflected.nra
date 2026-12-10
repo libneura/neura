@@ -1,10 +1,11 @@
 // Reflection hides what holds a UniquePointer<Point>? as it hides a UniquePointer<Point>: the field
-// `owner` and the methods that take or give one. The JSON bridge, which walks the descriptor, writes
-// only `count`.
+// `owner` and the methods that take or give one. The JSON bridge and the schema builder, which walk
+// the descriptor, see only `count`, and decoding leaves `owner` absent.
 import * from Std.Core.Pointer;
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Codec.SchemaBuilder as schemas;
 import Std.Reflect.Dynamic.Variant as variants;
 import Std.Reflect.Type.TypeDescriptor as types;
 
@@ -27,6 +28,9 @@ let App = module:program.Entry (
         console.print_line(described.fields.length.to_string() + " " + described.methods.length.to_string());
         console.print_line((described.field("owner") == nil).to_string());
         console.print_line(bridge.encode(view));
+        last back = bridge.decode_as<Keeper>("{\"count\":4}");
+        console.print_line(back.count.to_string() + " " + (back.owner == nil).to_string());
+        console.print_line(schemas.json_schema_text(described));
         return program.ExitCode.Ok;
     };
 );

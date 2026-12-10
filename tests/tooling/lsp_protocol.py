@@ -960,15 +960,15 @@ class LanguageServerTests(unittest.TestCase):
         source = ('let Box = class<T> (\n'
                   '    export let length: int = 42;\n'
                   ');\n'
-                  'let size = func(b: Box<int>) -> int => b.length;\n'
-                  'let other = func<E>(n: E) -> E => n;\n')
+                  'const size = func(b: Box<int>) -> int => b.length;\n'
+                  'const other = func<E>(n: E) -> E => n;\n')
         self.client.open(path, source)
         self.assertEqual(self.published(path), [])
         for line, word, name in ((0, 'Box', 'List'), (0, 'Box', 'string'), (3, 'Box', 'int32'), (4, 'E', 'byte')):
             with self.subTest(word=word, name=name):
                 message = self.rename_refusal(path, source, line, word, name)
                 self.assertIn("'%s' is a built-in type name" % name, message)
-        self.assertEqual(self.rename_edits(path, source, 4, 'other', 'List'), [('box.nra', 4, 4, 'List')])
+        self.assertEqual(self.rename_edits(path, source, 4, 'other', 'List'), [('box.nra', 4, 6, 'List')])
         path.write_text(source)
         result = subprocess.run([BINARY, 'rename', 'box.nra', '1:5', 'List'], capture_output=True, text=True,
                                 cwd=self.root)

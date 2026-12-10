@@ -53,75 +53,75 @@ The following public declarations are taken from the module source; each links t
   Runs `body` with the target, which it alone may reach while it runs: any other operation of the same owner inside it traps. A body that needs a result writes it into the target.
 - **Pointer.UniquePointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L243)
   Names the pointer; the target is not shown.
-- **Pointer** · [`export const SharedPointer = class<T>:ManagedPointer implements closeable.Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L298)
+- **Pointer** · [`export const SharedPointer = class<T>:ManagedPointer implements closeable.Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L312)
   Shared ownership of a managed object (section 2.5). Each SharedPointer is one owner claim of a group; `clone`, and `upgrade` on a WeakPointer, add claims, and `release` ends one. When the last claim ends, the group expires: every WeakPointer of it returns None. Tasks may share a SharedPointer whose target type is deeply immutable. Since 0.3.1.
-- **Pointer.SharedPointer** · [`export const init = func(target: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L304)
+- **Pointer.SharedPointer** · [`export const init = func(target: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L318)
   Takes ownership of `target`, which nothing else may refer to: a new object, an array or list literal, or a local that holds one and is used only here (E0465).
-- **Pointer.SharedPointer** · [`export const clone = func -> SharedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L313)
+- **Pointer.SharedPointer** · [`export const clone = func -> SharedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L327)
   Returns another owner claim of the same target.
-- **Pointer.SharedPointer** · [`export const read = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L322)
+- **Pointer.SharedPointer** · [`export const read = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L336)
   Returns the target under Neura's ordinary reference rules.
-- **Pointer.SharedPointer** · [`export const with_read = func<U>(body: func(T) -> U) -> U`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L338)
+- **Pointer.SharedPointer** · [`export const with_read = func<U>(body: func(T) -> U) -> U`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L352)
   Runs `body` with the target and returns its result. Traps while a with_mut of the same target runs.
-- **Pointer.SharedPointer** · [`export const with_mut = func(body: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L351)
+- **Pointer.SharedPointer** · [`export const with_mut = func(body: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L365)
   Runs `body` with the target, marking the target as written until it returns. A with_mut or with_read of the same target inside it traps. A body that needs a result writes it into the target, or uses with_read.
-- **Pointer.SharedPointer** · [`export const downgrade = func -> WeakPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L364)
+- **Pointer.SharedPointer** · [`export const downgrade = func -> WeakPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L378)
   Returns a WeakPointer to the target, which adds no owner claim.
-- **Pointer.SharedPointer** · [`export const release = func`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L373)
+- **Pointer.SharedPointer** · [`export const release = func`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L387)
   Ends this owner claim. Every alias of this SharedPointer is released with it. When no claim remains, the target expires. A second release traps.
-- **Pointer.SharedPointer** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L393)
+- **Pointer.SharedPointer** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L407)
   Releases this owner claim if it is held, for `using`. Closing again does nothing.
-- **Pointer.SharedPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L423)
+- **Pointer.SharedPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L437)
   Names the pointer; the target is not shown.
-- **Pointer** · [`export const WeakPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L430)
+- **Pointer** · [`export const WeakPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L444)
   A non-owning reference to a shared object (section 2.6). It does not extend the target's owner claims: once the target expires, `upgrade` returns None. The target expires when its last SharedPointer is released and no SoftPointer keeps it (section 2.7). Before that, the target stays allocated. Since 0.3.1.
-- **Pointer.WeakPointer** · [`export const init = func(shared: SharedGroup<T>, claim: Claim)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L434)
+- **Pointer.WeakPointer** · [`export const init = func(shared: SharedGroup<T>, claim: Claim)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L448)
   A weak reference to a group. Only SharedPointer.downgrade can name its arguments.
-- **Pointer.WeakPointer** · [`export const upgrade = func -> SharedPointer<T>?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L440)
+- **Pointer.WeakPointer** · [`export const upgrade = func -> SharedPointer<T>?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L454)
   Returns a new owner claim of the target, or None when the target has expired.
-- **Pointer.WeakPointer** · [`export const is_alive = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L471)
+- **Pointer.WeakPointer** · [`export const is_alive = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L487)
   Reports whether the target is still held, by an owner claim or a SoftPointer.
-- **Pointer.WeakPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L487)
+- **Pointer.WeakPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L503)
   Names the pointer.
-- **Pointer** · [`export const SoftPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L496)
+- **Pointer** · [`export const SoftPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L512)
   A cache reference to a shared object (section 2.7). Each SoftPointer is one soft claim of the target's group: after the last SharedPointer is released, the target stays available to `fetch` until every soft claim is cleared, or until an allocation would otherwise exceed the heap limit. At that point the runtime drops every target that only soft claims hold, collects, and traps only if the allocation still does not fit. Strong owner claims always take precedence. Tasks may share a SoftPointer whose target type is deeply immutable. Since 0.3.1.
-- **Pointer.SoftPointer** · [`export const init = func(strong: SharedPointer<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L501)
+- **Pointer.SoftPointer** · [`export const init = func(strong: SharedPointer<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L517)
   A soft claim of `strong`'s target. `strong` stays an owner claim.
-- **Pointer.SoftPointer** · [`export const fetch = func -> SharedPointer<T>?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L524)
+- **Pointer.SoftPointer** · [`export const fetch = func -> SharedPointer<T>?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L540)
   Returns a new owner claim of the target, or None when this SoftPointer is cleared or the target has expired. A program that approaches the heap limit may see different results in optimized and unoptimized builds; each build is exact in every tier.
-- **Pointer.SoftPointer** · [`export const is_available = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L559)
+- **Pointer.SoftPointer** · [`export const is_available = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L577)
   Reports whether `fetch` would return a target now. Advisory: a later allocation can drop a target that only soft claims hold.
-- **Pointer.SoftPointer** · [`export const clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L579)
+- **Pointer.SoftPointer** · [`export const clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L597)
   Ends this soft claim; `fetch` on this SoftPointer then returns None. When no owner claim and no soft claim remains, the target expires. Clearing again does nothing.
-- **Pointer.SoftPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L609)
+- **Pointer.SoftPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L627)
   Names the pointer; the target is not shown.
-- **Pointer** · [`export const AtomicPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L617)
+- **Pointer** · [`export const AtomicPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L635)
   An atomically replaced reference to a deeply immutable object (section 2.8). The slot holds one owner claim of its current target. Every operation changes the slot and the owner counts in straight-line field operations after its last call, so no task switch splits it, and the operations on one AtomicPointer are totally ordered. Since 0.3.1.
-- **Pointer.AtomicPointer** · [`export const init = func(initial: SharedPointer<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L621)
+- **Pointer.AtomicPointer** · [`export const init = func(initial: SharedPointer<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L639)
   An AtomicPointer whose slot holds a new owner claim of `initial`'s target.
-- **Pointer.AtomicPointer** · [`export const load = func -> SharedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L638)
+- **Pointer.AtomicPointer** · [`export const load = func -> SharedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L656)
   Returns a new owner claim of the current target.
-- **Pointer.AtomicPointer** · [`export const store = func(value: SharedPointer<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L645)
+- **Pointer.AtomicPointer** · [`export const store = func(value: SharedPointer<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L663)
   Replaces the target with `value`'s target. The slot's claim of the old target ends.
-- **Pointer.AtomicPointer** · [`export const swap = func(value: SharedPointer<T>) -> SharedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L674)
+- **Pointer.AtomicPointer** · [`export const swap = func(value: SharedPointer<T>) -> SharedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L692)
   Replaces the target with `value`'s target and returns the slot's claim of the old one.
-- **Pointer.AtomicPointer** · [`export const compare_exchange = func(expected: SharedPointer<T>, desired: SharedPointer<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L694)
+- **Pointer.AtomicPointer** · [`export const compare_exchange = func(expected: SharedPointer<T>, desired: SharedPointer<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L712)
   Replaces the target with `desired`'s target if the current target is `expected`'s, comparing targets by identity, and reports whether it did. Tagged `.NoDiscard`.
-- **Pointer.AtomicPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L728)
+- **Pointer.AtomicPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L746)
   Names the pointer.
-- **Pointer** · [`export const LockedPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L745)
+- **Pointer** · [`export const LockedPointer = class<T>:ManagedPointer`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L763)
   State that tasks reach one at a time (section 2.9), through a Std.Concurrent guard: an operation of another task waits until the current one returns, first come, first served, and an operation of the same LockedPointer inside one traps with `invalid state: guard already held`. A trap ends the run, so the guard never needs repair. Since 0.3.1.
-- **Pointer.LockedPointer** · [`export const init = func(initial: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L749)
+- **Pointer.LockedPointer** · [`export const init = func(initial: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L767)
   A LockedPointer of a transferable value (E0602 otherwise; use `locked`).
-- **Pointer.LockedPointer** · [`export const read = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L758)
+- **Pointer.LockedPointer** · [`export const read = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L776)
   Returns the value. T must be deeply immutable (E0580).
-- **Pointer.LockedPointer** · [`export const update = func(body: func(T) -> T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L761)
+- **Pointer.LockedPointer** · [`export const update = func(body: func(T) -> T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L779)
   Replaces the value with what `body` returns for it, under the lock.
-- **Pointer.LockedPointer** · [`export const with = func<U>(body: func(T) -> U) -> U`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L769)
+- **Pointer.LockedPointer** · [`export const with = func<U>(body: func(T) -> U) -> U`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L787)
   Runs `body` with the value under the lock and returns its result, which must be transferable.
-- **Pointer.LockedPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L773)
+- **Pointer.LockedPointer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L791)
   Names the pointer; the value is not shown, since reading it needs the lock.
-- **Pointer** · [`export let locked = func<T>(initializer: func() -> T) -> LockedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L779)
+- **Pointer** · [`export let locked = func<T>(initializer: func() -> T) -> LockedPointer<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/pointer.nra#L797)
   A LockedPointer of the value that `initializer` builds, for a value of any type. The initializer's captures are transferable and it is task-safe, so the value is reachable only through the lock. Since 0.3.1.
 <!-- END SOURCE API -->
 

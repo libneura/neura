@@ -1,0 +1,7 @@
+// Three values for two places (E0436).
+let f = func() -> int {
+    let a = 0;
+    let b = 0;
+    a, b = 1, 2, 3;
+    return a + b;
+};

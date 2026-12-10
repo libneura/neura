@@ -1,0 +1,67 @@
+// Multiple assignment: locals, globals, fields, elements, `_`, a single
+// tuple, deferred `last`, the initializer and step of a `for` loop, and
+// tuple elements of subclasses of the places' types.
+// tests/expressions/multiple-assignment.py runs it.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Counter = class (
+    export let count: int = 0;
+    export let label: string = "";
+    export let move = func(by: int) {
+        count, label = count + by, "moved";
+    };
+);
+
+let Tally = class : Counter (
+    export let extra: int = 7;
+);
+
+let total = 0;
+let other = 1;
+
+let pair = func() -> (int, string) {
+    return (2, "two");
+};
+
+let tallies = func() -> (Tally, Tally) {
+    return (new Tally(), new Tally());
+};
+
+let f = func(xs: int[list], ys: int[]) -> string {
+    let a, b = 1, 2;
+    a, b = b, a;
+    total, other = other, total;
+    let c: Counter = new;
+    c.count, c.label = 5, "five";
+    c.move(1);
+    let moved = $"{c.count} {c.label}";
+    c.count, c.label = pair();
+    xs[0], xs[1] = xs[1], xs[0];
+    ys[0], a = a, ys[0];
+    b, _ = pair();
+    a, _ = 3, pair();
+    last u, v: int;
+    u, v = 1, 2;
+    let i = 0;
+    let j = 9;
+    let steps = 0;
+    for (i, j = 0, 9; i < j; i, j = i + 1, j - 1) {
+        steps = steps + 1;
+    }
+    let near: Counter = nil;
+    let far: Tally = nil;
+    near, far = tallies();
+    near, _ = tallies();
+    return $"{a} {b} {total} {other} {moved} {c.count} {c.label} {xs[0]} {xs[1]} {ys[0]} {u} {v} {i} {j} {steps} " +
+           $"{near.count} {far.extra}";
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let xs: int[list] = new([10, 20]);
+        let ys: int[] = [30];
+        console.print_line(f(xs, ys));
+        return program.ExitCode.Ok;
+    };
+);

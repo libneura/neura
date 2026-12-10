@@ -200,6 +200,8 @@ stdlib-local-date-time 14
 app-ui-retained 14
 expressions-returned-conditionals 14
 expressions-interpolation-text 5
+expressions-multiple-assignment 30  # estimate: not yet measured (about 300 neura runs)
+expressions-multiple-assignment-scale 10  # estimate: not yet measured
 backend-jit-off 14
 backend-floats 14
 stdlib-accessors 14

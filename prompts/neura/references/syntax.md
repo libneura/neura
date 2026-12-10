@@ -408,11 +408,12 @@ let (count, weight) = measure();
 const (label, _) = ("answer", count);   // `_` skips an element
 let pair: (string, float64) = (label, weight);
 let description = pair[0];              // index with an integer literal
-let (width, height) = 640, 480;         // one value per name
-let (name, scale): (string, float64) = "zoom", 2.0;   // each value gets its element type
+let width, height = 640, 480;           // one value per name
+let name: string, scale: float64 = "zoom", 2.0;   // a type follows its names
+width, height = height, width;          // multiple assignment: a swap
 ```
 
-With two or more values after `=`, there is one per name (`E0436` otherwise), evaluated left to right before any name is bound. Tuple elements are immutable. A tuple is always written in parentheses, `(7,)` for one element; `[a, b]` is an array, and a bracket tuple type, destructuring or pattern is `E0276`, a bracket literal where a tuple is expected `E0288` (`neura check --fix` writes parentheses).
+Names without parentheses take one value each, or one tuple (`E0436` otherwise), evaluated left to right before any name is bound; names in parentheses take one tuple, and `let (a, b) = x, y;` is retired (`E0224`). A multiple assignment evaluates every place's receiver and index, then every value, then stores left to right; only `=` (`E0202`), and the same place twice is `E0598`. Tuple elements are immutable. A tuple is always written in parentheses, `(7,)` for one element; `[a, b]` is an array, and a bracket tuple type, destructuring or pattern is `E0276`, a bracket literal where a tuple is expected `E0288` (`neura check --fix` writes parentheses).
 
 ## Enums and `match`
 
@@ -539,7 +540,7 @@ const bump = func -> int {
     return gauge.readings;                    // calls the getter
 };
 
-let (low, high): (Gauge, int) = new, 10;      // typed, listed destructuring
+let low: Gauge, high: int = new, 10;      // a multiple declaration
 let point: class (
     export let x: int = 0;
     export let y: int = 0;

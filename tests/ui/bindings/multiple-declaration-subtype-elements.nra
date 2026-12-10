@@ -1,0 +1,21 @@
+// A single tuple is checked element by element against the names' types,
+// fully or partly written, so an element may be of a subclass of its name's
+// type, as one value may.
+let Point = class (
+    export let x: int = 0;
+);
+
+let Corner = class : Point (
+    export let y: int = 1;
+);
+
+let corners = func() -> (Corner, Corner) {
+    return (new Corner(), new Corner());
+};
+
+let f = func() -> int {
+    let near: Point, far: Corner = corners();
+    let any: class, other = corners();
+    let (one, two): (Point, Corner) = corners();
+    return near.x + far.y + other.y + one.x + two.y;
+};

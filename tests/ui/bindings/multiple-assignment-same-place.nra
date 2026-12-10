@@ -1,0 +1,7 @@
+// The same binding twice among the places of a multiple assignment (E0598).
+let f = func() -> int {
+    let a = 0;
+    let b = 0;
+    a, b, a = 1, 2, 3;
+    return a + b;
+};

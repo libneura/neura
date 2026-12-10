@@ -1,0 +1,7 @@
+// A place of a multiple assignment must be assignable (E0401).
+let f = func() -> int {
+    let a = 0;
+    const b = 0;
+    a, b = 1, 2;
+    return a + b;
+};

@@ -731,6 +731,12 @@ private:
         }
         if (value.declaration) declaration(*value.declaration, inline_tags);
         if (value.binding_type) type(*value.binding_type);
+        // A multiple declaration's group shares one written type, copied to
+        // each of its names: visited once.
+        for (std::size_t i = 0; i < value.binding_types.size(); ++i)
+            if (value.binding_types[i] && (i == 0 || !value.binding_types[i - 1] ||
+                                           value.binding_types[i - 1]->span.offset != value.binding_types[i]->span.offset))
+                type(*value.binding_types[i]);
         for (const auto& item : value.expressions) expression(item);
         for (const auto& item : value.body) statement(item);
         for (const auto& item : value.alternative) statement(item);

@@ -1,0 +1,16 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let pair = func() -> (int, string) {
+    return (2, "two");
+};
+
+let (count, name) = pair();
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let (a, b): (int64, int64) = (1, 2);
+        console.print_line($"{count} {name} {a} {b}");
+        return program.ExitCode.Ok;
+    };
+);

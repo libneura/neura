@@ -1,0 +1,7 @@
+// A single value must be a tuple of one element per place (E0426).
+let f = func() -> int {
+    let a = 0;
+    let b = 0;
+    a, b = (1, 2, 3);
+    return a + b;
+};

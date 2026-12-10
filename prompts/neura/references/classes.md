@@ -8,7 +8,7 @@ How 0.2.0 writes classes. [syntax.md](syntax.md#classes) has the basics (members
 - [`last` fields](#last-fields)
 - [Accessors](#accessors)
 - [Target-typed `new`](#target-typed-new)
-- [Typed and listed destructuring](#typed-and-listed-destructuring)
+- [Multiple declarations and destructuring](#multiple-declarations-and-destructuring)
 - [Anonymous classes](#anonymous-classes)
 
 ## Choosing a field's form
@@ -145,7 +145,7 @@ const make = func(flag: bool) -> Point {
 - No expected type, or an interface, `class`, a singleton, or a type parameter: `E0420`. So `let a = new;` is an error; write `let a: Point = new;` or `let a = new Point();`.
 - `new (T)(x)` is `E0435`; write `new T(x)`.
 
-## Typed and listed destructuring
+## Multiple declarations and destructuring
 
 <!-- example: check -->
 ```neura
@@ -153,14 +153,16 @@ let Point = class (
     export let x: int = 0;
 );
 
-let (width, height) = 640, 480;                          // one value per name
-const (origin, corner): (Point, Point) = new, new;        // each value gets its element type
-let (name, scale): (string, float64) = "zoom", 2.0;
-let (a, b) = (1, 2);                                      // one value: the tuple itself
+let width, height = 640, 480;                   // one value per name
+const origin, corner: Point = new, new;         // a type follows its group of names
+let name: string, scale: float64 = "zoom", 2.0;
+let (a, b) = (1, 2);                            // names in parentheses: one tuple
 ```
 
-- Two or more values: one per name (`E0436` otherwise), evaluated left to right before any name is bound. An annotation must be a tuple type (`E0437`).
-- Destructuring works with `let` and `const`, in blocks and at file level, not as a module or class member. `last` does not destructure (`E0536`): use `const (a, b) = ...;`.
+- Without parentheses, the names take one value each or a single tuple (`E0436` otherwise), evaluated left to right before any name is bound; `_` drops a value. A type after a name covers the names since the previous type, as with parameters. `last a, b: int;` defers both.
+- Names in parentheses take one tuple, whose annotation is a tuple type (`E0437`). `let (a, b) = x, y;` is retired (`E0224`): write `let a, b = x, y;`.
+- Both work with `let` and `const`, in blocks and at file level, not as a module or class member. `last` does not take a tuple apart (`E0536`): use `const (a, b) = pair;`, or `last a, b = x, y;`.
+- `a, b = b, a;` assigns several places: their receivers and indices first, then the values, then the stores, left to right. Only `=`; the same place twice is `E0598`.
 
 ## Anonymous classes
 

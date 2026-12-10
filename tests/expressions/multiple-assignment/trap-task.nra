@@ -1,0 +1,32 @@
+import Std.Io.Console as console;
+import Std.Core.Failure as failure;
+import Std.Program as program;
+import Std.Concurrent.Task as tasks;
+
+let work = func(n: int) -> int {
+    console.print_line($"task {n} runs");
+    return n;
+};
+
+let stop = func(text: string) -> int {
+    console.print_line(text);
+    failure.trap(text);
+    return 0;
+};
+
+// A task spawned by the first value of a multiple assignment, then a trap
+// in the second value: the scope treats the task as it does when the
+// assignments are written one per statement (trap-task.single.nra), so the
+// two programs run alike.
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            last first: tasks.Task<int>;
+            last second: int;
+            first, second = spawn work(1), stop("the second value traps");
+            console.print_line("not reached");
+        }
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

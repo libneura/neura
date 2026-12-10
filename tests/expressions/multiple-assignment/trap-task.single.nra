@@ -1,0 +1,31 @@
+import Std.Io.Console as console;
+import Std.Core.Failure as failure;
+import Std.Program as program;
+import Std.Concurrent.Task as tasks;
+
+let work = func(n: int) -> int {
+    console.print_line($"task {n} runs");
+    return n;
+};
+
+let stop = func(text: string) -> int {
+    console.print_line(text);
+    failure.trap(text);
+    return 0;
+};
+
+// trap-task.nra with its multiple assignment written one assignment per
+// statement.
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            last first: tasks.Task<int>;
+            last second: int;
+            first = spawn work(1);
+            second = stop("the second value traps");
+            console.print_line("not reached");
+        }
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

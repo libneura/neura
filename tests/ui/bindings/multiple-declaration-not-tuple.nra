@@ -1,0 +1,6 @@
+// A single value for several names must be a tuple of one element per
+// name (E0426), with the names' types written or not.
+let f = func() -> int {
+    let a: int, b: int = 5;
+    return a + b;
+};

@@ -277,7 +277,7 @@ const timeout_ms = func(retrying: bool, attempts: int) -> int {
 
   let origin: Point = new;
   let corner = new Point(3, 4);
-  let (start, end): (Point, Point) = new, new(10, 10);
+  let start, end: Point = new, new(10, 10);
   ```
 - When a constructor only stores each parameter in a field, write a [class header](../lang/Types.md#class-headers), `class (x: int, y: int)`, instead of the fields and the constructor. Otherwise name the parameters of `init` differently from the fields they set (`left`, not `x`), so the body assigns each field by its bare name.
 

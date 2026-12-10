@@ -1,0 +1,36 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Multiple declarations at file level and in a block: the values are
+// evaluated left to right before any name is bound, `_` evaluates and
+// drops its value, and deferred `last` names are assigned once each.
+let note = func(text: string, value: int) -> int {
+    console.print_line(text);
+    return value;
+};
+
+let pair = func() -> (int, string) {
+    console.print_line("pair");
+    return (2, "two");
+};
+
+let width, height: int = note("width", 640), note("height", 480);
+let count, name = pair();
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{width} {height} {count} {name}");
+        let a, _, b: int = note("a", 1), note("dropped", 2), note("b", 3);
+        const c: int, d: string = pair();
+        last low, high: int;
+        if (a < b) {
+            low, high = a, b;
+        } else {
+            low, high = b, a;
+        }
+        let x, y = 1, 2;
+        let swapped, again = y, x;
+        console.print_line($"{a} {b} {c} {d} {low} {high} {swapped} {again}");
+        return program.ExitCode.Ok;
+    };
+);

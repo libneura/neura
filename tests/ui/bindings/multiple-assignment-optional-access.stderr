@@ -1,0 +1,9 @@
+error[E0233]: malformed optional access: '?.' is not an assignment target
+ --> $DIR/multiple-assignment-optional-access.nra:7:11
+  |
+7 |     p.x, q?.x = 1, 2;
+  |           ^^ an optional access gives a value, not a place
+  |
+  = help: test the receiver for nil and assign through '.'
+
+For more information about this error, try `neura explain E0233`.

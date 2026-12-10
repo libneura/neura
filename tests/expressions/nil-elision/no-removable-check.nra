@@ -1,13 +1,26 @@
+// Reads through plain class values only: a parameter, a field of a class and
+// a call result. No check is removable here because elision does not yet use
+// the non-null type; when it does (performance phase), this case inverts.
+// The test forges an absent receiver into `read` in the built artifact, so
+// the read below is reached with nil only there.
 import Std.Program as program;
 
 let Node = class (
     export last value: int = 17;
 );
 
-let read_contract = func(item: Node?) -> int => (item as Node).value;  // trap: contract
+let Holder = class (
+    export last node: Node = new Node();
+);
+
+let pick = func(holder: Holder) -> Node => holder.node;
+
+let read = func(item: Node) -> int => item.value;  // trap: contract
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        return if (read_contract(nil) == 17) program.ExitCode.Ok else program.ExitCode.Failure;
+        let holder = new Holder();
+        let total = read(pick(holder)) + holder.node.value + pick(holder).value;
+        return if (total == 51) program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );

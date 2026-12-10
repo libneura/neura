@@ -1,0 +1,15 @@
+// A read right after an unwrap: the unwrap traps when the value is absent, so
+// the read's own check is removable and the optimized image differs.
+import Std.Program as program;
+
+let Node = class (
+    export last value: int = 17;
+);
+
+let read_contract = func(item: Node?) -> int => (item as Node).value;  // trap: unwrap
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        return if (read_contract(nil) == 17) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

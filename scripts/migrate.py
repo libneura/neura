@@ -546,7 +546,7 @@ class Report:
         source = base / name
         if name not in edited:
             try:
-                text = source.read_text(encoding="utf-8")
+                text = source.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 return None
             if not any(pattern and re.search(pattern, text)

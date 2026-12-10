@@ -2101,8 +2101,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-loop-scaling.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-optional-scaling COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-scaling.py" "$<TARGET_FILE:neura>")
-    add_test(NAME stdlib-nil-warnings COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/nil-warnings.py" "$<TARGET_FILE:neura>"
+    add_test(NAME stdlib-modules-check COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/modules-check.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
     # A range literal as a for-each source is counted without a region.
     add_test(NAME expressions-range-loop-stack COMMAND "${Python3_EXECUTABLE}"

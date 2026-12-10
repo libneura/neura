@@ -285,23 +285,42 @@ NEURA_TEST(tier, a_difference_planted_in_the_run_is_reported_by_name) {
     nvm::TierCache clean_cache(regions, eager_regions());
     const auto clean = run_captured(regions, tier_2(&clean_cache));
     check(clean.result.completed, "the unperturbed region run completes");
-    // Leave enough steps for a sync before completion, but keep the change
-    // close enough to the end that the spaced heap check waits for completion.
-    constexpr std::uint64_t late_margin = 32;
-    check(clean.result.steps > late_margin, "the region run is long enough for a late perturbation");
-    const auto late_step = clean.result.steps > late_margin ? clean.result.steps - late_margin : 0;
+    // A change planted near the end of the run, at several distances from
+    // it: where the spaced comparisons and the sync points fall depends on
+    // the program's steps and heap entries, so no one distance is assumed.
+    // At every distance the spaced comparison finds the change, and no
+    // earlier than comparing every heap does. At one of them it finds it
+    // later (the spacing skips a sync point), and at one only the
+    // comparison at the end of the run finds it.
+    const auto found_at = [](const std::string& report) {
+        const std::string_view key = "differs at step ";
+        const auto at = report.find(key);
+        return at == std::string::npos ? std::uint64_t{0} : std::stoull(report.substr(at + key.size()));
+    };
     for (const auto perturb : {Perturb::HeapField, Perturb::HeapInitialized, Perturb::ListVersion}) {
-        // Confirm a sync point exists before completion at this threshold.
-        // Comparing every heap makes the injected difference visible there.
-        std::string immediate_report;
-        const auto immediate = perturbed_item(regions, perturb, late_step, "a late heap change at a sync",
-                                              {}, true, &immediate_report);
-        check(starts_with(immediate, "heap handle ") && !contains(immediate_report, " at a completion event;"),
-              "the change is planted before completion: " + immediate_report);
-        std::string report;
-        const auto late = perturbed_item(regions, perturb, late_step, "a late heap change", {}, false, &report);
-        check(starts_with(late, "heap handle ") && contains(report, " at a completion event;"),
-              "a late heap change is found at the end of the run: " + report);
+        bool later = false;
+        bool at_the_end = false;
+        std::string tried;
+        for (const std::uint64_t late_margin : {48u, 32u, 24u, 16u, 8u, 4u}) {
+            if (clean.result.steps <= late_margin) continue;
+            const auto late_step = clean.result.steps - late_margin;
+            std::string immediate_report;
+            const auto immediate = perturbed_item(regions, perturb, late_step, "a late heap change at a sync",
+                                                  {}, true, &immediate_report);
+            std::string report;
+            const auto late = perturbed_item(regions, perturb, late_step, "a late heap change", {}, false, &report);
+            check(starts_with(immediate, "heap handle ") && starts_with(late, "heap handle "),
+                  "a late heap change is found and named: " + immediate_report + " / " + report);
+            check(found_at(immediate_report) != 0 && found_at(report) >= found_at(immediate_report),
+                  "the spaced comparison finds a change no earlier than comparing every heap: " + immediate_report +
+                      " / " + report);
+            later |= found_at(report) > found_at(immediate_report);
+            at_the_end |= contains(report, " at a completion event;");
+            tried += " [" + std::to_string(late_margin) + ": " + std::to_string(found_at(immediate_report)) + " / " +
+                     std::to_string(found_at(report)) + "]";
+        }
+        check(later, "a spaced comparison skips a sync point that comparing every heap uses:" + tried);
+        check(at_the_end, "a heap change after the last spaced comparison is found at the end of the run:" + tried);
     }
     const auto cells = perturbed_item(regions, Perturb::LiveCells, 1000, "live cells");
     check(starts_with(cells, "live heap cells: "), "the live cells are named: " + cells);

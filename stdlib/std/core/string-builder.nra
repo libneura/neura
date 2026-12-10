@@ -1,5 +1,3 @@
-import Std.Core.Cell as cell;
-import * from Std.Core.Cell;
 import Std.Internal.Kernels.Hash as hash_kernels;
 
 /// @brief Accumulates UTF-8 text (Stdlib.md section 8.2).
@@ -7,9 +5,8 @@ import Std.Internal.Kernels.Hash as hash_kernels;
 /// The layout is one built-in uint8 list that always holds valid UTF-8: every append adds whole characters and
 /// truncate cuts only at a character boundary.
 ///
-/// The language has no expression for a method's own receiver, so a builder returns itself through a link that
-/// its factory fills in. Builders are made with the module function `create`; the constructor takes a token
-/// that only this module can name.
+/// Every append returns the receiver (`instance`), so calls chain. Builders are made with the module function
+/// `create`; the constructor takes a token that only this module can name.
 /// @see [Std.Core.StringBuilder](https://github.com/libneura/neura/wiki/Stdlib-Core-StringBuilder)
 .Since("0.1.0")
 export let StringBuilder = module (
@@ -21,13 +18,9 @@ export let StringBuilder = module (
     export const StringBuilder = class (
         /// @brief Stores the current UTF-8 bytes.
         let bytes: List<uint8> = new;
-        /// @brief Tracks the builder through a shared cell for bound operations that need its identity.
-        last link: Cell<StringBuilder?>;
 
-        /// @brief Initializes a builder with the supplied backing bytes and construction token.
-        export const init = func(seal: Seal, owner: Cell<StringBuilder?>) {
-            link = owner;
-        };
+        /// @brief Initializes a builder with the construction token.
+        export const init = func(seal: Seal) {};
 
         /// @brief Appends the bytes of `s` and returns this builder.
         export const append = func(s: string) -> StringBuilder {
@@ -35,7 +28,7 @@ export let StringBuilder = module (
             for (let i = 0; i < count; i++) {
                 bytes.append(s.byte_at(i));
             }
-            return link.value as StringBuilder;
+            return instance;
         };
 
         /// @brief Appends the UTF-8 encoding of a Unicode scalar value. Traps for a surrogate or a value above
@@ -62,14 +55,14 @@ export let StringBuilder = module (
                 bytes.append((128 | ((scalar >> 6) & 63)) as uint8);
                 bytes.append((128 | (scalar & 63)) as uint8);
             }
-            return link.value as StringBuilder;
+            return instance;
         };
 
         /// @brief Appends `s` and one LF.
         export const append_line = func(s: string) -> StringBuilder {
             append(s);
             bytes.append(10);
-            return link.value as StringBuilder;
+            return instance;
         };
 
         /// @brief Appends `count` copies of `s`. A negative count traps.
@@ -80,7 +73,7 @@ export let StringBuilder = module (
             for (let i = 0; i < count; i++) {
                 append(s);
             }
-            return link.value as StringBuilder;
+            return instance;
         };
 
         /// @brief The scalar appends use the built-in decimal and float text (Stdlib.md sections 5.2 and 7.5).
@@ -173,9 +166,6 @@ export let StringBuilder = module (
     /// @brief A new, empty builder.
     .[NoDiscard, Since("0.1.0"), Pure, ThreadSafe]
     export let create = func -> StringBuilder {
-        last owner = cell.of<StringBuilder?>(nil);
-        last builder: StringBuilder = new(Seal.Token, owner);
-        owner.value = builder;
-        return builder;
+        return new(Seal.Token);
     };
 );

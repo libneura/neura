@@ -413,6 +413,54 @@ NEURA_TEST(tier3, the_statistics_line_counts_inlined_calls_and_dispatch_sites_wi
           "the native line counts nothing without inlining: " + none);
 }
 
+// A user method with many blocks, called through a dispatch that has one target. A dispatch with several targets
+// inlines callees of at most eight blocks (max_dispatch_blocks in src/nvm/tier3_inline.cpp); one target allows a
+// larger callee. The block count is read from the standalone native program, so a change to the fixture that
+// shrinks the method fails the premise here instead of passing without testing the allowance.
+NEURA_TEST(tier3, a_monomorphic_dispatch_callee_above_the_dispatch_block_limit_is_inlined) {
+    if (!programs_run()) return;
+    constexpr std::size_t dispatch_block_limit = 8;
+    const auto image = build_program({backend_dir(environment) / "tier" / "large-dispatch-callee.nra"});
+    const auto score = function_named(image, "Banded.score");
+    const auto caller = function_named(image, "total");
+    const std::vector<std::string> args{"300"};
+    const auto reference = run_captured(image, limits_at(0), std::nullopt, args);
+    check(reference.result.completed, "the program completes at tier 0");
+
+    auto options = inline_options();
+    nvm::TierCache cache(image, options);
+    options.native_inlining = false;
+    nvm::TierCache plain(image, options);
+    for (auto* current : {&cache, &plain}) {
+        const auto mode = std::string(current == &cache ? "with" : "without") + " inlining";
+        for (int run = 0; run < 3; ++run) {
+            const auto outcome = run_captured(image, limits_at(2, current), std::nullopt, args);
+            check_same(outcome, reference, mode);
+        }
+    }
+    if (!thresholds_kept() || !cache.machine_code()) return;
+
+    const auto* standalone = native_ir(plain, score);
+    check(standalone != nullptr, "the large method has a native program");
+    if (standalone != nullptr) {
+        check(standalone->region->blocks.size() > dispatch_block_limit + 12,
+              "the method is far above the dispatch block limit: " +
+                  std::to_string(standalone->region->blocks.size()) + " blocks");
+    }
+    check(cache.statistics().native_inlined > 0, "calls were inlined");
+    check_equal(plain.statistics().native_inlined, std::uint64_t{0}, "nothing is inlined with inlining off");
+    const auto* ir = native_ir(cache, caller);
+    check(ir != nullptr, "the caller has a native program");
+    if (ir != nullptr) {
+        check(inlines(*ir, score), "Banded.score is inlined into its monomorphic caller");
+        const bool keeps_dispatch = std::any_of(ir->insts.begin(), ir->insts.end(), [&](const t3::Inst& inst) {
+            return inst.op == t3::Op::Dispatch && inst.origin_function == caller &&
+                   inst.imm < ir->dispatch_tables.size() && ir->dispatch_tables[inst.imm].exits.size() == 1;
+        });
+        check(keeps_dispatch, "the inlined callee stays behind a monomorphic dispatch");
+    }
+}
+
 NEURA_TEST(tier3, a_guarded_append_run_inlines_its_short_arm_and_replays_its_long_arm) {
     if (!programs_run()) return;
     const auto image = build_program({backend_dir(environment) / "tier" / "guarded-string-append.nra"});
@@ -491,8 +539,10 @@ NEURA_TEST(tier3, a_guarded_append_run_inlines_its_short_arm_and_replays_its_lon
             check(has_arm(t3::Op::Deopt, true), "the inlined long arm deoptimizes to the original selector");
         }
         const auto* standalone = native_ir(plain, append);
-        check(standalone != nullptr && standalone->region->blocks.size() > 8,
-              "the real dispatch callee exceeds the original eight-block limit");
+        // The allowance for a monomorphic dispatch callee above the eight-block limit is covered by
+        // a_monomorphic_dispatch_callee_above_the_dispatch_block_limit_is_inlined, which does not depend on the
+        // size of the library's append.
+        check(standalone != nullptr, "the standalone callee has a native program");
         if (standalone != nullptr) {
             const bool kept_helper = std::any_of(standalone->insts.begin(), standalone->insts.end(), [&](const t3::Inst& inst) {
                 return inst.op == t3::Op::Helper && inst.aux < standalone->exits.size() &&

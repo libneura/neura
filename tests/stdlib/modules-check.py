@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Fail when checking a standard-library module emits a nil warning."""
+"""Fail when a standard-library module does not check on its own or checks with any warning.
+
+Every module under the library directory is checked alone with `neura check --warn-library`, which also
+reports the warnings that a library check otherwise leaves off. The library is expected to be warning-free.
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -30,7 +34,7 @@ def main():
             if not line.startswith("{"):
                 continue
             diagnostic = json.loads(line)
-            if diagnostic.get("code") in ("W0006", "W0007"):
+            if diagnostic.get("severity") == "warning":
                 main_span = next(span for span in diagnostic["spans"] if span.get("primary"))
                 reported = Path(main_span["file"])
                 if not reported.is_absolute():
@@ -53,7 +57,7 @@ def main():
                 sites[(file, offset, code)] = rendered
     for key in sorted(sites):
         print(sites[key], file=sys.stderr)
-    print(f"{len(sources)} stdlib modules checked, {len(sites)} nil-warning sites, {errors} check failures")
+    print(f"{len(sources)} stdlib modules checked, {len(sites)} warning sites, {errors} check failures")
     return int(bool(errors or sites))
 
 

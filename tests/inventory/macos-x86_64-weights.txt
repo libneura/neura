@@ -92,7 +92,7 @@ lifetime-programs-generator-resume-deopt 72
 stdlib-net-ws 72
 parameters-equivalence 71
 stdlib-hash-map 69
-stdlib-nil-warnings 69
+stdlib-modules-check 69
 backend-capabilities 69
 expressions-nil-elision 67
 stdlib-crypto-hash 67

@@ -105,6 +105,7 @@ expressions-interpolation-text
 frontend
 fs-prefix-race
 hook-operations
+released-hooks030
 host-quic-provider
 hpack-codec
 image-fuzz-append-runs

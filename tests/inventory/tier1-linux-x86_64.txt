@@ -122,6 +122,7 @@ expressions-interpolation-text
 frontend
 fs-prefix-race
 hook-operations
+released-hooks030
 host-mdns-admission
 host-quic-provider
 host-socket-transfers

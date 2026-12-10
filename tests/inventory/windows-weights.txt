@@ -208,6 +208,7 @@ stdlib-array-deque 27  # measured: Tier 1 Windows shards, run 46216583896 (a664b
 stdlib-tree-set 27  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 concurrency-schedules 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 hook-operations 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+released-hooks030 20  # estimate: not yet measured; eight runs of one image and three tools
 stdlib-random 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-random-prediction 60  # estimate: not yet measured on Windows; seven runs of a small program
 stdlib-ui-commands 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

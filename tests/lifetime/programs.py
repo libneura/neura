@@ -83,11 +83,16 @@ LIFETIME_MINOR = 14
 EXPRESSIONS_MINOR = 15
 NIL_METADATA_MINOR = 16
 # NeuraIR 1.21 (nir_non_null_minor): a file that names a class, interface or
-# `any` type is written as 1.22, the version without class hooks, since a
-# reader of a file before 1.21 reads such a type as its optional
-# (docs/NirFormat.md, Revision 1.21). Every fixture links
-# a library class, so its minor no longer tells which operations it uses; the
-# listing does, and a copy marked 1.20 must not read as the same program.
+# `any` type is written as 1.22, the version without class hooks. Every
+# fixture links a library class, so its minor no longer tells which operations
+# it uses; the listing does. A reader of a file before 1.21 reads as its
+# optional only the class, interface and `any` types that the file's own
+# sources declare in a value place, and rebuilds the embedded library files
+# from the installed library (docs/NirFormat.md, Revision 1.21). So a copy
+# marked 1.20 gives one of the fixture's own value places an optional layer
+# exactly when they name such a type, and keeps their types when they name
+# none; such a copy reads as the same listing unless the fixture declares a
+# class, which links it again.
 NON_NULL_MINOR = 21
 WRITTEN_NON_NULL_MINOR = 22
 NON_NULL_ERROR = 'NeuraIR before 1.21'
@@ -132,6 +137,56 @@ def run(arguments, environment=None):
     return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=TIMEOUT, env=env, encoding='utf-8')
 
 
+SYMBOL = re.compile(r'^  %\d+ (\w+) ("[^"]*") : (\S+) .*\bat "([^"]+)":(\d+:\d+)$', re.MULTILINE)
+VALUE_KINDS = {'parameter', 'local', 'global', 'field', 'function'}
+
+
+def own_symbols(listing, filename):
+    """The value places declared in the fixture's own file: (kind, name, position) to type.
+
+    A `using` resource, and its `$usingN` temporary, is left out: it is checked
+    at its initialization in every version (a nil resource trapped there before
+    1.21), so a reader of an older file keeps it `C`. The listing does not mark
+    the resource's binding; it is the local on the temporary's line."""
+    symbols = [(kind, name, kind_type, position) for kind, name, kind_type, path, position in SYMBOL.findall(listing)
+               if kind in VALUE_KINDS and pathlib.PurePath(path.replace('\\', '/')).name == filename]
+    using_lines = {position.split(':')[0] for kind, name, _, position in symbols
+                   if kind == 'local' and re.fullmatch(r'"\$using\d+"', name)}
+    return {(kind, name, position): kind_type for kind, name, kind_type, position in symbols
+            if not (kind == 'local' and position.split(':')[0] in using_lines)}
+
+
+def names_reference_type(listing, filename):
+    """Whether a value place declared in the fixture's own file names a class,
+    interface or any type: what a reader of a file before 1.21 reads as its
+    optional (docs/NirFormat.md, Revision 1.21)."""
+    references = {re.match(r'[^<]*', kind_type).group() for kind, _, kind_type, _, _ in SYMBOL.findall(listing)
+                  if kind in ('class', 'interface')}
+    for kind_type in own_symbols(listing, filename).values():
+        tokens = set(re.findall(r'[\w$]+#\d+|\bany\b', kind_type))
+        if tokens & references or 'any' in tokens or any(token.startswith('class#') for token in tokens):
+            return True
+    return False
+
+
+def became_optional(listing, downgraded, filename):
+    """Whether a value place of the fixture's own file is read from the 1.20
+    copy with one more optional layer than its listing gives it: `C` as `C?`,
+    `C?` as `C??`."""
+    before = own_symbols(listing, filename)
+    after = own_symbols(downgraded, filename)
+    return any(after.get(key, '').count('Optional#') > kind_type.count('Optional#') for key, kind_type in before.items())
+
+
+def own_types_kept(listing, downgraded, filename):
+    """Whether every value place of the fixture's own file has the same type,
+    symbol numbers aside, in the 1.20 copy: a copy that declares a class is
+    linked again, which renumbers it, even when no value place names one."""
+    def plain(symbols):
+        return {key: re.sub(r'#\d+', '', kind_type) for key, kind_type in symbols.items()}
+    return plain(own_symbols(listing, filename)) == plain(own_symbols(downgraded, filename))
+
+
 def check_minor(module, plain, failures):
     data = bytearray(module.read_bytes())
     minor = int.from_bytes(data[6:8], 'little')
@@ -150,8 +205,15 @@ def check_minor(module, plain, failures):
         older.write_bytes(data)
         downgraded = run(['emit-ir', '--no-optimize', str(older)])
         if downgraded.returncode == 0:
-            if downgraded.stdout == listing.stdout:
+            names = names_reference_type(listing.stdout, module.stem)
+            same = downgraded.stdout == listing.stdout
+            if names and same:
                 failures.append(f'{module.stem}: a 1.20 copy was read with its class types never absent')
+            elif not names and not own_types_kept(listing.stdout, downgraded.stdout, module.stem):
+                failures.append(f'{module.stem}: a 1.20 copy of a fixture whose own sources name no class, '
+                                'interface or any type changed the type of a value')
+            elif names and not became_optional(listing.stdout, downgraded.stdout, module.stem):
+                failures.append(f'{module.stem}: a 1.20 copy did not read its own class types as optionals')
         elif NON_NULL_ERROR not in downgraded.stderr:
             failures.append(f'{module.stem}: expected 1.21 to be required by a class, interface or any type\n'
                             f'{downgraded.stderr}')

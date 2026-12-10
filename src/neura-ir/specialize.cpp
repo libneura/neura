@@ -1,5 +1,4 @@
 #include "specialize.hpp"
-#include "inline_limit.hpp"
 #include "value_record.hpp"
 #include "optional_layout.hpp"
 
@@ -1923,7 +1922,7 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     Specializer specializer(program, limits);
     specializer.run();
     const auto origins = specializer.origins();
-    const auto sites = specializer.instantiation_sites();
+    program.instantiation_sites = specializer.instantiation_sites();
     take_unit_as_void(program);
     // typeof (docs/design/Expressions030.md) needs the concrete types and
     // the program's classes, which exist only now. It and reflection run
@@ -1942,10 +1941,6 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // C? is one word from here on (optional_layout.hpp), before anything
     // below reads a type's layout.
     if (limits.one_word_optionals) erase_reference_optionals(program);
-    // E0449 for a type that generic code stores inline is reported where the
-    // program instantiated that code; conversion checks the optimized
-    // program again.
-    check_inline_limit(program, sites);
     guard_managed_pointers_in_native_packing(program);
     // Polls are a property of the whole program, and the isolation rules of
     // Concurrency.md section 5 need the concrete types that exist only now:

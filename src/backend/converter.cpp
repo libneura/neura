@@ -5695,8 +5695,9 @@ Conversion build(IrProgram program, const BuildOptions& options) {
     check_storage(program, StorageStage::Specialized);
     materialize_reference_storage(program);
     // Tuples and payload enums are stored inline, a recursive payload boxed,
-    // and an inline shape has a limit (E0449).
-    check_inline_limit(program);
+    // and an inline shape has a limit (E0449), reported in generic code at
+    // the program's site that instantiated it.
+    check_inline_limit(program, program.instantiation_sites);
     if (options.optimize) {
         optimize(program);
     } else {

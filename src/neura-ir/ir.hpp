@@ -450,6 +450,11 @@ struct IrProgram {
     // stages read optionality from here and do not recognise the library
     // declaration themselves.
     std::map<SymbolId, IrType> optional_instances{};
+    // Where the program instantiated each instance of a generic declaration
+    // and each body specialization copied, at the start of its chain of
+    // instantiations. Set by specialization (never written to .nir), read
+    // only to report a diagnostic at the program's code.
+    std::map<SymbolId, Span> instantiation_sites{};
     // Each specialized instance of a generic class, interface or enum, with
     // the generic declaration it copies and its type arguments, which the
     // instance's own type no longer carries, and each class that holds a

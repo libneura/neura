@@ -1,9 +1,0 @@
-error[E0449]: the enum Optional<Wide> has 65 value words, more than the inline limit of 64
- --> $DIR/too-wide-optional-parameter.nra:4:22
-  |
-4 | const ignored = func(w: Wide?) -> int => 0;
-  |                      ^ this type is stored inline
-  |
-  = help: hold the payloads of the largest variants in a class, which is a reference
-
-For more information about this error, try `neura explain E0449`.

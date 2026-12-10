@@ -252,7 +252,8 @@ let label = new Limits.Label();
 Access a static member through the class or interface name, or by its
 unqualified name in scope. An instance expression can also qualify a
 static field or a class's static function. The expression is evaluated once
-and its result is discarded, even when the result is `nil`. A derived class
+and its result is discarded. A qualifier of an optional type `C?` is
+[E0592](../diagnostics/E0592.md), as for any member: write the class name. A derived class
 inherits exported static members. It can hide a static field with another
 field, or hide a static function with another static function that has the
 same parameter types and a compatible result type. A static function does

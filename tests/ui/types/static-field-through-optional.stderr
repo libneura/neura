@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/static-field-through-optional.nra:6:47
+  |
+6 | let field = func(counter: Counter?) -> int => counter.total;
+  |                                               ^^^^^^^^^^^^^
+  |                                               ------- this has type Counter?, which may be absent
+  |
+  = help: or test it first: inside 'if (counter != nil) { ... }' it is a Counter
+help: unwrap it, which traps when it is absent
+  |
+6 | let field = func(counter: Counter?) -> int => (counter as Counter).total;
+  |                                               +       ++++++++++++
+
+For more information about this error, try `neura explain E0592`.

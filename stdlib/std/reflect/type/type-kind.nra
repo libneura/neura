@@ -1,5 +1,6 @@
 /// @brief The kinds of type that Std.Reflect describes (docs/design/Expressions030.md, typeof). `typeof` of a
-/// value never gives Interface, Any or TypeParameter; only a type operand does.
+/// value never gives Interface, Any or TypeParameter; only a type operand does. `typeof` never gives Nil, the kind
+/// of the descriptor of no value (ordinal 0).
 /// @see [Std.Reflect.Type.TypeKind](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Type-TypeKind)
 .Since("0.3.0")
 export let TypeKind = module (

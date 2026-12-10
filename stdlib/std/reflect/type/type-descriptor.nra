@@ -14,8 +14,8 @@ export let TypeDescriptor = module (
     .Since("0.3.0")
     export let of = func<T>() -> TypeDescriptor => model.descriptor_for<T>();
 
-    /// @brief The descriptor of the value's type: the dynamic class of a reference, the static type otherwise. A
-    /// nil reference gives the nil descriptor (ordinal 0).
+    /// @brief The descriptor of the value's type: the dynamic class of a class or interface reference, the static
+    /// type otherwise. An optional, absent or present, gives the optional's descriptor (`Box?`), as `typeof` does.
     .Since("0.3.0")
     export let of_value = func<T>(value: T) -> TypeDescriptor => model.variant_of(value).descriptor();
 

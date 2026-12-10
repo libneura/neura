@@ -73,7 +73,7 @@ export let SchemaBuilder = module (
             }
             let column = model.descriptor_of(field.type_ordinal);
             let nullable = false;
-            if (column.kind == kinds.TypeKind.Enum && column.generic_origin == "Optional") {
+            if (model.is_standard_optional(column)) {
                 column = model.descriptor_of(column.variants[1].payloads[0].type_ordinal);
                 nullable = true;
             }
@@ -141,7 +141,7 @@ export let SchemaBuilder = module (
             proto_message(type, done, parts);
             return proto_name(type);
         }
-        if (type.kind == kinds.TypeKind.Enum && type.generic_origin != "Optional") {
+        if (type.kind == kinds.TypeKind.Enum && !model.is_standard_optional(type)) {
             for (let variant in type.variants) {
                 if (variant.payloads.length > 0) {
                     trap_with_message("invalid argument: field " + field + ": the enum " + type.name +
@@ -189,7 +189,7 @@ export let SchemaBuilder = module (
                 if (element.kind == kinds.TypeKind.List) {
                     trap_with_message("invalid argument: field " + field.name + ": proto3 has no list of lists");
                 }
-            } else if (field_type.kind == kinds.TypeKind.Enum && field_type.generic_origin == "Optional") {
+            } else if (model.is_standard_optional(field_type)) {
                 prefix = "optional ";
                 element = model.descriptor_of(field_type.variants[1].payloads[0].type_ordinal);
             }
@@ -271,7 +271,7 @@ export let SchemaBuilder = module (
             members.append(("maxItems", json.number_of_int64(type.elements.length as int64)));
             return JsonValue.Object(members);
         }
-        if (type.kind == kinds.TypeKind.Enum && type.generic_origin == "Optional") {
+        if (model.is_standard_optional(type)) {
             last choices: JsonValue[list] = new;
             choices.append(simple("null"));
             choices.append(schema_at(type.variants[1].payloads[0].type_ordinal, definitions));
@@ -312,7 +312,7 @@ export let SchemaBuilder = module (
             }
             last field_type = model.descriptor_of(field.type_ordinal);
             properties.append((wire, if (attributes.sensitive(field)) simple("string") else schema_of(field_type, definitions)));
-            if (field_type.generic_origin != "Optional") {
+            if (!model.is_standard_optional(field_type)) {
                 required.append(JsonValue.Text(wire));
             }
         }

@@ -161,7 +161,7 @@ export let JsonBridge = module (
     };
 
     let optional_type = func(type: model.TypeDescriptor) -> bool =>
-        type.generic_origin == "Optional" && type.variants.length == 2 && type.variants[0].name == "None";
+        model.is_standard_optional(type);
 
     let failure = func(code: string, path: string, text: string) -> Result<model.Variant> =>
         Result<model.Variant>.Err(errors.custom(code, path + ": " + text));
@@ -191,9 +191,6 @@ export let JsonBridge = module (
                 },
             }
             return Result<model.Variant>.Ok(model.construct(type.ordinal, 1, arguments));
-        }
-        if ((type.kind == kinds.TypeKind.Class || type.kind == kinds.TypeKind.Record) && is_null(value)) {
-            return Result<model.Variant>.Ok(model.wrap(nil as class?));
         }
         return match (value) {
             JsonValue.Boolean(flag) => if (type.kind == kinds.TypeKind.Bool)

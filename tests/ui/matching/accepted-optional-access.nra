@@ -10,10 +10,10 @@ let Pet = class (
     export let age: int = 0;
 );
 let name = func(pet: Pet) -> string? => (pet as Pet?) ?. owner ?. name;
-let fallback = func(name: string?, owner: Owner, other: Owner) -> string {
+let fallback = func(name: string?, owner: Owner?, spare: Owner?, other: Owner) -> string {
     let a = name ?? "x";
     let b = owner ?? other;
-    let c: Owner? = owner ?? other ?? nil;
+    let c: Owner? = owner ?? spare ?? other;
     return a;
 };
 let amount = func(value: int64?) -> int64 => value ?? 0;

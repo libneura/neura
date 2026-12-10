@@ -49,7 +49,7 @@ export let Main = module : program.Entry (
         // replaced.
         let nobody: User? = nil;
         trace("before the nil copy");
-        let trapped = with(nobody) { id: h(), name: g(), active: false, team: nil };
+        let trapped = with(nobody as User) { id: h(), name: g(), active: false, team: nil };
         trace("never printed");
         return program.ExitCode.Ok;
     };

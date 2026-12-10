@@ -1,0 +1,13 @@
+// A loop that assigns a binding removes its narrowing before the first
+// iteration, since a later iteration reads it after the assignment.
+let f = func(x: int?) -> int {
+    let y = x;
+    let total = 0;
+    if (y != nil) {
+        while (total < 3) {
+            total += y;
+            y = nil;
+        }
+    }
+    return total;
+};

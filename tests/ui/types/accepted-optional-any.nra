@@ -1,0 +1,9 @@
+// Where any? is expected, a value packs and lifts, and an optional keeps its
+// absence (Types.md, Optional types).
+let Box = class ( export let n: int = 1; );
+let from_optional = func(b: Box?) -> any? => b;
+let from_value = func(b: Box) -> any? => b;
+let from_number = func(i: int?) -> any? => i;
+let from_any = func(a: any) -> any? => a;
+let absent = func() -> any? => nil;
+let either = func(flag: bool, b: Box) -> any? => if (flag) b else nil;

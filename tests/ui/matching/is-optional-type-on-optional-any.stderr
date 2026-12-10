@@ -1,0 +1,9 @@
+error[E0490]: an optional type pattern on a value of type any?
+ --> $DIR/is-optional-type-on-optional-any.nra:6:10
+  |
+6 |     box: Box? => 1,
+  |          ^^^^ the subject has type any?
+  |
+  = help: match absence with a 'nil' arm and the type with a pattern of Box
+
+For more information about this error, try `neura explain E0490`.

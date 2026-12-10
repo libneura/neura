@@ -56,8 +56,10 @@ def main():
                "E1413", "does not decrease")
         reject(source, "Nat.Succ(add(p, b))", "Nat.Succ(add(a, b))",
                "E1413", "does not decrease")
+        # A for? binder is a Flag?: a call through it untested is a term of
+        # the wrong type, as a member read through an optional is (E0592).
         reject(source, "for flag: Flag;", "for? flag: Flag;",
-               "E1411", "possibly nil receiver")
+               "E1409", "a member read or call through an optional")
         diagnostic = reject(source, "(right && left)", "(right || left)",
                             "E1401", "counterexample")
         assert any("argument" in note for note in diagnostic["notes"]), diagnostic

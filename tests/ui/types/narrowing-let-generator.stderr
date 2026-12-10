@@ -1,0 +1,7 @@
+error[E0402]: a captured binding cannot be reassigned
+ --> $DIR/narrowing-let-generator.nra:7:37
+  |
+7 |         let g = iterator() -> int { x = nil; yield 1; };
+  |                                     ^
+
+For more information about this error, try `neura explain E0402`.

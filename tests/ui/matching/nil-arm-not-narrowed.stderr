@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/nil-arm-not-narrowed.nra:5:12
+  |
+5 |     nil => value.sides,
+  |            ^^^^^^^^^^^
+  |            ----- this has type Shape?, which may be absent
+  |
+  = help: or test it first: inside 'if (value != nil) { ... }' it is a Shape
+help: unwrap it, which traps when it is absent
+  |
+5 |     nil => (value as Shape).sides,
+  |            +     ++++++++++
+
+For more information about this error, try `neura explain E0592`.

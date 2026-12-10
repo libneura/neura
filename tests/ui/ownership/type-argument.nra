@@ -1,4 +1,6 @@
-// E0466: a UniquePointer is not a type argument, here of Optional.
+// E0466: a UniquePointer is not a type argument, here of the outer Optional
+// of UniquePointer<Point>??; UniquePointer<Point>? is an owner that may be
+// absent.
 import * from Std.Core.Pointer;
 
 let Point = class (
@@ -15,6 +17,6 @@ let make = func -> UniquePointer<Point> {
 import Std.Core.Optional as optional;
 
 let run = func -> int64 {
-    let maybe = optional.Optional<UniquePointer<Point>>.Some(make());
+    let maybe = optional.Optional<UniquePointer<Point>?>.Some(make());
     return 0;
 };

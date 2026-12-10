@@ -196,8 +196,8 @@ Inside an instance method, constructor, or field initializer, `instance` names t
 <!-- example: check -->
 ```neura
 let LogEntry = class (
-    export let level: string;
-    export let message: string;
+    export let level: string = "";
+    export let message: string = "";
 
     export let format = func() -> string {
         return "[" + level + "] " + message;
@@ -215,12 +215,12 @@ Class inheritance parallels module inheritance: put a colon and the base class a
 <!-- example: check -->
 ```neura
 let LogEntry = class (
-    export let level: string;
-    export let message: string;
+    export let level: string = "";
+    export let message: string = "";
 );
 
 let NamedEntry = class:LogEntry (
-    export let name: string;
+    export let name: string = "";
 );
 ```
 
@@ -236,7 +236,7 @@ an enclosing instance.
 ```neura
 let Limits = class (
     export static const Max = 100;
-    export static let calls: int;
+    export static let calls: int = 0;
 
     export static let record = func -> int => ++calls;
 
@@ -262,10 +262,10 @@ fields are constants, and its static functions belong only to that interface.
 A static function needs a body. It may use the surrounding class's static
 members, and needs an explicit instance to access instance members. A
 generic class shares its static members across all type arguments, so they
-cannot use the enclosing class's type parameters. Mutable numeric and Boolean
-fields may omit an initializer and default to zero and false. Mutable class
-and interface references may omit an initializer and default to `nil`.
-Other static fields and all static constants require an initializer.
+cannot use the enclosing class's type parameters. A static field of an
+optional type may omit its initializer and then starts absent; every other
+static field ([E0595](../diagnostics/E0595.md)) and every static constant
+requires an initializer.
 
 #### Static initialization
 
@@ -297,11 +297,15 @@ Generic type applications share the initialization state of their
 declaration.
 
 On reentry, the active initializer continues without running a second time.
-Reads can observe an earlier store or a field's default while its initializer
-is pending. Numeric fields default to zero, Boolean fields to false, and
-class and interface references to `nil`. A pending field of another type
-faults on a read until it receives a value. A trap during initialization
-ends the execution.
+A read of a static field whose initializer is pending, of any type, faults
+as a read of an uninitialized file global does: the run ends with `read of
+an uninitialized global` (status 139). A store during reentry initializes
+the field, and the field's own initializer then stores over it. A direct
+forward read is [E0306](../diagnostics/E0306.md). A static field has an
+initializer unless its type is optional, `T?`, in which case it starts
+absent; any other static field without one is
+[E0595](../diagnostics/E0595.md). A trap during initialization ends the
+execution.
 
 Initialization runs on the root task, the task that runs `main`. A spawned
 call that could run a static initializer is therefore not
@@ -346,12 +350,12 @@ initialization rules.
 <!-- example: check -->
 ```neura
 let LogEntry = class (
-    export let level: string;
-    export let message: string;
+    export let level: string = "";
+    export let message: string = "";
 );
 
 let entry: class = new LogEntry();
-let missing: LogEntry = nil;
+let missing: LogEntry? = nil;
 
 if (entry is LogEntry) {
     let exact = entry as LogEntry;
@@ -359,11 +363,181 @@ if (entry is LogEntry) {
 }
 ```
 
-- `nil` is an explicit absent reference for class and interface types, including type parameters bounded by them. With no contextual type, it has type `class`. An instance field without an initializer starts uninitialized. Use `= nil` to initialize it to absence.
-- `==` and `!=` compare references by identity. Two nil references compare equal. Use `is` to test a live reference against a class or interface. A nil reference gives false. A checked reference cast with `as` preserves nil and traps for an incompatible instance.
-- Reading or writing a field, invoking an instance method, or explicitly destroying a nil reference traps. It has no heap allocation and tracing skips it.
-- `class` supplies `equals(other: class = nil) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override inherits the nil default. It must agree with its hash and return false for nil.
+- A class or interface type is never absent; its optional `C?` may be, and `nil` is its absent value ([Optional types](#optional-types)). An instance field without an initializer whose type is not optional is assigned by every constructor ([definite initialization](ObjectLifecycle.md#definite-initialization)); an optional one starts absent, and `= nil` says so.
+- `==` and `!=` compare references by identity. Use `is` to test a reference against a class or interface. A checked reference cast with `as` traps for an incompatible instance; on an optional `C?`, `is` and `as` follow [Casts and optionals](#casts-and-optionals).
+- An absent `C?` has no heap allocation and tracing skips it. Its members are read through `?.`, a test or `as` ([E0592](../diagnostics/E0592.md)).
+- `class` supplies `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override must agree with its hash. `other` is never absent: `a === b` with an optional operand calls `equals` only when both are present.
 - The built-in value members of scalars, tuples, arrays, and lists use value semantics. Generic and aggregate value operations treat nil as a distinct value with hash zero and text `nil`. A tuple's text is written as the source writes a tuple, `(1, a)`, and `(7,)` for one element; an array's and a list's in brackets, `[1, 2]`. `typeof` and reflection name a tuple type the same way, `(int32, string)` and `(int32,)`. A direct method call on a nil class reference follows the receiver trap rule.
+
+### Optional types
+
+`T?` is the optional of `T`, the library's `Std.Core.Optional<T>`: it holds a `T` or is absent. `?` applies to the type directly before it, and the layers compose, so `T??` is an optional of a `T?`. A type written without `?` is never absent.
+
+A `T` is accepted where `T?` is expected, and is wrapped in exactly one layer: in the initializer of a binding or field, an assignment, an argument, a `return` value or a result written with `=>`, an element of a collection literal, a payload or record field in a construction, and each arm of an `if` or `match` expression whose expected type is `T?`. A `T?` where `T??` is expected gains one layer, and a `D?` where `B?` is expected, with `D` a subclass of `B`, keeps its absence. A `T` is never lifted to `T??` ([E0403](../diagnostics/E0403.md)). In overload selection a lift ranks below an exact match, an upcast and a contextual literal, and above packing into `any` ([Function overloads](CoreLanguage.md#function-overloads)).
+
+A literal that fits a parameter's type matches it contextually, which ranks above lifting the literal into an optional parameter: below, `describe(200)` takes the `uint8` alternative, while an `int` variable, which does not fit `uint8`, is lifted into `int?`.
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let describe = func(value: uint8) -> string => "uint8 " + value.to_string()
+    or func(value: int?) -> string => "int? " + (value ?? 0).to_string();
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let count: int = 200;
+        console.print_line(describe(200));
+        console.print_line(describe(count));
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+uint8 200
+int? 200
+```
+
+Inference takes a parameter's optional layer from the argument: a parameter `T?`, at any depth of its type, infers `T = C` from an argument of type `C` (which it lifts) or `C?`, and `T = C?` from a `C??`; a parameter `T` infers `T = C?` from a `C?`. `nil` gives no type. Two arguments that give `C` and `C?` give `C?`; any other two types are [E0480](../diagnostics/E0480.md). A parameter `T??` with an argument `C` infers `T = C`, and the argument is then refused, since a lift adds one layer: write `x as C?`.
+
+<!-- example: check -->
+```neura
+let Box = class ( export let size: int = 1; );
+let wrap = func<T>(value: T?) -> T? => value;
+let first_or = func<T>(value: T?, fallback: T) -> T => value ?? fallback;
+let size = func(box: Box, maybe: Box?) -> int => first_or(maybe, box).size + (wrap(box) ?? box).size;
+```
+
+`nil` has no type of its own. In the same places, where an optional type is expected, it is that type's absent value; anywhere else it is [E0425](../diagnostics/E0425.md).
+
+`x == nil` and `x != nil` test an optional for absence, and `nil` there takes the type of the other operand, which must be optional. An equality operator, `==`, `!=`, `===` or `!==`, with an optional operand tests absence first: two absent operands are equal, one absent and one present are not, and only two present operands are compared, with the operator's meaning for their type. The other operand is lifted exactly as an initializer of the optional operand's type would be, by one layer: with `n: int??`, `n == five` with `five: int?` compares, and `n == 5` is [E0403](../diagnostics/E0403.md), as `let n: int?? = 5;` is. So `x === nil` never calls `equals`, and `a === b` with `a: C?` calls `a.equals(b)` only when both are present.
+
+A member of an optional is not read with `.` ([E0592](../diagnostics/E0592.md)): `x?.m` reads it when `x` is present and is absent otherwise, `x ?? d` unwraps one layer or gives `d`, and postfix `x?` returns `nil` from a function whose result is optional ([Optional access and coalescing](CoreLanguage.md#optional-access-and-coalescing)).
+
+<!-- example: check -->
+```neura
+let take = func(value: int?) -> int? => value;
+let given = take(7);
+let missing: string? = nil;
+let items: int?[] = [1, nil, 3];
+let unset = missing == nil;
+```
+
+In a `match` on an optional, `nil` is the pattern of the absent value of the outermost layer, and the variant patterns of `Optional` stay patterns for the present value. Inside a variant pattern, `nil` matches an absent payload, so a `C??` has the three cases `nil`, `Optional.Some(nil)` and `Optional.Some(Optional.Some(c))`. `nil` and `Optional.None` match the same value, and coverage treats them as one. A `nil` pattern where the matched value is never absent is [E0425](../diagnostics/E0425.md).
+
+<!-- example: check -->
+```neura
+import * from Std.Core.Optional;
+let Box = class ( export let size: int = 1; );
+let describe = func(box: Box??) -> int => match (box) {
+    nil => 0,
+    Optional.Some(nil) => 1,
+    Optional.Some(Optional.Some(present)) => present.size + 1,
+};
+```
+
+#### Narrowing
+
+A read of an optional place that a test proves present has the payload type, for as long as the place cannot change. The tests are `x != nil`, `x !== nil`, `x == nil` and `x === nil` negated, `x` as a condition when it is an optional class or interface reference, and `x is T`. A test narrows through `!`, `&&` and `||`: in the first arm of an `if` statement or expression where the condition is true, in the `else` arm where it is false, in the right operand of `&&` or `||`, in a loop whose test is true, and in a `match` arm whose guard is true. It also narrows in the code after an `if` whose other arm cannot complete, as `if (x == nil) { return 0; }` does. A narrowing holds across calls and `yield`, since only the function's own code can assign its bindings.
+
+An assignment to the binding ends its narrowing, and a loop that assigns it anywhere does not keep a narrowing from before the loop. A test outside a lambda or generator does not narrow a binding it captures, and neither does a test in a `defer` call; a binding the function passes anywhere as a `&` argument is never narrowed. Inside a lambda or generator, a captured binding is the body's own copy, which nothing can assign ([E0402](../diagnostics/E0402.md)): a test of it there narrows it there, across calls, as a test of a `last` field does, and a `last` or `const` field read through it is narrowed as through a local. That test narrows only the copy, never the enclosing function's binding.
+
+A field is narrowed when it is `last` or `const` and is read through a path that no call can change: `instance` (or the field's bare name in a method), a local or a parameter of the function, or a `const` global, followed by `last` or `const` fields, as `config.endpoint` with `config` a parameter and `endpoint` a `last` field, or `settings.config.endpoint` with both fields `last`. A `last` field is assigned once, so once it has been read present it stays present. An assignment to the path's root, or to a field of the same name anywhere, ends the narrowing, as does a loop that makes such an assignment. A `let` field, a `let` global, a property with an accessor and an element of a collection are never narrowed: bind the value to a local first, `const endpoint = config.endpoint;`.
+
+<!-- example: check -->
+```neura
+let Endpoint = class ( export let port: int = 443; );
+let Config = class ( export last endpoint: Endpoint? = nil; );
+let port = func(config: Config) -> int {
+    if (config.endpoint == nil) {
+        return 0;
+    }
+    return config.endpoint.port;
+};
+```
+
+A local, `let` or `const`, and a parameter can be assigned only by its own function's body: a closure, a nested function, a generator or a task body that captures it holds a copy and cannot assign it ([E0402](../diagnostics/E0402.md)), and a deferred call is evaluated where it is written. So a call never ends a local's narrowing, whatever it is handed, and only an assignment does: the narrowing ends at an assignment on any path that reaches the read, including an assignment later in a loop body, which reaches the read through the next iteration, an assignment in one arm of an `if`, `match` or `select`, and one on a path that continues the loop. A `for` element or a pattern binding with the same name is a new binding and leaves the outer local as it was. A `let` field can change in any call, so it is never narrowed, even with no call in between: reading it again after the test is [E0592](../diagnostics/E0592.md).
+
+<!-- example: error: E0592 -->
+```neura
+let Endpoint = class ( export let port: int = 443; );
+let Config = class ( export let endpoint: Endpoint? = nil; );
+let port = func(config: Config) -> int {
+    if (config.endpoint != nil) {
+        return config.endpoint.port;
+    }
+    return 0;
+};
+```
+
+Bind the value to a local and test the local; the local stays narrowed until it is assigned, and after an assignment it is tested again:
+
+<!-- example: check -->
+```neura
+let Endpoint = class ( export let port: int = 443; );
+let Config = class ( export let endpoint: Endpoint? = nil; );
+let refresh = func(config: Config) {};
+let port = func(config: Config) -> int {
+    const endpoint = config.endpoint;
+    if (endpoint != nil) {
+        refresh(config);
+        return endpoint.port;
+    }
+    return 0;
+};
+```
+
+<!-- example: check -->
+```neura
+let Node = class (
+    export let value: int = 0;
+    export let next: Node? = nil;
+);
+let sum = func(first: Node?) -> int {
+    let total = 0;
+    let node = first;
+    while (node != nil) {
+        total += node.value;
+        node = node.next;
+    }
+    return total;
+};
+```
+
+### Casts and optionals
+
+`e as T` and `e is T` with an optional on either side remove or add one optional layer, never two at once, and never collapse a layer. The static types of `e` and `T` choose the row; the first row that matches decides.
+
+| `e` | `T` | Result | Traps when |
+| --- | --- | --- | --- |
+| `C?` | `C` | the present value | absent: `nil class reference` |
+| `B?` | `D`, a subclass | the present value, cast down | absent: `nil class reference`; then a value of another class: `invalid class cast` |
+| `B?` | `D?` or `A?`, a class | absent stays absent; a present value is cast | a present value of another class: `invalid class cast` |
+| `C` | `B?` or `D?` | the cast, then one layer | as the cast |
+| `C??` | `C?` | the outer layer removed: `Some(nil)` gives the absent `C?` | the outer layer absent: `absent optional value` |
+| `V?`, any other `V` | `V` | the present value | absent: `absent optional value` |
+| `T?` in a generic body | `T` | one layer, at every instantiation | absent: as the row the instantiation selects |
+| `nil` | `T?` | the absent value | never |
+
+Any other cast through an optional layer is [E0403](../diagnostics/E0403.md): `C??` to `C` (write `(e as C?) as C`), `V?` to a numeric `U` (write `(e as V) as U`), a conversion method through an optional, `C` to `C??`, and an optional to `any`, which needs `??`, a test, or an expected `any?`. `nil as C` is [E0425](../diagnostics/E0425.md).
+
+`e is T` is true exactly when `e as T` would not trap: `x is D` with `x: B?` is present and a `D`, `x is D?` is absent or a `D`, `o is C?` with `o: C??` is the outer layer present, and `v is V` with `v: V?` is present. A row that converts or lifts is not a test, and an optional `T` on an `e` that is never absent is [E0415](../diagnostics/E0415.md), with the fix that removes the `?`. `if (x is v: D?)` binds `v` as a `D?`. In `match.is` on an optional reference, `nil` matches its absence and a type pattern a present reference of that type.
+
+<!-- example: check -->
+```neura
+let Shape = class ( export let sides: int = 0; );
+let Circle = class : Shape ( export let radius: int = 1; );
+
+let radius = func(shape: Shape?) -> int => (shape as Circle).radius;
+let circle = func(shape: Shape?) -> Circle? => shape as Circle?;
+let describe = func(shape: Shape?) -> string => match.is (shape) {
+    Circle => "a circle",
+    nil => "nothing",
+    _ => "another shape",
+};
+```
 
 ### Object casts
 
@@ -394,14 +568,14 @@ Function arguments can use one visible conversion when their type is otherwise i
 
 ### match.is
 
-`match.is (subject) { arms }` selects an arm by the type of the subject's value ([design](../design/Matching030.md), implemented, proposed). An arm's pattern is a type, `name: Type`, `nil`, or `_`, with an optional guard; `name: Type` binds a constant of that type, made by the checked refinement of the subject, never by a source `as`. The subject is evaluated once, and the arms are tried in written order. The subject is a class or interface reference, `class`, [`any`](#the-type-any), a scalar or a string; a bare type parameter is [E0411](../diagnostics/E0411.md), and `as any` states the intent. A class or interface pattern matches a live reference of that type or a type derived from it, and is a passive test that runs no initializer. A scalar or string pattern matches a value of exactly that resolved type: `int32` never matches an `int64`, and no conversion takes part. `nil` matches an absent reference, and a type pattern never does. A pattern the subject's type can never have is [E0490](../diagnostics/E0490.md), and an arm an earlier unguarded arm covers is [E0491](../diagnostics/E0491.md). A class, interface, `class` or `any` subject ends with an unguarded `_`; a scalar or string subject needs an unguarded arm of its type, or `_` ([E0410](../diagnostics/E0410.md)). A malformed `match.is` is [E0230](../diagnostics/E0230.md).
+`match.is (subject) { arms }` selects an arm by the type of the subject's value ([design](../design/Matching030.md), implemented, proposed). An arm's pattern is a type, `name: Type`, `nil`, or `_`, with an optional guard; `name: Type` binds a constant of that type, made by the checked refinement of the subject, never by a source `as`. The subject is evaluated once, and the arms are tried in written order. The subject is a class or interface reference, an optional one (`C?`), `class`, [`any`](#the-type-any) or `any?`, a scalar or a string; a bare type parameter is [E0411](../diagnostics/E0411.md), and `as any` states the intent. A class or interface pattern matches a live reference of that type or a type derived from it, and is a passive test that runs no initializer. A scalar or string pattern matches a value of exactly that resolved type: `int32` never matches an `int64`, and no conversion takes part. `nil` matches an absent optional reference, and a type pattern never does; a pattern `name: D?` on a `C?` subject matches an absent subject or a `D`, as `x is D?` does ([Casts and optionals](#casts-and-optionals)). On an `any?` subject, `nil` matches its absence and the other patterns are those of an `any`, tried on a present value; an optional type pattern there is E0490, since `nil` is its own arm. A pattern the subject's type can never have is [E0490](../diagnostics/E0490.md), and an arm an earlier unguarded arm covers is [E0491](../diagnostics/E0491.md). A class, interface, `class` or `any` subject ends with an unguarded `_`; a scalar or string subject needs an unguarded arm of its type, or `_` ([E0410](../diagnostics/E0410.md)). A malformed `match.is` is [E0230](../diagnostics/E0230.md).
 
 <!-- example: check -->
 ```neura
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let describe = func(value: class) -> string => match.is (value) {
+let describe = func(value: class?) -> string => match.is (value) {
     Circle => "a circle",
     shape: Shape if shape.sides > 4 => "a large shape",
     Shape => "a shape",
@@ -438,7 +612,7 @@ let radius = func(shape: Shape) -> int {
 
 ### The type of a value at run time
 
-`typeof(value)` gives a `Std.Reflect.Core.TypeInfo` describing the class of the object a class or interface reference holds (`Circle` for a `Circle` held as `Shape`, kind `Nil` for nil), the type of the value an `any` holds, and the static type of every other value; `typeof(Type)` describes a type. See [typeof](CoreLanguage.md#typeof) (implemented, proposed).
+`typeof(value)` gives a `Std.Reflect.Core.TypeInfo` describing the class of the object a class or interface reference holds (`Circle` for a `Circle` held as `Shape`; an optional, such as `Shape?`, is described by its static type), the type of the value an `any` holds, and the static type of every other value; `typeof(Type)` describes a type. See [typeof](CoreLanguage.md#typeof) (implemented, proposed).
 
 ### Accessors
 
@@ -506,11 +680,15 @@ A class hook clause is a rule about every reference of a class: a `get` clause r
 ```neura
 import Std.Core.Failure as failure;
 
+let Sessions = module (
+    export let open: bool = true;
+);
+
 let Session = class (
     | get: instance;
     | set: {
-        if (value == nil) {
-            failure.trap("a Session reference is never nil");
+        if (!Sessions.open) {
+            failure.trap("no Session is stored once sessions are closed");
         }
         return value;
     };
@@ -532,11 +710,11 @@ let Admin = class:Session (
 - Both clauses yield a reference of the class: an expression of the class's type, or a block that returns one on every path or traps (`E0542`). In a getter `instance` is the reference being read; in a setter `value` is the incoming reference and `instance` what the destination held. Both are immutable.
 - A class without a clause of a kind inherits the nearest base class's. Replacing an inherited clause is written `| override get:` or `| override set:` (`E0539`); `override` with nothing to replace is `E0540`.
 - Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
-- A field or static field of a class type that has a `set` clause needs an initializer (`E0545`); `= nil` is one, which the setter then admits.
+- A field or static field of an optional class type, `C?`, whose class has a `set` clause needs an initializer (`E0545`), since it would otherwise start absent without the setter seeing it; `= nil` is one, which the setter then admits. Storage of `C` itself has no default to admit: a constructor assigns it ([definite initialization](ObjectLifecycle.md#definite-initialization)) or a static field has an initializer (`E0595`).
 
-A live object's dynamic class selects its hook. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
+A live object's dynamic class selects its hook. In this release the hooks also run on the absent value of storage of an optional class type `C?`, which reaches them as nil although `instance` and `value` have the type `C`: a clause that reads a member of either traps there. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
 
-The setter receives nil as its previous instance on a first initialization, parameter or result admission, or if the previous object is outside the clause's declaring class. Its result must be nil or an object of exactly the selected class. A trap preserves the previous destination. The right-hand side and the hook keep any effects they already performed. Each written argument is admitted before the next one is evaluated, and a result is admitted before the function leaves its scopes. A debugger can show `nil (policy Admin)` from raw storage.
+The setter receives nil as its previous instance on a first initialization, parameter or result admission, or if the previous object is outside the clause's declaring class. Its result must be an object of exactly the selected class; `return nil` is [E0425](../diagnostics/E0425.md), since the clause's type is never absent. A trap preserves the previous destination. The right-hand side and the hook keep any effects they already performed. Each written argument is admitted before the next one is evaluated, and a result is admitted before the function leaves its scopes. A debugger can show `nil (policy Admin)` from raw storage.
 
 The compiler records clauses in NeuraIR 1.11 and derives events after linking. A library can therefore acquire a hooked subclass from its importer. The compiled NVR 1.8 image runs independently of either source file. [Hook event rules](../design/Hooks030.md#events) · [Runnable class hook example](../../examples/types/class-hooks.nra)
 
@@ -628,7 +806,7 @@ Lowering generates three members, ordinary exported methods with bodies:
 
 | Member | Result |
 | --- | --- |
-| `equals(other: class) -> bool` | False when `other` is nil or not this record type; otherwise the fields compared in declaration order with the value equality of each field's type, stopping at the first unequal pair. A nil record field equals only nil. |
+| `equals(other: class) -> bool` | False when `other` is nil or not this record type; otherwise the fields compared in declaration order with the value equality of each field's type, stopping at the first unequal pair. An absent optional field equals only an absent one. |
 | `hash_code() -> uint32` | Start with 1; for each field in declaration order, 31 times the hash plus the field's hash, wrapping. A nil record field hashes to 0. |
 | `to_string() -> string` | The qualified name, `(`, each field as `name: text` separated by `, `, `)`, such as `App.User(id: 7, name: Ada)`. A nil record field prints `nil`. |
 
@@ -689,7 +867,7 @@ let IntOptional = Optional<int>;
 let value: IntOptional = IntOptional.Some(4);
 ```
 
-The library's `Optional<T>`, written `T?`, prints the shortest text that denotes its value: `nil` when it is absent, its payload's text when it is present, and its payload's text inside `Some(...)` when the payload is itself an optional that is absent at its innermost layer. So an `int??` prints `nil`, `Some(nil)` or `7`, and a `Node???` prints `nil`, `Some(nil)`, `Some(Some(nil))` or `Node(value: 7)`. The rule holds for `to_string`, an interpolated hole, `Optional.to_string`, and the derived text of a record, tuple or enum that holds an optional; the variant names stay the patterns and constructors. `typeof` names the type as it is written, such as `int32?` or `Node??`, and so does the type's reflection descriptor, which is distinct from its payload's.
+The library's `Optional<T>`, written `T?`, prints the shortest text that denotes its value: `nil` when it is absent, its payload's text when it is present, and its payload's text inside `Some(...)` when the payload is itself an optional that is absent at its innermost layer. So an `int??` prints `nil`, `Some(nil)` or `7`, and a `Node???` prints `nil`, `Some(nil)`, `Some(Some(nil))` or `Node(value: 7)`. The rule holds for `to_string`, an interpolated hole, `Optional.to_string`, and the derived text of a record, tuple or enum that holds an optional; the variant names stay the patterns and constructors. `typeof` names the type as it is written, such as `int32?` or `Node??`, and so does the type's reflection descriptor, which is distinct from its payload's. Its `hash_code`, reached through a type parameter or as an element of a tuple, array or list, is 0 when it is absent and its payload's `hash_code()` when it is present, so `nil`, `Some(nil)` and every absent layer hash to 0.
 
 An enum can mix unit variants, positional payloads, and named payloads. A
 constructor evaluates its fields in written order, even when named arguments
@@ -825,13 +1003,13 @@ still rejects it ([E0590](../diagnostics/E0590.md)).
 
 ## The type any
 
-`any` is a built-in value type that holds one value of a fixed set of types together with which type it is ([design](../design/Matching030.md), implemented on the milestone branch, proposed). It holds a `bool`, each sized integer, `float16`, `bfloat16`, `float32` and `float64`, a `string`, a class or interface reference including `class`, and nil. It does not hold an array, a list, a tuple, an enum (`Optional` and `Result` included), a function value, a primitive reference or a [scope-bound](#scope-bound-types) value ([E0492](../diagnostics/E0492.md)); a class that wraps such a value can be held as a reference.
+`any` is a built-in value type that holds one value of a fixed set of types together with which type it is ([design](../design/Matching030.md), implemented on the milestone branch, proposed). It holds a `bool`, each sized integer, `float16`, `bfloat16`, `float32` and `float64`, a `string`, and a class or interface reference including `class`. It is never absent: `any?` is its optional. It does not hold an array, a list, a tuple, an enum (`Optional` and `Result` included), a function value, a primitive reference or a [scope-bound](#scope-bound-types) value ([E0492](../diagnostics/E0492.md)); a class that wraps such a value can be held as a reference.
 
-A value is packed where an `any` is expected: a binding, field or parameter of type `any`, an assignment to one, a `return` from a function that returns `any`, an element of a collection of `any`, each argument of a variadic `...any`, and each result of a conditional or `match` whose expected type is `any`. `value as any` packs anywhere. Nothing else produces an `any`: inference never solves a type parameter to `any` unless an argument is one, and packing ranks below every other match in overload selection. Packing an `any` gives the same `any`, and packing keeps a scalar's bits, width and signedness, a string's text and a reference's identity.
+A value is packed where an `any` is expected: a binding, field or parameter of type `any`, an assignment to one, a `return` from a function that returns `any`, an element of a collection of `any`, each argument of a variadic `...any`, and each result of a conditional or `match` whose expected type is `any`. `value as any` packs anywhere. Nothing else produces an `any`: inference never solves a type parameter to `any` unless an argument is one, and packing ranks below every other match in overload selection. Packing an `any` gives the same `any`, and packing keeps a scalar's bits, width and signedness, a string's text and a reference's identity. An optional, `C?`, `V?` or `any?`, is not packed into an `any`, and neither is `nil`: an optional where an `any` is expected is [E0403](../diagnostics/E0403.md), with the fixes `??`, a test that proves it present, or an expected `any?`, and `nil` is [E0425](../diagnostics/E0425.md). Where `any?` is expected, a value is packed and lifted, an absent `C?` or `V?` becomes the absent `any?` and a present one packs its value, and `nil` is the absent `any?`; a `C??` there is E0403, since its two layers would become one. An argument of an untyped variadic parameter (`args: ...`) that is a class or interface `C?` is packed as `Argument.Object` with its absence, since that payload is a `class?`; any other optional argument there is E0403.
 
-A class type test inspects the saved reference without calling its getter. A binding such as `item: Session` in `match.is` reads the reference and admits it to `item` before the guard runs. If a hook produces nil, the pattern has already matched. Using `item` in the guard or result performs its own ordinary read.
+A class type test inspects the saved reference without calling its getter. A binding such as `item: Session` in `match.is` reads the reference and admits it to `item` before the guard runs. The getter runs only when `item` is read, so the pattern has matched before it runs, whatever it returns. Using `item` in the guard or result performs its own ordinary read.
 
-The only operations on an `any` are to copy, pass, return and store it, `is`, and [`match.is`](#matchis). Arithmetic, `==`, member access, `as`, `equals`, `hash_code`, `to_string` and formatting are [E0493](../diagnostics/E0493.md): match first. An `any` is not [transferable](#transferable-types), and it is not the result of a spawned call ([E0498](../diagnostics/E0498.md)). A parameter of type `any` takes no default. No type, module, alias or type parameter is named `any` ([E0311](../diagnostics/E0311.md)); a function, field, parameter or local named `any` keeps its meaning.
+The only operations on an `any` are to copy, pass, return and store it, `is`, and [`match.is`](#matchis). An `any?` is tested the same way, `is` and `match.is` with a `nil` arm for its absence, and a test for `nil` narrows it to `any` as it narrows any optional ([Narrowing](#narrowing)). Arithmetic, `==`, member access, `as`, `equals`, `hash_code`, `to_string` and formatting are [E0493](../diagnostics/E0493.md): match first. An `any` is not [transferable](#transferable-types), and it is not the result of a spawned call ([E0498](../diagnostics/E0498.md)). A parameter of type `any` takes no default. No type, module, alias or type parameter is named `any` ([E0311](../diagnostics/E0311.md)); a function, field, parameter or local named `any` keeps its meaning.
 
 <!-- example: check -->
 ```neura
@@ -845,7 +1023,7 @@ let count_integers = func(values: ...any) -> int {
     return integers;
 };
 
-let count = count_integers(7 as int64, "seven", 7.0, nil);
+let count = count_integers(7 as int64, "seven", 7.0, true);
 ```
 
 An `any` uses a `uint32` tag, a `uint64` for the scalar bits, a text handle and a root class reference. If a linked class can carry a hook policy, the reference also has its nil-policy word. Packing preserves text and object handles and clears the inactive words. Source and NeuraIR 1.12 modules compile to independently executable images. [Class hook representation](../design/Hooks030.md#representation)
@@ -867,7 +1045,7 @@ let AccountJson = derive json.Codec<Account> {
 };
 ```
 
-Encoding `new Account(7, "Ada")` with this codec produces `{"id":7,"display_name":"Ada"}`. Fields are read once in declaration order. A nil record is JSON null. An optional record field omits `None`; a missing member decodes to `None`. A present null can decode to `Some(nil)` when the wrapped type is a record. Other uses of `Optional` in a schema are rejected. Tuples use arrays of the declared length. An enum uses an object with a `variant` string and, for a variant with fields, a `payload` array or named object.
+Encoding `new Account(7, "Ada")` with this codec produces `{"id":7,"display_name":"Ada"}`. Fields are read once in declaration order. A record is never absent, so it is never JSON null. A field of type `T?` omits the member when it is absent, and a missing member and `null` both decode to `nil`. A field of type `T??` omits the member when the outer layer is absent and writes `null` for `Some(nil)`, and a missing member decodes to `nil` and `null` to `Some(nil)`. A field whose type is not optional fails to decode when its member is missing or `null`, with the `json.codec.missing` error. An optional anywhere else in a schema, or a field with more than two optional layers, is rejected ([E0590](../diagnostics/E0590.md)). Tuples use arrays of the declared length. An enum uses an object with a `variant` string and, for a variant with fields, a `payload` array or named object.
 
 The decoder scans for repeated known names before decoding fields in declaration order. Unknown members are ignored. Integers retain their full width and require an integer-form JSON number. Float encoding and decoding return an error for nonfinite values. Syntax errors retain the JSON parser's category and byte offset. A codec error carries a `json.codec.*` code and a message beginning with the affected path. Input text is limited to 16 MiB. [All wire and failure rules](../design/Records030.md#the-json-codec)
 
@@ -966,4 +1144,4 @@ An initialized binding without an annotation takes the initializer's type: `let 
 
 There are no implicit numeric conversions: operands of an operation have the same type, and `expression as Type` converts explicitly with the checked rules of [Numbers](Numbers.md#conversions). Floating-point equality follows IEEE 754. String equality compares bytes. `==` and `!=` on class and interface references compare identity; `equals` is a separate method ([Umbrella class and nil](#umbrella-class-and-nil)). A fieldless enum supports `==`; an enum with payloads has no built-in equality. Basic scalar comparisons are illustrated in [core.nra](../../examples/guide/core.nra).
 
-Absence of a class or interface reference is `nil`. Absence of any other value is `Std.Core.Optional<T>`, and an expected failure is `Std.Core.Result<T>` ([Errors](Errors.md)). Generic syntax and its limitations are described in [Polymorphism](Polymorphism.md).
+Absence is the optional type `T?` ([Optional types](#optional-types)), whose absent value is `nil`, and an expected failure is `Std.Core.Result<T>` ([Errors](Errors.md)). Generic syntax and its limitations are described in [Polymorphism](Polymorphism.md).

@@ -3107,6 +3107,7 @@ private:
             result.span = advance().span;
             return result;
         }
+        if (!proof && at("nil")) return nil_pattern();
         if (current().kind != TokenKind::Identifier) unsupported_pattern();
         return variant_pattern(proof);
     }
@@ -3118,6 +3119,7 @@ private:
         if (proof && (at("true") || at("false"))) return proof_boolean_pattern();
         if (at("[")) return tuple_pattern(proof);
         if (at("(")) return parenthesized_pattern(proof, false);
+        if (!proof && at("nil")) return nil_pattern();
         if (current().kind != TokenKind::Identifier) unsupported_pattern();
         if (current().text == "_") {
             PatternSyntax result{};
@@ -3142,6 +3144,15 @@ private:
         result.span = name.span;
         result.name_span = name.span;
         result.name = name.text;
+        return result;
+    }
+
+    // `nil`: the absent value of an optional's outermost layer (Types.md,
+    // Optional types).
+    PatternSyntax nil_pattern() {
+        PatternSyntax result{};
+        result.kind = PatternSyntax::Kind::Nil;
+        result.span = advance().span;
         return result;
     }
 
@@ -3291,7 +3302,7 @@ private:
         const auto simple_element = [](const PatternSyntax& element) {
             return element.kind == Kind::Wildcard || element.kind == Kind::Binding;
         };
-        arm.general = arm.guard.has_value() || pattern.kind == Kind::Tuple ||
+        arm.general = arm.guard.has_value() || pattern.kind == Kind::Tuple || pattern.kind == Kind::Nil ||
                       !std::ranges::all_of(pattern.elements, simple_element);
         arm.variant = pattern.kind == Kind::Variant ? pattern.name : pattern.kind == Kind::Wildcard ? "_" : "";
         if (!arm.general) {

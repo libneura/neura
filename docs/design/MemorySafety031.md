@@ -764,7 +764,7 @@ Each gap has a number, a kind (**bug**, **missing test**, **missing check**, **a
 
 `scripts/program-fuzz.py` (R, lines 1-60 and 1420-1470; the generator, lines 175-1276, skimmed by the survey).
 
-**What it generates.** Valid Neura source programs, each a pure function of its seed. A fault mask turns on one failure path at a time: overflow, an index out of bounds, an uninitialized field, use after destroy, a slice inside a character, a NaN converted to an integer, division by zero, deep recursion, or a trap in a task. It does **not** mutate images, NeuraIR or traces, and a build that gives any diagnostic is a failure.
+**What it generates.** Valid Neura source programs, each a pure function of its seed. A fault mask turns on one failure path at a time: overflow, an index out of bounds, the unwrap of an absent optional, use after destroy, a slice inside a character, a NaN converted to an integer, division by zero, deep recursion, or a trap in a task. It does **not** mutate images, NeuraIR or traces, and a build that gives any diagnostic is a failure.
 
 **What it compares.** Exit status, standard output and standard error (with `--stats` and `--profile`), against a `--tier=0` reference, in 25 modes:
 

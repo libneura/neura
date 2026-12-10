@@ -659,6 +659,13 @@ foreach(library IN ITEMS guide/core guide/errors testing/math-tests types/classe
         ${roots} -I "${SOURCE_DIR}/examples/modules/multi-file" "${SOURCE_DIR}/examples/${library}.nra")
 endforeach()
 
+# The tiers and native-code settings the programs and traps of optionals
+# run at, besides the default (docs/lang/Types.md, Optional types).
+set(optional_modes --tier=0 --tier=1 --tier=2 --jit=off)
+if(NOT WIN32)
+    list(APPEND optional_modes --jit=on --tier=2,--jit=on)
+endif()
+
 # Test programs, with and without optimization and source maps.
 file(GLOB programs "${tests}/programs/*.nra")
 list(SORT programs)
@@ -674,6 +681,12 @@ foreach(program IN LISTS programs)
     foreach(variant IN ITEMS "" -unoptimized -no-map)
         expect_run("${name}${variant}" "${TEST_DIR}/${name}${variant}.nvr" "${expected}" 0 "")
     endforeach()
+    if(name MATCHES "^optional-")
+        foreach(mode IN LISTS optional_modes)
+            string(REPLACE "," ";" mode_args "${mode}")
+            expect_run("${name} ${mode}" "${TEST_DIR}/${name}.nvr" "${expected}" 0 "" ${mode_args})
+        endforeach()
+    endif()
 endforeach()
 
 # An iteration releases its allocations on continue and on break. The
@@ -749,7 +762,35 @@ foreach(trap IN LISTS traps)
     separate_arguments(options)
     build_image("${TEST_DIR}/${name}.nvr" "${trap}")
     expect_run("trap ${name}" "${TEST_DIR}/${name}.nvr" "${expected}" "${status}" "${pattern}" ${options})
+    # The traps of absent optionals and nil references stop the same way at
+    # every tier and with native code on and off.
+    if(name MATCHES "^(unwrap-absent|nil-receiver|hook-.*absent|optional-)")
+        foreach(mode IN LISTS optional_modes)
+            string(REPLACE "," ";" mode_args "${mode}")
+            expect_run("trap ${name} ${mode}" "${TEST_DIR}/${name}.nvr" "${expected}" "${status}" "${pattern}"
+                       ${options} ${mode_args})
+        endforeach()
+    endif()
 endforeach()
+
+# A read of a field that no store reached (docs/lang/ObjectLifecycle.md):
+# checked source cannot reach it (E0446), so the image is forged, a
+# constructor that returns before its store. It traps the same way at every
+# tier and with native code on and off; with an argument the constructor
+# stores the field and the run succeeds.
+neura(uninitialized_assemble "${TEST_DIR}" assemble "${tests}/traps/uninitialized-field.nvra"
+      -o "${TEST_DIR}/uninitialized-field.nvr")
+if(NOT uninitialized_assemble_status STREQUAL "0")
+    message(FATAL_ERROR "assembling the uninitialized-field image failed\n${uninitialized_assemble_stderr}")
+endif()
+expect_run("trap uninitialized-field" "${TEST_DIR}/uninitialized-field.nvr" "" 139
+           "read of an uninitialized field: field 1 in function 1 block 3")
+foreach(mode IN LISTS optional_modes)
+    string(REPLACE "," ";" mode_args "${mode}")
+    expect_run("trap uninitialized-field ${mode}" "${TEST_DIR}/uninitialized-field.nvr" "" 139
+               "read of an uninitialized field: field 1 in function 1 block 3" ${mode_args})
+endforeach()
+expect_run("uninitialized-field with the store" "${TEST_DIR}/uninitialized-field.nvr" "" 0 "" -- stored)
 
 # Host memory (docs/runtime/NVM.md, "Host memory"): a list past the address
 # space, under a heap limit that admits it, fails to allocate, and neura ends

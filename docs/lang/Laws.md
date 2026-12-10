@@ -31,9 +31,34 @@ The proof considers both Boolean values. In each case `{==}` reduces the two sid
 
 `for` introduces a universal variable, `given` introduces a hypothesis, and `last` names a pure expression. Use `claim` for a proposition or `holds` for a Boolean expression that must be true. More than one claim forms a conjunction. Quantifiers and hypotheses nest in the order they are written. Supply a value for `exists` with a `witness` step. A witness can use only the bindings in scope at that quantifier. Use `intro` for universals and named hypotheses that follow an existential.
 
-Phase 1 covers Booleans, enums with or without payloads, tuples, and immutable class values. Plain `for` and `exists` over a class range over live instances. Write `for?` to include `nil` in a universal quantifier. Propositional equality compares the contents of values according to their types. Laws can call pure functions whose admissible operations terminate without trapping.
+Phase 1 covers Booleans, enums with or without payloads, tuples, and immutable class values. Plain `for` and `exists` over a class range over live instances. Write `for?` to include `nil` in a universal quantifier: `for? x: C;` binds `x` as a `C?`, which a test such as `x == nil` narrows as in code ([Narrowing](Types.md#narrowing)), and a `for?` law takes a `C?` argument, `nil` included. As a witness for an `exists` over `C`, the binder stands for itself and the proof checker requires it to be non-nil there. Elsewhere an untested binder is a `C?` where a `C` is expected, which is [E1409](../diagnostics/E1409.md): as an argument to a function that takes a `C`, and as a side of an equality typed at `C`, so `{ x == x : C }` is an error and `{ x == x : C? }` compares the optionals. A `.nir` artifact whose statement compares such a binder at `C` is refused by the proof checker the same way. Propositional equality compares the contents of values according to their types. Laws can call pure functions whose admissible operations terminate without trapping.
 
 Use `match` to refine an enum or Boolean. Within a constructor arm, a recursive law call can serve as an induction hypothesis if it uses a strictly smaller structural subterm. `rewrite proof in { ... }` requires a motive with a hole written `_`. `reverse rewrite` reverses the direction. Use `have` to name an intermediate proof, `calc` for an equality chain, and `split` for a conjunction. `decide` checks closed or finite goals within the proof fuel budget.
+
+Reflexivity, `{==}`, does not split on whether a `for?` binder is `nil`. A claim that passes the binder to a function that takes a `C?` and compares the result with a test of the binder is not proved by `{==}` alone; split the cases with `if`, and prove each one:
+
+<!-- example: check -->
+```neura
+.[Immutable, Final]
+let Flag = class ( export last enabled: bool = true; );
+
+let Flags = module (
+    .Pure
+    export let present = func(flag: Flag?) -> bool => flag != nil;
+
+    export let Present = law (
+        for? flag: Flag;
+        claim: { present(flag) == (flag != nil) : bool };
+    );
+        | proof: {
+            if (absent: flag == nil) {
+                {==}
+            } else {
+                {==}
+            }
+        };
+);
+```
 
 ## Module inheritance
 

@@ -1,0 +1,5 @@
+true false false
+true false
+Item(tag: Tag(name: t), label: x, count: 1, previous: nil, layered: Some(nil))
+Item(tag: Tag(name: t), label: nil, count: 1, previous: Tag(name: t), layered: 5)
+Item(tag: Tag(name: t), label: nil, count: 1, previous: Tag(name: t), layered: nil)

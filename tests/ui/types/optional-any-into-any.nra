@@ -1,0 +1,2 @@
+// An any? may be absent, so it is not an any.
+let keep = func(a: any?) -> any => a;

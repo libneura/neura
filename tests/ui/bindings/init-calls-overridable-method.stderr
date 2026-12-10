@@ -1,0 +1,10 @@
+error[E0594]: the constructor of 'Base', which can be subclassed, calls 'Base.describe', which a subclass can override, on 'instance'
+ --> $DIR/init-calls-overridable-method.nra:8:17
+  |
+8 |         label = describe();
+  |                 ^^^^^^^^^^ here, while a subclass's fields are still unassigned
+  |
+  = note: a subclass's own fields are assigned only after its base's constructor returns, so code it supplies would read them unassigned
+  = help: make 'Base.describe' private or .Final, make 'Base' .Final, or pass 'instance' after construction
+
+For more information about this error, try `neura explain E0594`.

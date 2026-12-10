@@ -1,0 +1,14 @@
+// An assignment in a select arm ends the narrowing after the select.
+import Std.Concurrent.Timer as timers;
+
+let Box = class (export let v: int = 1;);
+let f = func(b: Box?, timer: timers.Timer) -> int {
+    let x: Box? = b;
+    if (x != nil) {
+        select {
+            timer.wait() => { x = nil; },
+        }
+        return x.v;
+    }
+    return 0;
+};

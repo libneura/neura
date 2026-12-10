@@ -16,12 +16,16 @@ import Std.Core.Variadic as c_variadic;
 
 /// @brief The declarations of the C header mathops.h (ForeignInterop.md, C imports). Calls need the native capability.
 export let Mathops = module (
-    let neura_lookup: c_lookup.SymbolLookup = nil;
+    let neura_lookup: c_lookup.SymbolLookup? = nil;
     let neura_library = func -> c_lookup.SymbolLookup {
-        if (neura_lookup == nil) {
-            neura_lookup = c_lookup.embedded().or_else(c_lookup.default_lookup());
-        }
-        return neura_lookup;
+        let neura_found = neura_lookup ?? c_lookup.embedded().or_else(c_lookup.default_lookup());
+        neura_lookup = neura_found;
+        return neura_found;
+    };
+
+    let neura_pointer = func(value: c_value.ForeignValue) -> c_segment.MemorySegment? {
+        let neura_segment = c_value.as_segment(value);
+        return if ((neura_segment?.address() ?? 0) == 0) nil else neura_segment;
     };
 
     /// @brief The C enumerator MATHOPS_RED.
@@ -63,7 +67,7 @@ export let Mathops = module (
             return value;
         };
 
-        /// @brief Stores the struct at the start of `segment`; a nil field or a missing array element is zero.
+        /// @brief Stores the struct at the start of `segment`; an absent pointer or a missing array element is zero.
         export let write_to = func(segment: c_segment.MemorySegment) {
             segment.as_slice(0, 8).fill(0);
             segment.set_int32(0, x);
@@ -98,7 +102,7 @@ export let Mathops = module (
             return value;
         };
 
-        /// @brief Stores the struct at the start of `segment`; a nil field or a missing array element is zero.
+        /// @brief Stores the struct at the start of `segment`; an absent pointer or a missing array element is zero.
         export let write_to = func(segment: c_segment.MemorySegment) {
             segment.as_slice(0, 24).fill(0);
             segment.set_int8(0, tag);
@@ -120,196 +124,179 @@ export let Mathops = module (
         segment.set_int32(0, value);
     };
 
-    let neura_handle_add: c_method.MethodHandle = nil;
+    let neura_handle_add: c_method.MethodHandle? = nil;
     let neura_call_add = func -> c_method.MethodHandle {
-        if (neura_handle_add == nil) {
-            neura_handle_add = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("add"),
+        let neura_found = neura_handle_add ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("add"),
                 c_descriptor.of(c_value_layout.Int32, c_value_layout.Int32, c_value_layout.Int32));
-        }
-        return neura_handle_add;
+        neura_handle_add = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function add.
     export let add = func(a: int32, b: int32) -> int32 {
         return c_value.as_int32(neura_call_add().invoke(a, b));
     };
 
-    let neura_handle_add64: c_method.MethodHandle = nil;
+    let neura_handle_add64: c_method.MethodHandle? = nil;
     let neura_call_add64 = func -> c_method.MethodHandle {
-        if (neura_handle_add64 == nil) {
-            neura_handle_add64 = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("add64"),
+        let neura_found = neura_handle_add64 ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("add64"),
                 c_descriptor.of(c_value_layout.Int64, c_value_layout.Int64, c_value_layout.Int64));
-        }
-        return neura_handle_add64;
+        neura_handle_add64 = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function add64.
     export let add64 = func(a: int64, b: int64) -> int64 {
         return c_value.as_int64(neura_call_add64().invoke(a, b));
     };
 
-    let neura_handle_scale: c_method.MethodHandle = nil;
+    let neura_handle_scale: c_method.MethodHandle? = nil;
     let neura_call_scale = func -> c_method.MethodHandle {
-        if (neura_handle_scale == nil) {
-            neura_handle_scale = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("scale"),
+        let neura_found = neura_handle_scale ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("scale"),
                 c_descriptor.of(c_value_layout.Float64, c_value_layout.Float64, c_value_layout.Float32));
-        }
-        return neura_handle_scale;
+        neura_handle_scale = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function scale.
     export let scale = func(value: float64, factor: float32) -> float64 {
         return c_value.as_float64(neura_call_scale().invoke(value, factor));
     };
 
-    let neura_handle_low_byte: c_method.MethodHandle = nil;
+    let neura_handle_low_byte: c_method.MethodHandle? = nil;
     let neura_call_low_byte = func -> c_method.MethodHandle {
-        if (neura_handle_low_byte == nil) {
-            neura_handle_low_byte = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("low_byte"),
+        let neura_found = neura_handle_low_byte ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("low_byte"),
                 c_descriptor.of(c_value_layout.UInt8, c_value_layout.UInt32));
-        }
-        return neura_handle_low_byte;
+        neura_handle_low_byte = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function low_byte.
     export let low_byte = func(value: uint32) -> uint8 {
         return c_value.as_int64(neura_call_low_byte().invoke(value)) as uint8;
     };
 
-    let neura_handle_negate8: c_method.MethodHandle = nil;
+    let neura_handle_negate8: c_method.MethodHandle? = nil;
     let neura_call_negate8 = func -> c_method.MethodHandle {
-        if (neura_handle_negate8 == nil) {
-            neura_handle_negate8 = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("negate8"),
+        let neura_found = neura_handle_negate8 ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("negate8"),
                 c_descriptor.of(c_value_layout.Int8, c_value_layout.Int8));
-        }
-        return neura_handle_negate8;
+        neura_handle_negate8 = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function negate8.
     export let negate8 = func(value: int8) -> int8 {
         return c_value.as_int64(neura_call_negate8().invoke(value)) as int8;
     };
 
-    let neura_handle_is_even: c_method.MethodHandle = nil;
+    let neura_handle_is_even: c_method.MethodHandle? = nil;
     let neura_call_is_even = func -> c_method.MethodHandle {
-        if (neura_handle_is_even == nil) {
-            neura_handle_is_even = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("is_even"),
+        let neura_found = neura_handle_is_even ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("is_even"),
                 c_descriptor.of(c_value_layout.Bool, c_value_layout.Int32));
-        }
-        return neura_handle_is_even;
+        neura_handle_is_even = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function is_even.
     export let is_even = func(value: int32) -> bool {
         return c_value.as_bool(neura_call_is_even().invoke(value));
     };
 
-    let neura_handle_make_point: c_method.MethodHandle = nil;
+    let neura_handle_make_point: c_method.MethodHandle? = nil;
     let neura_call_make_point = func -> c_method.MethodHandle {
-        if (neura_handle_make_point == nil) {
-            neura_handle_make_point = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("make_point"),
+        let neura_found = neura_handle_make_point ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("make_point"),
                 c_descriptor.of(mathops_point.layout(), c_value_layout.Int32, c_value_layout.Int32));
-        }
-        return neura_handle_make_point;
+        neura_handle_make_point = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function make_point.
     export let make_point = func(x: int32, y: int32) -> mathops_point {
         let neura_arena = c_arena.of_confined();
-        let neura_result = mathops_point.read(c_value.as_segment(neura_call_make_point().invoke_with(neura_arena, x, y)));
+        let neura_result = mathops_point.read(c_value.as_segment(neura_call_make_point().invoke_with(neura_arena, x, y)) as c_segment.MemorySegment);
         neura_arena.close();
         return neura_result;
     };
 
-    let neura_handle_point_sum: c_method.MethodHandle = nil;
+    let neura_handle_point_sum: c_method.MethodHandle? = nil;
     let neura_call_point_sum = func -> c_method.MethodHandle {
-        if (neura_handle_point_sum == nil) {
-            neura_handle_point_sum = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("point_sum"),
+        let neura_found = neura_handle_point_sum ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("point_sum"),
                 c_descriptor.of(c_value_layout.Int32, mathops_point.layout()));
-        }
-        return neura_handle_point_sum;
+        neura_handle_point_sum = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function point_sum.
     export let point_sum = func(point: mathops_point) -> int32 {
         let neura_arena = c_arena.of_confined();
         let neura_point = neura_arena.allocate(mathops_point.layout());
-        if (point != nil) {
-            point.write_to(neura_point);
-        }
+        point.write_to(neura_point);
         let neura_result = c_value.as_int32(neura_call_point_sum().invoke_with(neura_arena, neura_point));
         neura_arena.close();
         return neura_result;
     };
 
-    let neura_handle_make_mixed: c_method.MethodHandle = nil;
+    let neura_handle_make_mixed: c_method.MethodHandle? = nil;
     let neura_call_make_mixed = func -> c_method.MethodHandle {
-        if (neura_handle_make_mixed == nil) {
-            neura_handle_make_mixed = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("make_mixed"),
+        let neura_found = neura_handle_make_mixed ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("make_mixed"),
                 c_descriptor.of(mathops_mixed.layout(), c_value_layout.Int8, c_value_layout.Float64, c_value_layout.Int16));
-        }
-        return neura_handle_make_mixed;
+        neura_handle_make_mixed = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function make_mixed.
     export let make_mixed = func(tag: int8, weight: float64, count: int16) -> mathops_mixed {
         let neura_arena = c_arena.of_confined();
-        let neura_result = mathops_mixed.read(c_value.as_segment(neura_call_make_mixed().invoke_with(neura_arena, tag, weight, count)));
+        let neura_result = mathops_mixed.read(c_value.as_segment(neura_call_make_mixed().invoke_with(neura_arena, tag, weight, count)) as c_segment.MemorySegment);
         neura_arena.close();
         return neura_result;
     };
 
-    let neura_handle_mixed_weight: c_method.MethodHandle = nil;
+    let neura_handle_mixed_weight: c_method.MethodHandle? = nil;
     let neura_call_mixed_weight = func -> c_method.MethodHandle {
-        if (neura_handle_mixed_weight == nil) {
-            neura_handle_mixed_weight = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("mixed_weight"),
+        let neura_found = neura_handle_mixed_weight ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("mixed_weight"),
                 c_descriptor.of(c_value_layout.Float64, mathops_mixed.layout()));
-        }
-        return neura_handle_mixed_weight;
+        neura_handle_mixed_weight = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function mixed_weight.
     export let mixed_weight = func(value: mathops_mixed) -> float64 {
         let neura_arena = c_arena.of_confined();
         let neura_value = neura_arena.allocate(mathops_mixed.layout());
-        if (value != nil) {
-            value.write_to(neura_value);
-        }
+        value.write_to(neura_value);
         let neura_result = c_value.as_float64(neura_call_mixed_weight().invoke_with(neura_arena, neura_value));
         neura_arena.close();
         return neura_result;
     };
 
-    let neura_handle_divide: c_method.MethodHandle = nil;
+    let neura_handle_divide: c_method.MethodHandle? = nil;
     let neura_call_divide = func -> c_method.MethodHandle {
-        if (neura_handle_divide == nil) {
-            neura_handle_divide = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("divide"),
+        let neura_found = neura_handle_divide ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("divide"),
                 c_descriptor.of_void(c_value_layout.Int32, c_value_layout.Int32, c_value_layout.Address, c_value_layout.Address));
-        }
-        return neura_handle_divide;
+        neura_handle_divide = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function divide.
-    export let divide = func(a: int32, b: int32, quotient: c_segment.MemorySegment, remainder: c_segment.MemorySegment) -> void {
+    export let divide = func(a: int32, b: int32, quotient: c_segment.MemorySegment?, remainder: c_segment.MemorySegment?) -> void {
         neura_call_divide().invoke(a, b, quotient, remainder);
     };
 
-    let neura_handle_string_length: c_method.MethodHandle = nil;
+    let neura_handle_string_length: c_method.MethodHandle? = nil;
     let neura_call_string_length = func -> c_method.MethodHandle {
-        if (neura_handle_string_length == nil) {
-            neura_handle_string_length = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("string_length"),
+        let neura_found = neura_handle_string_length ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("string_length"),
                 c_descriptor.of(c_value_layout.Int32, c_value_layout.Address));
-        }
-        return neura_handle_string_length;
+        neura_handle_string_length = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function string_length. A `string` overload passes NUL-terminated copies of `const char*` arguments.
-    export let string_length = func(text: c_segment.MemorySegment) -> int32 {
+    export let string_length = func(text: c_segment.MemorySegment?) -> int32 {
         return c_value.as_int32(neura_call_string_length().invoke(text));
     }
     or func(text: string) -> int32 {
         return c_value.as_int32(neura_call_string_length().invoke(text));
     };
 
-    let neura_handle_greeting: c_method.MethodHandle = nil;
+    let neura_handle_greeting: c_method.MethodHandle? = nil;
     let neura_call_greeting = func -> c_method.MethodHandle {
-        if (neura_handle_greeting == nil) {
-            neura_handle_greeting = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("greeting"),
+        let neura_found = neura_handle_greeting ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("greeting"),
                 c_descriptor.of(c_value_layout.Address));
-        }
-        return neura_handle_greeting;
+        neura_handle_greeting = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function greeting.
-    export let greeting = func() -> c_segment.MemorySegment {
-        return c_value.as_segment(neura_call_greeting().invoke());
+    export let greeting = func() -> c_segment.MemorySegment? {
+        return neura_pointer(neura_call_greeting().invoke());
     };
 
     /// @brief Calls the variadic C function sum_ints. Each further argument is an int when it fits, a long long otherwise, a double, an int for a bool, or an address.
@@ -322,39 +309,36 @@ export let Mathops = module (
         return c_value.as_int32(c_method.MethodHandle.call_variadic(neura_library().find_or_trap("sum_ints"), c_descriptor.of(c_value_layout.Int32, c_value_layout.Int32), neura_arguments));
     };
 
-    let neura_handle_bump_counter: c_method.MethodHandle = nil;
+    let neura_handle_bump_counter: c_method.MethodHandle? = nil;
     let neura_call_bump_counter = func -> c_method.MethodHandle {
-        if (neura_handle_bump_counter == nil) {
-            neura_handle_bump_counter = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("bump_counter"),
+        let neura_found = neura_handle_bump_counter ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("bump_counter"),
                 c_descriptor.of(c_value_layout.Int32));
-        }
-        return neura_handle_bump_counter;
+        neura_handle_bump_counter = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function bump_counter.
     export let bump_counter = func() -> int32 {
         return c_value.as_int32(neura_call_bump_counter().invoke());
     };
 
-    let neura_handle_sort_ints: c_method.MethodHandle = nil;
+    let neura_handle_sort_ints: c_method.MethodHandle? = nil;
     let neura_call_sort_ints = func -> c_method.MethodHandle {
-        if (neura_handle_sort_ints == nil) {
-            neura_handle_sort_ints = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("sort_ints"),
+        let neura_found = neura_handle_sort_ints ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("sort_ints"),
                 c_descriptor.of_void(c_value_layout.Address, c_value_layout.Int32, c_value_layout.Address));
-        }
-        return neura_handle_sort_ints;
+        neura_handle_sort_ints = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function sort_ints.
-    export let sort_ints = func(values: c_segment.MemorySegment, count: int32, compare: c_segment.MemorySegment) -> void {
+    export let sort_ints = func(values: c_segment.MemorySegment?, count: int32, compare: c_segment.MemorySegment?) -> void {
         neura_call_sort_ints().invoke(values, count, compare);
     };
 
-    let neura_handle_mathops_square: c_method.MethodHandle = nil;
+    let neura_handle_mathops_square: c_method.MethodHandle? = nil;
     let neura_call_mathops_square = func -> c_method.MethodHandle {
-        if (neura_handle_mathops_square == nil) {
-            neura_handle_mathops_square = c_linker.native_linker().downcall_handle(neura_library().find_or_trap("neura_inline_mathops_square"),
+        let neura_found = neura_handle_mathops_square ?? c_linker.native_linker().downcall_handle(neura_library().find_or_trap("neura_inline_mathops_square"),
                 c_descriptor.of(c_value_layout.Int32, c_value_layout.Int32));
-        }
-        return neura_handle_mathops_square;
+        neura_handle_mathops_square = neura_found;
+        return neura_found;
     };
     /// @brief Calls the C function mathops_square.
     export let mathops_square = func(x: int32) -> int32 {

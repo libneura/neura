@@ -1,0 +1,11 @@
+error[E0497]: '?' outside a function that returns a Result or an optional
+ --> $DIR/propagate-optional-int-function.nra:4:13
+  |
+3 | let next = func(x: int?) -> int {
+  |                             --- declared here
+4 |     return x? + 1;
+  |             ^ the enclosing function returns int32
+  |
+  = help: give a value for absence with '??', or return an optional from the function
+
+For more information about this error, try `neura explain E0497`.

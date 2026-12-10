@@ -55,9 +55,10 @@ def round_trip(source, root):
 with tempfile.TemporaryDirectory(prefix="neura-law-order-") as scratch:
     root = Path(scratch)
     source = root / "ordered.nra"
-    for domain, universal, declarations in (("bool", "for", ""), ("Flag", "for?", FLAG)):
+    # The for? binder is a Flag?, compared at Flag? (Laws.md).
+    for domain, universal, declarations, compared in (("bool", "for", "", "bool"), ("Flag", "for?", FLAG, "Flag?")):
         source.write_text(declarations + law(
-            f"exists y: {domain}; {universal} x: {domain}; claim: {{ y == x : {domain} }};",
+            f"exists y: {domain}; {universal} x: {domain}; claim: {{ y == x : {compared} }};",
             "witness x; {==}",
         ), encoding="utf-8")
         failure = run("prove", "--error-format=json", source, status=1)

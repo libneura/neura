@@ -70,6 +70,7 @@ benchmarks
 c-import
 calls-format-corpus
 calls-private-members
+imports-legacy-classes
 client-resolver
 concurrency-frontend
 concurrency-io
@@ -106,7 +107,10 @@ expressions-nil-dispatch
 expressions-nil-elision
 expressions-nil-intentional
 expressions-nil-loop-scaling
+expressions-optional-layout
+expressions-optional-scaling
 expressions-nil-narrowing
+expressions-optional-steps
 expressions-nil-override-defaults
 expressions-nil-summary-kinds
 expressions-nil-table
@@ -168,6 +172,7 @@ lifecycle-unit-semver
 lifecycle-unit-sha256
 lifecycle-update
 lifetime-nir-checks
+lifetime-nir-minimum
 lifetime-programs-defer-calls
 lifetime-programs-defer-deopt
 lifetime-programs-defer-exits
@@ -224,6 +229,7 @@ neura-libclang-missing
 nil-conditions
 nir-link
 nir-library-identity
+nvr-nullability
 nir-core-roundtrip
 migration-listings
 nir-corpus-subset

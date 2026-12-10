@@ -1,0 +1,9 @@
+error[E0403]: expected any, got Box?
+ --> $DIR/optional-into-any.nra:3:36
+  |
+3 | let keep = func(b: Box?) -> any => b;
+  |                                    ^ this has type Box?, which may be absent, and an any is never absent
+  |
+  = help: give a value for absence with '??', test it first so that it is present, or expect 'any?', which holds absence
+
+For more information about this error, try `neura explain E0403`.

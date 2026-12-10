@@ -84,14 +84,14 @@ The trusted file `stdlib/std/reflect/internal/intrinsics.nra` declares the modul
 | `ordinal_of` | type argument | `int32` | a constant | implemented, proposed |
 | `table` | none | `string[list]` | a list of the descriptor constants, indexed by ordinal | implemented, proposed |
 | `pack` | a value | `any` | `AnyPack`, or a box allocated and filled | implemented, proposed |
-| `unpack` | type argument, `any` | the type | a tag test and `AnyUnpack`, or a box test and its field read; otherwise a trap | implemented, proposed |
-| `get`, `set` | `any`, ordinal, member index (, value) | `any` / `void` | a chain over the ordinal, then over the member: field read (or getter call) and pack; check, unpack and store (or setter call) | implemented, proposed |
-| `length`, `element`, `variant` | `any`, ordinal (, index) | `int32` / `any` / `int32` | `Length`, `Index`, `Project`, `EnumTag`, `EnumProject` on the unboxed value | implemented, proposed |
-| `construct` | ordinal, selector, `any[list]` | `any` | `Allocate` with the chosen constructor, `Collection`, `Tuple` or `EnumConstruct` of the checked arguments | implemented, proposed |
-| `invoke` | `any`, ordinal, method index, `any[list]` | `any` | a `VirtualCall` with checked arguments, its result packed | implemented, proposed |
+| `unpack` | type argument, `any?` | the type | a tag test and `AnyUnpack`, or a box test and its field read; otherwise a trap | implemented, proposed |
+| `get`, `set` | `any?`, ordinal, member index (, value) | `any?` / `void` | a chain over the ordinal, then over the member: field read (or getter call) and pack; check, unpack and store (or setter call) | implemented, proposed |
+| `length`, `element`, `variant` | `any?`, ordinal (, index) | `int32` / `any?` / `int32` | `Length`, `Index`, `Project`, `EnumTag`, `EnumProject` on the unboxed value | implemented, proposed |
+| `construct` | ordinal, selector, `any?[list]` | `any?` | `Allocate` with the chosen constructor, `Collection`, `Tuple` or `EnumConstruct` of the checked arguments | implemented, proposed |
+| `invoke` | `any?`, ordinal, method index, `any?[list]` | `any?` | a `VirtualCall` with checked arguments, its result packed | implemented, proposed |
 | `proxy` | type argument, handler | the interface | an allocation of the synthesized proxy class, whose methods call `Std.Reflect.Internal.Model.proxy_dispatch` | implemented, proposed |
 
-The dynamic operations are synthesized functions (`$reflect_get`, `$reflect_set`, ...) that select the type by a balanced tree of ordinal tests and the member by index, so a site is one call. Every expansion is made of existing operations, so the image needs no new runtime operation; storage checks, hook elaboration, task-safety and the optimizer see the expanded code.
+The dynamic operations are synthesized functions (`$reflect_get`, `$reflect_set`, ...) that select the type by a balanced tree of ordinal tests and the member by index, so a site is one call. A `Variant` holds an `any?`, absent for nil. The synthesized functions take and give an `any` that holds a nil reference for nil, and each site converts: an absent argument becomes that `any`, and such a result becomes absent. Nil reaches a destination only where it is optional, as its absence: `unpack` of nil gives an absent `T` when `T` is optional and traps otherwise, `set` and the arguments of `construct` and `invoke` refuse nil for a class or interface type with the type-mismatch trap, and `proxy_dispatch` gives an `any?`, which a method that returns a class or `any` refuses when absent. Every expansion is made of existing operations, so the image needs no new runtime operation; storage checks, hook elaboration, task-safety and the optimizer see the expanded code.
 
 The descriptor line format (one line per entry, fields separated by a tab, text fields escaped with `\\`, `\t` and `\n`):
 

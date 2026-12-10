@@ -88,6 +88,10 @@ bool immutable_type(const IrProgram& program, const IrType& type) {
             return std::ranges::all_of(item.arguments, check);
         case TypeKind::Enum: {
             if (item.symbol >= program.symbols.size()) return false;
+            // A generic enum's payloads name its type parameters: an
+            // application such as Optional<C> is immutable only when its
+            // type arguments are.
+            if (!std::ranges::all_of(item.arguments, check)) return false;
             if (!visiting.insert(item.symbol).second) return true;
             for (const auto& variant : program.symbols) {
                 if (variant.kind != SymbolKind::Variant || variant.owner != item.symbol) continue;

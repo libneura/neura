@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/member-through-optional-target.nra:9:5
+  |
+9 |     box.size = 3;
+  |     ^^^^^^^^
+  |     --- this has type Box?, which may be absent
+  |
+  = help: or test it first: inside 'if (box != nil) { ... }' it is a Box
+help: unwrap it, which traps when it is absent
+  |
+9 |     (box as Box).size = 3;
+  |     +   ++++++++
+
+For more information about this error, try `neura explain E0592`.

@@ -151,6 +151,7 @@ stdlib-duration 32
 stdlib-bit-set 32
 calls-format-corpus 30
 calls-private-members 5
+imports-legacy-classes 2
 lifetime-programs-using-deopt 28
 stdlib-system-clock 28
 nir-core-roundtrip 28
@@ -337,6 +338,7 @@ stdlib-uuid 2
 stdlib-csv 2
 stdlib-path 2
 nir-library-identity 2
+nvr-nullability 2
 stdlib-net-socket-mptcp 2
 tooling-lsp_scaling 1
 stdlib-net-socket-udp-coalescing 1
@@ -346,6 +348,7 @@ stdlib-net-socket-seqpacket 1
 laws-qualification 1
 app-frozen-storage 1
 lifetime-nir-checks 1
+lifetime-nir-minimum 1
 parallel-heap-clamp 1
 tooling-lsp_hooks 1
 stdlib-comparators 1
@@ -353,6 +356,7 @@ reflect-json-bridge-check 1
 ui-classes 1
 expressions-nil-warnings 1
 expressions-nil-narrowing 1
+expressions-optional-steps 2
 backend-reference-primitive 1
 tooling-refactor_protocol 1
 platform-process 1
@@ -384,6 +388,8 @@ lifetime-wide-recursive-enum 1
 version-consistency 1
 app-ui-model-host-events 1
 expressions-nil-loop-scaling 1
+expressions-optional-layout 8
+expressions-optional-scaling 2
 platform-file 1
 server-http-wire 1
 specialization-growing-wrapper-tuple 1

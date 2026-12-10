@@ -1,0 +1,9 @@
+// A static field of an optional type without an initializer starts absent
+// (Types.md, Static initialization).
+let Box = class ( export let n: int = 1; );
+let Settings = class (
+    export static let path: string?;
+    export static let box: Box?;
+    export static let count: int = 3;
+);
+let read = func() -> bool => Settings.path == nil && Settings.box == nil;

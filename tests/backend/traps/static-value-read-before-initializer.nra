@@ -1,0 +1,20 @@
+// status: 139
+// stderr: read of an uninitialized global
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// A value-typed class static read during its class's initialization, before
+// its initializer has run, faults instead of reading 0.
+let K = class (
+    export static let first: int = peek();
+    export static let second: int = 5 + seed();
+    static let seed = func() -> int => 1;
+    static let peek = func() -> int => K.second;
+);
+
+let StaticValueReadBeforeInitializer = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(K.first.to_string());
+        return program.ExitCode.Ok;
+    };
+);

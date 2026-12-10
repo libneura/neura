@@ -449,10 +449,19 @@ NEURA_TEST(nir, minor_version_follows_the_features_used) {
     check_equal(static_cast<int>(range[6]), 4, "range.nir is NeuraIR 1.4");
     range[6] = 3;
     expect_nir_error(range, "invalid operation tag 59");
+    // A class type is never absent from NeuraIR 1.21 on, so a file that names
+    // one is written as 1.21. An older file that names one is read as it was
+    // written, and whoever links it reads the type as its optional
+    // (Revision 1.21). Lazy statics need a class, so the file that shows
+    // they need 1.5 is the one an older compiler wrote, at 1.5.
     auto statics = write_nir(lower_files({versions / "statics.nra"}));
-    check_equal(static_cast<int>(statics[6]), 5, "lazy statics require NeuraIR 1.5");
-    statics[6] = 4;
-    expect_nir_error(statics, "class initializers require NeuraIR format 1.5");
+    check_equal(static_cast<int>(statics[6]), static_cast<int>(nir_non_null_minor), "a class type requires NeuraIR 1.21");
+    statics[6] = nir_non_null_minor - 1;
+    read_nir(statics, "statics.nir");
+    auto old_statics = read_bytes(versions / "before-tasks" / "statics.nir");
+    check_equal(static_cast<int>(old_statics[6]), 5, "the older compiler wrote lazy statics as NeuraIR 1.5");
+    old_statics[6] = 4;
+    expect_nir_error(old_statics, "class initializers require NeuraIR format 1.5");
 }
 
 // NeuraIR 1.9 (Concurrency.md section 13): tasks and polls are the only reason
@@ -475,8 +484,16 @@ NEURA_TEST(nir, programs_without_tasks_keep_the_bytes_of_the_previous_writer) {
         {"aggregates", versions / "aggregates.nra", 2},
         {"operators", versions / "operators.nra", 2},
         {"range", versions / "range.nra", 4},
-        {"statics", versions / "statics.nra", 5},
     };
+    // statics.nir names a class, so the current writer writes 1.21 for it;
+    // the reader still reads the old file at its own version.
+    {
+        const auto old = read_bytes(versions / "before-tasks" / "statics.nir");
+        check_equal(static_cast<int>(old[6]), 5, "statics: golden minor version");
+        std::uint16_t minor = 0;
+        read_nir(old, "statics.nir", &minor);
+        check_equal(static_cast<int>(minor), 5, "statics: read at its own version");
+    }
     for (const auto& golden : goldens) {
         const std::string name = golden.name;
         const auto expected = read_bytes(versions / "before-tasks" / (name + ".nir"));
@@ -510,12 +527,22 @@ IrProgram without_attributes(IrProgram program) {
 
 // Linked standard library bodies can introduce expressions or nil metadata
 // beyond the version of the fixture's own feature.
+// Whether `type` names a class, interface or any type, which NeuraIR 1.21
+// makes never absent.
+bool names_never_absent(const IrType& type) {
+    if (type.kind == TypeKind::Any || (type.kind == TypeKind::Object && !type.name.starts_with('&'))) return true;
+    return std::ranges::any_of(type.arguments, names_never_absent);
+}
+
 int expected_minor(const IrProgram& program, int feature_minor) {
     auto minor = feature_minor;
     for_each_node(program, [&](const IrNode& item) {
         if (item.op == IrOp::ConcatText || item.op == IrOp::TypeOf)
             minor = std::max(minor, static_cast<int>(nir_expressions_minor));
+        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_non_null_minor));
     });
+    for (const auto& item : program.symbols)
+        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_non_null_minor));
     if (!program.nil_bindings.empty() || !program.nil_results.empty() || !program.non_nil_uses.empty())
         minor = std::max(minor, static_cast<int>(nir_narrowing_minor));
     return minor;
@@ -591,10 +618,11 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
     });
     check(requests > 0 && request_arms > 0, "request operations and request arms were lowered");
     const auto bytes = write_nir(program);
-    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_started_minor), "started requests are written as 1.20");
+    // The program names class types, which NeuraIR 1.21 makes never absent.
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_non_null_minor), "started requests are written as 1.21");
     std::uint16_t minor = 0;
     const auto read = read_nir(bytes, "started.nir", &minor);
-    check_equal(static_cast<int>(minor), static_cast<int>(nir_started_minor), "minor version read");
+    check_equal(static_cast<int>(minor), static_cast<int>(nir_non_null_minor), "minor version read");
     check(same_program(program, read), "a 1.20 program round-trips: " + mismatch);
     check(write_nir(read) == bytes, "a 1.20 program is rewritten byte for byte");
 
@@ -605,7 +633,10 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
 
     // Without the starting binding and the request nodes, the file is older.
     const auto plain = lower_files({environment.fixtures() / "concurrency" / "discard.nra"});
-    check(write_nir(plain)[6] < nir_started_minor, "a program without started requests stays below 1.20");
+    // (A class type in it makes it 1.21, which is not about started requests.)
+    const auto plain_minor = write_nir(plain)[6];
+    check(plain_minor < nir_started_minor || plain_minor == nir_non_null_minor,
+          "a program without started requests stays below 1.20");
 
     // A select whose send arm sends the constant 4 is not a request arm.
     IrProgram sends;
@@ -1461,15 +1492,31 @@ NEURA_TEST(nir, calls_with_older_nil_defaults_keep_hook_order) {
         const auto source = directory / (std::string(name) + ".nra");
         auto program = lower_files({source});
         std::size_t omitted = 0;
-        const std::function<void(IrNode&)> legacy = [&](IrNode& node) {
+        // An omitted nil default is the marked nil of a class parameter, or
+        // the None of a `C?` parameter, which has the call's own span (a
+        // spawned call's task closure captures it) until the one-word
+        // erasure makes it nil. Older IR has neither mark.
+        const std::function<void(IrNode&, const IrNode*)> legacy = [&](IrNode& node, const IrNode* call) {
+            const auto call_span = [&] {
+                return call->op == IrOp::MakeClosure ||
+                       (node.span.file == call->span.file && node.span.offset == call->span.offset &&
+                        node.span.length == call->span.length);
+            };
             if (node.op == IrOp::Nil && node.text == "$default_nil") {
                 node.text.clear();
                 ++omitted;
+            } else if (call && node.op == IrOp::EnumConstruct && node.operands.empty() &&
+                       node.symbol < program.symbols.size() && program.symbols[node.symbol].name == "None" &&
+                       call_span()) {
+                ++omitted;
             }
-            for (auto* region : {&node.operands, &node.body, &node.alternative})
-                for (auto& child : *region) legacy(child);
+            const bool calls = node.op == IrOp::Call || node.op == IrOp::VirtualCall || node.op == IrOp::Allocate ||
+                               (node.op == IrOp::MakeClosure && node.text == "$task_closure");
+            for (auto& operand : node.operands) legacy(operand, calls ? &node : nullptr);
+            for (auto* region : {&node.body, &node.alternative})
+                for (auto& child : *region) legacy(child, nullptr);
         };
-        for (auto& body : program.bodies) for (auto& instruction : body.instructions) legacy(instruction);
+        for (auto& body : program.bodies) for (auto& instruction : body.instructions) legacy(instruction, nullptr);
         check(omitted > 0, "the program omits nil defaults");
         const auto restored = read_nir(write_nir(program), source.string());
         const auto image = nvr::load(nvr::encode(backend::build(restored).image));
@@ -2115,8 +2162,9 @@ NEURA_TEST(nir, class_hooks_are_written_with_their_minor_version) {
     program.nil_bindings.clear();
     program.nil_results.clear();
     program.non_nil_uses.clear();
+    // A class hook needs a class, whose type makes the file 1.21.
     auto older = write_nir(program);
-    check_equal(static_cast<int>(older[6]), static_cast<int>(nir_hooks_minor),
+    check_equal(static_cast<int>(older[6]), expected_minor(program, nir_hooks_minor),
                 "class hooks alone need their own minor version");
     older[6] = static_cast<std::uint8_t>(nir_hooks_minor - 1);
     expect_nir_error(older, "class hooks require NeuraIR format 1." + std::to_string(nir_hooks_minor));
@@ -2126,6 +2174,252 @@ NEURA_TEST(nir, class_hooks_are_written_with_their_minor_version) {
     const auto unhooked = lower_files({backend_dir(environment) / "nir-versions" / "attributes.nra"});
     const auto plain = write_nir(unhooked);
     check_equal(static_cast<int>(plain[6]), expected_minor(unhooked, 10), "a program without hooks keeps its version");
+}
+
+// A hook needs a class, so a written program with hooks is 1.21; a file
+// that carries a hook attribute and names no class type (a function of the
+// range program marked as a hook of its module) still reaches the hooks
+// refusal of an older version.
+NEURA_TEST(nir, a_hook_attribute_needs_the_hooks_minor_version_without_class_types) {
+    auto hooked = lower_files({backend_dir(environment) / "nir-versions" / "range.nra"});
+    const auto function = std::ranges::find_if(hooked.symbols, [](const IrSymbol& item) {
+        return item.kind == SymbolKind::Function && item.owner != no_symbol;
+    });
+    check(function != hooked.symbols.end(), "the range program has a function");
+    if (function == hooked.symbols.end()) return;
+    set_attribute(*function, AttributeId::HookOf,
+                  attribute_list({attribute_symbol(function->owner), attribute_unsigned(0)}));
+    auto bytes_without_classes = write_nir(hooked);
+    check_equal(static_cast<int>(bytes_without_classes[6]), expected_minor(hooked, nir_hooks_minor),
+                "a hook attribute without a class type is written with the hooks minor version");
+    bytes_without_classes[6] = static_cast<std::uint8_t>(nir_hooks_minor - 1);
+    expect_nir_error(bytes_without_classes,
+                     "class hooks require NeuraIR format 1." + std::to_string(nir_hooks_minor));
+}
+
+// Every type in `program` that NeuraIR 1.21 makes never absent, replaced
+// by int64: a forged file that keeps an older feature and names no class.
+void erase_class_types(IrType& type) {
+    if (type.kind == TypeKind::Any || (type.kind == TypeKind::Object && !type.name.starts_with('&'))) {
+        type = IrType{TypeKind::Integer, "int64", no_symbol, {}};
+        return;
+    }
+    for (auto& argument : type.arguments) erase_class_types(argument);
+}
+
+void erase_class_types(IrAttributeValue& value) {
+    erase_class_types(value.type);
+    for (auto& item : value.items) erase_class_types(item);
+}
+
+void erase_class_types(std::vector<IrNode>& nodes) {
+    for (auto& node : nodes) {
+        erase_class_types(node.type);
+        for (auto& argument : node.type_arguments) erase_class_types(argument);
+        for (auto* region : {&node.operands, &node.body, &node.alternative}) erase_class_types(*region);
+    }
+}
+
+void erase_class_types(IrProgram& program) {
+    for (auto& item : program.symbols) {
+        erase_class_types(item.type);
+        if (item.bound) erase_class_types(*item.bound);
+        for (auto* types : {&item.payload_types, &item.interfaces, &item.additional_bounds})
+            for (auto& type : *types) erase_class_types(type);
+        if (item.host_binding) erase_class_types(item.host_binding->success);
+        for (auto& attribute : item.attributes) erase_class_types(attribute.value);
+    }
+    for (auto& body : program.bodies) erase_class_types(body.instructions);
+    for (auto& instance : program.instances)
+        for (auto& argument : instance.arguments) erase_class_types(argument);
+    for (auto& constant : program.static_constants) {
+        std::vector<IrNode> value{constant.value};
+        erase_class_types(value);
+        constant.value = value.front();
+    }
+    for (auto& [_, type] : program.pointer_pointees) erase_class_types(type);
+    program.nil_bindings.clear();
+    program.nil_results.clear();
+    program.non_nil_uses.clear();
+}
+
+// A postfix `?` is a return inside a scoped value, and the library file of
+// Optional it links names error classes, so a written program is 1.21. With
+// the class types erased and only the program's own bodies kept, the file
+// keeps the scoped return and reaches that refusal of an older version.
+NEURA_TEST(nir, a_scoped_return_needs_the_any_minor_version_without_class_types) {
+    auto program = lower_files({backend_dir(environment) / "nir-versions" / "scoped-return.nra"});
+    auto bytes = write_nir(program);
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_non_null_minor), "the linked library makes the file 1.21");
+    erase_class_types(program);
+    std::erase_if(program.bodies, [&](const IrBody& body) {
+        return body.owner >= program.symbols.size() || program.symbols[body.owner].owner != 0;
+    });
+    auto forged = write_nir(program);
+    check(forged[6] >= nir_any_minor && forged[6] < nir_non_null_minor,
+          "without class types the file keeps the scoped return's version, 1." + std::to_string(forged[6]));
+    forged[6] = static_cast<std::uint8_t>(nir_any_minor - 1);
+    expect_nir_error(forged, "a return inside a scoped value requires NeuraIR format 1." + std::to_string(nir_any_minor));
+}
+
+// A class type is never absent in lowered NeuraIR (Types.md, Optional
+// types): an artifact that stores nil of one, as a function's result, into
+// a field or a global, or passes it as an argument, is refused as invalid
+// (E0706) before it is specialized, so nothing can put nil into a C slot
+// or a record of OPTN that says the slot is never nil. Comparing a
+// reference with nil by identity stays valid.
+NEURA_TEST(nir, nil_of_a_class_type_is_refused_outside_an_identity_comparison) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-never-absent-nil";
+    fs::create_directories(directory);
+    const auto source = directory / "flags.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+let Flag = class (export let on: bool = true;);
+let Holder = class (export let flag: Flag = new Flag(););
+let current: Flag = new Flag();
+
+let make = func() -> Flag {
+    return new Flag();
+};
+let take = func(flag: Flag) -> bool => flag.on;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let holder = new Holder();
+        holder.flag = make();
+        current = make();
+        console.print_line(take(current).to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto lowered = lower_files({source});
+    require_valid_lowered_ir(lowered, "before specialization");
+    const auto named = [&](const IrNode& node, std::string_view name) {
+        return node.symbol < lowered.symbols.size() && lowered.symbols[node.symbol].name == name;
+    };
+    const auto flag_type = [&](const IrNode& node) {
+        return node.type.kind == TypeKind::Object && node.type.symbol < lowered.symbols.size() &&
+               lowered.symbols[node.type.symbol].name == "Flag";
+    };
+    // Replaces the last operand of type Flag (the value, not the place) of
+    // the first node `pick`
+    // accepts with nil of type Flag, and expects the artifact refused.
+    const auto forge = [&](std::string_view what, const std::function<bool(const IrNode&)>& pick) {
+        auto program = read_nir(write_nir(lowered), "flags.nir");
+        bool done = false;
+        const std::function<void(IrNode&)> visit = [&](IrNode& node) {
+            if (done) return;
+            if (pick(node)) {
+                for (auto it = node.operands.rbegin(); it != node.operands.rend(); ++it) {
+                    auto& operand = *it;
+                    if (!flag_type(operand)) continue;
+                    IrNode nil;
+                    nil.op = IrOp::Nil;
+                    nil.type = operand.type;
+                    nil.span = operand.span;
+                    operand = std::move(nil);
+                    done = true;
+                    return;
+                }
+            }
+            for (auto& child : node.operands) visit(child);
+            for (auto& child : node.body) visit(child);
+            for (auto& child : node.alternative) visit(child);
+        };
+        for (auto& body : program.bodies)
+            for (auto& node : body.instructions) visit(node);
+        check(done, std::string(what) + ": the forge found its node");
+        const auto bytes = write_nir(program);
+        try {
+            require_valid_lowered_ir(read_nir(bytes, "forged.nir"), "before specialization");
+            fail(std::string(what) + ": nil of a class type was accepted");
+        } catch (const Diagnostic& error) {
+            check_equal(std::string(error.code()), std::string("E0706"), std::string(what) + ": " + error.what());
+            check(std::string(error.what()).find("never absent") != std::string::npos,
+                  std::string(what) + ": " + error.what());
+        }
+    };
+    forge("a function's result", [&](const IrNode& node) { return node.op == IrOp::Return; });
+    forge("a field store", [&](const IrNode& node) {
+        return (node.op == IrOp::Store || node.op == IrOp::Initialize) && !node.operands.empty() &&
+               node.operands.front().op == IrOp::Field && named(node.operands.front(), "flag");
+    });
+    forge("a global store", [&](const IrNode& node) {
+        return (node.op == IrOp::Store || node.op == IrOp::Initialize) &&
+               (named(node, "current") || (!node.operands.empty() && named(node.operands.front(), "current")));
+    });
+    forge("a call argument", [&](const IrNode& node) { return node.op == IrOp::Call && named(node, "take"); });
+    fs::remove_all(directory);
+}
+
+// The unwrap of an optional names its failure in NeuraIR (NirFormat.md):
+// lowering writes `absent-optional`, and specialization, which makes `C?`
+// one word, rewrites the unwrap of such an optional to `absent-reference`,
+// the nil reference's trap; any other optional keeps `absent-optional`. The
+// converter only emits the reason it is given, and an artifact that holds
+// `absent-reference` before specialization is refused (E0706).
+NEURA_TEST(nir, specialization_names_the_failure_of_an_unwrap) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-unwrap-reason";
+    fs::create_directories(directory);
+    const auto source = directory / "unwrap.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+let Box = class (export let size: int = 1;);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let box: Box? = new Box();
+        let count: int? = 2;
+        console.print_line(((box as Box).size + (count as int)).to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto failures = [](const IrProgram& program) {
+        std::multiset<std::string> texts;
+        const std::function<void(const IrNode&)> visit = [&](const IrNode& node) {
+            if (node.op == IrOp::Fail) texts.insert(node.text);
+            for (const auto& child : node.operands) visit(child);
+            for (const auto& child : node.body) visit(child);
+            for (const auto& child : node.alternative) visit(child);
+        };
+        for (const auto& body : program.bodies)
+            if (body.owner < program.symbols.size() && program.symbols[body.owner].name == "main")
+                for (const auto& node : body.instructions) visit(node);
+        return texts;
+    };
+    const auto lowered = lower_files({source});
+    check(failures(lowered) == std::multiset<std::string>{"absent-optional", "absent-optional"},
+          "lowering writes absent-optional for both unwraps");
+    auto specialized = lowered;
+    specialize(specialized);
+    check(failures(specialized) == std::multiset<std::string>{"absent-optional", "absent-reference"},
+          "specialization names the one-word unwrap absent-reference");
+    auto kept = lowered;
+    SpecializationLimits enums;
+    enums.one_word_optionals = false;
+    specialize(kept, enums);
+    check(failures(kept) == std::multiset<std::string>{"absent-optional", "absent-optional"},
+          "without one-word optionals both unwraps stay absent-optional");
+    auto forged = read_nir(write_nir(lowered), "unwrap.nir");
+    const std::function<void(IrNode&)> rename = [&](IrNode& node) {
+        if (node.op == IrOp::Fail && node.text == "absent-optional") node.text = "absent-reference";
+        for (auto& child : node.operands) rename(child);
+        for (auto& child : node.body) rename(child);
+        for (auto& child : node.alternative) rename(child);
+    };
+    for (auto& body : forged.bodies)
+        for (auto& node : body.instructions) rename(node);
+    try {
+        require_valid_lowered_ir(read_nir(write_nir(forged), "forged.nir"), "before specialization");
+        fail("an artifact holding absent-reference was accepted");
+    } catch (const Diagnostic& error) {
+        check_equal(std::string(error.code()), std::string("E0706"), error.what());
+    }
+    fs::remove_all(directory);
 }
 
 // Gap 11 and the check of an artifact's library files (docs/lang/Tooling.md,
@@ -3297,8 +3591,10 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
         ++cases;
         const auto minor = written_minor(all);
         if (whole) std::cout << "nir strip: " << name << ": written at 1." << minor << " without its metadata\n";
+        // A file that names a class type is 1.21, where it is never absent.
         if (!whole && below_1_6.contains(name))
-            check(minor < 6, name + " without any metadata is written at 1." + std::to_string(minor));
+            check(minor < 6 || minor == nir_non_null_minor,
+                  name + " without any metadata is written at 1." + std::to_string(minor));
         judge(name + " without any metadata (format 1." + std::to_string(minor) + ")", message, removed);
     }
     for (const auto& failure : failures) std::cout << "nir strip: FAILED " << failure << "\n";
@@ -5031,9 +5327,27 @@ export let Main = module : program.Entry (
         const auto current = member(program, "Component", "current_view");
         const auto render = member(program, "Component", "render_now");
         check(current != no_symbol && render != no_symbol, "the Component methods are in the program");
+        // current_view gives `View?` and render_now a `View`: the forged
+        // call is lifted into the optional the honest one gave, as lowering
+        // lifts a `View` where a `View?` is expected.
         return program_body(program, in, [&](IrNode& node) {
             if (node.symbol != current) return false;
             node.symbol = render;
+            if (node.type.kind != TypeKind::Enum || node.type.arguments.size() != 1) return true;
+            SymbolId some = no_symbol;
+            for (SymbolId id = 0; id < program.symbols.size() && some == no_symbol; ++id) {
+                const auto& item = program.symbols[id];
+                if (item.kind == SymbolKind::Variant && item.owner == node.type.symbol && item.name == "Some") some = id;
+            }
+            check(some != no_symbol, "the optional result has a Some variant");
+            IrNode lifted{};
+            lifted.op = IrOp::EnumConstruct;
+            lifted.symbol = some;
+            lifted.type = node.type;
+            lifted.span = node.span;
+            node.type = node.type.arguments.front();
+            lifted.operands.push_back(std::move(node));
+            node = std::move(lifted);
             return true;
         });
     };

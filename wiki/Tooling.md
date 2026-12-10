@@ -336,7 +336,7 @@ Each `json` object has `code` (a string, or `null`), `severity` (`error` or `war
 | `-Werror` | Report every warning as an error; the command then exits with status 1. |
 | `--warn-library` | Also report warnings in the standard library, which are otherwise hidden. A warning about a use is reported where the use is, so a program that uses a deprecated standard library declaration gets the warning without this option. |
 
-Warnings cover [tags](Tags), [accessors](Types#accessors), and [possibly nil references](CoreLanguage#nil-access-and-nil-argument-warnings).
+Warnings cover [tags](Tags), [accessors](Types#accessors), and, before class types became never absent, [possibly nil references](CoreLanguage#nil-access-and-nil-argument-warnings).
 
 | Code | Name | Warning | Reported by |
 | --- | --- | --- | --- |

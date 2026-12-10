@@ -117,8 +117,14 @@ bool may_poll(IrOp op) {
     return op == IrOp::Loop || op == IrOp::Call || op == IrOp::VirtualCall || op == IrOp::CallClosure;
 }
 
+// A type whose values were allowed to be nil before NeuraIR 1.21: a class
+// or interface reference, or `any`.
+bool never_absent_type(const IrType& type) {
+    return type.kind == TypeKind::Any || (type.kind == TypeKind::Object && !type.name.starts_with('&'));
+}
+
 std::uint16_t type_minor(const IrType& type) {
-    if (type.kind == TypeKind::Any) return nir_any_minor;
+    if (never_absent_type(type)) return nir_non_null_minor;
     if (type.kind == TypeKind::Object && type.name.starts_with('&')) return 7;
     if (is_function_value(type) || (type.kind == TypeKind::Enum && !type.arguments.empty())) return 3;
     return type.kind == TypeKind::Tuple ? 2 : 0;
@@ -801,7 +807,7 @@ public:
         constexpr std::uint8_t operation_limits[]{
             max_op_1_0, max_op_1_1, max_op_1_2, max_op_1_3, max_op_1_4, max_op_1_4, max_op_1_4, max_op_1_7,
             max_op_1_7, max_op_1_9, max_op_1_9, max_op_1_9, max_op_1_12, max_op_records, max_op_1_14,
-            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft};
+            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft, max_op_soft};
         static_assert(std::size(operation_limits) == nir_minor_version + 1);
         max_op_ = operation_limits[minor_];
         latches_ = minor_ > 0;
@@ -1101,7 +1107,10 @@ private:
         value.name = text();
         value.symbol = reference();
         value.arguments = types(depth + 1);
-        if (type_minor(value) > minor_) fail("type requires a newer NeuraIR format");
+        // Before 1.21 a class, interface or any type could hold nil. The file
+        // is read as it was written; whoever links it reads each of those
+        // types as its optional (legacy_optional.hpp).
+        if (!never_absent_type(value) && type_minor(value) > minor_) fail("type requires a newer NeuraIR format");
         return value;
     }
 

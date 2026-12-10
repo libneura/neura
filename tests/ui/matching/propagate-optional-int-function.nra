@@ -1,0 +1,5 @@
+// Postfix '?' on an optional returns nil, so the function's result must be
+// optional; the help names the remedies for an optional.
+let next = func(x: int?) -> int {
+    return x? + 1;
+};

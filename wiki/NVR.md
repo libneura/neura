@@ -48,8 +48,12 @@ Minor version 13 adds the soft-pointer cell registration, operation 39. [Soft po
 
 Minor version 14 adds started host requests: the scheduler operations 26 through 30 and the select arm kind 4. [Started host requests](#started-host-requests-114)
 
+### Version 1.15
+
+Minor version 15 adds trap reasons 7 and 8, the unwrap of an absent optional (`e as T` on `T?`, [Casts and optionals](Types#casts-and-optionals)). Reason 7 traps as a nil reference does, `nil class reference` with the status of that class; the compiler gives it to the unwrap of a one-word optional of a class or interface reference. Reason 8, `absent optional value`, ends the run with status 134 and is the unwrap of any other optional.
+
 - A writer emits the lowest minor version whose features the image uses. A writer that re-encodes a loaded image keeps at least the minor version the image declared.
-- The loader accepts major version 1 with minor versions 0 through 14. A feature newer than the version declared by the image makes the image malformed.
+- The loader accepts major version 1 with minor versions 0 through 15. A feature newer than the version declared by the image makes the image malformed.
 - An unknown required section or graph profile produces an unsupported-image error. A recognized version can carry unknown optional sections. The loader keeps their bytes so that re-encoding the image reproduces them; execution ignores them. A known section must carry the required flag given in the table below. Executable sections never reference optional sections.
 
 | Tag | Contents | Required |

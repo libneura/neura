@@ -1,0 +1,14 @@
+// A private method is not replaced, but its body still runs on 'instance':
+// one that calls an exported method on it gives a subclass's code the
+// unassigned fields, and the error shows the chain.
+let Base = class (
+    let label: string;
+    export let init = func() {
+        label = "";
+        prepare();
+    };
+    let prepare = func() {
+        label = describe();
+    };
+    export let describe = func -> string => "base";
+);

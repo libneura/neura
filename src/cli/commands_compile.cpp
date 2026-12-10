@@ -231,8 +231,12 @@ neura::IrProgram load_program(const Options& options) {
     // rebuilds the library files it names from the installed library and
     // links it onto them; a .nir input gets the same check here (E0706,
     // E0707), because the trusted pointer, host and kernel gates key on it.
-    if (options.proof_fuel) neura::check_artifact_library(options.files.front(), bytes, options.library, *options.proof_fuel);
-    else neura::check_artifact_library(options.files.front(), bytes, options.library);
+    // Before NeuraIR 1.21 the file's class types are read as their optionals
+    // in the program linked there, which is built in its place.
+    auto lifted = options.proof_fuel
+        ? neura::check_artifact_library(options.files.front(), bytes, options.library, *options.proof_fuel)
+        : neura::check_artifact_library(options.files.front(), bytes, options.library);
+    if (lifted) program = std::move(*lifted);
     // Lowering checks a `using` resource's escape (E0475) and emission under
     // a monitor guard (E0550) on the program it links
     // (docs/design/Lifetime030.md). A .nir input skipped lowering, so the

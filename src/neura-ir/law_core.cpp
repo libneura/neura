@@ -4,6 +4,7 @@
 #include "attributes.hpp"
 #include "class_hooks.hpp"
 #include "nominal.hpp"
+#include "optional_layout.hpp"
 #include "purity.hpp"
 #include "tags.hpp"
 
@@ -537,6 +538,16 @@ struct LawCheckSession::Checker {
                 const auto right = value(term.terms[1], scope, hole);
                 expect(left, term.type, term.terms[0].span);
                 expect(right, term.type, term.terms[1].span);
+                // A `for?` binder, open and possibly nil, is not a side of an
+                // equality typed at its class until a test proves it present
+                // (Laws.md); lowering reports the same for a source law.
+                if (term.type.kind == TypeKind::Object)
+                    for (std::size_t i = 0; i < 2; ++i) {
+                        const auto side = i == 0 ? left : right;
+                        if (normal(known(side, scope)).head == Head::Open && !non_nil(side, scope))
+                            ill_typed(term.terms[i].span,
+                                      "a for? binder compared as a " + show_type(term.type) + " without a test");
+                    }
                 return equality(left, right);
             }
             case Term::Empty:
@@ -569,7 +580,15 @@ struct LawCheckSession::Checker {
                 proposition.binder = term.index;
                 if (term.symbol != no_symbol) {
                     const auto& binding = session.symbol(term.symbol, term.span);
-                    if (binding.kind != SymbolKind::Parameter || binding.type != term.type ||
+                    // A `for?` binder is the C? of its class in the law's code.
+                    auto optional = library_optional_payload(session.program, binding.type.symbol);
+                    if (!optional && binding.type.arguments.size() == 1 &&
+                        is_library_optional(session.program, binding.type.symbol))
+                        optional = binding.type.arguments.front();
+                    const bool typed = binding.type == term.type ||
+                                       (term.kind == Term::NullableForall && binding.type.kind == TypeKind::Enum &&
+                                        optional && *optional == term.type);
+                    if (binding.kind != SymbolKind::Parameter || !typed ||
                         session.symbol(binding.owner, term.span).kind != SymbolKind::Law)
                         ill_typed(term.span, "invalid law quantifier name");
                     proposition.binder_symbol = term.symbol;

@@ -19,6 +19,11 @@ PROGRAMS = pathlib.Path(sys.argv[2]).resolve()
 EXPRESSIONS_MINOR = 15
 ANY_MINOR = 12
 NARROWING_MINOR = 16
+# A class, interface or any type is never absent from NeuraIR 1.21 on, so a
+# file that names one is 1.21, and an older one naming it is read with those
+# types as optionals, or refused by name where that cannot be done.
+NON_NULL_MINOR = 21
+NON_NULL_REFUSAL = 'NeuraIR before 1.21'
 
 SCOPED = '''import Std.Program as program;
 import * from Std.Core.Result;
@@ -82,7 +87,19 @@ def main():
             # The standard library links string chains, a NeuraIR 1.15 feature.
             if 'concat_text' in listing.stdout:
                 minimum = maximum = EXPRESSIONS_MINOR
-            if minor == NARROWING_MINOR:
+            if minor == NON_NULL_MINOR:
+                downgraded = bytearray(data)
+                downgraded[6:8] = (NON_NULL_MINOR - 1).to_bytes(2, 'little')
+                older = scratch / (name + '.older.nir')
+                older.write_bytes(downgraded)
+                result = run('emit-ir', '--no-optimize', str(older))
+                if result.returncode == 0:
+                    if result.stdout == listing.stdout:
+                        failures.append(f'{name}: a 1.20 copy was read with its class types never absent')
+                elif NON_NULL_REFUSAL not in result.stderr:
+                    failures.append(f'{name}: expected a 1.20 copy read as optionals or refused by name, '
+                                    f'got status {result.returncode}\n{result.stderr}')
+            elif minor == NARROWING_MINOR:
                 # The prior feature version still represents the older program features. A reader
                 # rejection naming the nil tables establishes why this artifact needs the new version.
                 downgraded = bytearray(data)

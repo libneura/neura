@@ -12,16 +12,15 @@
 namespace neura {
 namespace {
 
-constexpr std::string_view optional_path = "std/core/optional.nra";
-
-// A node of the given operation, type and place, its other members empty.
 IrNode make_node(IrOp op, IrType type, const Span& span) {
-    IrNode node{};
+    IrNode node;
     node.op = op;
     node.type = std::move(type);
     node.span = span;
     return node;
 }
+
+constexpr std::string_view optional_path = "std/core/optional.nra";
 
 // An erased instance: the reference type that represents it and the
 // ordinals of its variants, for a tag read from a nil test.
@@ -31,13 +30,6 @@ struct Erased {
     std::size_t some_ordinal = 0;
 };
 
-bool is_library_optional(const IrProgram& program, SymbolId generic) {
-    if (generic >= program.symbols.size()) return false;
-    const auto& item = program.symbols[generic];
-    if (item.kind != SymbolKind::Enum || item.name != "Optional") return false;
-    const auto file = source_file(program, generic);
-    return file != no_symbol && program.symbols[file].library_path == optional_path;
-}
 
 // A class, an interface or `class`: a reference whose absent value is nil.
 // A function value's layout, a primitive reference's cell and other
@@ -69,6 +61,7 @@ public:
             }
             erased_.emplace(instance.instance, std::move(erased));
         }
+        program_.one_word_optional_seen = static_cast<SymbolId>(program_.symbols.size());
         if (erased_.empty()) return;
         for (auto& [_, erased] : erased_) erase(erased.payload);
         for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
@@ -77,6 +70,9 @@ public:
             // value of it remains, and they stay well formed.
             const bool own = erased_.contains(id) ||
                              (item.kind == SymbolKind::Variant && erased_.contains(item.owner));
+            // A declaration whose own type was a one-word C? keeps that fact
+            // for tools (the image's OPTN section) once its type is C.
+            if (!own && erased(item.type)) program_.one_word_optional_symbols.push_back(id);
             if (!own) erase(item.type);
             if (item.bound) erase(*item.bound);
             for (auto& type : item.payload_types) erase(type);
@@ -106,10 +102,53 @@ private:
         for (auto& item : items) node(item);
     }
 
+    // `tag(x) == k` and `tag(x) != k` of a one-word optional x, with k one of
+    // its variants' ordinals: the presence test `x == nil` or `x != nil`
+    // itself, as a written test of a class reference against nil gives.
+    bool presence_test(IrNode& item) {
+        if (item.op != IrOp::Binary || (item.text != "==" && item.text != "!=") || item.operands.size() != 2)
+            return false;
+        for (std::size_t side = 0; side < 2; ++side) {
+            auto& tag = item.operands[side];
+            const auto& ordinal = item.operands[1 - side];
+            if (tag.op != IrOp::EnumTag || tag.operands.size() != 1 || ordinal.op != IrOp::Integer) continue;
+            const auto* optional = erased(tag.operands.front().type);
+            if (!optional) continue;
+            const bool none = ordinal.text == std::to_string(optional->none_ordinal);
+            if (!none && ordinal.text != std::to_string(optional->some_ordinal)) continue;
+            auto reference = std::move(tag.operands.front());
+            node(reference);
+            const bool absent = none == (item.text == "==");
+            item.text = absent ? "==" : "!=";
+            auto nil = make_node(IrOp::Nil, reference.type, item.span);
+            item.operands.clear();
+            item.operands.push_back(std::move(reference));
+            item.operands.push_back(std::move(nil));
+            return true;
+        }
+        return false;
+    }
+
     void node(IrNode& item) {
+        if (presence_test(item)) return;
+        // `!(x == nil)` of such a test is `x != nil`.
+        if (item.op == IrOp::Unary && item.text == "!" && item.operands.size() == 1 &&
+            presence_test(item.operands.front())) {
+            auto test = std::move(item.operands.front());
+            test.text = test.text == "==" ? "!=" : "==";
+            item = std::move(test);
+            return;
+        }
         // Decided on the operand's type before it is rewritten.
         const Erased* operand_optional = item.operands.empty() ? nullptr : erased(item.operands.front().type);
         const Erased* own_optional = erased(item.type);
+        // The unwrap of a one-word optional traps as a nil reference does
+        // (NVR trap reason 7); any other optional's keeps "absent optional
+        // value" (reason 8). The reason is fixed here, where the
+        // representation is chosen, and the converter only emits it.
+        if (item.op == IrOp::Fail && item.text == "absent-optional" && !item.type_arguments.empty() &&
+            erased(item.type_arguments.front()))
+            item.text = "absent-reference";
         nodes(item.operands);
         nodes(item.body);
         nodes(item.alternative);
@@ -120,7 +159,10 @@ private:
             if (!own_optional) break;
             if (item.operands.empty()) {
                 // None: the absent reference.
-                IrNode nil = make_node(IrOp::Nil, item.type, item.span);
+                IrNode nil{};
+                nil.op = IrOp::Nil;
+                nil.type = item.type;
+                nil.span = item.span;
                 nil.inline_site = item.inline_site;
                 item = std::move(nil);
             } else {
@@ -141,16 +183,16 @@ private:
             {
                 // The tag of a one-word optional: None's ordinal for nil.
                 const auto tag_type = item.type;
-                IrNode absent = make_node(IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, item.span);
+                auto absent = make_node(IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, item.span);
                 absent.text = "==";
                 const auto reference = item.operands.front().type;
                 absent.operands.push_back(std::move(item.operands.front()));
                 absent.operands.push_back(make_node(IrOp::Nil, reference, item.span));
-                IrNode none = make_node(IrOp::Integer, tag_type, item.span);
+                auto none = make_node(IrOp::Integer, tag_type, item.span);
                 none.text = std::to_string(operand_optional->none_ordinal);
-                IrNode some = make_node(IrOp::Integer, tag_type, item.span);
+                auto some = make_node(IrOp::Integer, tag_type, item.span);
                 some.text = std::to_string(operand_optional->some_ordinal);
-                IrNode select = make_node(IrOp::SelectValue, tag_type, item.span);
+                auto select = make_node(IrOp::SelectValue, tag_type, item.span);
                 select.inline_site = item.inline_site;
                 select.operands.push_back(std::move(absent));
                 select.body.push_back(std::move(none));
@@ -168,6 +210,14 @@ private:
 };
 
 } // namespace
+
+bool is_library_optional(const IrProgram& program, SymbolId generic) {
+    if (generic >= program.symbols.size()) return false;
+    const auto& item = program.symbols[generic];
+    if (item.kind != SymbolKind::Enum || item.name != "Optional") return false;
+    const auto file = source_file(program, generic);
+    return file != no_symbol && program.symbols[file].library_path == optional_path;
+}
 
 void erase_reference_optionals(IrProgram& program) {
     Eraser(program).run();

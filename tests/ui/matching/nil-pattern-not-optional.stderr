@@ -1,0 +1,7 @@
+error[E0425]: nil requires an optional type
+ --> $DIR/nil-pattern-not-optional.nra:4:5
+  |
+4 |     nil => 0,
+  |     ^^^ the matched value has type Color, which is never absent
+
+For more information about this error, try `neura explain E0425`.

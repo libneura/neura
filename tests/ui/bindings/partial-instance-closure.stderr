@@ -1,0 +1,13 @@
+error[E0593]: a closure captures 'instance' before every field is assigned
+ --> $DIR/partial-instance-closure.nra:8:38
+  |
+5 |     export let count: int;
+  |                ----- declared here without a value
+...
+8 |         let later = func() -> int => instance.start;
+  |                                      ^^^^^^^^ captured here, in a closure created while 'instance' is partial, before 'count' is assigned
+  |
+  = note: until every field is assigned, 'instance' may only assign a field and read one already assigned
+  = help: assign 'count' first; a helper that computes a value can take parameters and return it for 'init' to assign
+
+For more information about this error, try `neura explain E0593`.

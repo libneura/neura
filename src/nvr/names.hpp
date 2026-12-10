@@ -50,4 +50,37 @@ RawSection encode_getter_reads(const std::vector<FieldWord>& fields);
 // image has no such section.
 std::optional<std::vector<FieldWord>> decode_getter_reads(const Image& image);
 
+// The optional OPTN section (docs/runtime/NVR.md, Nullability): for each
+// function parameter and result, field and global whose source type is a
+// class, interface or `any` type or an optional of one, whether it may be
+// nil. It is metadata for tools, written with NAME: the loader never reads
+// it, execution never depends on it, and an image without it runs the same.
+inline constexpr std::array<char, 4> nullability_tag{'O', 'P', 'T', 'N'};
+inline constexpr std::uint32_t nullability_version = 1;
+
+enum class NullableKind : std::uint8_t { Parameter = 0, Result = 1, Field = 2, Global = 3 };
+
+// `index` is a function, layout or global; `sub` is a parameter's frame slot
+// or a field's word, and zero for a result or a global.
+struct Nullability {
+    NullableKind kind = NullableKind::Parameter;
+    std::uint32_t index = 0;
+    std::uint32_t sub = 0;
+    bool may_be_nil = false;
+    auto operator<=>(const Nullability&) const = default;
+};
+
+// `records` must be strictly ascending by (kind, index, sub).
+RawSection encode_nullability(const std::vector<Nullability>& records);
+
+// The image's OPTN section: absent, or its records, or why a version-1
+// section cannot be trusted (truncated, out of order, or naming no entity of
+// the image), which tools refuse. A section of another version is absent.
+struct NullabilityTable {
+    bool present = false;
+    std::vector<Nullability> records;
+    std::string problem;
+};
+NullabilityTable decode_nullability(const Image& image);
+
 } // namespace neura::nvr

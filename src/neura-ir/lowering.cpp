@@ -25,10 +25,12 @@
 #include "frozen.hpp"
 #include "nil_narrowing.hpp"
 #include "nil_table.hpp"
+#include "presence.hpp"
 #include "nominal.hpp"
 #include "purity.hpp"
 #include "reference_initialization.hpp"
 #include "reference_storage.hpp"
+#include "init_safety.hpp"
 #include "scoped_resources.hpp"
 #include "event_guard.hpp"
 #include "static_initialization.hpp"
@@ -333,6 +335,9 @@ private:
         Names names;
         Resolution resolution = Resolution::Resolved;
         std::optional<IrNode> initializer;
+        // The initializer is the implicit absent value of an optional field
+        // without one, stored before every written field initializer runs.
+        bool starts_absent = false;
         const Statement* destructure = nullptr;
         std::vector<SymbolId> promoted_modules{};
         // `import { A, B as C } from M;` (Modules.md, Imports): each name it
@@ -368,6 +373,28 @@ private:
     std::set<const Statement*> reference_field_bindings_;
     // The single assignments of deferred `last` bindings (definite_assignment.hpp).
     std::set<const Statement*> deferred_assignments_;
+    // The reads of optional locals and parameters that a test proves present
+    // (presence.hpp): each has the payload type.
+    std::set<const Expr*> present_reads_;
+    // The paths a test proves present, each with whether its root is a
+    // binding of its body (presence.hpp).
+    std::map<const Expr*, bool> present_paths_;
+    bool place_root(const Expr& expr) const;
+    void merge_present_reads(PresentReads reads);
+    bool field_needs_value(SymbolId owner, const Declaration& member);
+    std::vector<InstanceMember> instance_members(SymbolId cls);
+    void check_field_initializers(SymbolId cls, const Declaration& declaration);
+    struct PresentMirror {
+        Lowering& owner;
+        std::vector<const Expr*> added{};
+        explicit PresentMirror(Lowering& lowering) : owner(lowering) {}
+        PresentMirror(const PresentMirror&) = delete;
+        PresentMirror& operator=(const PresentMirror&) = delete;
+        ~PresentMirror();
+    };
+    void mirror_present_reads(const Expr& original, const Expr& copy, PresentMirror& mirror);
+    bool stable_place(const IrNode& node, bool binding_root) const;
+    IrNode narrowed_path(IrNode read, const Expr& expr, bool binding_root);
     std::map<std::pair<std::string, std::string>, SymbolId> linked_modules_;
     std::map<const Statement*, GlobalDestructure> destructures_;
     std::set<std::pair<SymbolId, SymbolId>> wrapper_imports_;
@@ -400,8 +427,12 @@ private:
     std::set<SymbolId> resolving_law_statements_;
     void lower_laws(std::size_t proof_fuel);
     const IrLawRecord& resolve_law_statement(SymbolId id, const Span& use);
-    LawTerm law_term(const Expr& syntax, LawEnvironment& env, const IrType* expected = nullptr);
+    LawTerm law_term(const Expr& syntax, LawEnvironment& env, const IrType* expected = nullptr,
+                     const IrType* nullable_class = nullptr);
     LawTerm law_term(const IrNode& value, LawEnvironment& env);
+    void law_binder_side(const Expr& side, const LawEnvironment& env, const IrType* compared);
+    std::optional<LawTerm> law_nullable_binder(const IrNode& value, const LawEnvironment& env);
+    LawTerm law_nullable_value(const IrNode& value, LawEnvironment& env, const IrType& type);
     LawTerm law_proposition(const PropositionSyntax& syntax, LawEnvironment& env);
     std::uint32_t law_value_binding(LawEnvironment& env, std::string name, const Span& span, const IrType& type);
     LawEnvironment law_statement(IrLawRecord& law, const Declaration& decl);
@@ -580,6 +611,7 @@ private:
                  bool call_argument = false, ValueUse use = ValueUse::Ordinary);
     IrNode condition_value(const Expr& expr, Context& context);
     IrNode nil_test(IrNode reference, const Span& span, bool negated);
+    bool optional_reference(const IrType& type) const;
     IrNode reference(SymbolId id, const Span& span, Context& context, bool implicit_receiver = true);
     IrNode select(const Expr& expr, Context& context, bool for_call = false);
     IrNode wrapped_member(const Expr& expr, const IrType& type, Context& context,
@@ -675,6 +707,9 @@ private:
     bool is_covered(const IsCover& earlier, const IsCover& later, const IrType& subject) const;
     IsCover any_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
                         std::vector<IrNode>& declarations, Context& context, SymbolId owner);
+    IsCover optional_pattern(const PatternSyntax& pattern, const IrNode& value, const IrType& tested,
+                             std::vector<PatternStep>& steps, std::vector<IrNode>& declarations, Context& context,
+                             SymbolId owner);
     void is_exhaustive(const Statement& stmt, const IrType& subject, const std::vector<IsCover>& covered,
                        bool produces_value) const;
     void wildcard_fix(Diagnostic& error, const Statement& stmt, bool produces_value) const;
@@ -685,6 +720,18 @@ private:
     bool library_enum_type(const IrType& type, std::string_view path, std::string_view module) const;
     IrType generic_enum(SymbolId enumeration, const IrType& argument) const;
     IrType optional_type(IrType payload, const Span& span, const Context& context);
+    Diagnostic member_through_optional(const Expr& member, const IrType& optional, bool testable, bool target,
+                                       const Context& context);
+    std::optional<Span> member_dot(const Expr& member) const;
+    void extend_optional_chain(const Expr& expr, const IrType* expected, Diagnostic& error);
+    void optional_chain_operand(const Expr& operand, Diagnostic& error);
+    IrNode propagate_absence(const Expr& expr, const IrType& result_type, Context& context);
+    const IrType* optional_payload(const IrType& type) const;
+    IrNode absent_value(const IrType& optional, const Span& span);
+    IrNode lift(IrNode value, const IrType& optional, const Span& span);
+    IrNode fit_optional(IrNode value, const IrType& expected, const Span& span, Context& context);
+    IrNode presence_test(IrNode optional, const Span& span, bool absent);
+    IrNode optional_equality(const Expr& expr, IrNode left, IrNode right, Context& context);
     IrNode variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span);
     IrNode tag_is(const IrNode& value, SymbolId variant, const Span& span);
     SymbolId hidden_local(const std::string& name, const IrType& type, const Span& span, const Context& context);
@@ -693,6 +740,14 @@ private:
     IrNode member_of_optional(const Expr& member, Context& context, bool for_call);
     IrNode coalesce(const Expr& expr, Context& context);
     IrNode propagate(const Expr& expr, Context& context);
+    IrNode plain_cast(const Expr& expr, IrNode source, IrType target, Context& context);
+    IrNode optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context);
+    IrNode nil_cast(const Expr& expr, const IrType& target);
+    IrNode unwrap_optional(IrNode optional, const Span& span, Context& context);
+    bool plain_owner_path(const IrNode& read) const;
+    IrNode owner_optional_equality(const Expr& expr, IrNode left, IrNode right, bool negated);
+    IrNode on_present(IrNode optional, const Span& span, Context& context, const IrType& type, IrNode when_absent,
+                      const std::function<IrNode(IrNode)>& when_present);
     // The type any and the scope-bound conversion rule (lowering_any.inc).
     void reject_erasure(const IrType& actual, const IrType& target, const Span& span) const;
     bool unique_owner(const IrType& type) const;
@@ -701,6 +756,7 @@ private:
     void reject_owner_target(const IrType& actual, const IrType& target, const Span& span) const;
     void reserve_any(const std::string& name, const Span& span, std::string_view what) const;
     IrNode pack_any(IrNode inner, const Span& span);
+    std::optional<IrNode> optional_variadic(IrNode& input, SymbolId object, const Span& span, Context& context);
     IrNode pack_expression(const Expr& expr, Context& context, bool call_argument);
     IrNode any_tag_of(SymbolId local, const Span& span);
     IrNode any_tag_is(SymbolId local, std::uint32_t tag, const Span& span);
@@ -820,6 +876,12 @@ private:
     // The expression that the statement being lowered assigns to, so that a
     // field reached through accessors is kept as a place rather than read.
     const Expr* place_expr_ = nullptr;
+    // The outermost expression that the '?.' fix of the E0592 being thrown
+    // rewrites so far, or null when that fix has been withdrawn
+    // (lowering_optional.inc, extend_optional_chain).
+    const Expr* optional_chain_ = nullptr;
+    // Whether the expected type where the chain stands is optional.
+    bool optional_chain_fits_ = false;
     void check_accessor_member(const Declaration& decl, SymbolId owner) const;
     void declare_accessors(const Declaration& decl, SymbolId field);
     void lower_accessors(SymbolId field);
@@ -1994,6 +2056,10 @@ void Lowering::require_type(const IrType& actual, const IrType& expected, const 
     auto error = Diagnostic(span, "expected " + describe(expected) + ", got " + describe(actual)).with_code("E0403")
         .label("expected " + describe(expected) + ", found " + describe(actual));
     if (origin && !origin->span.file.empty()) error.label(origin->span, origin->text);
+    if (const auto* payload = optional_payload(expected); payload && optional_payload(*payload) &&
+                                                          *optional_payload(*payload) == actual)
+        error.help("a lift adds exactly one optional layer: cast to " + describe(*payload) + " first, 'value as " +
+                   describe(*payload) + "'");
     const auto distinct = [&](const IrType& type) {
         return type.kind == TypeKind::Object && type.symbol < program_.symbols.size() && !structural_class(type) &&
                has_attribute(symbol(type.symbol), AttributeId::ClassAnonymous);
@@ -2429,15 +2495,28 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     if (decl.initializer) {
         expected_origin_ = ExpectedOrigin{decl.type->span, "expected because of this type", &*decl.type, true};
         entries_[id].initializer = value(*decl.initializer, ctx, &declared);
-    } else if (decl.static_member && !symbol(id).constant &&
-               (declared.kind == TypeKind::Integer || declared.kind == TypeKind::Float ||
-                declared.kind == TypeKind::Bool || declared.kind == TypeKind::Object)) {
-        const auto op = declared.kind == TypeKind::Integer ? IrOp::Integer
-                      : declared.kind == TypeKind::Float ? IrOp::Float
-                      : declared.kind == TypeKind::Bool ? IrOp::Boolean : IrOp::Nil;
-        auto initializer = node(op, decl.span, declared);
-        if (op != IrOp::Nil) initializer.text = op == IrOp::Boolean ? "false" : "0";
-        entries_[id].initializer = std::move(initializer);
+    } else if (decl.static_member && !symbol(id).constant) {
+        // A static of an optional type starts absent; any other type is never
+        // absent and has no value to start with (Types.md, Static
+        // initialization).
+        if (!optional_payload(declared))
+            throw Diagnostic(decl.name_span.value_or(decl.span), "static field '" + decl.name +
+                                                                 "' of type " + describe(declared) +
+                                                                 " needs an initializer")
+                .with_code("E0595")
+                .label(describe(declared) + " is never absent, so it has no value to start with")
+                .help("give it a value here, or declare it with an optional type, '" + describe(declared) +
+                      "?', to start absent");
+        entries_[id].initializer = absent_value(declared, decl.span);
+    } else if (symbol(id).kind == SymbolKind::Field && !decl.static_member && !decl.constant && !decl.last &&
+               optional_payload(declared)) {
+        // A `let` instance field of an optional type starts absent: the
+        // object's field initializers store nil before the constructor body
+        // runs, so a constructor that leaves it alone reads nil and never an
+        // unwritten field (ObjectLifecycle.md, Definite initialization). A
+        // `last` one is the constructor's to bind once.
+        entries_[id].initializer = absent_value(declared, decl.span);
+        entries_[id].starts_absent = true;
     } else if (symbol(id).kind != SymbolKind::Field ||
                (decl.constant && !decl.last && !is_primitive_reference(declared))) {
         throw Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");
@@ -3045,6 +3124,15 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
     }
     auto receiver = expression(operand, context);
     if (auto extension = extension_member(expr, receiver, context, for_call)) return std::move(*extension);
+    // `Optional<T>.None` names a variant of the type; only a value may be absent.
+    const bool names_type = receiver.op == IrOp::Reference && receiver.symbol != no_symbol &&
+        (symbol(receiver.symbol).kind == SymbolKind::Enum || symbol(receiver.symbol).kind == SymbolKind::Alias);
+    // A record's derived members compare, hash and print an optional field
+    // as a value (the generated member is marked implicit); a program reads
+    // a member of an optional through `?.`, a test or `as` (E0592).
+    const bool derived_value_member = expr.implicit && intrinsic_value_member(expr.text);
+    if (!names_type && !derived_value_member && optional_payload(receiver.type))
+        throw member_through_optional(expr, receiver.type, stable_place(receiver, true), place_expr_ == &expr, context);
     auto nominal = receiver_type(receiver.type);
     if (nominal.kind != TypeKind::Object &&
         (receiver.op != IrOp::Reference ||
@@ -3255,6 +3343,27 @@ IrNode Lowering::cast_call(SymbolId target, IrNode source, const IrType& type, c
     return result;
 }
 
+// An optional argument of a variadic parameter (Types.md, Optional types):
+// a class or interface reference `C?` packs into `Argument.Object` when that
+// variant's payload is optional, its absence included; any other optional
+// is refused, since packing it as its text would hide the absence.
+std::optional<IrNode> Lowering::optional_variadic(IrNode& input, SymbolId object, const Span& span,
+                                                  Context& context) {
+    const auto* inner = optional_payload(input.type);
+    if (!inner) return std::nullopt;
+    // A copy: fitting can add symbols, which moves the table.
+    const auto payload = symbol(object).payload_types;
+    if (optional_reference(input.type) && !payload.empty() && optional_payload(payload.front())) {
+        const auto expected = payload.front();
+        auto fitted = fit_optional(std::move(input), expected, span, context);
+        require_type(fitted.type, expected, span);
+        return fitted;
+    }
+    throw Diagnostic(span, "cannot pack " + describe(input.type) + " as a variadic argument").with_code("E0403")
+        .label("this has type " + describe(input.type) + ", which may be absent")
+        .help("give a value for absence with '?" "?', or test it first so that it is present");
+}
+
 IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context& context, bool native) {
     auto input = value(expr, context);
     if (native && contains_pointer_type(program_, input.type))
@@ -3263,6 +3372,12 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
     if (input.type.kind == TypeKind::Any)
         throw any_operation(expr.span, "formatting")
             .note("an untyped variadic parameter formats its arguments; an any is not formatted");
+    if (auto object = optional_variadic(input, own_member(argument.symbol, "Object"), expr.span, context)) {
+        auto packed = node(IrOp::EnumConstruct, expr.span, argument);
+        packed.symbol = own_member(argument.symbol, "Object");
+        packed.operands.push_back(std::move(*object));
+        return packed;
+    }
     auto variant_name = "Text";
     const IrType* numeric_type = nullptr;
     if (auto integer = specified_integer_format(input.type)) {
@@ -3278,6 +3393,9 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
     } else if (class_reference(input.type)) {
         reject_erasure(input.type, symbol(root_class()).type, expr.span);
         variant_name = "Object";
+        const auto payload = symbol(own_member(argument.symbol, "Object")).payload_types;
+        if (!payload.empty() && optional_payload(payload.front()))
+            input = fit_optional(std::move(input), IrType(payload.front()), expr.span, context);
         if (native && input.type.kind == TypeKind::TypeParameter) {
             // Preserve the origin of the object carrier until the actual
             // argument type is available during specialization.
@@ -3921,7 +4039,23 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         }
     }
     // Packing into `any` ranks below every other match (docs/design/Matching030.md).
-    enum class Rank { Exact, Assignable, ReferenceBinding, Contextual, Cast, Packed };
+    // A lift into `T?` ranks below an exact match, a subclass-to-base
+    // conversion and a contextual literal, and above packing into `any`
+    // (Types.md, Optional types); two lifts of one argument are not ordered.
+    enum class Rank { Exact, Assignable, ReferenceBinding, Contextual, Lift, Cast, Packed };
+    const auto lifts = [&](const IrType& actual, const IrType& expected) {
+        const auto* payload = optional_payload(expected);
+        if (!payload || actual == expected) return false;
+        if (actual == *payload || (!optional_payload(actual) && assignable(actual, *payload))) return true;
+        return false;
+    };
+    // `D?` where `B?` is expected keeps its layer: an upcast, not a lift.
+    const auto optional_upcast = [&](const IrType& actual, const IrType& expected) {
+        const auto* payload = optional_payload(expected);
+        const auto* inner = optional_payload(actual);
+        return payload && inner && *inner != *payload && !optional_payload(*payload) && !optional_payload(*inner) &&
+               assignable(*inner, *payload);
+    };
     struct Match {
         SymbolId branch;
         std::vector<Rank> ranks;
@@ -3951,6 +4085,10 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                 } else if (argument.type == expected) {
                     rank = read_alias ? Rank::Assignable : Rank::Exact;
                 } else if (assignable(argument.type, expected)) {
+                    rank = Rank::Assignable;
+                } else if (lifts(argument.type, expected)) {
+                    rank = Rank::Lift;
+                } else if (optional_upcast(argument.type, expected)) {
                     rank = Rank::Assignable;
                 } else if ((conversion = cast_method(argument.type, expected, context, false)) != no_symbol) {
                     rank = Rank::Cast;
@@ -4007,7 +4145,9 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                     break;
                 }
                 rank = expected.kind == TypeKind::Any ? Rank::Packed
-                     : defaults[i] == expected ? Rank::Exact : Rank::Contextual;
+                     : defaults[i] == expected ? Rank::Exact
+                     : optional_payload(expected) && input.kind != ExprKind::Nil ? Rank::Lift
+                     : Rank::Contextual;
             }
             // A by-value parameter takes an argument written with '&' only
             // where no overload binds it (E0293).
@@ -4058,6 +4198,8 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
             argument = cast_call(selected->casts[i], std::move(argument), selected->types[i], input.span);
         else if (selected->types[i].kind == TypeKind::Any)
             argument = pack_any(std::move(argument), input.span);
+        else
+            argument = fit_optional(std::move(argument), selected->types[i], input.span, context);
         admitted.push_back(std::move(argument));
     }
     assemble_arguments(call, expr, first, selected->branch, maps.at(selected->branch), std::move(admitted),
@@ -4091,13 +4233,72 @@ IrNode arithmetic(std::string op, const Span& span, IrNode left, IrNode right) {
 
 IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expected) {
     const auto& op = expr.text;
+    // `a !== b` arrives here as `!(a === b)`.
+    if (op == "===" && (expr.operands[0].kind == ExprKind::Nil || expr.operands[1].kind == ExprKind::Nil)) {
+        // `x === nil` is a presence test, as `x == nil` is: no `equals` call.
+        auto equal = expr;
+        equal.text = "==";
+        PresentMirror mirror(*this);
+        mirror_present_reads(expr, equal, mirror);
+        return binary(equal, context, expected);
+    }
     if (op == "===") {
-        // Use the same lookup, dispatch, and argument checks as an explicit call.
-        Expr member{ExprKind::Member, expr.span, "equals", {expr.operands[0]}, {}, {}};
+        // An optional operand tests absence first (optional_equality).
+        // Otherwise `a.equals(b)`, with the lookup, dispatch and argument
+        // checks of an explicit call, on the operand already evaluated.
+        auto left = value(expr.operands[0], context);
+        if (optional_payload(left.type)) {
+            IrNode right;
+            try {
+                right = value(expr.operands[1], context, &left.type);
+            } catch (Diagnostic& error) {
+                if (error.code() == "E0403") {
+                    auto written = value(expr.operands[1], context);
+                    if (const auto* inner = optional_payload(written.type); inner && *inner == left.type)
+                        return optional_equality(expr, std::move(left), std::move(written), context);
+                }
+                throw;
+            }
+            return optional_equality(expr, std::move(left), std::move(right), context);
+        }
+        const auto saved = hidden_local("$operand", left.type, expr.operands[0].span, context);
+        context.scopes.emplace_back();
+        context.scopes.back().emplace("$operand", saved);
+        Expr receiver{ExprKind::Name, expr.operands[0].span, "$operand", {}, {}, {}};
+        Expr member{ExprKind::Member, expr.span, "equals", {std::move(receiver)}, {}, {}};
         Expr invocation{ExprKind::Call, expr.span, {}, {std::move(member), expr.operands[1]}, {}, {}};
-        auto result = call(invocation, context);
+        // The argument is a copy of the right operand: a test that proved it
+        // present proves the copy.
+        PresentMirror mirror(*this);
+        mirror_present_reads(expr.operands[1], invocation.operands[1], mirror);
+        IrNode result;
+        try {
+            result = call(invocation, context);
+        } catch (Diagnostic&) {
+            context.scopes.pop_back();
+            // An optional right operand: `a === b` with `b: C?` tests its
+            // absence first, as with an optional left one.
+            std::optional<IrNode> written;
+            try {
+                written = value(expr.operands[1], context);
+            } catch (Diagnostic&) {
+            }
+            if (written && optional_payload(written->type))
+                return optional_equality(expr, std::move(left), std::move(*written), context);
+            throw;
+        } catch (...) {
+            context.scopes.pop_back();
+            throw;
+        }
+        context.scopes.pop_back();
         require_type(result.type, bool_type, expr.span);
-        return result;
+        auto scoped = node(IrOp::ScopedValue, expr.span, bool_type);
+        auto save = node(IrOp::Initialize, expr.operands[0].span);
+        save.symbol = saved;
+        save.operands.push_back(std::move(left));
+        scoped.body.push_back(std::move(save));
+        scoped.body.push_back(std::move(result));
+        return scoped;
     }
     if (op == "&&" || op == "||") {
         auto result = node(IrOp::ShortCircuit, expr.span, bool_type);
@@ -4112,26 +4313,62 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
     const auto& rhs = expr.operands[1];
     IrNode left = node(IrOp::Binary, lhs.span);
     IrNode right = node(IrOp::Binary, rhs.span);
+    // An operand of an equality is lifted exactly as an initializer of the
+    // other operand's type would be: one layer, never two.
+    const auto against = [&](const Expr& operand, const IrType& other) {
+        try {
+            return value(operand, context, &other);
+        } catch (Diagnostic& error) {
+            // An operand one layer deeper than the other is compared as
+            // itself, and the other is lifted to it (optional_equality).
+            if (equality && error.code() == "E0403") {
+                auto written = value(operand, context);
+                if (const auto* inner = optional_payload(written.type); inner && *inner == other) return written;
+            }
+            throw;
+        }
+    };
     if (is_shift(op)) {
         left = value(lhs, context, expected);
         right = value(rhs, context);
     } else if (contextual_number(lhs) && !contextual_number(rhs)) {
         right = value(rhs, context, comparison ? nullptr : expected);
-        left = value(lhs, context, &right.type);
+        left = against(lhs, right.type);
+    } else if (equality && (lhs.kind == ExprKind::Nil || rhs.kind == ExprKind::Nil)) {
+        // `x == nil`: a presence test of an optional, which never calls
+        // `equals`; `nil` takes the other operand's type.
+        const auto& other = lhs.kind == ExprKind::Nil ? rhs : lhs;
+        const auto& written_nil = lhs.kind == ExprKind::Nil ? lhs : rhs;
+        if (other.kind == ExprKind::Nil)
+            throw Diagnostic(written_nil.span, "nil requires an optional type").with_code("E0425")
+                .label("no optional type is expected here");
+        auto tested = value(other, context);
+        if (!optional_payload(tested.type))
+            throw Diagnostic(written_nil.span, "nil requires an optional type").with_code("E0425")
+                .label("compared with " + describe(tested.type) + ", which is never absent");
+        return presence_test(std::move(tested), expr.span, op == "==");
     } else {
         left = value(lhs, context, comparison ? nullptr : expected);
+        if (equality && optional_payload(left.type)) {
+            right = against(rhs, left.type);
+            return optional_equality(expr, std::move(left), std::move(right), context);
+        }
         if (equality && class_reference(left.type)) {
             if (rhs.kind == ExprKind::Nil) return nil_test(std::move(left), expr.span, op == "==");
             // An owner is compared as itself, not converted to `class`
             // (E0466): comparing does not copy it.
+            // An optional right operand is compared as one (optional_equality).
             const auto root = symbol(root_class()).type;
-            right = value(rhs, context, unique_owner(left.type) ? nullptr : &root);
+            right = value(rhs, context);
+            if (optional_payload(right.type)) return optional_equality(expr, std::move(left), std::move(right), context);
+            if (!unique_owner(left.type)) require_type(right.type, root, rhs.span);
             if (unique_owner(left.type) && !class_reference(right.type))
                 throw Diagnostic(rhs.span, "expected a class or interface reference, got " + describe(right.type))
                     .with_code("E0403").label("compared with a " + describe(left.type));
         } else {
             right = value(rhs, context, &left.type);
         }
+        if (equality && optional_payload(right.type)) return optional_equality(expr, std::move(left), std::move(right), context);
     }
     if (!comparison) {
         // Checked as a binary operation, then a string `+` joins as one
@@ -4842,6 +5079,8 @@ IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* ex
         Expr equal = expr;
         equal.text = "===";
         Expr negation{ExprKind::Unary, expr.span, "!", {std::move(equal)}, {}, {}};
+        PresentMirror mirror(*this);
+        mirror_present_reads(expr, negation.operands.front(), mirror);
         return expression(negation, context, expected, call_argument, use);
     }
     const bool guarded = expr.kind == ExprKind::Binary || expr.kind == ExprKind::Unary ||
@@ -4849,7 +5088,14 @@ IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* ex
                          expr.kind == ExprKind::ComparisonChain || expr.kind == ExprKind::Member ||
                          expr.kind == ExprKind::Index || expr.kind == ExprKind::Call;
     const auto lower = [&] { return expression_node(expr, context, expected, call_argument, use); };
-    auto result = guarded ? any_guard(expr, context, lower) : lower();
+    auto result = [&] {
+        try {
+            return guarded ? any_guard(expr, context, lower) : lower();
+        } catch (Diagnostic& error) {
+            if (optional_chain_ && error.code() == "E0592") extend_optional_chain(expr, expected, error);
+            throw;
+        }
+    }();
     if (is_primitive_reference(result.type) && (!expected || result.type != *expected))
         return read_reference(std::move(result));
     return result;
@@ -4925,6 +5171,22 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         }
         auto result = reference(id, expr.span, context, promoted_receiver == no_symbol);
         if (symbol(id).kind == SymbolKind::Field) result = route_field(std::move(result), expr, context);
+        // A read that a test proves present has the payload type
+        // (docs/lang/Types.md, Narrowing). The binding a place is reached
+        // through keeps its optional type unless the payload is a reference,
+        // since a projected value would take the store.
+        if (const auto path = present_paths_.find(&expr); path != present_paths_.end() && place_expr_ != &expr)
+            return narrowed_path(std::move(result), expr, path->second);
+        if (present_reads_.contains(&expr) && place_expr_ != &expr) {
+            if (const auto* payload = optional_payload(result.type);
+                payload && (!place_root(expr) || class_reference(*payload) || payload->kind == TypeKind::List)) {
+                auto project = node(IrOp::EnumProject, expr.span, *payload);
+                project.symbol = library_variant(result.type.symbol, "Some", expr.span);
+                project.text = "0";
+                project.operands.push_back(std::move(result));
+                return project;
+            }
+        }
         if (promoted_receiver != no_symbol &&
             (symbol(id).kind == SymbolKind::Function || symbol(id).kind == SymbolKind::Global)) {
             auto module = node(IrOp::Reference, expr.span, symbol(promoted_receiver).type);
@@ -4942,11 +5204,16 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return result;
     }
     case ExprKind::Nil: {
+        // `nil` has no type of its own: it is the absent value of the
+        // optional type the context expects (docs/lang/Types.md).
         if (use != ValueUse::Ordinary) expected = nullptr;
-        if (expected && !class_reference(*expected))
-            throw Diagnostic(expr.span, "nil requires a class reference type").with_code("E0425");
-        const auto target = expected ? *expected : symbol(root_class()).type;
-        return node(IrOp::Nil, expr.span, target);
+        if (!expected || !optional_payload(*expected)) {
+            auto error = Diagnostic(expr.span, "nil requires an optional type").with_code("E0425");
+            if (expected) error.label("expected " + describe(*expected) + ", which is never absent");
+            else error.label("no optional type is expected here");
+            throw error;
+        }
+        return absent_value(*expected, expr.span);
     }
     case ExprKind::Boolean: {
         auto result = node(IrOp::Boolean, expr.span, bool_type);
@@ -4962,7 +5229,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         const auto operand_use = expr.implicit ? ValueUse::Ordinary : ValueUse::TruthOperand;
         auto input = logical ? value(child, context, &bool_type, false, operand_use)
                              : value(child, context, expected);
-        if (logical && class_reference(input.type)) return nil_test(std::move(input), expr.span, true);
+        if (logical && optional_reference(input.type)) return presence_test(std::move(input), expr.span, true);
         if (expr.text == "~" && input.type.kind != TypeKind::Integer)
             throw Diagnostic(expr.span, "unary '~' requires an integer operand").with_code("E0413");
         if (expr.text == "-" && input.type.kind != TypeKind::Integer && input.type.kind != TypeKind::Float)
@@ -4981,9 +5248,13 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return update(expr, context);
     case ExprKind::ComparisonChain:
         return comparison_chain(expr, context);
-    case ExprKind::Member:
+    case ExprKind::Member: {
         if (expr.operands.front().kind == ExprKind::OptionalMember) return member_of_optional(expr, context, false);
-        return select(expr, context);
+        auto result = select(expr, context);
+        if (const auto path = present_paths_.find(&expr); path != present_paths_.end() && place_expr_ != &expr)
+            return narrowed_path(std::move(result), expr, path->second);
+        return result;
+    }
     case ExprKind::OptionalMember:
         return optional_access(expr, nullptr, context);
     case ExprKind::Coalesce:
@@ -5079,7 +5350,22 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         auto target = type(*expr.type, context);
         if (is_primitive_reference(target))
             throw Diagnostic(expr.type->span, "a primitive reference must be bound to storage").with_code("E0428");
+        if (expr.operands.front().kind == ExprKind::Nil) return nil_cast(expr, target);
         auto source = value(expr.operands.front(), context);
+        if (optional_payload(source.type) || optional_payload(target))
+            return optional_cast(expr, std::move(source), target, context);
+        return plain_cast(expr, std::move(source), std::move(target), context);
+    }
+    case ExprKind::Import:
+        throw Diagnostic(expr.span, "import must initialize a module-level alias").with_code("E0704");
+    }
+    throw Diagnostic(expr.span, "unsupported expression").with_code("E0899");
+}
+
+// `e as T` and `e is T` where neither type is optional: a numeric
+// conversion, a conversion method, or a class reference cast or test.
+IrNode Lowering::plain_cast(const Expr& expr, IrNode source, IrType target, Context& context) {
+    {
         if (target.kind == TypeKind::Any) {
             if (expr.kind == ExprKind::TypeTest)
                 throw Diagnostic(expr.span, "is requires a type that a value can have, not any").with_code("E0490")
@@ -5132,10 +5418,6 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         result.operands.push_back(std::move(source));
         return result;
     }
-    case ExprKind::Import:
-        throw Diagnostic(expr.span, "import must initialize a module-level alias").with_code("E0704");
-    }
-    throw Diagnostic(expr.span, "unsupported expression").with_code("E0899");
 }
 
 IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
@@ -5159,7 +5441,17 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
             throw reference_mark_not_place(expr).note(error.what());
         }
     }
-    auto result = expression(expr, context, expected, call_argument, use);
+    // Where `T?` is expected, a literal, a collection literal, a lambda or a
+    // target-typed `new` takes its type from `T`, and is then lifted.
+    const auto* lifted_payload = expected && use == ValueUse::Ordinary ? optional_payload(*expected) : nullptr;
+    // An operator's operands are typed against `T` too: the result is lifted
+    // once, not each operand.
+    const bool contextual_payload = lifted_payload &&
+        (contextual_number(expr) || expr.kind == ExprKind::Collection || expr.kind == ExprKind::Lambda ||
+         (expr.kind == ExprKind::New && !expr.type) || expr.kind == ExprKind::Binary ||
+         expr.kind == ExprKind::Unary);
+    const IrType payload_expected = contextual_payload ? *lifted_payload : IrType{};
+    auto result = expression(expr, context, contextual_payload ? &payload_expected : expected, call_argument, use);
     if (expected && is_primitive_reference(*expected))
         return bind_written_reference(expr, std::move(result), *expected);
     if (result.op == IrOp::Reference && result.symbol != no_symbol &&
@@ -5180,12 +5472,20 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
         throw Diagnostic(expr.span, "expected a value").with_code("E0422");
     }
     if (use != ValueUse::Ordinary) {
-        if (!assignable(result.type, bool_type) && !class_reference(result.type)) {
-            throw Diagnostic(expr.span, "expected bool or a class or interface reference, got " +
-                                            describe(result.type))
-                .with_code("E0403").label("expected bool or a class or interface reference");
+        // A condition is a bool or an optional class or interface
+        // reference, which means present (docs/lang/CoreLanguage.md).
+        if (assignable(result.type, bool_type) || optional_reference(result.type)) return result;
+        auto error = Diagnostic(expr.span, "expected bool or an optional class or interface reference, got " +
+                                               describe(result.type))
+            .with_code("E0403").label("expected bool or an optional class or interface reference");
+        if (class_reference(result.type)) {
+            error.note(describe(result.type) + " is never absent, so it is not a condition");
+        } else if (optional_payload(result.type)) {
+            error.note("only an optional class or interface reference stands for its presence");
+            if (const auto end = source_span(expr.span.file, expr.span.offset + expr.span.length, 0))
+                error.suggest("test for presence", *end, " != nil", Applicability::MaybeIncorrect);
         }
-        return result;
+        throw error;
     }
     if (expected) reject_erasure(result.type, *expected, expr.span);
     if (expected && call_argument && !assignable(result.type, *expected)) {
@@ -5204,6 +5504,7 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
             throw;
         }
     }
+    if (lifted_payload) result = fit_optional(std::move(result), *expected, expr.span, context);
     if (expected) require_type(result.type, *expected, expr.span, origin ? &*origin : nullptr);
     return result;
 }
@@ -5219,8 +5520,15 @@ IrNode Lowering::nil_test(IrNode reference, const Span& span, bool negated) {
 
 IrNode Lowering::condition_value(const Expr& expr, Context& context) {
     auto operand = value(expr, context, &bool_type, false, ValueUse::TruthOperand);
-    if (class_reference(operand.type)) return nil_test(std::move(operand), expr.span, false);
+    if (optional_reference(operand.type)) return presence_test(std::move(operand), expr.span, false);
     return operand;
+}
+
+// An optional class or interface reference, `C?`, which a condition takes
+// for its presence.
+bool Lowering::optional_reference(const IrType& type) const {
+    const auto* payload = optional_payload(type);
+    return payload && class_reference(*payload);
 }
 
 void Lowering::place(const IrNode& destination) const {
@@ -5296,15 +5604,229 @@ void Lowering::check_definite_assignment(const Declaration& function, SymbolId i
         for (const auto& member : entries_[owner].declaration->members) {
             if (member.kind == DeclKind::Binding && member.last && !member.initializer && !member.static_member)
                 fields.push_back({member.name, member.name_span.value_or(member.span)});
+            else if (field_needs_value(owner, member))
+                fields.push_back({member.name, member.name_span.value_or(member.span), false});
         }
         auto ctx = context(id);
         options.instance_is_receiver = find("instance", ctx, function.span) == no_symbol;
         options.trap_is_builtin = find("trap_with_message", ctx, function.span) == no_symbol;
     }
+    std::vector<InstanceMember> members;
+    if (owner != no_symbol && symbol(owner).kind == SymbolKind::Class && function.name == "init") {
+        members = instance_members(owner);
+        options.members = members;
+    }
     const auto constructor = function.name_span.value_or(function.span);
     if (!fields.empty()) options.constructor = &constructor;
     auto accepted = neura::check_definite_assignment(function.parameters, function.body, fields, options);
     deferred_assignments_.insert(accepted.begin(), accepted.end());
+    merge_present_reads(proved_present_reads(function.parameters, function.body));
+}
+
+namespace {
+
+// Whether any body in `declaration` names `name` as a bare name or as a
+// member of `instance`: the storage of a field with only a getter.
+bool names_storage(const Expr& expr, std::string_view name);
+bool names_storage_in(const Declaration& declaration, std::string_view name);
+
+bool names_storage(const Statement& stmt, std::string_view name) {
+    const auto any = [&](const std::vector<Statement>& list) {
+        return std::ranges::any_of(list, [&](const Statement& child) { return names_storage(child, name); });
+    };
+    if (std::ranges::any_of(stmt.expressions, [&](const Expr& expr) { return names_storage(expr, name); })) return true;
+    if (stmt.declaration && stmt.declaration->initializer && names_storage(*stmt.declaration->initializer, name))
+        return true;
+    if (any(stmt.body) || any(stmt.alternative) || any(stmt.initializer) || any(stmt.step)) return true;
+    for (const auto& arm : stmt.arms) {
+        if ((arm.guard && names_storage(*arm.guard, name)) || (arm.value && names_storage(*arm.value, name)) ||
+            any(arm.body))
+            return true;
+    }
+    for (const auto& arm : stmt.select_arms)
+        if ((arm.operation && names_storage(*arm.operation, name)) || any(arm.body)) return true;
+    return false;
+}
+
+bool names_storage(const Expr& expr, std::string_view name) {
+    if (expr.kind == Expr::Kind::Name && expr.text == name) return true;
+    if (expr.kind == Expr::Kind::Member && expr.text == name && !expr.operands.empty() &&
+        expr.operands.front().kind == Expr::Kind::Name && expr.operands.front().text == "instance")
+        return true;
+    if (std::ranges::any_of(expr.operands, [&](const Expr& operand) { return names_storage(operand, name); }))
+        return true;
+    if (expr.lambda && names_storage_in(*expr.lambda, name)) return true;
+    return expr.match && names_storage(*expr.match, name);
+}
+
+bool names_storage_in(const Declaration& declaration, std::string_view name) {
+    if (declaration.initializer && names_storage(*declaration.initializer, name)) return true;
+    for (const auto& stmt : declaration.body)
+        if (names_storage(stmt, name)) return true;
+    for (const auto& clause : declaration.accessors) {
+        if (clause.expression && names_storage(*clause.expression, name)) return true;
+        for (const auto& stmt : clause.body)
+            if (names_storage(stmt, name)) return true;
+    }
+    for (const auto& member : declaration.members)
+        if (names_storage_in(member, name)) return true;
+    return false;
+}
+
+} // namespace
+
+// The instance members of `cls` and of its bases, for R2 (ObjectLifecycle.md,
+// Definite initialization): fields, and as methods its functions and an
+// inherited field whose accessor a subclass may supply. A nearer
+// declaration hides a base's member of the same name.
+std::vector<InstanceMember> Lowering::instance_members(SymbolId cls) {
+    std::vector<InstanceMember> members;
+    std::set<std::string, std::less<>> seen;
+    for (auto scope = cls; scope != no_symbol && scope != root_class_; scope = symbol(scope).base) {
+        if (symbol(scope).kind != SymbolKind::Class || scope >= entries_.size()) break;
+        for (const auto& [name, id] : entries_[scope].names) {
+            const auto kind = symbol(id).kind;
+            if ((kind != SymbolKind::Field && kind != SymbolKind::Function) || name == "init" || name == "deinit" ||
+                !seen.insert(name).second)
+                continue;
+            bool method = kind == SymbolKind::Function;
+            if (!method && scope != cls && entries_[id].declaration)
+                method = std::ranges::any_of(entries_[id].declaration->accessors, [](const AccessorClause& clause) {
+                    return clause.dispatch != AccessorClause::Dispatch::None;
+                });
+            members.push_back({name, method, scope == cls});
+        }
+    }
+    return members;
+}
+
+// R2 for field initializers: in declaration order, an initializer reads only
+// earlier fields that have a value by then, and uses neither `instance` nor
+// a method (E0593).
+void Lowering::check_field_initializers(SymbolId cls, const Declaration& declaration) {
+    std::set<std::string, std::less<>> unready;
+    for (const auto& member : declaration.members)
+        if (member.kind == DeclKind::Binding && !member.static_member && !member.name.empty()) unready.insert(member.name);
+    if (unready.empty()) return;
+    std::vector<InstanceMember> members;
+    bool instance_is_receiver = true;
+    bool prepared = false;
+    for (const auto& member : declaration.members) {
+        if (member.kind != DeclKind::Binding || member.static_member || member.name.empty()) continue;
+        const bool deferred = member.last && !member.initializer;
+        if (member.initializer && !member.initializer->lambda) {
+            if (!prepared) {
+                members = instance_members(cls);
+                instance_is_receiver = find("instance", context(cls), declaration.span) == no_symbol;
+                prepared = true;
+            }
+            check_field_initializer(*member.initializer, member.name, members, unready, instance_is_receiver);
+        }
+        if (!deferred && !field_needs_value(cls, member)) unready.erase(member.name);
+    }
+}
+
+// R1 (Types.md, Definite initialization): a `let` instance field without an
+// initializer whose type is not optional needs a value from every
+// constructor. A primitive reference field has its own rule (E0513), and a
+// field with only a getter whose storage no body of the class names has no
+// storage to fill.
+bool Lowering::field_needs_value(SymbolId owner, const Declaration& member) {
+    if (member.kind != DeclKind::Binding || member.last || member.constant || member.initializer ||
+        member.static_member || member.name.empty())
+        return false;
+    const auto id = own_member(owner, member.name);
+    if (id == no_symbol || symbol(id).kind != SymbolKind::Field) return false;
+    resolve(id);
+    const auto& type = symbol(id).type;
+    if (optional_payload(type) || is_primitive_reference(type)) return false;
+    const bool getter = std::ranges::any_of(member.accessors, [](const auto& clause) { return !clause.setter; });
+    const bool setter = std::ranges::any_of(member.accessors, [](const auto& clause) { return clause.setter; });
+    if (getter && !setter && entries_[owner].declaration &&
+        !names_storage_in(*entries_[owner].declaration, member.name))
+        return false;
+    return true;
+}
+
+void Lowering::merge_present_reads(PresentReads reads) {
+    present_reads_.merge(reads.bindings);
+    present_paths_.merge(reads.paths);
+}
+
+// Lowering rewrites some expressions as a copy (`!==` as `!(===)`, an
+// extension call with its receiver as an argument): the reads a test proves
+// present in the original are proved in the copy too.
+// The copy is a temporary: the guard removes its entries when it ends, so
+// that a later expression at the same address is not taken as proved.
+void Lowering::mirror_present_reads(const Expr& original, const Expr& copy, PresentMirror& mirror) {
+    if (present_reads_.contains(&original) && present_reads_.insert(&copy).second) mirror.added.push_back(&copy);
+    if (const auto path = present_paths_.find(&original); path != present_paths_.end() &&
+                                                         present_paths_.emplace(&copy, path->second).second)
+        mirror.added.push_back(&copy);
+    for (std::size_t i = 0; i < original.operands.size() && i < copy.operands.size(); ++i)
+        mirror_present_reads(original.operands[i], copy.operands[i], mirror);
+}
+
+Lowering::PresentMirror::~PresentMirror() {
+    for (const auto* expr : added) {
+        owner.present_reads_.erase(expr);
+        owner.present_paths_.erase(expr);
+    }
+}
+
+// Whether no call can change what `node` reads (docs/lang/Types.md,
+// Narrowing): `instance`, a binding of the body when the path is rooted at
+// one, a `const` global, and a `last` or `const` field read from such a
+// place, through the payload of a step proved present. An accessor, a
+// `let` field or global, an element and a captured binding are not.
+bool Lowering::stable_place(const IrNode& node, bool binding_root) const {
+    switch (node.op) {
+    case IrOp::Receiver:
+        return true;
+    case IrOp::Load: {
+        if (node.symbol == no_symbol || !node.operands.empty()) return false;
+        const auto& item = symbol(node.symbol);
+        if (item.kind == SymbolKind::Local || item.kind == SymbolKind::Parameter) return binding_root;
+        return item.kind == SymbolKind::Global && item.constant;
+    }
+    case IrOp::Field:
+        // A lambda's copy of a captured binding, which nothing assigns
+        // (E0402), is as stable as a `last` field.
+        if (node.symbol != no_symbol && symbol(node.symbol).kind == SymbolKind::Field &&
+            symbol(node.symbol).name.starts_with("$capture") && node.operands.size() == 1 &&
+            node.operands.front().op == IrOp::Receiver)
+            return true;
+        return node.symbol != no_symbol && symbol(node.symbol).kind == SymbolKind::Field &&
+               symbol(node.symbol).constant && node.operands.size() == 1 &&
+               stable_place(node.operands.front(), binding_root);
+    case IrOp::EnumProject:
+        return node.operands.size() == 1 && stable_place(node.operands.front(), binding_root);
+    default:
+        return false;
+    }
+}
+
+// A path read that a test proves present has the payload type when no
+// call can change the path; otherwise it keeps its optional type.
+IrNode Lowering::narrowed_path(IrNode read, const Expr& expr, bool binding_root) {
+    const auto* payload = optional_payload(read.type);
+    if (!payload || (place_root(expr) && !class_reference(*payload))) return read;
+    if (!stable_place(read, binding_root)) return read;
+    auto project = node(IrOp::EnumProject, expr.span, *payload);
+    project.symbol = library_variant(read.type.symbol, "Some", expr.span);
+    project.text = "0";
+    project.operands.push_back(std::move(read));
+    return project;
+}
+
+// Whether `expr` is the binding that the place being assigned is reached
+// through, as `x` is in `x.field = value` and `x[i] = value`.
+bool Lowering::place_root(const Expr& expr) const {
+    for (const auto* at = place_expr_; at; at = at->operands.empty() ? nullptr : &at->operands.front()) {
+        if (at == &expr) return true;
+        if (at->kind != ExprKind::Member && at->kind != ExprKind::Index) return false;
+    }
+    return false;
 }
 
 IrNode Lowering::discard_binding(const Declaration& decl, Context& context) {
@@ -6191,7 +6713,14 @@ IrNode Lowering::for_each(const Statement& stmt, Context& context) {
     // A range literal source is counted, not built (for_each_range); only a
     // string chain comes back as a value.
     const bool counted = source.kind == ExprKind::Range;
-    auto items = counted ? range(source, context, nullptr, &stmt) : value(source, context);
+    auto items = [&] {
+        try {
+            return counted ? range(source, context, nullptr, &stmt) : value(source, context);
+        } catch (Diagnostic& error) {
+            if (optional_chain_ && error.code() == "E0592") optional_chain_operand(source, error);
+            throw;
+        }
+    }();
     if (counted && items.type.kind != TypeKind::String) return items;
     if (!collection(items.type))
         return for_each_iterable(stmt, context, std::move(items));
@@ -6508,11 +7037,24 @@ void Lowering::resolve_destructure(const Statement& stmt, SymbolId file) {
 
 IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produces_value,
                              const IrType* expected, bool call_argument, ValueUse use) {
-    if (stmt.match_is || std::ranges::any_of(stmt.arms, &MatchArm::general))
+    // A `nil` arm without a guard on an optional is its None arm: the match
+    // stays a plain dispatch on the tag, as `Optional.None =>` is, and costs
+    // no more (Types.md, Optional types).
+    const auto nil_arm = [](const MatchArm& arm) {
+        return arm.pattern && arm.pattern->kind == PatternSyntax::Kind::Nil && !arm.guard;
+    };
+    if (stmt.match_is || std::ranges::any_of(stmt.arms, [&](const MatchArm& arm) { return arm.general && !nil_arm(arm); }))
         return general_match(stmt, context, produces_value, expected, call_argument, use);
     auto subject = value(stmt.expressions.front(), context);
     const auto enum_type = subject.type;
-    if (enum_type.kind == TypeKind::Tuple)
+    // A `nil` arm beside another that matches absence (a second `nil`, or
+    // None) keeps the general match, which reports the unreachable arm.
+    const auto absent_arms = std::ranges::count_if(stmt.arms, [&](const MatchArm& arm) {
+        return nil_arm(arm) || arm.variant == "None" || arm.variant.ends_with(".None");
+    });
+    if (enum_type.kind == TypeKind::Tuple ||
+        (std::ranges::any_of(stmt.arms, nil_arm) &&
+         (enum_type.kind != TypeKind::Enum || !optional_payload(enum_type) || absent_arms > 1)))
         return general_match(stmt, context, produces_value, expected, call_argument, use, std::move(subject));
     if (enum_type.kind != TypeKind::Enum)
         throw Diagnostic(subject.span, "match requires an enum value").with_code("E0411");
@@ -6543,7 +7085,9 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         if (wildcard)
             throw Diagnostic(arm.span, "a wildcard match arm must be last").with_code("E0412");
         wildcard = arm.variant == "_";
-        const auto variant = wildcard ? no_symbol : arm_variant(arm.variant, arm.span, context, enum_type);
+        const auto variant = wildcard       ? no_symbol
+                             : nil_arm(arm) ? library_variant(enum_type.symbol, "None", arm.span)
+                                            : arm_variant(arm.variant, arm.span, context, enum_type);
         if (!wildcard && (symbol(variant).kind != SymbolKind::Variant || symbol(variant).owner != enum_type.symbol))
             throw Diagnostic(arm.span, "match arm must name a variant of " + describe(enum_type)).with_code("E0412");
         if (const auto separator = arm.variant.rfind('.'); !wildcard && separator != std::string::npos) {
@@ -6840,6 +7384,7 @@ void Lowering::lower_declaration(SymbolId id) {
         if (declaration.kind == DeclKind::Module && !companion_primitive(id)) check_module_conformance(id);
         if (symbol(id).kind == SymbolKind::Class) {
             check_implicit_base_use(id, declaration);
+            check_field_initializers(id, declaration);
             const auto fields = reference_fields(declaration);
             if (!fields.empty()) {
                 auto ctx = context(id);
@@ -6859,12 +7404,16 @@ void Lowering::lower_declaration(SymbolId id) {
         }
         if (symbol(id).kind == SymbolKind::Class && own_member(id, "init") == no_symbol) {
             for (const auto& member : declaration.members) {
-                if (member.kind != DeclKind::Binding || !member.last || member.initializer || member.static_member)
-                    continue;
+                const bool deferred =
+                    member.kind == DeclKind::Binding && member.last && !member.initializer && !member.static_member;
+                if (!deferred && !field_needs_value(id, member)) continue;
                 throw Diagnostic(member.name_span.value_or(member.span), "class '" + symbol(id).name +
-                                 "' has no 'init' to assign 'last' field '" + member.name + "'")
+                                 "' has no 'init' to assign " + (deferred ? "'last' field '" : "field '") +
+                                 member.name + "'")
                     .with_code("E0446").label("declared here without a value")
-                    .help("give it its value here, or add an 'init' that assigns it exactly once");
+                    .help(deferred ? "give it its value here, or add an 'init' that assigns it exactly once"
+                                   : "give it its value here, declare it with an optional type, or add an 'init' "
+                                     "that assigns it");
             }
         }
         if (symbol(id).kind == SymbolKind::Interface) {
@@ -6894,6 +7443,9 @@ void Lowering::lower_declaration(SymbolId id) {
         }
         std::vector<IrNode> initializers;
         std::vector<IrNode> static_initializers;
+        // The optional fields that start absent are stored first, so no
+        // initializer, hook or constructor ever reads one unwritten.
+        std::vector<IrNode> absent_initializers;
         for (const auto& member : declaration.members) {
             if (member.kind == DeclKind::LawProof || member.cast_target ||
                 (symbol(id).kind == SymbolKind::Class && accessor_override_syntax(member)))
@@ -6913,10 +7465,14 @@ void Lowering::lower_declaration(SymbolId id) {
                 const auto instance = entries_[child].singleton_instance;
                 instruction.symbol = instance == no_symbol ? child : instance;
                 instruction.operands.push_back(std::move(*initializer));
-                auto& region = member.static_member ? static_initializers : initializers;
+                auto& region = member.static_member ? static_initializers
+                               : entries_[child].starts_absent ? absent_initializers
+                                                               : initializers;
                 region.push_back(std::move(instruction));
             }
         }
+        initializers.insert(initializers.begin(), std::make_move_iterator(absent_initializers.begin()),
+                            std::make_move_iterator(absent_initializers.end()));
         if (symbol(id).kind == SymbolKind::Class) lower_hooks(id);
         for (const auto& block : declaration.startup_blocks) {
             auto ctx = context(id);
@@ -7120,6 +7676,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             } else {
                 const auto accepted = neura::check_definite_assignment({}, std::span(&stmt, 1));
                 deferred_assignments_.insert(accepted.begin(), accepted.end());
+                merge_present_reads(proved_present_reads({}, std::span(&stmt, 1)));
                 instructions.push_back(stmt.startup ? startup_block(stmt, ctx) : statement(stmt, ctx));
             }
         }
@@ -7215,6 +7772,15 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     // A `using` resource does not escape its block (Lifetime030.md), judged
     // with the retention summaries of the linked program.
     check_scoped_resources(program_, prebuilt);
+    // R3 (ObjectLifecycle.md, Definite initialization): the constructor of a
+    // class that can be subclassed lets no overridable code run on
+    // `instance`. A .Final class, an anonymous class and a singleton have no
+    // subclasses.
+    check_init_safety(program_, linked_bodies, [&](SymbolId cls) {
+        const auto& item = symbol(cls);
+        return !has_tag(item, TagId::Final) && !has_attribute(item, AttributeId::ClassAnonymous) &&
+               !item.name.starts_with('$') && entries_[cls].singleton_instance == no_symbol;
+    }, prebuilt);
     // No event is emitted under a monitor guard (Lifetime030.md, Events).
     check_event_guards(program_);
     check_render_factories(program_, prebuilt);

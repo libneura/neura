@@ -1,4 +1,5 @@
 #include "ownership.hpp"
+#include "optional_layout.hpp"
 
 #include "escape_walk.hpp"
 #include "pointer_safety.hpp"
@@ -456,6 +457,11 @@ private:
     void placement() const {
         for (const auto& item : program_.symbols) {
             if (item.kind == SymbolKind::Variant) {
+                // `UniquePointer<T>?` is the owner reference itself after
+                // specialization (optional_layout.hpp), not an enum.
+                if (const auto payload = library_optional_payload(program_, item.owner);
+                    payload && owner_type(*payload))
+                    continue;
                 for (const auto& payload : item.payload_types)
                     if (holds_owner(payload)) misplaced(item.span, payload, "an enum payload");
                 continue;

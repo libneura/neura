@@ -30,7 +30,8 @@ class Step9Tests(unittest.TestCase):
         for seed in (1, 2, 5):
             self.assertIn('any', fuzz.build_program(seed)[2].features)
             self.assertNotIn('any', fuzz.build_program(seed, any_values=False)[2].features)
-        self.assertIn('class-hooks', fuzz.build_program(2)[2].features)
+        self.assertIn('class-hooks', fuzz.build_program(2, class_hooks=True)[2].features)
+        self.assertNotIn('class-hooks', fuzz.build_program(2)[2].features)
         self.assertIn('tasks', fuzz.build_program(2)[2].features)
 
     def test_wide_call_has_280_words(self):

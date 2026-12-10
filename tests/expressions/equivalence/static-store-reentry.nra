@@ -1,0 +1,27 @@
+// A store to a class static during its class's initialization, before its
+// initializer has run, makes it initialized, and the initializer's own store
+// then follows; an optional static without an initializer starts absent
+// (Types.md, Static initialization).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Box = class ( export let n: int = 1; );
+let K = class (
+    export static let first: int = poke();
+    export static let second: int = 9 + zero();
+    export static let maybe: Box?;
+    static let zero = func() -> int => 0;
+    static let poke = func() -> int {
+        K.second = 1;
+        return K.second;
+    };
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{K.first} {K.second} {K.maybe == nil}");
+        K.maybe = new Box();
+        console.print_line($"{K.maybe?.n ?? 0}");
+        return program.ExitCode.Ok;
+    };
+);

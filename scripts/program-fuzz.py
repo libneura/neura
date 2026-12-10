@@ -20,7 +20,7 @@ containers). The first lines of a program are comments that name its arguments
 program reads its size from the first argument and a fault mask from the second:
 with the mask zero a program runs to the end without a trap and prints a
 checksum; each bit of the mask turns on one failure path (an overflow, an index
-out of bounds, a read of an uninitialized field, a use after destroy, a slice
+out of bounds, the unwrap of an absent optional, a use after destroy, a slice
 inside a character, a NaN converted to an integer, a division by zero, a
 recursion past the frame limit, a trap in a task), so that the run ends in that
 trap after the work before it.
@@ -100,7 +100,7 @@ WORDS = ["alpha", "beta", "gamma", "delta", "été", "ñandú", "日本", "omega
 
 # Every feature a program can use, in the order the coverage report lists them.
 FEATURES = [
-    "int-widths", "loops", "recursion", "mutual-recursion", "classes", "uninitialized-field", "destroy",
+    "int-widths", "loops", "recursion", "mutual-recursion", "classes", "absent-optional", "destroy",
     "interfaces", "closures", "arrays", "lists", "index-fault", "text", "slice", "kernel", "floats", "nan",
     "tasks", "channels", "fault-path", "nan-payloads", "nan-stores", "nan-to-bits", "nan-negate-abs",
     "sqrt-special", "tuples", "enums", "class-hooks", "any", "expressions",
@@ -376,16 +376,16 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
 
 
 def section_classes(p, k):
-    """Classes with fields, some read before they are written on some paths, inheritance, independent instances,
-    and destroy followed by a use on the fault path."""
-    p.feature("classes", "uninitialized-field", "destroy")
-    bit_field = p.fault("uninitialized-field")
+    """Classes with fields, an optional one unwrapped while absent on the fault path, inheritance, independent
+    instances, and destroy followed by a use on the fault path."""
+    p.feature("classes", "absent-optional", "destroy")
+    bit_field = p.fault("absent-optional")
     bit_destroy = p.fault("use-after-destroy")
     a, b, c = p.between(2, 9), p.between(1, 7), p.between(3, 40)
     p.declarations.append(fill("""let Base$k = class (
     export let total: int64 = 0;
     export let count: int32 = 0;
-    export let note: int64;
+    export let note: int64? = nil;
     export let label: string = "base$k";
 
     export let add = func(value: int64) -> void {
@@ -431,7 +431,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     for (let i: int32 = 0; i < items.length; i++) {
         check = mix(check, items[i].weigh());
         if (i % 2 == 0 || $field) {
-            check = mix(check, items[i].note);
+            check = mix(check, items[i].note as int64);
         }
         console.println("s$k item {} {} {}", i, items[i].count, items[i].weigh());
     }
@@ -945,6 +945,9 @@ let S${k}Holder = class (
     export let cursor: $S;
     export let marks: (int32, bool) = (0, false);
     export let rows: $S[list] = new;
+    export let init = func(start: $S) {
+        cursor = start;
+    };
     export let put = func(next: $S, index: int32) {
         cursor = next;
         marks = (index, index % 3 == 0);
@@ -953,9 +956,9 @@ let S${k}Holder = class (
 );
 
 let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let holder = new S${k}Holder();
-    let acc: int64 = 0;
     let first = s${k}_make(0);
+    let holder = new S${k}Holder(first);
+    let acc: int64 = 0;
     holder.put(first, 0);
     for (let i: int32 = 1; i < size + 4; i++) {
         let row = s${k}_make(i);
@@ -1141,20 +1144,20 @@ let S${k}Alternate = class:S${k}Item (
     };
 );
 
-let s${k}_pass = func(value: S${k}Item) -> S${k}Item => value;
+let s${k}_pass = func(value: S${k}Item?) -> S${k}Item? => value;
 
 let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let previous: S${k}Item = nil;
-    last saved: S${k}Item[list] = new;
+    let previous: S${k}Item? = nil;
+    last saved: S${k}Item?[list] = new;
     last owned: S${k}Item[list] = new;
     for (let i = 0; i < size; i++) {
         last value: S${k}Item = if (i % 3 == 0) new S${k}Item() else new S${k}Alternate();
         owned.append(value);
-        last row: S${k}Item[] = [value, previous];
+        last row: S${k}Item?[] = [value, previous];
         previous = s${k}_pass(row[i % 2]);
-        last pair: (S${k}Item, int32) = (previous, i);
+        last pair: (S${k}Item?, int32) = (previous, i);
         saved.append(pair[0]);
-        saved[i] = if (i % 2 == 0) (nil as S${k}Item) else row[0];
+        saved[i] = if (i % 2 == 0) nil else row[0];
     }
     let total: int64 = 0;
     for (let value in saved) {
@@ -1203,16 +1206,17 @@ def section_any(p, k):
     brain: bfloat16 => brain.to_bits() as int64,
     flag: bool => if (flag) 1 else 0,
     text: string => text.byte_length as int64,
-    nil => 7,
     _ => -1,
 };
 
+let s${k}_read_optional = func(value: any?) -> int64 => if (value != nil) s${k}_read(value) else 7;
+
 let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    last values: any[] = [$number as int32, $number as int64, float16.from_bits($half as uint16),
+    last values: any?[] = [$number as int32, $number as int64, float16.from_bits($half as uint16),
                           bfloat16.from_bits($brain as uint16), true, "neura", nil];
     let result: int64 = 0;
     for (let value in values) {
-        result = mix(result, s${k}_read(value));
+        result = mix(result, s${k}_read_optional(value));
     }
     console.println("s$k any {}", result);
     return result;
@@ -1279,7 +1283,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     p.calls.append(k)
 
 
-def build_program(seed, *, class_hooks=True, any_values=True):
+def build_program(seed, *, class_hooks=False, any_values=True):
     """The program for a seed: its source text and the argument list to run it with."""
     p = Program(seed)
     p.use("console", "program", "int32s", "result")
@@ -1329,7 +1333,9 @@ def build_program(seed, *, class_hooks=True, any_values=True):
         section_enums(p, k)
         p.calls.remove(k)
         p.calls.insert(0, k)
-    # The old oracle can compare the common corpus by omitting this section.
+    # The old oracle can compare the common corpus by omitting this section. It is off by default: its hook
+    # clauses test their never-absent instance and value for nil, which only hook code may see absent, and class
+    # hooks are being removed in 0.3.1 (Status.md, Optional types).
     p.random = random.Random(f"class hooks {seed}")
     if class_hooks and p.chance(50):
         k = p.next_id

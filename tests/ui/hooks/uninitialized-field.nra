@@ -6,5 +6,5 @@ let Session = class (
 let Guest = class:Session ();
 
 let Holder = class (
-    export let guest: Guest;
+    export let guest: Guest?;
 );

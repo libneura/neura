@@ -1,0 +1,7 @@
+error[E0403]: expected int32, got int32?
+ --> $DIR/optional-narrowing-loop-assign.nra:8:22
+  |
+8 |             total += y;
+  |                      ^ expected int32, found int32?
+
+For more information about this error, try `neura explain E0403`.

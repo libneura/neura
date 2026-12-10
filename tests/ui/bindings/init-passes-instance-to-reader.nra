@@ -1,0 +1,12 @@
+// A callee that reads a property with a virtual getter is not init-safe:
+// the chain names the call and the read.
+let show = func(item: Base) -> string => item.label;
+let Base = class (
+    export let tag: string;
+    export let label: string = "";
+        | virtual get: "base";
+    export let init = func() {
+        tag = "t";
+        tag = show(instance);
+    };
+);

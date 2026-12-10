@@ -1,0 +1,11 @@
+// A generator body cannot assign the local it captures (E0402).
+let Box = class (export let v: int = 1;);
+
+let f = func(b: Box?) -> int {
+    let x: Box? = b;
+    if (x != nil) {
+        let g = iterator() -> int { x = nil; yield 1; };
+        return x.v;
+    }
+    return 0;
+};

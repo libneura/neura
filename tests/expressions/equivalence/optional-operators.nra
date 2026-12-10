@@ -1,0 +1,44 @@
+// `?.` reads a member only when its receiver is present and does not wrap
+// an optional member again; `??` unwraps exactly one layer and evaluates
+// its fallback only then; postfix `?` returns nil from a function whose
+// result is optional (CoreLanguage.md, Optional access and coalescing).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Counter = class (
+    export let count: int = 0;
+);
+let fallbacks = new Counter();
+let Owner = class (
+    export let name: string? = nil;
+    export let age: int = 3;
+);
+let fallback = func(value: int) -> int {
+    fallbacks.count = fallbacks.count + 1;
+    return value;
+};
+let age_of = func(owner: Owner?) -> int => owner?.age ?? fallback(-1);
+let name_of = func(owner: Owner?) -> string => owner?.name ?? "nobody";
+let doubled = func(value: int?) -> int? {
+    let present = value?;
+    return present * 2;
+};
+let unwrap_once = func(layered: int??) -> int? => layered ?? nil;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let named = new Owner();
+        named.name = "Ada";
+        let unnamed: Owner? = new Owner();
+        console.print_line($"{age_of(named)} {age_of(nil)} {fallbacks.count}");
+        console.print_line($"{name_of(named)} {name_of(unnamed)} {name_of(nil)}");
+        console.print_line($"{doubled(4) ?? 0} {doubled(nil) ?? -7}");
+        let inner: int? = nil;
+        let some_nil: int?? = inner;
+        let seven: int? = 7;
+        let layered: int?? = seven;
+        console.print_line($"{unwrap_once(some_nil) ?? fallback(9)} {(layered ?? nil) ?? 0} {fallbacks.count}");
+        console.print_line($"{(some_nil ?? fallback(5)) == nil} {fallbacks.count}");
+        return program.ExitCode.Ok;
+    };
+);

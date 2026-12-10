@@ -1,0 +1,3 @@
+let Box = class ();
+let two = func<T>(value: T??) -> int => 0;
+let r = two(new Box());

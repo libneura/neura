@@ -324,11 +324,24 @@ private:
         if (type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique) return true;
         // A function type that takes or returns an owner holds none.
         if (type.kind == TypeKind::Callable) return false;
+        // An instance of Optional already made, as UniquePointer<T>? is in
+        // UniquePointer<T>??, names its payload only in its instance record.
+        if (type.kind == TypeKind::Enum && type.arguments.empty())
+            if (const auto payload = library_optional_payload(program_, type.symbol); payload && holds_owner(*payload))
+                return true;
         return std::ranges::any_of(type.arguments, [&](const IrType& part) { return holds_owner(part); });
     }
 
     void check_owner_arguments(const std::string& name, const std::vector<IrType>& arguments, const Span& where,
-                               const Origin& origin) {
+                               const Origin& origin, SymbolId generic = no_symbol) {
+        // `UniquePointer<T>?` is the owner reference itself once C? is one
+        // word (optional_layout.hpp): an owner that may be absent, which the
+        // ownership check follows as it follows the owner. A deeper layer
+        // stays an enum payload.
+        if (limits_.one_word_optionals && generic != no_symbol && is_library_optional(program_, generic) &&
+            arguments.size() == 1 && arguments.front().kind == TypeKind::Object &&
+            pointer_class(program_, arguments.front().symbol) == PointerKind::Unique)
+            return;
         for (const auto& argument : arguments) {
             if (!holds_owner(argument)) continue;
             auto error = Diagnostic(where, "a UniquePointer cannot be a type argument")
@@ -649,7 +662,7 @@ private:
         const auto display_name = copy.name + display(arguments);
         const Origin origin = context.copying ? context.origin : Origin{where, display_name};
         check_limits(display_name, 1 + depth(arguments), where, origin);
-        check_owner_arguments(display_name, arguments, where, origin);
+        check_owner_arguments(display_name, arguments, where, origin, generic);
 
         copy.name = display_name;
         copy.generics.clear();
@@ -957,11 +970,29 @@ private:
             (!any_holdable(result.operands.front().type) || function_layout(result.operands.front().type))) {
             // What an `any` holds is checked on the specialized program
             // (docs/design/Matching030.md, E0492).
-            auto error = Diagnostic(node.span, "a value of type " + bounded(type_text(result.operands.front().type)) +
-                                                   " cannot be held in any")
-                .with_code("E0492").label("packed here in a generic body");
+            const auto& packed = result.operands.front().type;
+            // A T? packed into any? packs T, the payload projected from the
+            // T?, which is an optional where T is instantiated with one
+            // (Types.md, The type any); a T packed into any is one too.
+            const auto optional = library_optional_payload(program_, packed.symbol);
+            const auto shown = optional ? type_text(*optional) + "?" : type_text(packed);
+            const auto& operand = result.operands.front();
+            const bool lifted = optional && operand.op == IrOp::EnumProject && !operand.operands.empty() &&
+                                library_optional_payload(program_, operand.operands.front().type.symbol);
+            const auto title = lifted ? "a value of type " + bounded(shown + "?") + " cannot be held in any?"
+                                      : "a value of type " + bounded(shown) + " cannot be held in any";
+            auto error = Diagnostic(node.span, title).with_code("E0492").label("packed here in a generic body");
             if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
-            error.help("hold it in a class and pack the reference");
+            if (lifted) {
+                error.note("an any is never absent: a T? packs into any? only when T is not itself optional, and here "
+                           "T is " + bounded(shown));
+                error.help("instantiate the function with the payload type, or remove a layer with '?" "?' first");
+            } else if (optional) {
+                error.note("an any is never absent, and here T is " + bounded(shown) + ", which may be absent");
+                error.help("instantiate the function with the payload type, or take a T? and return any?");
+            } else {
+                error.help("hold it in a class and pack the reference");
+            }
             throw error;
         }
         if (node.op == IrOp::VirtualCall && node.symbol < program_.symbols.size() &&
@@ -1199,7 +1230,8 @@ private:
             check_type(node.type, where);
             // A type test names its target, and a typed scheduler operation its
             // element type, as a concrete type argument.
-            if (node.op == IrOp::SchedulerCall || node.op == IrOp::TypeOf || node.op == IrOp::Reflect) {
+            if (node.op == IrOp::SchedulerCall || node.op == IrOp::TypeOf || node.op == IrOp::Reflect ||
+                node.op == IrOp::Fail) {
                 for (const auto& argument : node.type_arguments) check_type(argument, where);
             } else if (!node.type_arguments.empty() && node.op != IrOp::ClassIs) {
                 throw std::logic_error("specialization left type arguments in " + where);
@@ -1636,6 +1668,9 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // before C? becomes one word, so that the names and descriptors they
     // build see the optional as written; the code they generate is then
     // erased with the rest.
+    for (const auto& instance : program.instances)
+        if (instance.arguments.size() == 1 && is_library_optional(program, instance.generic))
+            program.optional_instances.emplace(instance.instance, instance.arguments.front());
     expand_type_of(program);
     if (reflects) expand_reflection(program);
     // C? is one word from here on (optional_layout.hpp), before anything

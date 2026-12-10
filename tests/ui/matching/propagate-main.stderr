@@ -1,4 +1,4 @@
-error[E0497]: '?' outside a function that returns a Result
+error[E0497]: '?' outside a function that returns a Result or an optional
   --> $DIR/propagate-main.nra:10:31
    |
  9 |     export override let main = func(args: string[]) -> program.ExitCode {

@@ -1,0 +1,42 @@
+// A lambda's copy of a captured binding cannot be assigned (E0402), so a
+// test of it inside the lambda narrows it there, across calls, as a test
+// of a `last` field does; so does a `last` field read through it.
+let Leaf = class ( export let n: int = 1; );
+let Config = class ( export last endpoint: Leaf? = nil; );
+let note = func() {};
+
+let read = func(c: Config) -> func() -> int {
+    return new func() -> int {
+        if (c.endpoint != nil) {
+            note();
+            return c.endpoint.n;
+        }
+        return 0;
+    };
+};
+
+let held = func(leaf: Leaf?) -> int {
+    let x: Leaf? = leaf;
+    let g = func() -> int {
+        if (x == nil) {
+            return 0;
+        }
+        note();
+        let inner = func() -> int => if (x != nil) x.n else 0;
+        return x.n + inner();
+    };
+    return g();
+};
+
+let yielded = func(leaf: Leaf?) -> int {
+    let x: Leaf? = leaf;
+    let items = iterator() -> int {
+        if (x != nil) {
+            note();
+            yield x.n;
+        }
+    };
+    let total = 0;
+    for (let value: int in items()) { total += value; }
+    return total;
+};

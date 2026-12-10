@@ -19,7 +19,7 @@ inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
 // writes. The writer emits the lowest minor version whose features the image
 // uses, so images that need nothing newer stay byte-identical to 1.0.
-inline constexpr std::uint16_t minor_version = 14;
+inline constexpr std::uint16_t minor_version = 15;
 // The minor version that adds the class hook operations HookEnter and
 // HookLeave (docs/design/Hooks030.md). The lead may renumber it at merge.
 inline constexpr std::uint16_t hooks_minor_version = 8;
@@ -38,6 +38,9 @@ inline constexpr std::uint16_t soft_minor_version = 13;
 // operations request-start, request-wait, request-take and request-cancel
 // (26 to 29) and the select arm kind Request (4).
 inline constexpr std::uint16_t started_request_minor_version = 14;
+// The minor version that adds the trap reasons NilReference and
+// AbsentOptional, the unwrap of an absent optional.
+inline constexpr std::uint16_t optional_minor_version = 15;
 inline constexpr std::uint32_t graph_profile = 1;
 
 enum class TypeKind : std::uint8_t {
@@ -283,7 +286,11 @@ enum class TrapReason : std::uint32_t {
     // NVR 1.1.
     ModifiedDuringIteration = 5,
     // NVR 1.11. A ListPointer lost its collection's structural version.
-    StaleCollectionView = 6
+    StaleCollectionView = 6,
+    // NVR 1.15 (optional_minor_version). The unwrap of an absent optional:
+    // a one-word reference optional faults as a nil reference does, any
+    // other optional with its own reason.
+    NilReference = 7, AbsentOptional = 8
 };
 
 // One record for every exit kind. Fields that a kind does not use keep their

@@ -91,16 +91,13 @@ A method of a class can be generic itself:
 let Pair = class<A, B> (
     export let first: A;
     export let second: B;
+    export let init = func(first: A, second: B) => set;
 );
 
 let Box = class<T> (
     export let value: T;
-    export let pair = func<U>(other: U) -> Pair<T, U> {
-        let result = new Pair<T, U>();
-        result.first = value;
-        result.second = other;
-        return result;
-    };
+    export let init = func(value: T) => set;
+    export let pair = func<U>(other: U) -> Pair<T, U> => new Pair<T, U>(value, other);
 );
 ```
 
@@ -157,6 +154,7 @@ let Comparable = interface<T> (
 
 let Rank = class implements Comparable<Rank> (
     export let value: int;
+    export let init = func(value: int) => set;
     export let compare_to = func(other: Rank) -> int {
         return value - other.value;
     };

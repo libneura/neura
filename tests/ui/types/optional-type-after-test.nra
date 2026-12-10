@@ -1,13 +1,13 @@
 // After `is`, a '?' that no expression follows is the type's suffix: before
 // ')', '&&', ',' and ';'. Each test here parses as a test of the
-// optional type, which lowering then refuses (a type test tests a class).
+// optional type, absent or a Box (Types.md, Casts and optionals).
 import Std.Core.Optional as opt;
 
 let Box = class (
     export let size: int = 1;
 );
 
-let pick = func(box: class, flag: bool) -> int {
+let pick = func(box: class?, flag: bool) -> int {
     if (box is Box?) {
         return 1;
     }
@@ -16,8 +16,6 @@ let pick = func(box: class, flag: bool) -> int {
     }
     const tested = box is Box?;
     const both = (box is Box?, flag);
-    const check = func(other: class) => other is Box?;
-    return match (flag) {
-        _ if (box is Box?) => 3,
-    };
+    const check = func(other: class?) => other is Box?;
+    return if (box is Box?) 3 else 0;
 };

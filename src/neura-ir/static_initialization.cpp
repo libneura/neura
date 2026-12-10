@@ -47,21 +47,6 @@ bool constant_type(TypeKind kind) {
            kind == TypeKind::Float || kind == TypeKind::String;
 }
 
-std::optional<IrNode> default_value(const IrSymbol& field) {
-    switch (field.type.kind) {
-    case TypeKind::Bool: return boolean(field.span, false);
-    case TypeKind::Object: return operation(IrOp::Nil, field.span, field.type);
-    case TypeKind::Integer:
-    case TypeKind::Float: {
-        const bool floating = field.type.kind == TypeKind::Float;
-        auto result = operation(floating ? IrOp::Float : IrOp::Integer, field.span, field.type);
-        result.text = "0";
-        return result;
-    }
-    default: return std::nullopt;
-    }
-}
-
 bool comparison(std::string_view op) {
     return op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
 }
@@ -217,14 +202,14 @@ void Initialization::prepare_fields() {
         auto& body = program_.bodies[index].instructions;
         std::vector<IrNode> prepared;
         for (auto& entry : body) {
-            const auto& field = symbol(entry.symbol);
             if (singletons_.contains(entry.symbol)) {
                 prepared.push_back(std::move(entry));
             } else if (const auto& value = constant(entry.symbol)) {
                 program_.static_constants.push_back({entry.symbol, *value});
             } else {
-                if (auto initial = default_value(field))
-                    prepared.push_back(initialize(entry.symbol, std::move(*initial)));
+                // No default is stored first: a read before the initializer
+                // has run is the uninitialized-global fault (Types.md,
+                // Static initialization).
                 pending_[symbol(scope).owner].push_back(std::move(entry));
             }
         }

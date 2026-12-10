@@ -1,0 +1,13 @@
+// A library module that the compiler at commit f77360b8d wrote to
+// old-a.nir as NeuraIR 1.16, before 1.21. The file names this source as
+// legacy-classes/old-a.nra.
+export let A = module (
+    export let Node = class (
+        export let n: int = 0;
+        export let init = func(v: int) {
+            n = v;
+        };
+    );
+
+    export let value = func(node: Node) -> int => if (node == nil) -1 else node.n;
+);

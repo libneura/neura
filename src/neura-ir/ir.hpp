@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iosfwd>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -458,6 +459,20 @@ struct IrProgram {
     // carries after specialization. Set by specialization; not part of a
     // .nir file, which holds IR as lowered.
     std::vector<std::pair<SymbolId, IrType>> pointer_pointees{};
+    // Set by erase_reference_optionals, never written to .nir: the symbols
+    // whose declared type was a C? that the pass made one word (its type is
+    // now C), ascending. The converter records them as possibly nil in the
+    // image's OPTN section.
+    std::vector<SymbolId> one_word_optional_symbols{};
+    // The symbol count when that pass ran, or no_symbol if it did not: a
+    // later symbol, such as one a later pass adds, was not seen by it, and
+    // the converter records no nullability for it.
+    SymbolId one_word_optional_seen = no_symbol;
+    // Each specialized instance of the library's Optional and its written
+    // payload type, set by specialization (never written to .nir). Later
+    // stages read optionality from here and do not recognise the library
+    // declaration themselves.
+    std::map<SymbolId, IrType> optional_instances{};
     // Each specialized instance of a generic class, interface or enum, with
     // the generic declaration it copies and its type arguments, which the
     // instance's own type no longer carries, and each class that holds a

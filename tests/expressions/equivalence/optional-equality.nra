@@ -1,0 +1,42 @@
+// An equality operator with an optional operand tests absence first: two
+// absent operands are equal, one absent and one present are not, and only
+// two present operands are compared with the operator itself, so
+// `x === nil` never calls `equals` (Types.md, Optional types).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Counter = class (
+    export let count: int = 0;
+);
+let calls = new Counter();
+let Probe = class (
+    export let id: int = 0;
+    export let init = func(id: int) {
+        instance.id = id;
+    };
+    export override let equals = func(other: class) -> bool {
+        calls.count = calls.count + 1;
+        if (other is probe: Probe) {
+            return probe.id == id;
+        }
+        return false;
+    };
+);
+let same = func(a: int?, b: int?) -> bool => a == b;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p: Probe? = new Probe(1);
+        let q: Probe? = new Probe(1);
+        let none: Probe? = nil;
+        console.print_line($"{same(1, 1)} {same(1, nil)} {same(nil, nil)} {same(nil, 2)}");
+        console.print_line($"{none === nil} {p !== nil} {p === none} {calls.count}");
+        console.print_line($"{p === q} {p == q} {p != q} {calls.count}");
+        let five: int? = 5;
+        let inner: int? = nil;
+        let layered: int?? = five;
+        let some_nil: int?? = inner;
+        console.print_line($"{layered == five} {some_nil == nil} {some_nil == inner}");
+        return program.ExitCode.Ok;
+    };
+);

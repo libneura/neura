@@ -1,0 +1,27 @@
+// A lift into `T?` ranks below an exact match, an upcast and a contextual
+// literal, and above packing into `any`; inference takes the optional
+// layer from the argument (CoreLanguage.md, Function overloads; Types.md,
+// Optional types).
+let Box = class ( export let size: int = 1; );
+let Sub = class : Box ( export let extra: int = 2; );
+
+let exact = func(x: int) -> int => 1 or func(x: int?) -> int => 2;
+let packs = func(x: any) -> int => 3 or func(x: int?) -> int => 4;
+let up = func(x: Box) -> int => 5 or func(x: Sub?) -> int => 6;
+let keep = func(x: Box?) -> int => 7 or func(x: any) -> int => 8;
+
+let wrap = func<T>(value: T?) -> T? => value;
+let first_or = func<T>(value: T?, fallback: T) -> T => value ?? fallback;
+let either = func<T>(a: T, b: T) -> T => a;
+let outer = func<T>(value: T??) -> T? => value ?? nil;
+
+let use = func(box: Box, maybe: Box?, sub: Sub?, layered: Box??, n: int) -> int {
+    const a = exact(n) + exact(5) + packs(n) + packs(5) + up(new Sub()) + keep(sub);
+    const lifted: Box? = wrap(box);
+    const kept: Box? = wrap(maybe);
+    const chosen: Box = first_or(maybe, box);
+    const joined: Box? = either(maybe, box);
+    const inner: Box? = outer(maybe);
+    const nested: Box? = wrap(layered) ?? nil;
+    return a;
+};

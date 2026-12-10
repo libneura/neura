@@ -1,0 +1,3 @@
+let Settings = class (
+    export static let retries: int;
+);

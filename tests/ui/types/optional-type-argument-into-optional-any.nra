@@ -1,0 +1,6 @@
+// A T? packs into any? only when T is not itself optional: with T = int?, the
+// payload packed would be an int?, and an any is never absent.
+let pack = func<T>(v: T?) -> any? => v;
+let x: int? = 3;
+let present = pack<int>(x);
+let layered = pack<int?>(x);

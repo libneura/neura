@@ -1,0 +1,9 @@
+error[E0403]: expected int32??, got int32
+ --> $DIR/optional-equality-two-layers.nra:4:46
+  |
+4 | let is_five = func(n: int??) -> bool => n == 5;
+  |                                              ^ expected int32??, found int32
+  |
+  = help: a lift adds exactly one optional layer: cast to int32? first, 'value as int32?'
+
+For more information about this error, try `neura explain E0403`.

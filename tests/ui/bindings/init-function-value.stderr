@@ -1,0 +1,10 @@
+error[E0594]: the constructor of 'Base', which can be subclassed, gives 'instance' to a function value, whose body is not known
+ --> $DIR/init-function-value.nra:6:9
+  |
+6 |         visit(instance);
+  |         ^^^^^^^^^^^^^^^ here, while a subclass's fields are still unassigned
+  |
+  = note: a subclass's own fields are assigned only after its base's constructor returns, so code it supplies would read them unassigned
+  = help: mark 'Base' .Final so that it has no subclasses, or pass 'instance' to this code after construction, from the caller
+
+For more information about this error, try `neura explain E0594`.

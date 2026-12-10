@@ -130,10 +130,20 @@ private:
             const auto& s = slots[i];
             const auto value = variants ? nth(i) : "value." + s.name;
             const auto path = "path + " + literal((variants ? ".payload" : "") + suffix(s, named, i));
+            // An absent T? or an absent outer layer of a T?? is omitted;
+            // the absent inner layer of a T?? is null.
+            const auto append = [&](const std::string& element) {
+                out_ << "        items.append(" << (named ? "(" + literal(s.wire) + ", " + element + ")" : element)
+                     << ");\n";
+            };
             if (s.optional) out_ << "        match (" << value << ") { CodecOptional.Some(present) => {\n";
-            const auto element = convert(s.shape, s.optional ? "present" : value, path, "CodecJson", true);
-            out_ << "        items.append(" << (named ? "(" + literal(s.wire) + ", " + element + ")" : element)
-                 << ");\n";
+            if (s.twice) out_ << "        match (present) { CodecOptional.Some(inner) => {\n";
+            append(convert(s.shape, s.twice ? "inner" : s.optional ? "present" : value, path, "CodecJson", true));
+            if (s.twice) {
+                out_ << "        }, CodecOptional.None => {\n";
+                append("CodecJson.Null");
+                out_ << "        }, }\n";
+            }
             if (s.optional) out_ << "        }, CodecOptional.None => {}, }\n";
         }
     }
@@ -164,7 +174,6 @@ private:
             }
             out_ << "        }\n        return CodecResult<CodecJson>.Ok(CodecJson.Object(object));\n";
         } else {
-            out_ << "        if (value == nil) { return CodecResult<CodecJson>.Ok(CodecJson.Null); }\n";
             encode_slots(s.slots, true, false);
             out_ << "        return CodecResult<CodecJson>.Ok(CodecJson.Object(items));\n";
         }
@@ -197,17 +206,31 @@ private:
             const auto& slot = slots[i];
             const auto number = std::to_string(i);
             const auto place = "path + " + literal(prefix + suffix(slot, named, i));
+            // A member written null is a missing value: absent for T?, the
+            // inner absence for T??, and the missing-member error otherwise.
+            if (named)
+                out_ << "        let null" << number << " = match (raw" << number
+                     << ") { CodecJson.Null => true, _ => false, };\n";
             if (named && !slot.optional) {
-                out_ << "        if (!seen" << i << ") { ";
+                out_ << "        if (!seen" << i << " || null" << number << ") { ";
                 error(result, "missing", place);
                 out_ << " }\n";
             }
             const auto value = named ? "raw" + number : "items[" + number + "]";
             const auto opt = "CodecOptional<" + shapes_[slot.shape].spelling + ">";
-            if (slot.optional)
-                out_ << "        last " << nth(i) << ": " << opt << "; if (seen" << i << ") {\n";
+            const auto outer = "CodecOptional<" + opt + ">";
+            if (slot.twice) {
+                out_ << "        last " << nth(i) << ": " << outer << "; if (!seen" << i << ") { " << nth(i) << " = "
+                     << outer << ".None; } else if (null" << number << ") { " << nth(i) << " = " << outer
+                     << ".Some(" << opt << ".None); } else {\n";
+            } else if (slot.optional) {
+                out_ << "        last " << nth(i) << ": " << opt << "; if (seen" << i << " && !null" << number
+                     << ") {\n";
+            }
             const auto expr = convert(slot.shape, value, place, result, false);
-            if (slot.optional)
+            if (slot.twice)
+                out_ << "        " << nth(i) << " = " << outer << ".Some(" << opt << ".Some(" << expr << ")); }\n";
+            else if (slot.optional)
                 out_ << "        " << nth(i) << " = " << opt << ".Some(" << expr << "); } else { "
                      << nth(i) << " = " << opt << ".None; }\n";
             else out_ << "        last " << nth(i) << " = " << expr << ";\n";
@@ -242,7 +265,6 @@ private:
             error(result, "type"); out_ << " }, }\n";
         } else {
             out_ << "        match (value) {\n"
-                 << "        CodecJson.Null => { return CodecResult<" << result << ">.Ok(nil); },\n"
                  << "        CodecJson.Object(items) => {\n";
             decode_slots(s.slots, true, result, "");
             out_ << "        return CodecResult<" << result << ">.Ok(new " << result << "(";

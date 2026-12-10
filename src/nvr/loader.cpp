@@ -2002,8 +2002,9 @@ void Validator::block(std::uint32_t function_index, std::uint32_t index) {
             break;
         }
         case ExitKind::Trap: {
-            const auto max_reason = image_.minor_version >= pointer_minor_version
-                ? TrapReason::StaleCollectionView : TrapReason::ModifiedDuringIteration;
+            const auto max_reason = image_.minor_version >= optional_minor_version ? TrapReason::AbsentOptional
+                : image_.minor_version >= pointer_minor_version ? TrapReason::StaleCollectionView
+                : TrapReason::ModifiedDuringIteration;
             if (exit.reason < 1 || exit.reason > static_cast<std::uint32_t>(max_reason)) {
                 invalid(exit_where + ": trap reason " + std::to_string(exit.reason) + " is not defined");
             }

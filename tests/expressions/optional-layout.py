@@ -27,7 +27,9 @@ import * from Std.Core.Optional;
 export let Shelf = module (
     export let Box = class (
         export last name: string;
+        export let link: Box? = nil;
         export let init = func(name: string) => set;
+        export let linked = func -> Box? => link;
         export override let to_string = func -> string => "box " + name;
     );
     export let find = func(name: string) -> Box? {
@@ -116,8 +118,13 @@ class OptionalLayoutTests(unittest.TestCase):
                     if re.search(r': Optional<Box>#\d+', line)
                     and not re.search(r'(enum "Optional<Box>"|variant "(None|Some)")', line)]
             self.assertEqual(uses, [])
-            self.assertRegex(specialized.stdout, r'function "find" : Box#\d+')
-            self.assertRegex(specialized.stdout, r'function "nested" : Optional<Optional<Box>>#\d+')
+            # The listing marks what was a C? with the `?` it was written with:
+            # the declaration, and a read of it.
+            self.assertRegex(specialized.stdout, r'function "find" : Box#\d+\? ')
+            self.assertRegex(specialized.stdout, r'function "nested" : Optional<Optional<Box>>#\d+ ')
+            self.assertRegex(specialized.stdout, r'class "Box" : Box#\d+ ')
+            self.assertRegex(specialized.stdout, r'\n *nil : Box#\d+\? at ')
+            self.assertRegex(specialized.stdout, r'\n *field %\d+ : Box#\d+\? at ')
 
 if __name__ == '__main__':
     sys.argv = sys.argv[:1]

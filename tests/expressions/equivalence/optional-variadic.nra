@@ -1,0 +1,27 @@
+// A class reference that may be absent is packed as a variadic argument with
+// its absence: 'Argument.Object' holds a 'class?' (Types.md, Optional
+// types).
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Variadic;
+
+let Box = class ( export let n: int = 1; );
+let describe = func(args: ...) -> string {
+    let text = "";
+    for (let arg in args) {
+        text += match (arg) {
+            Argument.Object(object) => if (object == nil) "absent " else "present ",
+            _ => "other ",
+        };
+    }
+    return text;
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let some: Box? = new Box();
+        let none: Box? = nil;
+        console.print_line(describe(some, none, new Box(), 3));
+        return program.ExitCode.Ok;
+    };
+);

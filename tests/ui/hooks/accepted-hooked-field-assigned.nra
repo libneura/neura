@@ -1,0 +1,8 @@
+// Storage of a class with a 'set' hook and a type without '?' has no
+// default to admit: the constructor assigns it, and the hook sees that store.
+let Session = class ( | set: value; );
+let Holder = class (
+    export let session: Session;
+    export static let shared: Session = new Session();
+    export let init = func(s: Session) { session = s; };
+);

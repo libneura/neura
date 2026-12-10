@@ -11,7 +11,10 @@ struct CodecSlot {
     std::string name;
     std::string wire;
     std::size_t shape{};
+    // A record field of type T? (one layer) or T?? (two), whose shape is
+    // T's (Types.md, JSON codecs).
     bool optional{};
+    bool twice{};
 };
 
 struct CodecVariant {

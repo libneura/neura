@@ -64,9 +64,9 @@ if (let (valid, text) = string.from_utf8(bytes); valid) {
 
 ## Nil conditions
 
-A condition is a `bool`, or a class or interface reference. A reference is true when it refers to an instance and false when it is `nil`. `if (!val)` is the nil check: its body runs when `val` is `nil`, the same way `if (!pointer)` runs when `pointer` is `NULL` in C. `if (val)` runs only when `val` refers to an instance.
+A condition is a `bool`, or an optional class or interface reference, `C?` ([Optional types](Types.md#optional-types)). An optional reference is true when it is present and false when it is absent. `if (!val)` is the absence test: its body runs when `val` is `nil`, the same way `if (!pointer)` runs when `pointer` is `NULL` in C. `if (val)` runs only when `val` is present. A class type without `?` is never absent, so it is not a condition (E0403).
 
-A nil condition narrows like a type test. Inside the body of `if (val)`, `val` is known to be non-nil. The same holds in the `else` body of `if (!val)`, and in the code after such an `if` when its body always leaves through `return`, `break`, `continue`, or a trap. Lowering records the proven use and its span in NeuraIR 1.16. A proven reference can use either ordinary member access or `?.` without a warning. Optimized builds can omit the separate receiver nil test after proving the use again in the final program. Pass `--no-nil-check-elision` to keep that test for comparison.
+A nil condition narrows as `val != nil` does: inside the body of `if (val)`, `val` has the type `C`. The same holds in the `else` body of `if (!val)`, and in the code after such an `if` when its body always leaves through `return`, `break`, `continue`, or a trap. Optimized builds can omit the separate receiver nil test after proving the use again in the final program. Pass `--no-nil-check-elision` to keep that test for comparison.
 
 <!-- example: check -->
 ```neura
@@ -74,23 +74,17 @@ let Entry = class (
     export last message = "ready";
 );
 
-let message_or_empty = func(val: Entry) -> string {
+let message_or_empty = func(val: Entry?) -> string {
     if (!val) {
         return "";
     }
-    return val.message;  // val is non-nil here
+    return val.message;  // val is an Entry here
 };
 ```
 
-Narrowing applies to a local, a parameter, or an immutable global binding that cannot change between the test and the use. A field, a reassignable module binding, a closure field, or a read that can invoke a class getter does not establish a fact about later reads. Assigning to the narrowed binding ends the narrowing. When execution can reach a read from more than one branch, each path must establish that the binding is non-nil.
+Narrowing applies to a local or a parameter, and to a `last` or `const` field read through a path that no call can change ([Narrowing](Types.md#narrowing)). A `let` field, a reassignable module binding, a closure field, or a read that can invoke an accessor is not narrowed: test a local copy, for example `if (let value = self.field; value) { ... }`. Assigning to the narrowed binding ends the narrowing. When execution can reach a read from more than one branch, each path must establish that the binding is present.
 
-`nil-access` warns when there is evidence of a nil value at a dereference. The diagnostic names the declaration or inferred return that can yield nil. Use `?.` when the result should be optional, or test the reference first. For a field, test a local copy, for example `if (let value = self.field; value) { ... }`.
-
-A parameter without a nil default and a field or module binding with a written non-nil initializer promise a non-nil reference. An override or interface implementation inherits a literal `nil` default and callers may omit that argument through either static type. Other defaults must still be repeated. The umbrella class declares `equals(other: class = nil)`, so its overrides accept nil even without a written default. `nil-argument` warns if a value that may be nil is passed or stored in one of these declarations. The compiler also tracks assignments to locals and summarizes results of calls with a fixed implementation. A virtual or interface result is unknown unless the receiver’s static class is final or the method cannot be overridden. A value with an unknown nil state produces neither warning. [Nil warnings](CoreLanguage.md#nil-access-and-nil-argument-warnings) describes the declaration and coalescing rules.
-
-Numbers, strings, enums, and other values that cannot be `nil` are still not conditions. `and` and `or` still require `bool`. A reference becomes a `bool` through `!` or a comparison, and that `bool` can then be combined with `and` or `or`.
-
-`Error` is a payload enum and cannot be `nil`. The test applies to a reference, such as a missing log entry:
+Numbers, strings, enums, and optionals of other types are still not conditions; test them with `!= nil`. `and` and `or` still require `bool`. A reference becomes a `bool` through `!` or a comparison, and that `bool` can then be combined with `and` or `or`.
 
 <!-- example: check -->
 ```neura
@@ -104,7 +98,7 @@ let LogEntry = class (
     };
 );
 
-let val: LogEntry = nil;
+let val: LogEntry? = nil;
 
 if (!val) {
     console.println("nil");
@@ -115,11 +109,21 @@ if (val) {
 }
 ```
 
-`val` is `nil`, so `!val` is true, the first body prints `nil`, and the second body does not run. After `val` is assigned an instance, `if (val)` runs and `if (!val)` does not. A comparison such as `val == nil` remains an ordinary `bool`. A number, a string, an enum, and a `bool` keep the condition rules they already have.
+`val` is `nil`, so `!val` is true, the first body prints `nil`, and the second body does not run. After `val` is assigned an instance, `if (val)` runs and `if (!val)` does not. A comparison such as `val == nil` remains an ordinary `bool`.
 
-### Nil defaults on generic references
+### Never-absent types
 
-A parameter of an applied class or interface type such as `Node<T>` may default to the literal `nil`. A bare type parameter such as `T` still takes no default. Other defaults on types that depend on a type parameter are `E0226`. See [Default values](CoreLanguage.md#default-values).
+A class or interface type is never absent, and `T?` is its optional ([Optional types](Types.md#optional-types)). A `match` arm may be the `nil` pattern, and an arm that matches the present case narrows its subject. A derived JSON codec omits an absent `T?` field and reads a missing member or `null` as `nil`, and a `T??` field writes its present-but-absent value as `null` ([Deriving a JSON codec](Types.md#deriving-a-json-codec)). A C import maps a pointer to `MemorySegment?`, absent for the null pointer, and a pointer declared `_Nonnull` to `MemorySegment` ([C imports](ForeignInterop.md#c-imports)).
+
+### Nil defaults on generic optionals
+
+A parameter whose type mentions a type parameter may default to the literal `nil` when its type is optional, such as `Node<T>?` or `T?`. Other defaults on types that depend on a type parameter are `E0226`. See [Default values](CoreLanguage.md#default-values).
+
+### Definite initialization
+
+A constructor assigns every field that has no initializer and whose type is not optional, `let` fields and value types included, on every path ([E0446](../diagnostics/E0446.md)); a static field of such a type has an initializer ([E0595](../diagnostics/E0595.md)). Until the fields are assigned, `instance` is partly constructed and may only assign and read them ([E0593](../diagnostics/E0593.md)), and the constructor of a class that is not `.Final` lets no code a subclass can supply run on `instance` ([E0594](../diagnostics/E0594.md)). See [Definite initialization](ObjectLifecycle.md#definite-initialization).
+
+**A limit: callees in a `.nir` artifact.** E0594 reads the bodies of the functions a constructor gives `instance` to. A function of an imported user `.nir` artifact has no body to read, so giving it `instance` from the constructor of a class that can be subclassed is refused even when it would be safe; pass `instance` after construction instead.
 
 ## Dot tags
 
@@ -720,7 +724,7 @@ The library must not simulate exclusive ownership solely through runtime referen
 - A use as a value moves the owner: an argument, a return, an initializer, an assignment, a field store, a capture by a closure, and the receiver of `move()`. `with_read`, `with_mut`, `to_string`, `==`, `!=` and a nil test do not move it. Using a moved owner, or one that moved on some path into the use, such as a branch or an earlier iteration of a loop, is E0460. An assignment gives the binding a new owner, and overwriting an owner drops it (rule 8).
 - An owner in a field, a global or a closure's capture is a place the compiler cannot follow, so using it as a value is E0461. Its methods may be called: `holder.owner.move()` takes it out. The owner object checks those uses when they run. An operation on an owner that has moved traps with `invalid state: moved UniquePointer`. A `move()` or a `with_mut` while a borrow of the same owner runs, or a `with_read` while a `with_mut` runs, traps with `invalid state: UniquePointer already borrowed`. A trap ends the run, so the flags need no repair. Only the root object is exclusive: what the target's fields refer to may be shared (as for `SharedPointer`, section 2.5).
 - `new(target)` takes a value that nothing else refers to (E0465): a new object whose constructor does not keep its receiver, or a local whose only definition is one and whose only use is this argument.
-- An owner is never somewhere it could be copied without the compiler seeing (E0466): a type argument, including `Optional`, `Cell`, a collection, a task's result and a generic function's; an element of an array, a list or a tuple; an enum payload; a conversion to `class`, an interface or `any`, also as an overloaded function's argument or an extension call's receiver; the subject of a type test; or the target type of a cast, a type test or a type pattern. `nil` stands for "no owner". A generator cannot keep an owner across a `yield` or take one as a parameter (E0477). `Std.Reflect` does not list or set a field that holds an owner, and has no constructor or method that takes or returns one: reading such a field by name fails as for a field that does not exist. These restrictions are lifted when generic containers can move out what they hold, in a later release.
+- An owner is never somewhere it could be copied without the compiler seeing (E0466): a type argument, including `Cell`, a collection, a task's result and a generic function's; an element of an array, a list or a tuple; an enum payload; a conversion to `class`, an interface or `any`, also as an overloaded function's argument or an extension call's receiver; the subject of a type test; or the target type of a cast, a type test or a type pattern. `UniquePointer<T>?` is an owner that may be absent: it moves, is borrowed and is checked as an owner, and `nil` stands for "no owner"; an optional of it, `UniquePointer<T>??`, is E0466. A generator cannot keep an owner across a `yield` or take one as a parameter (E0477). `Std.Reflect` does not list or set a field that holds an owner, and has no constructor or method that takes or returns one: reading such a field by name fails as for a field that does not exist. These restrictions are lifted when generic containers can move out what they hold, in a later release.
 - A `UniquePointer` stays in its task (`#NotThreadSafe`, E0602). Since a task's result is a type argument of `Task<T>`, a task cannot return one in 0.3.1.
 - A closure that captures an owner moves it, except a callback written at a call of `with_read` or `with_mut`: that callback borrows the other owners it names for the call, which keep their owner afterwards. Inside it, `move()` on such an owner, or any use of the owner whose `with_read` or `with_mut` is running, is E0463.
 - `defer owner.with_read(...)` and `defer owner.with_mut(...)` borrow the owner until the deferred call runs, at the end of its block: moving or assigning the owner before then is E0463.
@@ -771,7 +775,7 @@ import * from Std.Core.Pointer;
 
 let Node = class (
     export let value: int64 = 0;
-    export let parent: WeakPointer<Node> = nil;
+    export let parent: WeakPointer<Node>? = nil;
 
     export let init = func(initial: int64) {
         value = initial;
@@ -1240,7 +1244,7 @@ let Point = class (
 
 let Node = class (
     export let value: int64 = 0;
-    export let parent: WeakPointer<Node> = nil;
+    export let parent: WeakPointer<Node>? = nil;
     export let children: SharedPointer<Node>[list] = new;
 
     export let init = func(initial: int64) {
@@ -1358,10 +1362,10 @@ let App = module:program.Entry (
             let alias = root.clone();
 
             let parent_ref = child.with_read(
-                func(node: Node) -> WeakPointer<Node> => node.parent
+                func(node: Node) -> WeakPointer<Node>? => node.parent
             );
 
-            let upgraded = parent_ref.upgrade();
+            let upgraded = (parent_ref as WeakPointer<Node>).upgrade();
 
             match (upgraded) {
                 optional.Optional.Some(parent) => {

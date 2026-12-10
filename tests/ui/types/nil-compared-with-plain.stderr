@@ -1,0 +1,7 @@
+error[E0425]: nil requires an optional type
+ --> $DIR/nil-compared-with-plain.nra:6:48
+  |
+6 | let missing = func(box: Box) -> bool => box == nil;
+  |                                                ^^^ compared with Box, which is never absent
+
+For more information about this error, try `neura explain E0425`.

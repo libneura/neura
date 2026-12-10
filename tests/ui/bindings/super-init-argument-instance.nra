@@ -1,0 +1,11 @@
+// 'instance' is not usable in the arguments of super.init.
+let register = func(item: Base) -> int => 1;
+let Base = class (
+    export let total: int;
+    export let init = func(total: int) => set;
+);
+let Derived = class:Base (
+    export let init = func() {
+        super.init(register(instance));
+    };
+);

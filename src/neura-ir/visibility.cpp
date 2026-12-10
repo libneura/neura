@@ -3,6 +3,7 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "host_binding.hpp"
+#include "optional_layout.hpp"
 #include "scheduler_ops.hpp"
 #include "tags.hpp"
 
@@ -377,11 +378,27 @@ private:
     void check_projection(const IrNode& node) {
         const auto found = internal_in(node.type);
         if (found == no_symbol) return;
+        // The present value of an optional class or interface reference: an
+        // unguarded read gives nil, never another object, and the program
+        // already holds the optional. Narrowing reads it this way where a
+        // test that exits proves it present (Types.md, Narrowing).
+        if (!node.operands.empty() && present_reference(node.operands.front().type, node.symbol)) return;
         const bool guarded = !node.operands.empty() && node.operands.front().op == IrOp::Load &&
                              constant_local(node.operands.front().symbol) && valid(node.symbol) &&
                              std::ranges::find(facts_, std::pair{node.operands.front().symbol,
                                                                  enum_ordinal(program_, node.symbol)}) != facts_.end();
         if (!guarded) report(node.span, found, "a projection that no test of its variant guards yields a value of the");
+    }
+
+    bool present_reference(const IrType& type, SymbolId variant) const {
+        if (type.kind != TypeKind::Enum || !valid(type.symbol) || !valid(variant) || symbol(variant).name != "Some")
+            return false;
+        // Before specialization the type is the generic Optional with its
+        // argument; after, an instance of it.
+        if (is_library_optional(program_, type.symbol) && type.arguments.size() == 1)
+            return type.arguments.front().kind == TypeKind::Object;
+        const auto payload = library_optional_payload(program_, type.symbol);
+        return payload && payload->kind == TypeKind::Object;
     }
 
     // A local that holds one value for as long as it is in scope: constant,

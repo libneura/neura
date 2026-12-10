@@ -1,4 +1,5 @@
 #include "verifier.hpp"
+#include "optional_layout.hpp"
 #include "visibility.hpp"
 
 #include "pointer_safety.hpp"
@@ -651,8 +652,12 @@ private:
         const auto& type = entry.type;
         if (attribute.id == AttributeId::ParameterDefaultVariant) {
             const auto& variant = symbol(attribute.value.symbol);
-            if (variant.kind != SymbolKind::Variant || !variant.payload_types.empty() || type.kind != TypeKind::Enum ||
-                type.symbol != variant.owner)
+            // After specialization a one-word `C?` parameter has the type C,
+            // and its `nil` default names None of the erased instance.
+            const auto erased = variant.kind == SymbolKind::Variant && type.kind != TypeKind::Enum &&
+                                library_optional_payload(program_, variant.owner) == std::optional<IrType>(type);
+            if (variant.kind != SymbolKind::Variant || !variant.payload_types.empty() ||
+                (!erased && (type.kind != TypeKind::Enum || type.symbol != variant.owner)))
                 report(entry.span, "the default of " + name(id) + " is not a variant without payload of its type");
             return;
         }
@@ -1069,7 +1074,12 @@ private:
             break;
         case IrOp::Fail:
             expect_operands(node, 0, "fail");
-            if (node.text != "iteration" &&
+            if (node.text == "absent-optional" || node.text == "absent-reference") {
+                // The unwrap of an optional (`e as T`): its one type
+                // argument is the optional, or after specialization the
+                // one-word reference that represents it.
+                if (node.type_arguments.size() != 1) report(node.span, "fail of an unwrap names no optional type");
+            } else if (node.text != "iteration" &&
                 ((node.text != "view-bounds" && node.text != "stale-list-view") ||
                  !trusted_pointer_declaration(program_, context.owner))) {
                 report(node.span, "fail names unknown failure '" + node.text + "'");
@@ -2437,11 +2447,48 @@ void throw_first(std::vector<VerificationIssue> issues, std::string_view stage) 
 
 void require_valid_ir(const IrProgram& program, std::string_view stage) { throw_first(verify_ir(program), stage); }
 
+namespace {
+
+// A class or interface type is never absent in lowered NeuraIR (Types.md,
+// Optional types): `nil` of such a type is only an operand of an identity
+// comparison, `===` or `!==`. Anywhere else it would put nil into a slot
+// that the program and the image's OPTN metadata take to be never nil.
+// The unwrap reason of a one-word optional exists only after specialization.
+void require_never_absent_nil(const IrProgram& program, std::string_view stage) {
+    const auto never_absent = [&](const IrType& type) {
+        if (type.kind != TypeKind::Object || is_primitive_reference(type) || type.symbol >= program.symbols.size())
+            return false;
+        const auto kind = program.symbols[type.symbol].kind;
+        return kind == SymbolKind::Class || kind == SymbolKind::Interface;
+    };
+    const std::function<void(const IrNode&, const IrNode*)> visit = [&](const IrNode& node, const IrNode* parent) {
+        if (node.op == IrOp::Nil && never_absent(node.type) &&
+            !(parent && parent->op == IrOp::Binary &&
+              (parent->text == "===" || parent->text == "!==" || parent->text == "==" || parent->text == "!=")))
+            throw Diagnostic(node.span, "invalid NeuraIR " + std::string(stage) + ": nil of the class type " +
+                                            node.type.name + ", which is never absent")
+                .with_code("E0706");
+        if (node.op == IrOp::Fail && node.text == "absent-reference")
+            throw Diagnostic(node.span, "invalid NeuraIR " + std::string(stage) +
+                                            ": the unwrap of a one-word optional before specialization")
+                .with_code("E0706");
+        for (const auto& child : node.operands) visit(child, &node);
+        for (const auto& child : node.body) visit(child, &node);
+        for (const auto& child : node.alternative) visit(child, &node);
+    };
+    for (const auto& body : program.bodies)
+        for (const auto& node : body.instructions) visit(node, nullptr);
+    for (const auto& constant : program.static_constants) visit(constant.value, nullptr);
+}
+
+} // namespace
+
 void require_valid_lowered_ir(const IrProgram& program, std::string_view stage) {
     auto issues = verify_ir(program);
     if (issues.empty()) issues = verify_started_requests(program);
     if (issues.empty()) issues = verify_library_visibility(program);
     throw_first(std::move(issues), stage);
+    require_never_absent_nil(program, stage);
 }
 
 } // namespace neura

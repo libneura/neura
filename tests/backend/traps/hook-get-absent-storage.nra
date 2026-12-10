@@ -1,0 +1,22 @@
+// status: 139
+// stderr: nil class reference
+// A named exception until class hooks are removed (Status.md, Optional types):
+// the 'instance' of a 'get' clause on a read of absent C? storage is typed C
+// but is absent, and a member read through it traps.
+import Std.Io.Console as console;
+import Std.Program as program;
+let Log = class ( export static let s: string = ""; );
+let Session = class (
+    | get: { Log.s = instance.user; return instance; };
+    export last user: string;
+    export let init = func(user: string) => set;
+);
+let Holder = class ( export let s: Session? = nil; );
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let h = new Holder();
+        let t = h.s;
+        console.print_line($"{t == nil}");
+        return program.ExitCode.Ok;
+    };
+);

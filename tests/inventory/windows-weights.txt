@@ -113,6 +113,7 @@ project-new 81  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-dns 81  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 calls-format-corpus 79  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 calls-private-members 10  # estimate: seven small programs, two builds each, four runs per build
+imports-legacy-classes 5  # estimate: three small programs and one check, four runs per build; not yet measured on Windows
 desktop-app 78  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-using-deopt 78  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 records-codecs 76  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -195,6 +196,7 @@ c-import-windows-coff 29  # measured: Tier 1 Windows shards, run 46216583896 (a6
 nir-link 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-crypto-fuzz 20  # estimate: not yet measured on Windows; 6 s on Linux
 nir-library-identity 5  # estimate: not yet measured on Windows (about 0.5 s on Linux, 14 neura runs)
+nvr-nullability 5  # estimate: not yet measured on Windows (about 1 s on Linux, 13 neura runs)
 nir-core-roundtrip 20  # estimate: not yet measured on Windows (24 neura runs)
 migration-listings 60  # estimate: not yet measured on Windows (five checker runs, about 40 neura runs)
 nir-corpus-subset 60  # estimate: not yet measured on Windows (21 programs, three neura runs each)
@@ -355,6 +357,7 @@ backend-stdlib 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 desktop-native-child 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-dispatch 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-narrowing 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+expressions-optional-steps 3  # estimate: not yet measured on Windows (about 1 s on Linux, 8 neura runs)
 native-pe-identity 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 native-pe-no-toolchain 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 reflect-json-bridge-check 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -389,6 +392,8 @@ diagnostics-unit-sink 1  # measured: Tier 1 Windows shards, run 46216583896 (a66
 diagnostics-unit-source-map 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 diagnostics-unit-width 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-loop-scaling 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+expressions-optional-layout 10  # estimate: not yet measured on Windows (a few neura builds and runs)
+expressions-optional-scaling 2  # estimate: not yet measured on Windows (ten neura checks)
 expressions-nil-summary-kinds 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-table 1  # estimated: one emit-ir per program, like expressions-nil-summary-kinds
 tools-nil-migrate 2  # estimated: about twenty small emit-ir runs
@@ -418,6 +423,7 @@ lifecycle-unit-release-metadata 1  # measured: Tier 1 Windows shards, run 462165
 lifecycle-unit-semver 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-unit-sha256 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-nir-checks 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+lifetime-nir-minimum 1  # estimate: three emit-ir runs and their refused copies, as lifetime-nir-checks; not yet measured on Windows
 lifetime-wide-recursive-enum 1  # estimate: Linux x86-64 at 1decb0ee took 0.05 s; not yet measured on Windows
 native-pe-container 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 native-pe-dependencies 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

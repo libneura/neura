@@ -1,0 +1,6 @@
+// A comparison with `nil` takes the type of its other operand, which must
+// be optional: a `Box` is never absent.
+let Box = class (
+    export let size: int = 1;
+);
+let missing = func(box: Box) -> bool => box == nil;

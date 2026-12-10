@@ -1,0 +1,18 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/member-through-optional-element.nra:8:38
+  |
+8 | let element = func(boxes: Box?[]) => boxes[0].size;
+  |                                      ^^^^^^^^^^^^^
+  |                                      -------- this has type Box?, which may be absent
+  |
+  = help: or bind it to a local and test that: a test does not narrow boxes[0], since a call can change it ('const value = boxes[0];')
+help: read it only when present, giving an optional
+  |
+8 | let element = func(boxes: Box?[]) => boxes[0]?.size;
+  |                                              ~~
+help: unwrap it, which traps when it is absent
+  |
+8 | let element = func(boxes: Box?[]) => (boxes[0] as Box).size;
+  |                                      +        ++++++++
+
+For more information about this error, try `neura explain E0592`.

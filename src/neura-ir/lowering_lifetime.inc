@@ -156,6 +156,16 @@ IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
     auto acquired = value(acquisition, context, declared ? &*declared : nullptr);
     const auto bound = declared.value_or(acquired.type);
     const bool reference = bound.kind == TypeKind::Object && !is_primitive_reference(bound);
+    // An optional of a Closeable class may be absent, and an absent value has
+    // nothing to close: the binding takes the present value, after a test.
+    if (const auto* payload = optional_payload(bound); payload && acquired.op != IrOp::Nil &&
+        payload->kind == TypeKind::Object && !is_primitive_reference(*payload) &&
+        assignable(*payload, symbol(interface).type))
+        throw Diagnostic(declared ? stmt.binding_type->span : acquisition.span,
+                         "'" + describe(bound) + "' may be absent, and 'using' binds a Closeable that is present")
+            .with_code("E0474")
+            .label("this has type '" + describe(bound) + "'; '" + describe(*payload) + "' implements Closeable")
+            .help("test it for nil first, then bind the present value");
     if (acquired.op == IrOp::Nil || !reference || !assignable(bound, symbol(interface).type))
         throw Diagnostic(declared ? stmt.binding_type->span : acquisition.span,
                          acquired.op == IrOp::Nil ? std::string("the resource is nil")

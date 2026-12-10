@@ -33,4 +33,4 @@ let nested: opt.Optional<opt.Optional<Box>> = layered;
 let wrapped: Box?? = wrap<Box>(spelled);
 
 // After `as`, a `??` that an expression follows is coalescing.
-let fallback = func(box: Box) -> Box => box as Box ?? box;
+let fallback = func(box: Box?, other: Box) -> Box => box as Box? ?? other;

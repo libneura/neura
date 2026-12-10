@@ -1,0 +1,39 @@
+// A class of this program that extends a class of old-node.nir, overrides
+// its method that takes a Node, now a Node?, and reads and writes its field
+// of type Node, now a Node?.
+import Std.Io.Console as console;
+import Std.Program as program;
+import "old-node.nir".OldNode as old;
+
+let Mine = class:old.Node (
+    export let init = func() {
+        super.init(10);
+    };
+
+    export override let add = func(other: old.Node?) -> int {
+        if (other == nil) {
+            return -10;
+        }
+        return 100 + other.value;
+    };
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const first = new old.Node(1);
+        first.next = new old.Node(5);
+        const next = first.next;
+        if (next != nil) {
+            console.print_line("next " + next.value.to_string());
+        }
+        first.next = nil;
+        console.print_line((first.next == nil).to_string());
+        console.print_line(old.total(first, nil).to_string() + " " + old.total(first, first).to_string());
+        const mine = new Mine();
+        console.print_line(old.total(mine, nil).to_string() + " " + old.total(mine, first).to_string());
+        console.print_line(first.add(mine).to_string());
+        const all = old.nodes(first);
+        console.print_line(all.length.to_string() + " " + (all[1] == nil).to_string() + " " + (all[2] == nil).to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,7 @@
+error[E0403]: expected int32?, got string?
+ --> $DIR/optional-equality-unrelated.nra:2:54
+  |
+2 | let same = func(a: int?, b: string?) -> bool => a == b;
+  |                                                      ^ expected int32?, found string?
+
+For more information about this error, try `neura explain E0403`.

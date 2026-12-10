@@ -211,10 +211,11 @@ An overload group is one declaration, so it ends with `;` after its final altern
 The compiler first keeps the alternatives a call applies to: those whose parameters its positional arguments, [labels](#named-arguments), and [defaults](#default-values) fill exactly once, which without labels or defaults means an equal count. With several candidates, it ranks each argument's match at the parameter it fills, in this order. A parameter filled by its default takes no part, and no rule prefers the alternative with fewer defaults.
 
 1. An exact type match. Numeric literals prefer their default width when the value fits. An existing primitive reference is an exact match for its reference type.
-2. An assignable type, such as a class upcast. A more specific parameter type wins between assignable alternatives.
+2. An assignable type, such as a class upcast, or `D?` for a parameter `B?` with `D` a subclass of `B`. A more specific parameter type wins between assignable alternatives.
 3. Binding a primitive reference to an ordinary mutable place with the same primitive type.
-4. A contextual literal match. Numeric and nested collection literals must fit the candidate's types. For `nil`, a more specific reference type wins.
-5. One visible [object cast](Types#object-casts) to the parameter type.
+4. A contextual literal match. Numeric and nested collection literals must fit the candidate's types. For `nil`, which fits only an optional parameter, a more specific type wins.
+5. A [lift](Types#optional-types) of a `T` into a parameter `T?`, a literal included. Two alternatives that both lift one argument are ambiguous, so `f(x: int) or func(x: int?)` called with `5` takes the first, and `g(x: Base?) or func(x: Derived?)` called with a `Derived` is ambiguous.
+6. One visible [object cast](Types#object-casts) to the parameter type.
 
 One candidate beats another if it ranks at least as high on every argument and higher on at least one. The compiler selects the unique candidate that no other candidate beats. A tie or conflicting preferences produce an ambiguity error. Declaration order and expected result type play no part. The receiver and arguments are evaluated in the usual order, with any selected cast run at its argument's position.
 
@@ -320,7 +321,7 @@ let both = later(second: 2) + later(5, 6);
 | Rule | Detail |
 | --- | --- |
 | A default is a literal constant of the parameter's type. | A Boolean, integer, float or string literal, a numeric literal with unary `-`, `nil` for a class or interface type, or a variant without payload written with its enum (`Light.Red`, `Optional<int>.None`). It contains no call, no `new`, no name of a binding, and no other parameter (`E0485`). It is checked once, at the declaration, with the rules of a literal initializer. |
-| A default belongs to one parameter of a named function, method or constructor. | A group of several names takes none: `func(x, y: int = 1)` is `E0226`; write `x: int, y: int = 1`. Neither does a variadic parameter, any parameter of a function that has one, a primitive reference parameter, a parameter of a lambda or of a function type, an enum payload field, or a parameter of a host, kernel, scheduler or callback binding. A type that mentions a type parameter takes only the literal `nil` as its default, and only when the outer type is a class or interface reference. |
+| A default belongs to one parameter of a named function, method or constructor. | A group of several names takes none: `func(x, y: int = 1)` is `E0226`; write `x: int, y: int = 1`. Neither does a variadic parameter, any parameter of a function that has one, a primitive reference parameter, a parameter of a lambda or of a function type, an enum payload field, or a parameter of a host, kernel, scheduler or callback binding. A type that mentions a type parameter takes only the literal `nil` as its default, and only when the type is optional, `Cell<T>?` or `T?`. |
 | The caller inserts the default. | A caller built against an earlier default keeps it until it is rebuilt. A `.nir` module records each default on its parameter, so a program built against the module inserts it too ([NeuraIR format](NirFormat#revision-110-symbol-attributes-and-deferred-initialization)). |
 | An override keeps its base's defaults. | A literal `nil` default is inherited when omitted in an override or an interface implementation. Other defaults must be written with the same value, and adding or changing a default remains an error (`E0561`). A call through either static type passes the shared default. |
 | Overload alternatives are not told apart by defaults. | An alternative applies when every parameter the call leaves without a value has a default. Two alternatives that a call cannot rank are ambiguous (`E0409`), also when one of them needs fewer defaults. |
@@ -337,7 +338,7 @@ let three = count(10, 20, 30);
 
 A bare `items: ...` packs mixed types into an array of `Std.Core.Variadic.Argument`. The variants retain strings, booleans, each floating-point width, and object references. Integers are widened to signed or unsigned 64-bit values. Other values with a built-in `to_string()` use that text representation. Pass an explicit representation for types without a value member. An existing `Argument` is passed through as-is. The standard library module also exposes the type for callers that want to match the variants or construct a pack directly.
 
-`if (condition) { ... } else { ... }` selects a branch; `while (condition) { ... }` repeats while its Boolean condition is true. `break` exits the innermost loop and `continue` starts its next iteration. A condition is a `bool`, or a class or interface reference ([nil conditions](#nil-conditions)); no other type is a condition. See [core.nra](https://github.com/libneura/neura/blob/main/examples/guide/core.nra).
+`if (condition) { ... } else { ... }` selects a branch; `while (condition) { ... }` repeats while its Boolean condition is true. `break` exits the innermost loop and `continue` starts its next iteration. A condition is a `bool`, or an optional class or interface reference ([nil conditions](#nil-conditions)); no other type is a condition. See [core.nra](https://github.com/libneura/neura/blob/main/examples/guide/core.nra).
 
 ### If initializers
 
@@ -362,15 +363,15 @@ The declaration is a `let` that binds one name or destructures, under the ordina
 
 ### Nil conditions
 
-A class or interface reference used as a condition is true when it refers to an instance and false when it is `nil`. `if (value)` is `if (value != nil)`, and `if (!value)` is `if (value == nil)`. The same test applies in `while`, in the condition of an `if` expression, and to an operand of `!`, whose result is a `bool`.
+An optional class or interface reference, `C?`, used as a condition is true when it is present and false when it is absent. `if (value)` is `if (value != nil)`, and `if (!value)` is `if (value == nil)`, with the same [narrowing](Types#narrowing). The same test applies in `while`, in the condition of an `if` expression, and to an operand of `!`, whose result is a `bool`.
 
 <!-- example: check -->
 ```neura
 let Node = class (
-    export let next: Node = nil;
+    export let next: Node? = nil;
 );
 
-let length = func(first: Node) -> int32 {
+let length = func(first: Node?) -> int32 {
     let count = 0;
     let node = first;
     while (node) {
@@ -381,22 +382,13 @@ let length = func(first: Node) -> int32 {
 };
 ```
 
-Only class and interface references are conditions this way. An integer, a string, an `Optional`, or an array is not, and each is still a type error. The test reads the reference and nothing else, so it never fails, and a later access through a reference that is nil still fails with the nil-reference failure.
+Only optional class and interface references are conditions this way ([E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md)). A class type without `?` is never absent, so it is not a condition. An integer, a string, an array, and an optional of any other type, `int?` or a record's, is not either; test it with `!= nil`.
 
-The compiler records a non-nil fact for a local, parameter, or immutable global binding when every path to that read proves the binding non-nil. A nil test can establish the fact in a branch, in the right operand of a short-circuit condition, or in a match arm. The fact also holds after an early exit when every path that continues established it. Assigning to the binding ends the narrowing. Field reads, mutable globals, closure fields, and reads that can call a class getter do not establish a fact about later reads. `neura emit-ir` reports proven reads under `non_nil_uses`, with their source spans. Optimized builds can omit a separate nil check for a field or method receiver when the executable code establishes the proof. A nil receiver still traps if it reaches a checked operation.
+A test narrows as [Narrowing](Types#narrowing) states: an optional local or parameter, and a `last` or `const` field read through a path no call can change, has its payload type where the test proves it present. Optimized builds can omit a separate nil check for a field or method receiver when the executable code establishes the proof.
 
 ### Nil-access and nil-argument warnings
 
-The compiler distinguishes known non-nil values, values that may be nil, and values whose state is unknown. It reports a warning only when the analysis has evidence that a nil value can reach the use.
-
-A parameter with a `nil` default may be nil. Any other parameter promises a non-nil reference. A field or module binding with a written `nil` initializer may be nil, and one with another initializer promises a non-nil reference. A field or module binding without a written initializer is unknown. Locals follow the values assigned along each path. A join is possibly nil if either path may supply nil, then unknown if either path remains unknown, and otherwise non-nil.
-
-A function result's nil state is inferred from its returns and recorded in NeuraIR. The result of a bodyless function, a call through a function value, or a collection element read is unknown. A reference coalesced with a non-nil fallback is non-nil. With an Optional on the left, a present nil payload still yields nil.
-
-- [`nil-access`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0006.md) reports a dereference through a receiver that may be nil. Use `?.` to keep absence in the result, or narrow the receiver with a condition. Copy a rereadable field to a local with an `if` initializer before testing it.
-- [`nil-argument`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0007.md) reports a possibly nil value passed to a parameter or assigned to a field or module binding that promises a non-nil reference.
-
-A nil test can establish a non-nil fact for an eligible binding. The compiler uses that fact for warnings and the runtime checks the reference when it is dereferenced.
+A class or interface type is never absent, and a reference that may be absent is a `C?` ([Optional types](Types#optional-types)). A member read through a `C?` is [E0592](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0592.md), and `nil` or a `C?` where a type without `?` is expected is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md) or [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md), so the warnings [`nil-access`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0006.md) and [`nil-argument`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0007.md) have no case left in a program that type-checks and are no longer reported. Their `-W` options are still accepted.
 
 ### Function values and closures
 
@@ -471,7 +463,7 @@ let import_items = func(audit: Audit, count: int) -> int {
 
 ### using
 
-`using (const name = value) { body }` binds a resource for its block and closes it on every exit from the block ([design](https://github.com/libneura/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The value is evaluated once and bound to the fixed `name`, visible in the block only. An annotation, `using (const name: Type = value)`, gives the value an expected type and is the binding's type. The binding's type implements `Std.Io.Closeable.Closeable` ([E0474](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0474.md)). A reference that is nil at run time fails with the nil-reference failure, and an acquisition that returns early through `?` or traps registers nothing. The bound reference is saved, and `close` is called exactly once on that object when the block is left, however it is left. Nested `using` blocks close in reverse order of acquisition, and a block's deferred calls and closes run last registered first, before the block's `scope`, if it is one, joins its tasks.
+`using (const name = value) { body }` binds a resource for its block and closes it on every exit from the block ([design](https://github.com/libneura/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The value is evaluated once and bound to the fixed `name`, visible in the block only. An annotation, `using (const name: Type = value)`, gives the value an expected type and is the binding's type. The binding's type implements `Std.Io.Closeable.Closeable` ([E0474](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0474.md)), so it is never absent: a resource that may be absent, of type `C?`, is tested for nil first, and `using` binds the present value, as in `if (found != nil) { using (const r = found) { ... } }`. An acquisition that returns early through `?` or traps registers nothing. The bound reference is saved, and `close` is called exactly once on that object when the block is left, however it is left. Nested `using` blocks close in reverse order of acquisition, and a block's deferred calls and closes run last registered first, before the block's `scope`, if it is one, joins its tasks.
 
 A failed close is never ignored, so `using` is written in a function or lambda that returns `Result<T>` ([E0473](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0473.md)). Its `T` holds no storage that belongs to the frame, such as an array: a returned value passes through the close, which may replace it. This holds for `Result<int[]>` as written and for a generic `Result<T>` that a call such as `read<int[]>(...)` makes one; return a list instead. On a `return`, the returned value is combined with the close by the rule of `Std.Io.Closeable.release`: a successful close leaves it unchanged; a failed close after `Ok` returns the close error; a failed close after `Err` returns a `Context` error whose cause is the original error and whose message is `closing the resource also failed: ` and the close error's message. Two nested blocks apply the rule innermost first. On falling off the end, `break` or `continue`, a failed close returns its error from the function, after the cleanups of the enclosing blocks; execution does not go on as if it had succeeded. The resource stays closed when `close` fails.
 
@@ -900,16 +892,22 @@ true 4 3
 
 ### Optional access and coalescing
 
-`receiver?.member` and `receiver?.method(arguments)` evaluate the receiver once ([design](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md), implemented, proposed). When it is nil, the result is `Optional.None` and neither the member nor the arguments are evaluated; otherwise the result is `Optional.Some` of the member or of the call's result, or `Some(Unit.Value)` after a call that returns nothing. The type is always `Optional<M>`, so `Some(nil)` and `None` stay different. The receiver is a class or interface reference or an `Optional` of one: `None` skips, and `Some(r)` skips when `r` is nil, which is how `pet?.owner?.name` has the type `Optional<string>`. A chain needs `?.` at each step: `pet?.owner.name` applies `.name` to an `Optional` ([E0305](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0305.md)). A receiver that is never absent is [E0494](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0494.md), and `?.` is not an assignment target and takes no `++` or `--` ([E0233](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0233.md)).
+`receiver?.member` and `receiver?.method(arguments)` take a receiver of an optional type `T?` ([Optional types](Types#optional-types)) and evaluate it once. When it is absent, the result is absent and neither the member nor the arguments are evaluated; otherwise the result is the member or the call's result, in one optional layer, or `Some(Unit.Value)` after a call that returns nothing. A member whose type is already optional, as written where the expression stands, is not wrapped again: `user?.nickname` with `nickname: string?` has type `string?`, which is how `pet?.owner?.name` has the type `string?`. Reading a member of an optional with `.` is [E0592](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0592.md). A receiver that is never absent is [E0494](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0494.md), and `?.` is not an assignment target and takes no `++` or `--` ([E0233](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0233.md)).
 
-`left ?? right` evaluates `left` once. A nil reference or `None` gives `right`, which is evaluated only then; a live reference gives itself, and `Some(v)` gives `v`, so `Some(nil) ?? x` is nil. `left` is a reference or an `Optional<T>`, the expression has the reference's type or `T`, and `right` is typed with it and must be assignable to it, with no numeric conversion ([E0495](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0495.md)). The library's `Optional`, `Unit` and `Result` are found by path, so neither operator needs an import.
+`left ?? right` takes a `left` of type `T?` and evaluates it once. When it is absent the result is `right`, which is evaluated only then; otherwise it is the present value. Exactly one layer is unwrapped: with `left: T??` holding `Some(nil)`, the result is the absent `T?`, and `right` is not evaluated. The expression has type `T`, and `right` is typed with it and must be assignable to it, with no numeric conversion ([E0495](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0495.md)).
+
+In a function whose result is optional, postfix `operand?` on an optional returns `nil` from the innermost function or lambda when the operand is absent, and otherwise gives its value, as `?` propagates `Err` for a `Result` ([E0496](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0496.md)). The library's `Optional`, `Unit` and `Result` are found by path, so none of these operators needs an import.
 
 <!-- example: check -->
 ```neura
 let Owner = class ( export let name: string = ""; );
-let Pet = class ( export let owner: Owner = nil; );
+let Pet = class ( export let owner: Owner? = nil; );
 
-let owner_name = func(pet: Pet) -> string => pet?.owner?.name ?? "nobody";
+let owner_name = func(pet: Pet?) -> string => pet?.owner?.name ?? "nobody";
+let greeting = func(pet: Pet?) -> string? {
+    let name = pet?.owner?.name?;
+    return "hello, " + name;
+};
 ```
 
 ### Interpolated strings
@@ -1006,9 +1004,9 @@ let Circle = class : Shape ( );
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let shape: Shape = new Circle();
-        let none: Shape = nil;
+        let none: Shape? = nil;
         let held: any = 7 as int64;
-        console.print_line(typeof(shape).name + " " + typeof(none).kind.to_string() + " " + typeof(held).name);
+        console.print_line(typeof(shape).name + " " + typeof(none).name + " " + typeof(held).name);
         console.print_line(typeof(int32[]).name + " " + typeof([1, 2]).kind.to_string());
         console.print_line((typeof(shape) === typeof(new Circle())).to_string());
         return program.ExitCode.Ok;
@@ -1017,14 +1015,14 @@ export let Main = module : program.Entry (
 ```
 
 ```text
-Circle Nil int64
+Circle Shape? int64
 int32[] Array
 true
 ```
 
 | Rule | Detail |
 | --- | --- |
-| A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. A nil reference, or an `any` holding nil, is kind `Nil` with the name `nil`; `typeof` never traps. |
+| A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. An optional, absent or present, is described by its static type, such as `Shape?` of kind `Enum`; `typeof` never traps. |
 | Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`int32[list]`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
 | A type operand is described statically. | A built-in type name, a class, interface, record, enum or type parameter, a dotted path to one, an applied generic (`Box<int32>`), an array or a tuple type. A name that is both a type and a value is the type. |
 | `===` compares types. | `TypeInfo` is a record, so `typeof(a) === typeof(b)` compares kind and names and `==` compares identity. |

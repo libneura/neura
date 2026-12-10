@@ -14,5 +14,4 @@ let Other = class (
 let classify = func(value: class) -> int => match.is (value) {
     Circle => 1,
     shape: Shape => 2,
-    nil => 3,
 };

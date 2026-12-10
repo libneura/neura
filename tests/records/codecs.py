@@ -76,12 +76,12 @@ class Codecs(unittest.TestCase):
             ("let J = derive json.Codec<(int, int)>;", "E0590", "(int",
              "a JSON codec root must be a record or an enum"),
             ("let J = derive json.Codec<Optional<User>>;", "E0590", "Optional<User>",
-             "'Json.Codec' cannot encode Optional<User>: Optional is supported only as the type of a record field"),
+             "'Json.Codec' cannot encode User?: Optional is supported only as the type of a record field"),
             ("let J = derive json.Codec<int>;", "E0590", "int>", "a JSON codec root must be a record or an enum; got int32"),
             ("let Plain = class (); let J = derive json.Codec<Plain>;", "E0590", "Plain>",
              "a JSON codec root must be a record or an enum; got Plain"),
-            ("let Bad = record (o: Optional<Optional<int>>); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
-             "'Json.Codec' cannot encode Bad.o: Optional is supported only as the type of a record field"),
+            ("let Bad = record (o: Optional<Optional<Optional<int>>>); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
+             "'Json.Codec' cannot encode Bad.o: int32??? has more than two optional layers, which JSON cannot tell apart"),
             ("let Bad = record (t: (int, Optional<int>)); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
              "'Json.Codec' cannot encode Bad.t.1: Optional is supported only as the type of a record field"),
             ("let Bad = enum (Case(Optional<int>)); let J = derive json.Codec<Bad>;", "E0590", "Bad>",
@@ -105,7 +105,7 @@ class Codecs(unittest.TestCase):
         return {data[24 + 24 * i: 28 + 24 * i].decode() for i in range(count)}
 
     def test_wire_and_artifacts(self):
-        for name in ("record", "wire", "bounds"):
+        for name in ("record", "wire", "bounds", "optional"):
             with self.subTest(name=name):
                 source = FIXTURES / (name + ".nra")
                 expected = (FIXTURES / (name + ".expected")).read_text().splitlines()

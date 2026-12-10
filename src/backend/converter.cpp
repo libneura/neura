@@ -22,7 +22,6 @@
 #include "neura-ir/integer.hpp"
 #include "neura-ir/kernel_signature.hpp"
 #include "neura-ir/lifetime.hpp"
-#include "neura-ir/optional_layout.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/scheduler_ops.hpp"
 #include "neura-ir/specialize.hpp"
@@ -49,6 +48,18 @@
 #include <utility>
 
 namespace neura::backend {
+namespace {
+
+// The payload of an instance of the library's Optional, as specialization
+// recorded it (IrProgram::optional_instances).
+std::optional<IrType> optional_instance_payload(const IrProgram& program, SymbolId symbol) {
+    const auto found = program.optional_instances.find(symbol);
+    if (found == program.optional_instances.end()) return std::nullopt;
+    return found->second;
+}
+
+} // namespace
+
 namespace {
 
 using nvr::absent;
@@ -507,6 +518,17 @@ public:
     void set_function(std::uint32_t index, nvr::Function function, std::vector<std::optional<Span>> spans,
                       std::vector<std::uint32_t> placeholders);
     void name_slots(std::uint32_t index, std::vector<std::string> names) { slot_names_[index] = std::move(names); }
+    // Whether the declaration `id` of type `type` may be nil, for the OPTN
+    // section: only for a class, interface or `any` type or an optional of
+    // one; nothing for any other type.
+    std::optional<bool> declared_nullability(SymbolId id, const IrType& type) const;
+    void note_receiver(std::uint32_t function, std::uint32_t slot) {
+        nullability_.push_back({nvr::NullableKind::Parameter, function, slot, false});
+    }
+    void note_parameter(std::uint32_t function, std::uint32_t slot, SymbolId parameter) {
+        if (const auto nil = declared_nullability(parameter, symbol(parameter).type))
+            nullability_.push_back({nvr::NullableKind::Parameter, function, slot, *nil});
+    }
     bool lift_hints() const { return options_.lift_hints; }
     bool debug_statements() const { return options_.debug_statements; }
     void add_hint(std::uint32_t function, std::uint32_t block, lift::LiftedForm form) {
@@ -581,6 +603,7 @@ private:
     std::vector<std::vector<std::optional<Span>>> spans_;
     std::vector<std::vector<std::uint32_t>> placeholders_;
     std::map<std::uint32_t, std::vector<std::string>> slot_names_;
+    std::vector<nvr::Nullability> nullability_;
     // Lifted forms by (function, block) for the LIFT section.
     std::map<std::pair<std::uint32_t, std::uint32_t>, lift::LiftedForm> hints_;
     std::set<std::pair<std::uint32_t, std::uint32_t>> kept_stops_;
@@ -1960,10 +1983,50 @@ void Converter::names() {
         names.slots[function] = std::move(slots);
     }
     image_.other_sections.push_back(nvr::encode_names(names));
+    // Whether each declaration of a class, interface or any type may be nil,
+    // for tools (the OPTN section); execution never reads it.
+    for (std::uint32_t f = 0; f < origins_.size(); ++f) {
+        if (origins_[f].role != Role::Function) continue;
+        const auto id = origins_[f].symbol;
+        if (const auto nil = declared_nullability(id, symbol(id).type))
+            nullability_.push_back({nvr::NullableKind::Result, f, 0, *nil});
+    }
+    for (const auto& [cls, layout] : layouts_) {
+        for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
+            for (const auto& [field, index] : fields_) {
+                if (symbol(field).owner != scope) continue;
+                if (const auto nil = declared_nullability(field, symbol(field).type))
+                    nullability_.push_back({nvr::NullableKind::Field, layout, index, *nil});
+            }
+        }
+    }
+    for (const auto& [global, index] : globals_) {
+        if (const auto nil = declared_nullability(global, symbol(global).type))
+            nullability_.push_back({nvr::NullableKind::Global, index, 0, *nil});
+    }
+    std::ranges::sort(nullability_);
+    nullability_.erase(std::ranges::unique(nullability_, [](const nvr::Nullability& a, const nvr::Nullability& b) {
+        return a.kind == b.kind && a.index == b.index && a.sub == b.sub;
+    }).begin(), nullability_.end());
+    if (!nullability_.empty()) image_.other_sections.push_back(nvr::encode_nullability(nullability_));
     std::ranges::sort(getter_reads);
     const auto [repeated, end] = std::ranges::unique(getter_reads);
     getter_reads.erase(repeated, end);
     if (!getter_reads.empty()) image_.other_sections.push_back(nvr::encode_getter_reads(getter_reads));
+}
+
+std::optional<bool> Converter::declared_nullability(SymbolId id, const IrType& type) const {
+    if (program_.one_word_optional_seen != no_symbol && id >= program_.one_word_optional_seen) return std::nullopt;
+    if (std::ranges::binary_search(program_.one_word_optional_symbols, id)) return true;
+    const std::function<bool(const IrType&)> referenced = [&](const IrType& candidate) {
+        if (candidate.kind == TypeKind::Any || (candidate.kind == TypeKind::Object && !candidate.name.starts_with('&')))
+            return true;
+        if (candidate.kind != TypeKind::Enum) return false;
+        const auto payload = optional_instance_payload(program_, candidate.symbol);
+        return payload && referenced(*payload);
+    };
+    if (!referenced(type)) return std::nullopt;
+    return type.kind == TypeKind::Enum;
 }
 
 bool Converter::value_member(Role role) {
@@ -2317,6 +2380,15 @@ void FunctionCompiler::finish() {
     if (self_slot_ != absent && self_slot_ < slot_names.size()) {
         slot_names[self_slot_] = "this";
     }
+    for (const auto& [symbol, slot] : slots_) {
+        const auto& item = c_.symbol(symbol);
+        if (item.kind == SymbolKind::Parameter && !item.name.starts_with("$") && slot < function_.parameter_count)
+            c_.note_parameter(index_, slot, symbol);
+    }
+    // The receiver of a method or constructor is never nil.
+    if (self_slot_ != absent && self_slot_ < function_.parameter_count &&
+        c_.type_at(function_.frame_types[self_slot_]).kind == nvr::TypeKind::Object)
+        c_.note_receiver(index_, self_slot_);
     c_.name_slots(index_, std::move(slot_names));
     c_.set_function(index_, std::move(function_), std::move(spans_), std::move(placeholders_));
 }
@@ -2684,6 +2756,11 @@ void FunctionCompiler::statement(const IrNode& node) {
             trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::StaleCollectionView);
         else if (node.text == "view-bounds")
             trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::Bounds);
+        else if (node.text == "absent-reference")
+            // The unwrap of a one-word optional (optional_layout.hpp).
+            trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::NilReference);
+        else if (node.text == "absent-optional")
+            trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::AbsentOptional);
         else
             trap.reason = iteration_failure;
         operation_at(node.span);
@@ -4641,7 +4718,30 @@ Values FunctionCompiler::bound_host_call(const IrNode& node) {
     return slot_values(result, c_.value_layout(node.type, node.span).size());
 }
 
+// The tag of a one-word optional (optional_layout.hpp) is a select of two
+// integer constants on a nil test of the reference. It is a choice in the
+// current graph, not a branch to two blocks, so a match on `C?` costs the
+// steps of a match on an enum. Other selects keep their blocks, which the
+// tiers above 0 lift on their own.
+bool constant_arms(const IrNode& select) {
+    const auto constant = [](const std::vector<IrNode>& arms) {
+        return arms.size() == 1 && arms.front().op == IrOp::Integer;
+    };
+    if (select.op != IrOp::SelectValue || select.operands.size() != 1 || !constant(select.body) ||
+        !constant(select.alternative) || select.type.kind != TypeKind::Integer)
+        return false;
+    const auto& test = select.operands.front();
+    return test.op == IrOp::Binary && (test.text == "==" || test.text == "!=") && test.operands.size() == 2 &&
+           (test.operands[0].op == IrOp::Nil || test.operands[1].op == IrOp::Nil);
+}
+
 Values FunctionCompiler::select_values(const IrNode& node) {
+    if (constant_arms(node)) {
+        const auto condition = expression(node.operands.front());
+        const auto yes = expression(node.body.front());
+        const auto no = expression(node.alternative.front());
+        return {choose(condition, yes, no)};
+    }
     auto condition = expression(node.operands.front());
     const auto when_true = new_block();
     const auto when_false = new_block();
@@ -4670,7 +4770,7 @@ Values FunctionCompiler::select_values(const IrNode& node) {
 // when each select's type is the destination's, so that no fit beyond each
 // arm's to its select is needed; every other store keeps select_values.
 bool FunctionCompiler::assigns_in_arms(const IrNode& select, const IrType& destination) const {
-    if (select.op != IrOp::SelectValue) return false;
+    if (select.op != IrOp::SelectValue || constant_arms(select)) return false;
     if (select.type != destination) return false;
     for (const auto* arms : {&select.body, &select.alternative}) {
         if (arms->size() != 1) return false;
@@ -5145,7 +5245,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
         };
         const auto bytes = c_.type_index({nvr::TypeKind::List, 0, byte});
         const auto accumulated = walks && hashing ? new_slot(hash_type) : absent;
-        const auto optional_payload = library_optional_payload(c_.program(), type.symbol);
+        const auto optional_payload = optional_instance_payload(c_.program(), type.symbol);
         // The payload of a present optional. Its own text, unless the payload
         // is an optional that is absent at its innermost layer (absent, or
         // present with such a payload): then the payload's text in Some(...),
@@ -5164,7 +5264,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
             Values layer_words = words;
             while (true) {
                 const auto inner = layer_written.kind == TypeKind::Enum
-                    ? library_optional_payload(c_.program(), layer_written.symbol) : std::nullopt;
+                    ? optional_instance_payload(c_.program(), layer_written.symbol) : std::nullopt;
                 if (!inner) {
                     jump(plain);
                     break;
@@ -5239,7 +5339,10 @@ void FunctionCompiler::compile_value_member(IrOp op) {
             }
             const auto& variant = c_.symbol(layout.variants[i]);
             const bool named = !variant.payload_names.empty();
-            if (hashing) assign(hash, immediate(hash_type, i + 1));
+            // An optional hashes as its payload when present and to 0 when
+            // absent (Types.md, Optional types); another enum starts from
+            // its variant's ordinal plus one.
+            if (hashing) assign(hash, immediate(hash_type, optional_payload ? 0 : i + 1));
             if (printing && optional_payload) {
                 // An optional prints the shortest text that denotes it: nil
                 // when absent, its payload's text when present, and Some(nil)

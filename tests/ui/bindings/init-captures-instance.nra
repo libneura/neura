@@ -1,0 +1,8 @@
+// Capturing 'instance' in a closure is an escape at the capture.
+let Base = class (
+    export let tag: string;
+    export let init = func() {
+        tag = "t";
+        let read = func() -> string => instance.tag;
+    };
+);

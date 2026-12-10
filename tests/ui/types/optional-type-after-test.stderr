@@ -1,7 +1,0 @@
-error[E0415]: is requires class reference types
-  --> $DIR/optional-type-after-test.nra:11:9
-   |
-11 |     if (box is Box?) {
-   |         ^^^^^^^^^^^
-
-For more information about this error, try `neura explain E0415`.

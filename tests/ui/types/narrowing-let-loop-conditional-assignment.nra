@@ -1,0 +1,14 @@
+// A conditional assignment in a loop body ends the narrowing at the next iteration.
+let Box = class (export let v: int = 1;);
+
+let f = func(b: Box?) -> int {
+    let x: Box? = b;
+    let total = 0;
+    if (x != nil) {
+        while (total < 3) {
+            total += x.v;
+            if (total > 1) { x = nil; }
+        }
+    }
+    return total;
+};

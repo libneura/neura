@@ -84,7 +84,7 @@ PROGRAMS = [
     ("integers", "tests/backend/programs/integers.nra", [], False),
     ("trap-deep-recursion", "tests/backend/traps/deep-recursion.nra", [], False),
     ("trap-use-after-destroy", "tests/backend/traps/use-after-destroy.nra", [], True),
-    ("trap-uninitialized-field", "tests/backend/traps/uninitialized-field.nra", [], False),
+    ("trap-uninitialized-field", "tests/backend/traps/uninitialized-field.nvra", [], False),
     ("trap-index", "tests/backend/traps/index-out-of-bounds.nra", [], False),
     ("trap-range-heap-limit", "tests/backend/traps/range-heap-limit.nra", [], False),
     ("trap-endless-loop", "tests/backend/traps/endless-loop.nra", [], False),
@@ -330,7 +330,11 @@ def build_images(neura, images, programs):
         # its support/ directory, passed with -I as tests/stdlib/area.cmake does.
         support = (ROOT / source).parent.parent / "support"
         include = ["-I", str(support)] if source.startswith("tests/stdlib/") and support.is_dir() else []
-        status, _, stderr = run([neura, "build", *include, str(ROOT / source), "-o", str(target)], ROOT)
+        # A forged image, such as one whose constructor returns before a
+        # store, is kept as assembly text and assembled.
+        command = (["assemble", str(ROOT / source)] if source.endswith(".nvra")
+                   else ["build", *include, str(ROOT / source)])
+        status, _, stderr = run([neura, *command, "-o", str(target)], ROOT)
         if status != 0:
             sys.exit(f"{name}: build failed\n{stderr.decode(errors='replace')}")
 

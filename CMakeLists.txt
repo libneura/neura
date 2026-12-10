@@ -524,9 +524,11 @@ add_library(neura_compiler STATIC
     src/neura-ir/lifetime.cpp
     src/neura-ir/ownership.cpp
     src/neura-ir/escape_walk.cpp
+    src/neura-ir/init_safety.cpp
     src/neura-ir/scoped_resources.cpp
     src/neura-ir/event_guard.cpp
     src/neura-ir/specialize.cpp
+    src/neura-ir/legacy_optional.cpp
     src/neura-ir/optional_layout.cpp
     src/neura-ir/type_of.cpp
     src/neura-ir/reflect.cpp
@@ -555,6 +557,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/linker.cpp
     src/neura-ir/reference_initialization.cpp
     src/neura-ir/definite_assignment.cpp
+    src/neura-ir/presence.cpp
     src/neura-ir/nil_narrowing.cpp
     src/neura-ir/nil_table.cpp
     src/neura-ir/reference_storage.cpp
@@ -1620,6 +1623,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     # replaces (docs/lang/Modules.md, Imports).
     add_test(NAME parser-import-statements COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/imports/statement-images.py" "$<TARGET_FILE:neura>")
+    # An artifact before NeuraIR 1.21, written by an older compiler, reads
+    # its class types as optionals (docs/NirFormat.md, Revision 1.21).
+    add_test(NAME imports-legacy-classes COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/imports/legacy-classes.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(imports-legacy-classes PROPERTIES TIMEOUT 300)
 
     # Scoped tasks (docs/lang/Concurrency.md): conformance of the forms and
     # their checks, then compiled programs through every build route.
@@ -1967,6 +1975,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nir-library-identity COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-library-identity.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+    # The OPTN nullability metadata of an image: listed by inspect-image,
+    # printed by the decompiler, ignored by the runtime, stripped and tampered.
+    add_test(NAME nvr-nullability COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nvr-nullability.py" "$<TARGET_FILE:neura>")
     add_test(NAME nir-core-roundtrip COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-core-roundtrip.py" "$<TARGET_FILE:neura>")
     # When the compiler's thread cannot reserve its stack (an address-space
@@ -2038,6 +2050,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     # was retargeted after lowering checked it.
     add_test(NAME lifetime-nir-checks COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifetime/nir_checks.py" "$<TARGET_FILE:neura>")
+    # The modules that name no class, interface or `any` are written as the
+    # lowest NeuraIR minor their operations need, 1.14 for a cleanup.
+    add_test(NAME lifetime-nir-minimum COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifetime/programs.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifetime/minimum" --minimum)
     add_test(NAME matching-nir COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/nir_versions.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/programs")
@@ -2059,6 +2076,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     set(NEURA_EXPRESSIONS_EQUIVALENCE_TEST_TIMEOUT 300 CACHE STRING
         "Time limit in seconds of the expressions-equivalence test, before NEURA_TEST_TIMEOUT_SCALE")
     set_tests_properties(expressions-equivalence PROPERTIES TIMEOUT "${NEURA_EXPRESSIONS_EQUIVALENCE_TEST_TIMEOUT}")
+    # A test of an optional class reference costs what the same dispatch on
+    # a two-word enum does, in exact tier-0 steps.
+    add_test(NAME expressions-optional-steps COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-steps.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-narrowing COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.nra")
@@ -2078,6 +2099,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-override-defaults.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-loop-scaling COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-loop-scaling.py" "$<TARGET_FILE:neura>")
+    add_test(NAME expressions-optional-scaling COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-scaling.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-warnings COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-warnings.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-warnings.nra")

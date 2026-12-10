@@ -180,7 +180,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0422` `expected a value` | A `void` call used as a value, such as `let v = list.remove_at(i);`. Read the element first, then call `remove_at`. |
 | `E0450` `a list is constructed with 'new'` | A bare literal or range where a list is expected, as in `let xs: int[list] = [1, 2];`. Write `new([1, 2])`, `new(0 .. n)`, or `new` for an empty list; `neura check --fix` inserts it. |
 | `E0586` `empty collection literal needs an expected type` | `let xs: int[] = [];`. |
-| `E0425` `nil requires a class reference type` | `nil` only fits class and interface types; use `Optional<T>` otherwise. |
+| `E0425` `nil requires an optional type` | `nil` is the absent value of the expected `T?`; write the type with `?` where the value may be absent. |
 | `E0421` `'Store' is not a type` | Modules are not types; use an interface. |
 | `E0405` `function may exit without returning int32` | Add a `return` on every path (or an `else`). |
 | `E0410` `non-exhaustive match, missing variant 'B'` | Cover every variant or add a final `_ =>` arm. |
@@ -212,6 +212,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0502` `inherited member 'f' requires 'override'` | Use `override let` / `override const`. |
 | `E0502` `override does not match inherited member 'f'` | Parameter and result types must match the base exactly. |
 | `E0591` `'area' overrides nothing` (it implements an interface's requirement) | Remove `override`; it marks only the replacement of a base class's or module's member. |
+| `E0592` `a member read or call through an optional` | `box.size` with `box: Box?`: write `box?.size`, test `box != nil` first, or unwrap with `(box as Box).size`. |
 | `E0273` `the dot modifier 'let.override' is retired` | Write the word first: `override let`, `virtual get`, `invariant law`, `reverse rewrite`. `neura check --fix` rewrites it. |
 | `E0294` `the tag '.Sealed' is retired` | Write `sealed let` or `synchronized let`. `neura check --fix` rewrites it. |
 | `E0274` `the modifier 'override' is written twice` | Write each modifier once, and drop one of a pair that does not combine, such as `static override`. |

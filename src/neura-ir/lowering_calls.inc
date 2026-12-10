@@ -322,11 +322,11 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
             reject("a host, kernel, scheduler or callback binding takes no default");
         if (is_primitive_reference(type)) reject("a primitive reference parameter is bound to a caller's place");
         const auto& written = *parameter.default_value;
-        // Nil is the same value for every instantiation of a class or
-        // interface application. A bare type parameter may be instantiated
-        // by a type without nil, so it is still ineligible for a default.
-        if (mentions_type_parameter(type) && !(type.kind == TypeKind::Object && written.kind == ExprKind::Nil))
-            reject("only a class or interface reference can take a literal nil default when its type mentions a type parameter");
+        // Nil is the absent value of every instantiation of an optional
+        // type; any other default of a type that mentions a type parameter
+        // could fail to fit some instantiation.
+        if (mentions_type_parameter(type) && !(optional_payload(type) && written.kind == ExprKind::Nil))
+            reject("only an optional type takes a default, nil, when its type mentions a type parameter");
         const auto not_constant = [&] {
             return Diagnostic(written.span, "a default is a literal, nil, or a variant without payload")
                 .with_code("E0485")
@@ -613,6 +613,13 @@ void Lowering::unify(const IrType& parameter, const IrType& argument, const std:
             return;
         }
         if (solution->type == argument) return;
+        // `C` and `C?` join at `C?`, the one each lifts into (Types.md,
+        // Optional types); no other common type is computed.
+        if (const auto* payload = optional_payload(argument); payload && *payload == solution->type) {
+            solution = Inference::Solution{argument, source};
+            return;
+        }
+        if (const auto* payload = optional_payload(solution->type); payload && *payload == argument) return;
         throw Diagnostic(source, "type parameter '" + symbol(parameter.symbol).name + "' is " + describe(argument) +
                                      " from this argument and " + describe(solution->type) + " from that one")
             .with_code("E0480")
@@ -628,6 +635,13 @@ void Lowering::unify(const IrType& parameter, const IrType& argument, const std:
     if (argument.kind == parameter.kind && argument.symbol == parameter.symbol &&
         argument.arguments.size() == parameter.arguments.size()) {
         pairwise(argument);
+        return;
+    }
+    // A parameter `T?` takes an argument that is not optional as its
+    // payload, which the call lifts: `T` is inferred from the argument, never
+    // as an optional the argument is not (Types.md, Optional types).
+    if (const auto* payload = optional_payload(parameter); payload && !optional_payload(argument)) {
+        unify(*payload, argument, generics, inference, source);
         return;
     }
     if (parameter.kind != TypeKind::Object || argument.kind != TypeKind::Object) return;
@@ -849,6 +863,8 @@ IrNode Lowering::argument_value(const Expr& expr, std::size_t index, const IrTyp
                 return cast_call(method, std::move(lowered), expected, expr.operands[index].span);
         }
         if (expected.kind == TypeKind::Any) return pack_any(std::move(lowered), expr.operands[index].span);
+        // Lowered before inference chose `T`: a parameter `T?` lifts it now.
+        lowered = fit_optional(std::move(lowered), expected, expr.operands[index].span, context);
         require_type(lowered.type, expected, expr.operands[index].span);
         return lowered;
     }
@@ -1232,6 +1248,11 @@ IrNode Lowering::extension_call(const Expr& expr, IrNode callee, Context& contex
     const auto target = callee.symbol;
     Expr call = expr;
     call.operands.insert(call.operands.begin() + 1, expr.operands.front().operands.front());
+    PresentMirror mirror(*this);
+    mirror_present_reads(expr.operands.front(), call.operands.front(), mirror);
+    mirror_present_reads(expr.operands.front().operands.front(), call.operands[1], mirror);
+    for (std::size_t i = 1; i < expr.operands.size(); ++i)
+        mirror_present_reads(expr.operands[i], call.operands[i + 1], mirror);
     if (!call.labels.empty()) {
         call.labels.insert(call.labels.begin() + 1, std::string{});
         call.label_spans.insert(call.label_spans.begin() + 1, Span{});
@@ -1485,6 +1506,8 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         if (input.type.kind == TypeKind::Any)
             throw any_operation(hole.span, "formatting").note("an any is not formatted; match it first");
         types.push_back(input.type);
+        // An optional hole, a C? included, is formatted as the optional's
+        // text: nil when absent (Types.md, Optional types).
         std::string variant = "Text";
         std::optional<FormatKind> kind = FormatKind::Text;
         const IrType* widened = nullptr;
@@ -1501,6 +1524,9 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             kind = FormatKind::Boolean;
         } else if (class_reference(input.type)) {
             variant = "Object";
+            const auto payload = symbol(own_member(argument, "Object")).payload_types;
+            if (!payload.empty() && optional_payload(payload.front()))
+                input = fit_optional(std::move(input), IrType(payload.front()), hole.span, context);
         } else if (input.type != string_type) {
             if (!supports_value_members(program_, input.type))
                 throw Diagnostic(hole.span, "cannot pack " + describe(input.type) +

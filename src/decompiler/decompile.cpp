@@ -8,6 +8,8 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <stdexcept>
+#include <tuple>
 
 namespace neura::decompiler {
 namespace {
@@ -103,6 +105,8 @@ const char* reason_name(std::uint32_t reason) {
     case 4: return "invalid dispatch";
     case 5: return "collection modified during iteration";
     case 6: return "stale ListPointer view";
+    case 7: return "nil class reference";
+    case 8: return "absent optional value";
     default: return "undefined reason";
     }
 }
@@ -583,6 +587,37 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
     Decompilation result;
     const auto names = options.provenance ? nvr::decode_names(image) : std::nullopt;
     const Printer printer(image, names, options.provenance);
+    // Whether a reference may be nil comes only from the optional OPTN
+    // section; a section that names no entity of the image is refused.
+    const auto nullability = options.provenance ? nvr::decode_nullability(image) : nvr::NullabilityTable{};
+    if (!nullability.problem.empty())
+        throw std::runtime_error(nullability.problem + "; the nullability metadata cannot be trusted");
+    std::map<std::tuple<nvr::NullableKind, std::uint32_t, std::uint32_t>, bool> nil_of;
+    for (const auto& record : nullability.records) nil_of[{record.kind, record.index, record.sub}] = record.may_be_nil;
+    // An object reference is shown as `L5?` when the section says it may be
+    // nil and `L5` when it says it never is; without a record its nullability
+    // is unknown, and nothing about it is inferred from the circuit.
+    const auto declared = [&](std::uint32_t type, nvr::NullableKind kind, std::uint32_t index, std::uint32_t sub) {
+        auto text = type_name(image, type);
+        const auto found = nil_of.find({kind, index, sub});
+        const bool object = type < image.types.size() && image.types[type].kind == nvr::TypeKind::Object;
+        // A record on a word that is not a reference starts a value of
+        // several words: an `any`, or an optional that is not one word.
+        if (!object) {
+            if (found == nil_of.end()) return text;
+            return text + (found->second ? " /* starts a value that may be nil */" : " /* starts a value never nil */");
+        }
+        if (found == nil_of.end()) return text + " /* nullability unknown */";
+        return found->second ? text + "?" : text;
+    };
+    // A reference word that no record describes: a local's slot, or a word
+    // of a result of several words.
+    const auto undeclared = [&](std::uint32_t type) {
+        auto text = type_name(image, type);
+        if (type < image.types.size() && image.types[type].kind == nvr::TypeKind::Object)
+            text += " /* nullability unknown */";
+        return text;
+    };
     std::ostringstream out;
     for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
         std::vector<LiftedBlock> lifted;
@@ -605,7 +640,12 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
         << "// graph is identical to the graph regenerated from the shown operations; [lifted: exhaustive]\n"
         << "// the shown operations equal the graph on every input; [circuit] the graph is shown as lanes;\n"
         << "// [reconstructed] control structure recovered from the block graph. Comments marked\n"
-        << "// 'provenance' come from optional metadata and do not describe behavior.\n";
+        << "// 'provenance' come from optional metadata and do not describe behavior.\n"
+        << "// Nullability: a parameter, result, field or global reference shown as `L5?` may be nil and as\n"
+        << "// `L5` never is, as the optional OPTN metadata records (not checked against the circuit);\n"
+        << "// one marked 'nullability unknown' has no such record, as every local's reference slot. A record\n"
+        << "// on the first word of a value of several words, such as `any`, is a comment on that word.\n"
+        << "// None is inferred from nil tests.\n";
     out << "image NVR 1." << std::max(image.minor_version, nvr::required_minor_version(image))
         << ", graph profile 1, entry " << printer.function_name(image.entry) << "\n";
     const auto& c = result.coverage;
@@ -647,7 +687,8 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
         }
         out << " {";
         for (std::size_t j = 0; j < layout.fields.size(); ++j) {
-            out << (j == 0 ? " " : ", ") << "field" << j << ": " << type_name(image, layout.fields[j]);
+            out << (j == 0 ? " " : ", ") << "field" << j << ": "
+                << declared(layout.fields[j], nvr::NullableKind::Field, i, static_cast<std::uint32_t>(j));
         }
         out << " }";
         if (names && i < names->layouts.size() && !names->layouts[i].empty()) {
@@ -658,7 +699,7 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
     }
     for (std::uint32_t i = 0; i < image.globals.size(); ++i) {
         const auto& global = image.globals[i];
-        out << "global " << printer.global(i) << ": " << type_name(image, global.type) << " = "
+        out << "global " << printer.global(i) << ": " << declared(global.type, nvr::NullableKind::Global, i, 0) << " = "
             << (global.initializer == absent ? std::string("<uninitialized until start>")
                                              : constant_text(image, global.initializer))
             << "\n";
@@ -668,24 +709,37 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
         const auto& function = image.functions[f];
         out << "\nfunction " << printer.function_name(f) << "(";
         for (std::uint32_t p = 0; p < function.parameter_count; ++p) {
-            out << (p == 0 ? "" : ", ") << printer.slot(f, p) << ": " << type_name(image, function.frame_types[p]);
+            out << (p == 0 ? "" : ", ") << printer.slot(f, p) << ": "
+                << declared(function.frame_types[p], nvr::NullableKind::Parameter, f, p);
         }
         if (function.more_results.empty()) {
-            out << ") -> " << type_name(image, function.result_type);
+            out << ") -> " << declared(function.result_type, nvr::NullableKind::Result, f, 0);
         } else {
-            out << ") -> (" << type_name(image, function.result_type);
-            for (const auto word : function.more_results) out << ", " << type_name(image, word);
+            out << ") -> (" << declared(function.result_type, nvr::NullableKind::Result, f, 0);
+            for (const auto word : function.more_results) out << ", " << undeclared(word);
             out << ")";
         }
         if (names && f < names->functions.size() && !names->functions[f].empty()) {
             out << "  // provenance: " << names->functions[f];
         }
         out << "\n  frame:";
+        // A parameter's slot follows its record, as in the signature; any
+        // other reference slot is of unknown nullability. The mark follows
+        // the slot's name.
         for (std::uint32_t s = 0; s < function.frame_types.size(); ++s) {
-            out << " " << printer.slot(f, s) << ":" << type_name(image, function.frame_types[s]);
+            auto text = s < function.parameter_count
+                            ? declared(function.frame_types[s], nvr::NullableKind::Parameter, f, s)
+                            : undeclared(function.frame_types[s]);
+            std::string comment;
+            if (const auto at = text.find(" /*"); at != std::string::npos) {
+                comment = text.substr(at);
+                text.resize(at);
+            }
+            out << " " << printer.slot(f, s) << ":" << text;
             if (const auto name = printer.slot_comment(f, s); !name.empty()) {
                 out << "(" << name << ")";
             }
+            out << comment;
         }
         out << "\n";
         const auto headers = loops(function);

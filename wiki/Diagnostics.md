@@ -164,7 +164,7 @@ Errors about types, values, calls, and statements.
 | [E0422](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0422.md) | expected a value |
 | [E0423](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0423.md) | expression is not callable |
 | [E0424](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0424.md) | literal out of range |
-| [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md) | nil requires a class reference type |
+| [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md) | nil requires an optional type |
 | [E0426](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0426.md) | tuple arity mismatch |
 | [E0427](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0427.md) | invalid enum variant use |
 | [E0428](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0428.md) | invalid primitive reference |
@@ -183,7 +183,7 @@ Errors about types, values, calls, and statements.
 | [E0443](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0443.md) | a closure captures a 'last' binding before it is assigned |
 | [E0444](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0444.md) | a deferred 'last' binding without a type |
 | [E0445](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0445.md) | a 'last' field assigned outside 'init' |
-| [E0446](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0446.md) | a constructor that does not assign a 'last' field |
+| [E0446](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0446.md) | a constructor that does not assign a field that needs a value |
 | [E0447](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0447.md) | a deferred 'last' binding that is not a local or an instance field |
 | [E0448](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0448.md) | a value type that contains itself |
 | [E0449](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0449.md) | a value type larger than its inline limit |
@@ -231,7 +231,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0493](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0493.md) | operation is not defined for any |
 | [E0494](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0494.md) | optional access on a receiver that is never absent |
 | [E0495](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0495.md) | invalid operands of ?? |
-| [E0496](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0496.md) | ? on a value that is not a Result |
+| [E0496](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0496.md) | ? on a value that is not a Result or an optional |
 | [E0497](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0497.md) | ? outside a function that returns a Result |
 | [E0498](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0498.md) | any at a boundary that would box it |
 | [E0501](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0501.md) | invalid static member |
@@ -291,6 +291,10 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0586](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0586.md) | an empty collection literal needs an expected type |
 | [E0590](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0590.md) | unsupported JSON codec shape |
 | [E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md) | override on a member that replaces nothing |
+| [E0592](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0592.md) | a member read or call through an optional |
+| [E0593](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0593.md) | use of a partly constructed instance |
+| [E0594](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0594.md) | overridable code run on a constructor's instance |
+| [E0595](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0595.md) | static field without an initializer |
 | [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
 

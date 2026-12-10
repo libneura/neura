@@ -103,6 +103,7 @@ int exit_status(const Trap& trap) {
         case 3: return abort;
         case 4: return illegal_instruction;
         case 5: return abort;
+        case 8: return abort;
         default: return illegal_instruction;
         }
     case TrapKind::InvalidCast:
@@ -148,6 +149,7 @@ std::string_view reason_text(std::uint32_t reason) {
     case 3: return "explicit program failure";
     case 4: return "invalid dispatch";
     case 5: return "collection modified during iteration";
+    case 8: return "absent optional value";
     default: return "undefined trap reason";
     }
 }
@@ -4490,6 +4492,7 @@ private:
         case nvr::ExitKind::Trap:
             if (exit.reason == static_cast<std::uint32_t>(nvr::TrapReason::StaleCollectionView))
                 fault(TrapKind::IndexOutOfBounds, "stale ListPointer view");
+            if (exit.reason == static_cast<std::uint32_t>(nvr::TrapReason::NilReference)) fault(TrapKind::NilReference);
             fault(TrapKind::Program, {}, exit.reason);
         case nvr::ExitKind::MessageTrap:
             fault(TrapKind::Program, std::string(heap_.text(typed_entry(arguments.front(), exit.arguments.front().type))),

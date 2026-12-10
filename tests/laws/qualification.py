@@ -67,10 +67,10 @@ class Laws(unittest.TestCase):
         self.assertEqual(result.returncode, status, result.stderr)
         return result
 
-    def emit(self, source, name):
+    def emit(self, source, name, minor=16):
         artifact = self.directory / name
         self.neura("emit-ir", source, "-o", artifact)
-        self.assertEqual(artifact.read_bytes()[:8], b"NEIR\x01\x00\x10\x00")
+        self.assertEqual(artifact.read_bytes()[:8], b"NEIR\x01\x00" + bytes([minor, 0]))
         return artifact
 
     def test_certificates_and_inherited_obligations_across_artifacts(self):
@@ -129,7 +129,8 @@ let Proofs = module (
         | proof: {==};
 );
 """)
-        marker = self.emit(source, "usable.nir")
+        # The entry names a class or any type, which makes the file 1.21.
+        marker = self.emit(source, "usable.nir", minor=21)
         image_from_source = self.directory / "source.nvr"
         image_from_ir = self.directory / "artifact.nvr"
         self.neura("build", source, "-o", image_from_source)

@@ -258,14 +258,28 @@ export let Pointer = module (
     // that is armed, setting `target` to nil and `armed` and `present` to false, and collects again. A cell is armed
     // only while its group is Kept, so a target that an owner claim holds is never cleared. Every allocation counts
     // as writing these fields (ir-optimization/effects.cpp), and the pointer methods read them only after their
-    // last allocation (tests/pointer/polls.py).
+    // last allocation (tests/pointer/polls.py). `target` is optional, since the runtime clears it, and it is a
+    // SoftTarget, a class, so that it is one reference word for every T: the runtime clears only an object reference
+    // in the first of exactly three fields (the loader and NeuraIR refuse any other cell), and an optional scalar,
+    // text, array or list is not one word.
     let SoftCell = class<T> (
-        export let target: T;
+        export let target: SoftTarget<T>? = nil;
         export let armed: bool = false;
         export let present: bool = true;
 
         export let init = func(held: T) {
-            target = held;
+            target = new SoftTarget<T>(held);
+        };
+    );
+
+    // The target that a soft cell holds while the runtime has not cleared it. Immutable, so that it is transferable
+    // when T is, and a SoftPointer whose target type is deeply immutable still crosses tasks.
+    .[Immutable]
+    let SoftTarget = class<T> (
+        export last value: T;
+
+        export let init = func(held: T) {
+            value = held;
         };
     );
 
@@ -447,10 +461,12 @@ export let Pointer = module (
                     let revived = false;
                     if (let cell = current.kept; cell) {
                         if (cell.present) {
-                            cell.armed = false;
-                            current.slot = Slot<T>.Owned(cell.target);
-                            current.owners = 1;
-                            revived = true;
+                            if (let held = cell.target; held) {
+                                cell.armed = false;
+                                current.slot = Slot<T>.Owned(held.value);
+                                current.owners = 1;
+                                revived = true;
+                            }
                         }
                     }
                     if (!revived) {
@@ -534,10 +550,12 @@ export let Pointer = module (
                     let revived = false;
                     if (let cell = current.kept; cell) {
                         if (cell.present) {
-                            cell.armed = false;
-                            current.slot = Slot<T>.Owned(cell.target);
-                            current.owners = 1;
-                            revived = true;
+                            if (let held = cell.target; held) {
+                                cell.armed = false;
+                                current.slot = Slot<T>.Owned(held.value);
+                                current.owners = 1;
+                                revived = true;
+                            }
                         }
                     }
                     if (!revived) {

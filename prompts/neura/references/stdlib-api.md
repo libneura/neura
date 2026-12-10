@@ -1856,9 +1856,12 @@ let ManagedPointer = class ()
   export const with_mut = func(body: func(T) -> void)
   export override const to_string = func -> string
 let SoftCell = class<T> (
-  export let target: T
+  export let target: SoftTarget<T>? = nil
   export let armed: bool = false
   export let present: bool = true
+  export let init = func(held: T)
+.Immutable let SoftTarget = class<T> (
+  export last value: T
   export let init = func(held: T)
 let SharedGroup = class<T> (
   export let slot: Slot<T>

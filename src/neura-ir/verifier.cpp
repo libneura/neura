@@ -249,6 +249,37 @@ private:
     bool valid(SymbolId id) const { return id < program_.symbols.size(); }
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
 
+    // NVR 1.13 (docs/runtime/NVR.md, Soft pointer cells): the runtime writes
+    // nil to field 0 of a registered soft cell and false to fields 1 and 2, so
+    // the cell's class has exactly three instance fields, its own and its
+    // bases': a reference that holds nil (a class or interface, or the one
+    // word of an optional of either, before or after erasure) and two bools.
+    bool soft_cell_shape(const IrType& type) const {
+        if (type.symbol >= program_.symbols.size() || symbol(type.symbol).kind != SymbolKind::Class) return false;
+        std::vector<SymbolId> chain;
+        std::set<SymbolId> seen;
+        for (auto scope = type.symbol; scope < program_.symbols.size() && seen.insert(scope).second;
+             scope = symbol(scope).base)
+            chain.push_back(scope);
+        std::vector<SymbolId> fields;
+        for (auto scope = chain.rbegin(); scope != chain.rend(); ++scope)
+            for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+                if (symbol(id).kind == SymbolKind::Field && symbol(id).owner == *scope) fields.push_back(id);
+        if (fields.size() != 3) return false;
+        const auto reference_word = [&](const IrType& field) {
+            if (field.kind == TypeKind::Object) return one_word_optional_payload(program_, field);
+            if (field.kind != TypeKind::Enum) return false;
+            std::optional<IrType> payload;
+            if (is_library_optional(program_, field.symbol) && field.arguments.size() == 1)
+                payload = field.arguments.front();
+            else
+                payload = library_optional_payload(program_, field.symbol);
+            return payload && payload->kind == TypeKind::Object && one_word_optional_payload(program_, *payload);
+        };
+        return reference_word(symbol(fields[0]).type) && symbol(fields[1]).type.kind == TypeKind::Bool &&
+               symbol(fields[2]).type.kind == TypeKind::Bool;
+    }
+
     void report(const Span& span, std::string message) {
         issues_.push_back({span, std::move(message)});
     }
@@ -1704,6 +1735,8 @@ private:
             if (expect_operands(node, 1, "register a soft cell") &&
                 (node.type != node.operands[0].type || node.type.kind != TypeKind::Object))
                 report(node.span, "registration yields its object operand");
+            else if (!node.operands.empty() && !soft_cell_shape(node.type))
+                report(node.span, "a soft cell is an object of three fields: an object reference and two bools");
             break;
         case IrOp::RetainObjectStorage:
             if (!trusted_pointer_declaration(program_, context.owner))

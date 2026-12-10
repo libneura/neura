@@ -1610,6 +1610,16 @@ void Validator::state(const Function& function, const Exit& exit,
         if (image_.minor_version < soft_minor_version) invalid(where + ": registering a soft cell requires NVR 1.13");
         require_kind(0, {TypeKind::Object});
         require_slot_type([&](std::uint32_t slot) { return slot == args[0].type; }, "the soft cell argument type");
+        {
+            // Eviction writes nil to field 0, which only an object reference (a class, an interface,
+            // or the one word of an optional of either) holds. A derived layout begins with these
+            // fields, and the runtime refuses one that has more.
+            const auto& fields = field_types(0);
+            if (fields.size() != 3 || image_.types[fields[0]].kind != TypeKind::Object ||
+                image_.types[fields[1]].kind != TypeKind::Bool || image_.types[fields[2]].kind != TypeKind::Bool) {
+                invalid(where + ": a soft cell is an object of three fields: an object reference and two bools");
+            }
+        }
         break;
     case StateOp::RetainObjectStorage:
         arity(1);

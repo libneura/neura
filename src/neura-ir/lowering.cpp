@@ -3407,6 +3407,8 @@ IrNode Lowering::cast_call(SymbolId target, IrNode source, const IrType& type, c
     return result;
 }
 
+bool has_type_parameter(const IrType& type);
+
 // An optional argument of a variadic parameter (Types.md, Optional types):
 // a class or interface reference `C?` packs into `Argument.Object` when that
 // variant's payload is optional, its absence included; any other optional
@@ -3436,6 +3438,19 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
     if (input.type.kind == TypeKind::Any)
         throw any_operation(expr.span, "formatting")
             .note("an untyped variadic parameter formats its arguments; an any is not formatted");
+    // An argument for native code whose type names a type parameter is
+    // checked for a managed pointer at each instantiation (E0403). The
+    // carrier keeps its origin until specialization knows the type, and it
+    // goes around the value as written: the lift to the optional payload of
+    // `Argument.Object`, or an upcast, would hide the parameter.
+    const bool deferred = native && has_type_parameter(input.type);
+    const auto defer = [&](IrNode value) {
+        auto carrier = node(IrOp::ScopedValue, expr.span, value.type);
+        carrier.text = native_argument_packing;
+        carrier.body.push_back(std::move(value));
+        return carrier;
+    };
+    if (deferred && optional_payload(input.type)) input = defer(std::move(input));
     if (auto object = optional_variadic(input, own_member(argument.symbol, "Object"), expr.span, context)) {
         auto packed = node(IrOp::EnumConstruct, expr.span, argument);
         packed.symbol = own_member(argument.symbol, "Object");
@@ -3457,24 +3472,17 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
     } else if (class_reference(input.type)) {
         reject_erasure(input.type, symbol(root_class()).type, expr.span);
         variant_name = "Object";
+        if (deferred) input = defer(std::move(input));
         const auto payload = symbol(own_member(argument.symbol, "Object")).payload_types;
         if (!payload.empty() && optional_payload(payload.front()))
             input = fit_optional(std::move(input), IrType(payload.front()), expr.span, context);
-        if (native && input.type.kind == TypeKind::TypeParameter) {
-            // Preserve the origin of the object carrier until the actual
-            // argument type is available during specialization.
-            auto deferred = node(IrOp::ScopedValue, expr.span, input.type);
-            deferred.text = native_argument_packing;
-            deferred.body.push_back(std::move(input));
-            input = std::move(deferred);
-        }
     } else if (input.type != string_type) {
         if (!supports_value_members(program_, input.type))
             throw Diagnostic(expr.span, "cannot pack " + describe(input.type) +
                                         " as a variadic argument; pass its text representation explicitly")
                 .with_code("E0403");
         auto text = node(IrOp::ValueText, expr.span, string_type);
-        if (native && input.type.kind == TypeKind::TypeParameter) text.text = native_argument_packing;
+        if (deferred) text.text = native_argument_packing;
         text.operands.push_back(std::move(input));
         input = std::move(text);
     }

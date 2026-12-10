@@ -870,6 +870,22 @@ private:
                class_or_interface(program_.symbols[owner].kind) && !program_.symbols[owner].generics.empty();
     }
 
+    // Whether a specialized type names a managed pointer, as
+    // contains_pointer_type does before specialization: an instance of a
+    // generic class or enum, `Optional<T>` included, keeps its type
+    // arguments in its instance record, not in the type.
+    bool holds_pointer(const IrType& item) const {
+        if (contains_pointer_type(program_, item) || std::ranges::any_of(item.arguments, [&](const IrType& argument) {
+                return holds_pointer(argument);
+            }))
+            return true;
+        if (item.kind != TypeKind::Object && item.kind != TypeKind::Enum) return false;
+        return std::ranges::any_of(program_.instances, [&](const IrInstance& instance) {
+            return instance.instance == item.symbol && instance.generic != no_symbol &&
+                   std::ranges::any_of(instance.arguments, [&](const IrType& argument) { return holds_pointer(argument); });
+        });
+    }
+
     std::vector<IrNode> region(const std::vector<IrNode>& nodes, Context& context) {
         std::vector<IrNode> result;
         result.reserve(nodes.size());
@@ -911,7 +927,7 @@ private:
         const bool native_text_carrier = node.op == IrOp::ValueText && result.operands.size() == 1;
         if (node.text == native_argument_packing && (native_object_carrier || native_text_carrier)) {
             const auto& argument = (native_object_carrier ? result.body.front() : result.operands.front()).type;
-            if (contains_pointer_type(program_, argument)) {
+            if (holds_pointer(argument)) {
                 auto error = Diagnostic(node.span, "a managed pointer is not a native value in Std.DynamicForeign")
                     .with_code("E0403");
                 if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");

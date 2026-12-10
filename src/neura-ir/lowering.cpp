@@ -684,6 +684,7 @@ private:
     // lowering_multiple.inc.
     IrNode multiple_assignment(const Statement& stmt, Context& context);
     bool fixed_operand(const IrNode& operand) const;
+    void check_closed_listed(const Statement& stmt);
     void resolve_destructure(const Statement& stmt, SymbolId file);
     IrNode lower_match(const Statement& stmt, Context& context, bool produces_value,
                        const IrType* expected = nullptr, bool call_argument = false,
@@ -7622,6 +7623,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     for (const auto& file : files)
         for (const auto& stmt : file.statements)
             if (stmt.kind == StmtKind::Binding) check_closed_declarations(*stmt.declaration, nullptr);
+            else if (stmt.kind == StmtKind::Destructure && stmt.listed_names) check_closed_listed(stmt);
     for (const auto& file : files) {
         Span span;
         span.file = file.file;

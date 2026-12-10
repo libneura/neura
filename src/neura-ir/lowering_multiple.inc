@@ -150,6 +150,53 @@ void Lowering::listed_declaration(std::vector<IrNode>& instructions, const State
     }
 }
 
+// A multiple declaration at file level that gives a name the value of a
+// function literal, without a written type, declares that name as its own
+// declaration `let f = func ...;` would: a function at file level, which is
+// closed (CoreLanguage.md, Closed and open declarations). So `let` there is
+// E0582, as for the single declaration, and `last` is E0582's "'last' does
+// not introduce a definition"; `const` declares it. A written function type
+// makes the name a variable holding a function value, as it does for one
+// name. The fix writes `const` only when every name is such a function,
+// since the introducer is shared and `const` would close the others too.
+void Lowering::check_closed_listed(const Statement& stmt) {
+    if (stmt.constant_bindings && !stmt.last_bindings) return;
+    std::optional<std::size_t> found;
+    bool every = stmt.expressions.size() == stmt.bindings.size();
+    for (std::size_t index = 0; index < stmt.bindings.size(); ++index) {
+        const bool function = index < stmt.expressions.size() &&
+                              !(index < stmt.binding_types.size() && stmt.binding_types[index]) &&
+                              (stmt.expressions[index].kind == ExprKind::Lambda ||
+                               stmt.expressions[index].kind == ExprKind::Generator);
+        if (function && !found) found = index;
+        every = every && function;
+    }
+    if (!found) return;
+    auto introducer = stmt.span;
+    introducer.length = stmt.last_bindings ? 4 : 3;
+    const auto& name = stmt.bindings[*found];
+    const auto given = "'" + name.text + "' is given a function, which this makes a function at file level";
+    if (stmt.last_bindings) {
+        report_retired_form(Diagnostic(introducer, "'last' does not introduce a definition").with_code("E0582")
+                                .label("'last' declares a value assigned once")
+                                .label(name.span, given)
+                                .note("a function, method or type is declared 'const' (closed) or 'let' (open)")
+                                .help("write 'const', or write the function's type after its name to keep a "
+                                      "value assigned once"));
+        return;
+    }
+    auto error = Diagnostic(introducer, "a function at file level must be declared 'const'").with_code("E0582")
+                     .label("'let' would leave it open")
+                     .label(name.span, given)
+                     .note("a function at file level is never overridden");
+    if (every)
+        error.suggest("declare it 'const'", introducer, "const", Applicability::MachineApplicable);
+    else
+        error.help("declare the function in a declaration of its own with 'const', or write its type after its "
+                   "name to keep a variable that holds a function");
+    report_retired_form(std::move(error));
+}
+
 namespace {
 
 // A key that names the storage of `place` when it is a binding or a chain of

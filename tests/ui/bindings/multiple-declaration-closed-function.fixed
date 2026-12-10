@@ -1,0 +1,4 @@
+// A name given a function literal without a type by a multiple declaration
+// at file level is a function at file level, as `let f = func ...;` makes
+// one: `let` there is E0582, and the fix writes `const`.
+const first, second = func() -> int => 1, func() -> int => 2;

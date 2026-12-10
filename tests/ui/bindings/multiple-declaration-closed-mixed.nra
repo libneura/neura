@@ -1,0 +1,4 @@
+// With another name beside the function, `const` would close that name
+// too, so E0582 gives no fix: the function is declared on its own, or its
+// type is written to keep a variable.
+let count, twice = 0, func(n: int) -> int => n * 2;

@@ -1,0 +1,13 @@
+// Function values in multiple declarations: `const` at file level, a
+// written function type at file level (a variable), and any introducer in
+// a block, where the names are bindings holding functions.
+const first, second = func() -> int => 1, func() -> int => 2;
+let current: func() -> int, count = func() -> int => 3, 0;
+
+const pick = func() -> int {
+    last once, other = func() -> int => 4, 5;
+    let swap, kept = func() -> int => 6, 7;
+    swap = once;
+    current = second;
+    return first() + current() + swap() + other + kept + count;
+};

@@ -1,5 +1,8 @@
 #include "records.hpp"
 
+#include "format.hpp"
+
+#include <algorithm>
 #include <set>
 #include <stdexcept>
 #include <tuple>
@@ -188,6 +191,12 @@ std::optional<std::string> record_descriptor_refusal(const Image& image, const R
     std::vector<std::vector<std::uint32_t>> words(descriptors.records.size());
     for (std::uint32_t r = 0; r < descriptors.records.size(); ++r) {
         const auto& record = descriptors.records[r];
+        // Names are text, which a refusal and the decompiler show; every
+        // record the language has holds at least one component.
+        if (!valid_utf8(record.name) ||
+            std::ranges::any_of(record.components, [](const auto& component) { return !valid_utf8(component.name); }))
+            return "RECD: a record or component name is not UTF-8";
+        if (record.components.empty()) return "RECD: record " + record.name + " has no components";
         std::set<std::string> names;
         for (const auto& component : record.components) {
             if (!names.insert(component.name).second)

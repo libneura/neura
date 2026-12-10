@@ -515,6 +515,8 @@ The loader reads a 1.17 image's section, when it has one, after the validator an
 - a component's type differs from the type of the word it describes (`a component's type differs from its word's type`);
 - an element placement names an object type (`a record descriptor is on a class-reference word`): a record is held inline, never behind a reference;
 - an optional placement or a kind 2 component has a tag word that is not `uint32` (`an optional record has no tag word`);
+- a record's or a component's name is not UTF-8 (`a record or component name is not UTF-8`);
+- a record has no components (`has no components`): the language has no record without one;
 - a record names two components alike (`has two components named`);
 - a placement or a component names a function, layout, type or record the image lacks (`a record descriptor names a type the image lacks`).
 

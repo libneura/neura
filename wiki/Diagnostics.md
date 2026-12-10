@@ -148,7 +148,7 @@ Errors about types, values, calls, and statements.
 | [E0401](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0401.md) | assignment to a constant binding |
 | [E0402](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0402.md) | invalid assignment target |
 | [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md) | mismatched types |
-| [E0404](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0404.md) | local binding without an initializer |
+| [E0404](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0404.md) | binding without an initializer |
 | [E0405](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0405.md) | missing return |
 | [E0406](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0406.md) | return does not match the function's result type |
 | [E0407](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0407.md) | wrong number of arguments |

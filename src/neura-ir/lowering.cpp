@@ -336,7 +336,8 @@ private:
         Resolution resolution = Resolution::Resolved;
         std::optional<IrNode> initializer;
         // The initializer is the implicit absent value of an optional field
-        // without one, stored before every written field initializer runs.
+        // without one, stored before every written field initializer runs,
+        // or of an optional static without one, which the image holds.
         bool starts_absent = false;
         const Statement* destructure = nullptr;
         std::vector<SymbolId> promoted_modules{};
@@ -2563,6 +2564,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
                 .help("give it a value here, or declare it with an optional type, '" + describe(declared) +
                       "?', to start absent");
         entries_[id].initializer = absent_value(declared, decl.span);
+        entries_[id].starts_absent = true;
     } else if (symbol(id).kind == SymbolKind::Field && !decl.static_member && !decl.constant && !decl.last &&
                optional_payload(declared)) {
         // A `let` instance field of an optional type starts absent: the
@@ -2574,7 +2576,16 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
         entries_[id].starts_absent = true;
     } else if (symbol(id).kind != SymbolKind::Field ||
                (decl.constant && !decl.last && !is_primitive_reference(declared))) {
-        throw Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");
+        auto error = Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");
+        // Only fields and class statics start empty (Types.md, Optional
+        // types). An optional file global or module member, as a 0.3.0
+        // global without a value was, states its absence.
+        if (symbol(id).kind == SymbolKind::Global && !decl.static_member && optional_payload(declared) &&
+            user_source(decl.type->span.file)) {
+            if (const auto at = source_span(decl.type->span.file, decl.type->span.offset + decl.type->span.length, 0))
+                error.suggest("write '= nil'", *at, " = nil", Applicability::MachineApplicable);
+        }
+        throw error;
     }
 }
 
@@ -7800,10 +7811,13 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         return spans;
     });
     std::set<SymbolId> singletons;
-    for (const auto& entry : entries_) {
+    std::set<SymbolId> absent_statics;
+    for (SymbolId id = 0; id < entries_.size(); ++id) {
+        const auto& entry = entries_[id];
         if (entry.singleton_instance != no_symbol) singletons.insert(entry.singleton_instance);
+        if (entry.starts_absent && symbol(id).kind == SymbolKind::Global) absent_statics.insert(id);
     }
-    lower_static_initializers(program_, singletons, linked_symbols, linked_bodies);
+    lower_static_initializers(program_, singletons, absent_statics, linked_symbols, linked_bodies);
     // The checked tags (Tags.md): #Synchronized, #Immutable, and monitors on
     // what this compilation declared, then #Pure over the whole program. A
     // function of a prebuilt module is pure only when it is marked #Pure,

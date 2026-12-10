@@ -59,7 +59,12 @@ In 1.5, a private, receiver-free `$static_init` function in the static
 scope sets a per-type flag before calling dependency initializers and
 storing the type's field values. This function may store to static constants
 owned by the same scope. Earlier NIR files retain their encoded startup
-order when built.
+order when built. A static field of an optional type without an initializer
+is not stored there: the static scope's own body keeps its `initialize` with
+the `None` of its type, and the converter gives the field's image globals
+that value as constants, so the field is absent from load and never waits
+for `$static_init`. A field written `= nil` is stored by `$static_init` as
+any other initializer is.
 
 The tags follow the declaration order of the enumerations in [`src/neura-ir/ir.hpp`](../src/neura-ir/ir.hpp):
 

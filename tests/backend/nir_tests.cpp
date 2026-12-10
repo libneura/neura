@@ -464,12 +464,20 @@ NEURA_TEST(nir, minor_version_follows_the_features_used) {
                   message.find("a loop latch requires NeuraIR format 1.1") != std::string::npos,
               message);
     }
-    for (const auto* fixture : {"aggregates", "operators"}) {
-        auto current = write_nir(lower_files({versions / (std::string(fixture) + ".nra")}));
-        check_equal(static_cast<int>(current[6]), 2, std::string(fixture) + " uses NeuraIR 1.2");
+    {
+        auto current = write_nir(lower_files({versions / "operators.nra"}));
+        check_equal(static_cast<int>(current[6]), 2, "operators uses NeuraIR 1.2");
         current[6] = 1;
-        expect_nir_error(current, std::string_view(fixture) == "operators"
-                          ? "bitwise operations require NeuraIR format 1.2" : "invalid");
+        expect_nir_error(current, "bitwise operations require NeuraIR format 1.2");
+    }
+    // The match of aggregates.nra has no `_` arm, so its last arm tests the
+    // tag and traps for a value no arm matches: statements in the match's
+    // scoped value, a 1.4 form.
+    {
+        auto current = write_nir(lower_files({versions / "aggregates.nra"}));
+        check_equal(static_cast<int>(current[6]), 4, "aggregates uses NeuraIR 1.4");
+        current[6] = 3;
+        expect_nir_error(current, "statements in a scoped value require NeuraIR format 1.4");
     }
     auto range = write_nir(lower_files({versions / "range.nra"}));
     check_equal(static_cast<int>(range[6]), 4, "range.nir is NeuraIR 1.4");
@@ -507,7 +515,6 @@ NEURA_TEST(nir, programs_without_tasks_keep_the_bytes_of_the_previous_writer) {
     const std::vector<Golden> goldens{
         {"punctuation", environment.examples() / "modules" / "multi-file" / "acme" / "greetings" / "punctuation.nra", 0},
         {"loops", versions / "loops.nra", 1},
-        {"aggregates", versions / "aggregates.nra", 2},
         {"operators", versions / "operators.nra", 2},
         {"range", versions / "range.nra", 4},
     };
@@ -519,6 +526,17 @@ NEURA_TEST(nir, programs_without_tasks_keep_the_bytes_of_the_previous_writer) {
         std::uint16_t minor = 0;
         read_nir(old, "statics.nir", &minor);
         check_equal(static_cast<int>(minor), 5, "statics: read at its own version");
+    }
+    // aggregates.nir has an exhaustive match, which the current writer ends
+    // with a 1.4 trap; the reader still reads the old file at its own
+    // version, and it rewrites to itself.
+    {
+        const auto old = read_bytes(versions / "before-tasks" / "aggregates.nir");
+        check_equal(static_cast<int>(old[6]), 2, "aggregates: golden minor version");
+        std::uint16_t minor = 0;
+        const auto read = read_nir(old, "aggregates.nir", &minor);
+        check_equal(static_cast<int>(minor), 2, "aggregates: read at its own version");
+        check(write_nir(read) == old, "aggregates: the old file does not rewrite to itself");
     }
     for (const auto& golden : goldens) {
         const std::string name = golden.name;

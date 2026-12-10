@@ -1382,8 +1382,8 @@ class LanguageServerTests(unittest.TestCase):
                   '    export let convert = func() -> int64 => 3\n'
                   '        or func() -> string => "three";\n'
                   ');\n'
-                  'let number = func(m: Meters) -> int64 => m as int64;\n'
-                  'let text = func(m: Meters) -> string => (m as string) + "!";\n')
+                  'const number = func(m: Meters) -> int64 => m as int64;\n'
+                  'const text = func(m: Meters) -> string => (m as string) + "!";\n')
         self.client.open(path, source)
         self.assertEqual(self.published(path), [])
         number, text = self.at(source, 5, 'as'), self.at(source, 6, 'as')

@@ -786,7 +786,7 @@ let LocalSub = class:lib.Single (
     export override let convert = func() -> int64 => 42;
 );
 
-let total = func<T: Convertible<int64>>(x: T) -> int64 => x as int64;
+const total = func<T: Convertible<int64>>(x: T) -> int64 => x as int64;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

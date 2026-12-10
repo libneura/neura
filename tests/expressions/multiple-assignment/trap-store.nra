@@ -28,7 +28,7 @@ let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let gauge: Gauge = new;
         let other: Gauge = new;
-        let xs: int[list] = new([1, 2]);
+        let xs: List<int> = new([1, 2]);
         gauge.level, xs[5], other.level = 1, 2, 3;
         console.print_line("not reached");
         return program.ExitCode.Ok;

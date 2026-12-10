@@ -28,7 +28,7 @@ let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let gauge: Gauge = new;
         let other: Gauge = new;
-        let xs: int[list] = new([0, 0, 0]);
+        let xs: List<int> = new([0, 0, 0]);
         gauge.level, xs[note("index", 1)], _, other.level = note("value one", 1), note("value two", 2),
             note("dropped", 3), note("value four", 4);
         console.print_line($"{gauge.level} {xs[1]} {other.level}");

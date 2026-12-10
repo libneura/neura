@@ -97,7 +97,7 @@ def locals_swap(n: int) -> str:
 def elements(n: int) -> str:
     places = ", ".join(f"xs[{i}]" for i in range(n))
     values = ", ".join(f"xs[{n - 1 - i}]" for i in range(n))
-    return entry(f"        let xs: int[list] = new;\n        for (let i = 0; i < {n}; i++) {{\n            xs.append(i);\n"
+    return entry(f"        let xs: List<int> = new;\n        for (let i = 0; i < {n}; i++) {{\n            xs.append(i);\n"
                  f"        }}\n        {places} = {values};\n        let sum: int64 = 0;\n"
                  f"        for (let i = 0; i < {n}; i++) {{\n            sum += (xs[i] as int64) * ((i + 1) as int64);\n"
                  f"        }}\n        console.print_line($\"{{xs[0]}} {{xs[{n - 1}]}} {{sum}}\");\n")
@@ -264,7 +264,7 @@ PREFIX_PROGRAM = """let Point = class (
     export let x: int = 0;
 );
 let width, height: int = 640, 480;
-const f = func(xs: int[list], p: Point) -> int {
+const f = func(xs: List<int>, p: Point) -> int {
     last a, b: int;
     let  (c, d) = 1, 2;
     a, b = xs[0], p.x;

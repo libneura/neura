@@ -4,7 +4,7 @@ import Std.Program as program;
 // The places keep their list and index, not an element: `shrink` removes
 // the first element after the places were taken, and the stores write the
 // list as it then is.
-const shrink = func(xs: int[list]) -> int {
+const shrink = func(xs: List<int>) -> int {
     xs.remove_at(0);
     console.print_line($"shrunk to {xs.length}");
     return 20;
@@ -12,7 +12,7 @@ const shrink = func(xs: int[list]) -> int {
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let xs: int[list] = new([1, 2, 3]);
+        let xs: List<int> = new([1, 2, 3]);
         xs[0], xs[1] = 10, shrink(xs);
         console.print_line($"{xs.length} {xs[0]} {xs[1]}");
         return program.ExitCode.Ok;

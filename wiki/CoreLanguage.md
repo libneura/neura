@@ -227,7 +227,7 @@ let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let a, b = 1, 2;
         a, b = b, a;
-        let xs: int[list] = new([1, 2, 3]);
+        let xs: List<int> = new([1, 2, 3]);
         xs[0], xs[2] = xs[2], xs[0];
         console.print_line($"{a} {b} {xs[0]} {xs[2]}");
         return program.ExitCode.Ok;

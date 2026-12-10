@@ -32,7 +32,7 @@ let Main = module:program.Entry (
         p.x, p.y = p.y, p.x;
         p.flip();
         console.print_line($"fields {p.x} {p.y}");
-        let xs: int[list] = new([1, 2, 3]);
+        let xs: List<int> = new([1, 2, 3]);
         let i, j = 0, 2;
         xs[i], xs[j] = xs[j], xs[i];
         xs[1], xs[1] = xs[1], 9;

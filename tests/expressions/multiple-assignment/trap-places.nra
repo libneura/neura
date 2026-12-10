@@ -27,7 +27,7 @@ const stop = func(text: string) -> int {
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let gauge: Gauge = new;
-        let xs: int[list] = new([1, 2]);
+        let xs: List<int> = new([1, 2]);
         gauge.level, xs[stop("index")] = 1, 2;
         console.print_line("not reached");
         return program.ExitCode.Ok;

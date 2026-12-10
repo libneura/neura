@@ -4,6 +4,6 @@ let Gauge = class (
     export let level: int = 0;
 );
 
-const f = func(gauge: Gauge, gauges: Gauge?[list]) {
+const f = func(gauge: Gauge, gauges: List<Gauge?>) {
     gauge.level, gauges[0].level = 1, 2;
 };

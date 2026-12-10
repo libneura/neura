@@ -28,7 +28,7 @@ const tallies = func() -> (Tally, Tally) {
     return (new Tally(), new Tally());
 };
 
-const f = func(xs: int[list], ys: int[]) -> string {
+const f = func(xs: List<int>, ys: int[]) -> string {
     let a, b = 1, 2;
     a, b = b, a;
     total, other = other, total;
@@ -59,7 +59,7 @@ const f = func(xs: int[list], ys: int[]) -> string {
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let xs: int[list] = new([10, 20]);
+        let xs: List<int> = new([10, 20]);
         let ys: int[] = [30];
         console.print_line(f(xs, ys));
         return program.ExitCode.Ok;

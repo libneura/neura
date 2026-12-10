@@ -44,9 +44,9 @@ The following public declarations are taken from the module source; each links t
   The longest a handshake may take; zero waits without limit.
 - **TlsConfig.TlsConfig** · [`export last kernel_offload: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L63)
   Whether the socket provider should request kernel TLS during the handshake. Since 0.3.1.
-- **TlsConfig.TlsConfig** · [`export const init = func(for_role: TlsRole, lowest: TlsVersion, highest: TlsVersion, alpn: string[list], name: string, ca: string, certificate: string, key: string, client_ca: string, timeout: Duration, offload: bool = false)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L66)
+- **TlsConfig.TlsConfig** · [`export const init = func(for_role: TlsRole, lowest: TlsVersion, highest: TlsVersion, alpn: List<string>, name: string, ca: string, certificate: string, key: string, client_ca: string, timeout: Duration, offload: bool = false)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L66)
   Use `TlsConfigBuilder`.
-- **TlsConfig.TlsConfig** · [`export const alpn = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L84)
+- **TlsConfig.TlsConfig** · [`export const alpn = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L84)
   The ALPN protocols, most preferred first. A copy. Tagged `.NoDiscard`.
 - **TlsConfig.TlsConfig** · [`export const is_mutual = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L94)
   True when this side presents a certificate as a client (mutual TLS) or requires one as a server. Tagged `.Pure`.
@@ -62,7 +62,7 @@ The following public declarations are taken from the module source; each links t
   Collects settings; `build_client` or `build_server` validates them. Setting a value again replaces it. Tagged `.NotThreadSafe`.
 - **TlsConfig.TlsConfigBuilder** · [`export const set_versions = func(lowest_version: TlsVersion, highest_version: TlsVersion)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L175)
   The versions accepted, from `lowest` through `highest` (default TLS 1.2 through 1.3).
-- **TlsConfig.TlsConfigBuilder** · [`export const set_alpn = func(names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L181)
+- **TlsConfig.TlsConfigBuilder** · [`export const set_alpn = func(names: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L181)
   The ALPN protocols, most preferred first (for example "h2", "http/1.1").
 - **TlsConfig.TlsConfigBuilder** · [`export const set_server_name = func(host_name: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L190)
   The SNI name a client sends and verifies the certificate against; empty uses the host.
@@ -84,7 +84,7 @@ The following public declarations are taken from the module source; each links t
   Text such as "TlsConfigBuilder".
 - **TlsConfig** · [`export let builder = func -> TlsConfigBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L277)
   An empty builder: TLS 1.2 through 1.3, no ALPN, the system trust store, no certificate. Tagged `.NoDiscard`.
-- **TlsConfig** · [`export let check_alpn = func(names: string[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L281)
+- **TlsConfig** · [`export let check_alpn = func(names: List<string>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L281)
   Ok when `names` is a valid ALPN list (RFC 7301 section 3.1), else a `tls.config` error. Tagged `.NoDiscard`.
 - **TlsConfig** · [`export let check_server_name = func(name: string) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L296)
   Ok when `name` is a valid SNI host name (RFC 6066 section 3, see the module documentation), else a `tls.config` error. Tagged `.NoDiscard`.

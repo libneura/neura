@@ -23,8 +23,8 @@ let MultipartStreamTests = module (
 
     const FileData: string = "line1\r\n--AaB03\r\n-\r\n--AaB03y\r";
 
-    let slice = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let slice = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(bytes[i]);
         }
@@ -33,14 +33,14 @@ let MultipartStreamTests = module (
 
     // Collects events into parts and counts them, checking their order.
     let Collector = class (
-        export last parts: multipart.Part[list] = new;
+        export last parts: List<multipart.Part> = new;
         export let data_events: int = 0;
         export let done: bool = false;
         let fields: http_headers.Headers = new;
-        let content: uint8[list] = new;
+        let content: List<uint8> = new;
         let open: bool = false;
 
-        export let add = func(events: multipart.MultipartEvent[list]) {
+        export let add = func(events: List<multipart.MultipartEvent>) {
             for (let event in events) {
                 test.assert(!done);
                 match (event) {
@@ -74,8 +74,8 @@ let MultipartStreamTests = module (
         export override let to_string = func -> string => "Collector";
     );
 
-    let feed = func(parser: multipart.MultipartParser, collector: Collector, bytes: uint8[list]) {
-        collector.add(test.assert_ok<multipart.MultipartEvent[list]>(parser.feed(bytes)));
+    let feed = func(parser: multipart.MultipartParser, collector: Collector, bytes: List<uint8>) {
+        collector.add(test.assert_ok<List<multipart.MultipartEvent>>(parser.feed(bytes)));
     };
 
     let check_sample = func(collector: Collector) {
@@ -89,19 +89,19 @@ let MultipartStreamTests = module (
         test.assert_equal_string(FileData, strings.from_bytes_lossy(collector.parts[1].body));
     };
 
-    let status_of = func(result: Result<multipart.MultipartEvent[list]>) -> int =>
-        wire.rejection_status(test.assert_err<multipart.MultipartEvent[list]>(result));
+    let status_of = func(result: Result<List<multipart.MultipartEvent>>) -> int =>
+        wire.rejection_status(test.assert_err<List<multipart.MultipartEvent>>(result));
 
     export let test_whole_body = func {
         last parser = new multipart.MultipartParser("AaB03x");
         last collector = new Collector();
         feed(parser, collector, strings.to_bytes(Sample));
         test.assert(parser.is_done());
-        collector.add(test.assert_ok<multipart.MultipartEvent[list]>(parser.finish()));
+        collector.add(test.assert_ok<List<multipart.MultipartEvent>>(parser.finish()));
         check_sample(collector);
         test.assert_equal<int>(2, collector.data_events);
         // The epilogue and later bytes are ignored.
-        test.assert_equal<int>(0, test.assert_ok<multipart.MultipartEvent[list]>(parser.feed(strings.to_bytes("--AaB03x\r\n"))).length);
+        test.assert_equal<int>(0, test.assert_ok<List<multipart.MultipartEvent>>(parser.feed(strings.to_bytes("--AaB03x\r\n"))).length);
         test.assert(strings.starts_with(parser.to_string(), "MultipartParser{"));
     };
 
@@ -112,7 +112,7 @@ let MultipartStreamTests = module (
             last collector = new Collector();
             feed(parser, collector, slice(bytes, 0, split));
             feed(parser, collector, slice(bytes, split, bytes.length));
-            collector.add(test.assert_ok<multipart.MultipartEvent[list]>(parser.finish()));
+            collector.add(test.assert_ok<List<multipart.MultipartEvent>>(parser.finish()));
             check_sample(collector);
         }
     };
@@ -124,7 +124,7 @@ let MultipartStreamTests = module (
         for (let i = 0; i < bytes.length; i++) {
             feed(parser, collector, slice(bytes, i, i + 1));
         }
-        collector.add(test.assert_ok<multipart.MultipartEvent[list]>(parser.finish()));
+        collector.add(test.assert_ok<List<multipart.MultipartEvent>>(parser.finish()));
         check_sample(collector);
     };
 
@@ -136,7 +136,7 @@ let MultipartStreamTests = module (
         feed(parser, collector, strings.to_bytes("--AaB03x\r\nContent-Disposition: form-data; name=\"big\"\r\n\r\n"));
         last block = strings.to_bytes(strings.repeat("x", 500) + "\r\n--AaB0");
         for (let i = 0; i < 4; i++) {
-            last events = test.assert_ok<multipart.MultipartEvent[list]>(parser.feed(block));
+            last events = test.assert_ok<List<multipart.MultipartEvent>>(parser.feed(block));
             test.assert_equal<int>(1, events.length);
             collector.add(events);
         }
@@ -154,14 +154,14 @@ let MultipartStreamTests = module (
 
     export let test_structure_errors = func {
         last missing = new multipart.MultipartParser("AaB03x");
-        test.assert_ok<multipart.MultipartEvent[list]>(missing.feed(strings.to_bytes("--AaB03x\r\n\r\nabc\r\n--AaB03x\r\n\r\n")));
+        test.assert_ok<List<multipart.MultipartEvent>>(missing.feed(strings.to_bytes("--AaB03x\r\n\r\nabc\r\n--AaB03x\r\n\r\n")));
         test.assert_equal<int>(400, status_of(missing.finish()));
         test.assert_equal<int>(400, status_of(missing.feed(strings.to_bytes("--AaB03x--"))));
         last empty = new multipart.MultipartParser("AaB03x");
-        test.assert_ok<multipart.MultipartEvent[list]>(empty.feed(strings.to_bytes("no delimiter here")));
+        test.assert_ok<List<multipart.MultipartEvent>>(empty.feed(strings.to_bytes("no delimiter here")));
         test.assert_equal<int>(400, status_of(empty.finish()));
         last half = new multipart.MultipartParser("AaB03x");
-        test.assert_ok<multipart.MultipartEvent[list]>(half.feed(strings.to_bytes("--AaB03x\r\n\r\nabc\r\n--AaB03x-")));
+        test.assert_ok<List<multipart.MultipartEvent>>(half.feed(strings.to_bytes("--AaB03x\r\n\r\nabc\r\n--AaB03x-")));
         test.assert_equal<int>(400, status_of(half.finish()));
         for (let bad in ["--AaB03xZ\r\n\r\n", "--AaB03x Z\r\n", "--AaB03x\rX", "--AaB03x\r\nbad\r\n\r\n",
             "--AaB03x\r\nA: 1\nB: 2\r\n\r\n", "--AaB03x\r\n folded: 1\r\n\r\n", "--AaB03x\r\nA : 1\r\n\r\n"]) {
@@ -173,29 +173,29 @@ let MultipartStreamTests = module (
         last bytes = strings.to_bytes("--AaB03x\r\nN: ?\r\n\r\n");
         bytes[13] = 255;
         test.assert_equal<int>(400, status_of(new multipart.MultipartParser("AaB03x").feed(bytes)));
-        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<multipart.Part[list]>(
+        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<List<multipart.Part>>(
             multipart.parse_all(strings.to_bytes("--a b\r\n\r\n--a b--"), "a b "))));
     };
 
     export let test_limits = func {
         last two_parts = "--AaB03x\r\nA: 1\r\n\r\none\r\n--AaB03x\r\nA: 2\r\n\r\ntwo\r\n--AaB03x--";
-        test.assert_equal<int>(2, test.assert_ok<multipart.Part[list]>(multipart.parse_all(strings.to_bytes(two_parts), "AaB03x")).length);
+        test.assert_equal<int>(2, test.assert_ok<List<multipart.Part>>(multipart.parse_all(strings.to_bytes(two_parts), "AaB03x")).length);
         last one_part = new multipart.MultipartLimits(1, 100, 10);
-        test.assert_equal<int>(413, wire.rejection_status(test.assert_err<multipart.Part[list]>(
+        test.assert_equal<int>(413, wire.rejection_status(test.assert_err<List<multipart.Part>>(
             multipart.parse_all(strings.to_bytes(two_parts), "AaB03x", one_part))));
         // A header section of 8 bytes ("A: 1" CRLF CRLF) at a limit of 8, then one byte more.
         last eight = new multipart.MultipartLimits(10, 8, 10);
-        test.assert_equal<int>(2, test.assert_ok<multipart.Part[list]>(multipart.parse_all(strings.to_bytes(two_parts), "AaB03x", eight)).length);
-        test.assert_equal<int>(413, wire.rejection_status(test.assert_err<multipart.Part[list]>(
+        test.assert_equal<int>(2, test.assert_ok<List<multipart.Part>>(multipart.parse_all(strings.to_bytes(two_parts), "AaB03x", eight)).length);
+        test.assert_equal<int>(413, wire.rejection_status(test.assert_err<List<multipart.Part>>(
             multipart.parse_all(strings.to_bytes("--AaB03x\r\nA: 12\r\n\r\nx\r\n--AaB03x--"), "AaB03x", eight))));
         // An endless header section fails once the buffer passes the limit.
         last endless = new multipart.MultipartParser("AaB03x", eight);
-        test.assert_equal<int>(0, test.assert_ok<multipart.MultipartEvent[list]>(endless.feed(strings.to_bytes("--AaB03x\r\nA: 12345"))).length);
+        test.assert_equal<int>(0, test.assert_ok<List<multipart.MultipartEvent>>(endless.feed(strings.to_bytes("--AaB03x\r\nA: 12345"))).length);
         test.assert_equal<int>(413, status_of(endless.feed(strings.to_bytes("6"))));
         last padding = new multipart.MultipartParser("AaB03x", eight);
         test.assert_equal<int>(413, status_of(padding.feed(strings.to_bytes("--AaB03x" + strings.repeat(" ", 9)))));
         last one_field = new multipart.MultipartLimits(10, 100, 1);
-        test.assert_equal<int>(413, wire.rejection_status(test.assert_err<multipart.Part[list]>(
+        test.assert_equal<int>(413, wire.rejection_status(test.assert_err<List<multipart.Part>>(
             multipart.parse_all(strings.to_bytes("--AaB03x\r\nA: 1\r\nB: 2\r\n\r\nx\r\n--AaB03x--"), "AaB03x", one_field))));
     };
 );

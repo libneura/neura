@@ -151,9 +151,9 @@ export let H3 = module (
     .[NotThreadSafe]
     export const Settings = class (
         /// @brief The identifiers.
-        export last ids: uint64[list] = new;
+        export last ids: List<uint64> = new;
         /// @brief The values, parallel to `ids`.
-        export last values: uint64[list] = new;
+        export last values: List<uint64> = new;
 
         /// @brief An empty list.
         export const init = func {
@@ -202,14 +202,14 @@ export let H3 = module (
     /// @brief The shortest encoding of `value` (RFC 9000 section 16): 1, 2, 4 or 8 bytes with the length in
     /// the two high bits. Traps with "invalid argument: varint out of range" above 2^62 - 1.
     .[NoDiscard, Pure, ThreadSafe]
-    export let encode_varint = func(value: uint64) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    export let encode_varint = func(value: uint64) -> List<uint8> {
+        last bytes: List<uint8> = new;
         append_varint(bytes, value);
         return bytes;
     };
 
     /// @brief Appends the shortest encoding of `value` to `out`; traps as `encode_varint` does.
-    export let append_varint = func(out: uint8[list], value: uint64) {
+    export let append_varint = func(out: List<uint8>, value: uint64) {
         if (value > MaxVarint) {
             trap_with_message("invalid argument: varint out of range");
         }
@@ -235,7 +235,7 @@ export let H3 = module (
     /// @brief The variable-length integer at `offset` (RFC 9000 section 16, Appendix A.1). Err (UnexpectedEnd)
     /// when the bytes end inside it.
     .[NoDiscard, Pure, ThreadSafe]
-    export let decode_varint = func(bytes: uint8[list], offset: int) -> Result<Decoded> {
+    export let decode_varint = func(bytes: List<uint8>, offset: int) -> Result<Decoded> {
         if (offset < 0 || offset >= bytes.length) {
             return Result<Decoded>.Err(failure(ParseErrorKind.UnexpectedEnd, offset, "missing varint"));
         }
@@ -253,8 +253,8 @@ export let H3 = module (
 
     /// @brief The frame header Type (i), Length (i) (RFC 9114 section 7.1).
     .[NoDiscard, Pure, ThreadSafe]
-    export let encode_frame_header = func(frame_type: uint64, length: uint64) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    export let encode_frame_header = func(frame_type: uint64, length: uint64) -> List<uint8> {
+        last bytes: List<uint8> = new;
         append_varint(bytes, frame_type);
         append_varint(bytes, length);
         return bytes;
@@ -263,7 +263,7 @@ export let H3 = module (
     /// @brief The frame header at `offset`; errors are those of `decode_varint`. The payload may extend past
     /// the end of `bytes`.
     .[NoDiscard, Pure, ThreadSafe]
-    export let decode_frame_header = func(bytes: uint8[list], offset: int) -> Result<FrameHeader> {
+    export let decode_frame_header = func(bytes: List<uint8>, offset: int) -> Result<FrameHeader> {
         last kind = decode_varint(bytes, offset)?;
         last size = decode_varint(bytes, kind.next)?;
         return Result<FrameHeader>.Ok(new FrameHeader(kind.value, size.value, size.next));
@@ -271,8 +271,8 @@ export let H3 = module (
 
     /// @brief The SETTINGS frame payload holding `settings` in order (section 7.2.4).
     .[NoDiscard]
-    export let encode_settings = func(settings: Settings) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    export let encode_settings = func(settings: Settings) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < settings.ids.length; i++) {
             append_varint(bytes, settings.ids[i]);
             append_varint(bytes, settings.values[i]);
@@ -284,7 +284,7 @@ export let H3 = module (
     /// a repeated identifier, or an HTTP/2 identifier reserved by section 11.2.2 (0x00, 0x02 through 0x05);
     /// the last two are H3_SETTINGS_ERROR conditions (Syntax, at the identifier). Unknown identifiers are kept.
     .[NoDiscard]
-    export let decode_settings = func(payload: uint8[list]) -> Result<Settings> {
+    export let decode_settings = func(payload: List<uint8>) -> Result<Settings> {
         last settings = new Settings();
         let at = 0;
         while (at < payload.length) {
@@ -327,7 +327,7 @@ export let H3 = module (
         /// @brief Returns `Io(Unsupported)` because general HTTP/3 QUIC stream I/O is unavailable.
         /// @stub needs general HTTP/3 QUIC stream I/O
         .[NoDiscard, Since("0.3.1")]
-        export const send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit> =>
+        export const send_frame = func(stream_id: uint64, frame_type: uint64, payload: List<uint8>) -> Result<Unit> =>
             Result<Unit>.Err(unavailable("HTTP/3 request streams are unavailable"));
 
         /// @brief Returns `Io(Unsupported)` because this value owns no native QUIC connection to close.
@@ -349,17 +349,17 @@ export let H3 = module (
         Result<H3Connection>.Err(unavailable("HTTP/3 connection establishment is unavailable"));
 
     /// @brief Returns `Io(Unsupported)` because QPACK field compression is unavailable.
-    /// Since 0.3.1 this returns `Result<uint8[list]>` so callers can handle unavailable compression without
+    /// Since 0.3.1 this returns `Result<List<uint8>>` so callers can handle unavailable compression without
     /// trapping; the former unwrapped byte-list result never produced a value.
     /// @stub QPACK field compression is unavailable
     .[NoDiscard, Since("0.3.1")]
-    export let encode_field_section = func(fields: header_map.Headers) -> Result<uint8[list]> =>
-        Result<uint8[list]>.Err(unavailable("QPACK field compression is unavailable"));
+    export let encode_field_section = func(fields: header_map.Headers) -> Result<List<uint8>> =>
+        Result<List<uint8>>.Err(unavailable("QPACK field compression is unavailable"));
 
     /// @brief Returns `Io(Unsupported)` because QPACK field decompression is unavailable.
     /// @stub QPACK field decompression is unavailable
     .[NoDiscard, Since("0.3.1")]
-    export let decode_field_section = func(encoded: uint8[list]) -> Result<header_map.Headers> =>
+    export let decode_field_section = func(encoded: List<uint8>) -> Result<header_map.Headers> =>
         Result<header_map.Headers>.Err(unavailable("QPACK field decompression is unavailable"));
 
     let unavailable = func(message: string) -> Error =>

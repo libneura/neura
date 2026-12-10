@@ -792,6 +792,16 @@ foreach(trap IN LISTS traps)
                        ${options} ${mode_args})
         endforeach()
     endif()
+    # The unwrap's reason is chosen by specialization, before optimization,
+    # so an unoptimized image traps with the same reason.
+    if(name MATCHES "^unwrap-absent")
+        build_image("${TEST_DIR}/${name}-unoptimized.nvr" --no-optimize "${trap}")
+        foreach(mode IN LISTS optional_modes)
+            string(REPLACE "," ";" mode_args "${mode}")
+            expect_run("trap ${name} unoptimized ${mode}" "${TEST_DIR}/${name}-unoptimized.nvr" "${expected}"
+                       "${status}" "${pattern}" ${options} ${mode_args})
+        endforeach()
+    endif()
 endforeach()
 
 # A read of a field that no store reached (docs/lang/ObjectLifecycle.md):

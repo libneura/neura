@@ -73,13 +73,13 @@ export let Pool = module (
         /// @brief The limit for origins without their own.
         export last default_limit: int;
         /// @brief Origins with their own limit.
-        last limited_keys: string[list] = new;
+        last limited_keys: List<string> = new;
         /// @brief Their limits, parallel to `limited_keys`.
-        last limits: int[list] = new;
+        last limits: List<int> = new;
         /// @brief Origins with exchanges in flight.
-        last active_keys: string[list] = new;
+        last active_keys: List<string> = new;
         /// @brief Their counts, parallel to `active_keys`.
-        last counts: int[list] = new;
+        last counts: List<int> = new;
 
         /// @brief Limits of 6 per origin (the common browser value), or `per_origin`. A limit below 1 traps
         /// with "invalid argument: limit".

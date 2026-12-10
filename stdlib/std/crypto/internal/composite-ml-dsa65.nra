@@ -13,12 +13,12 @@ export let CompositeMlDsa65 = module (
 
     /// @brief The context passed to pure ML-DSA-65 by the composite signature algorithm.
     .[NoDiscard, Since("0.3.0")]
-    export let label_bytes = func -> uint8[list] => words.utf8(Label);
+    export let label_bytes = func -> List<uint8> => words.utf8(Label);
 
     /// @brief The message representative signed by both component algorithms. An application context
     /// longer than 255 bytes traps.
     .[NoDiscard, Since("0.3.0")]
-    export let format_message = func(message: uint8[list], context: uint8[list]) -> uint8[list] {
+    export let format_message = func(message: List<uint8>, context: List<uint8>) -> List<uint8> {
         if (context.length > 255) {
             trap_with_message("invalid argument: composite signature context must be at most 255 bytes");
         }
@@ -34,8 +34,8 @@ export let CompositeMlDsa65 = module (
     /// signatures, and contexts longer than 255 bytes return false. Callers enforce the composite
     /// algorithm policy before calling this helper. The component constructors enforce their own policies.
     .[NoDiscard, Since("0.3.0")]
-    export let verify = func(public_key: uint8[list], message: uint8[list], signature: uint8[list],
-        context: uint8[list]) -> bool {
+    export let verify = func(public_key: List<uint8>, message: List<uint8>, signature: List<uint8>,
+        context: List<uint8>) -> bool {
         last key_split = ml_dsa.public_key_length(ml_dsa.ParameterSet.MlDsa65);
         last signature_split = ml_dsa.signature_length(ml_dsa.ParameterSet.MlDsa65);
         if (public_key.length != key_split + 32 || signature.length != signature_split + 64 || context.length > 255) {

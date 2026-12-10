@@ -5,7 +5,7 @@ import Std.Test as test;
 let GenericEnums = module:program.Entry (
     const Optional = enum<T> (None, Some(T));
     let IntOptional = Optional<int>;
-    const Tree = enum<T> (Empty, Leaf(T), Branch { children: Tree<T>[list] });
+    const Tree = enum<T> (Empty, Leaf(T), Branch { children: List<Tree<T>> });
     const Direction = enum<T> (Left, Right);
 
     let present = func<T>(value: T) -> Optional<T> {

@@ -191,6 +191,60 @@ let App = module:program.Entry (
         self.assertIn('dap output\n', ''.join(outputs))
         self.assertFalse(self.capabilities['supportsStepBack'])
 
+    def test_lists_show_as_list_t_and_watches_index_them(self):
+        # The built-in list is shown as `List<T>` and an array as `T[]`
+        # (docs/lang/Collections.md); a watch indexes a list, a list of
+        # lists and an array of lists, and an index past the end fails.
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
+let Node = class (export id: int);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let numbers: List<int32> = new([3, 5, 8]);
+        let nodes: List<Node?> = new([new Node(1), nil]);
+        let rows: List<List<string>> = new([new(["a"]), new(["b", "c"])]);
+        let grid: List<int64>[] = [new([1]), new([2, 4])];
+        console.print_line(numbers.length.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        path = self.source('lists.nra', source)
+        self.launch(path)
+        line = source.splitlines().index('        console.print_line(numbers.length.to_string());') + 1
+        points = self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': line}]})
+        self.assertTrue(points['breakpoints'][0]['verified'])
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+
+        def evaluate(expression, **options):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression}, **options)
+
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        locals_ = {item['name']: item for item in
+                   self.client.request('variables', {'variablesReference': scopes[0]['variablesReference']})['variables']}
+        self.assertEqual(locals_['numbers']['type'], 'List<int32>')
+        self.assertEqual(locals_['rows']['type'], 'List<List<string>>')
+        self.assertEqual(locals_['grid']['type'], 'List<int64>[]')
+        self.assertEqual(locals_['args']['type'], 'string[]')
+        # A list of optional class references: the image names the element
+        # by its kind only, one word that is nil when absent.
+        self.assertEqual(locals_['nodes']['type'], 'List<object>')
+        nodes = self.client.request('variables', {'variablesReference': locals_['nodes']['variablesReference']})
+        self.assertEqual([child['value'] for child in nodes['variables']][1], 'nil')
+        children = self.client.request('variables', {'variablesReference': locals_['numbers']['variablesReference']})
+        self.assertEqual([child['value'] for child in children['variables']], ['3', '5', '8'])
+        self.assertEqual((evaluate('numbers[2]')['result'], evaluate('numbers[2]')['type']), ('8', 'int32'))
+        self.assertEqual(evaluate('rows[1]')['type'], 'List<string>')
+        self.assertEqual(evaluate('rows[1][1]')['result'], '"c"')
+        self.assertEqual(evaluate('grid[1][1]')['result'], '4')
+        self.assertEqual(evaluate('numbers[1] < numbers[2] && rows.length == 2')['result'], 'true')
+        evaluate('numbers[3]', success=False)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
     def test_crlf_source_breakpoints_and_checksum(self):
         # W08: the compiler reads a CR LF file as LF, and the file is unchanged
         # since compilation while only its line endings differ from that text.
@@ -411,7 +465,7 @@ let App = module:program.Entry (
         let box: Box = new;
         box.item = object;
         global = "line\n\"quoted\"é";
-        let items: any?[list] = new([truth, empty]);
+        let items: List<any?> = new([truth, empty]);
         let checkpoint = counter;
         counter += 1;
         return if (counter == checkpoint + 1) program.ExitCode.Ok else program.ExitCode.Failure;
@@ -485,6 +539,7 @@ let App = module:program.Entry (
         self.assertEqual(children(box['variablesReference'], start=1, count=1)[0]['value'], object_['value'])
         self.assertEqual(evaluate('box.item')['result'], object_['value'])
         self.assertEqual(evaluate('box.item.payload')['result'], '7')
+        self.assertEqual(locals_['items']['type'], 'List<tuple>')
         self.assertEqual(children(locals_['items']['variablesReference'])[0]['type'], 'tuple')
         self.assertEqual(evaluate('items[0]')['type'], 'tuple')
         self.assertEqual(int(evaluate('counter')['result']), before)
@@ -870,6 +925,55 @@ let App = module:program.Entry (
         self.assertEqual(self.stop_lines(path, [16, 17, 18, 19, 20, 22, 24]), [16, 17, 18, 19, 20, 22, 22, 22, 24])
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertIn('Node(Leaf(1), Node(Leaf(2), Leaf(3))) true true\nPair(2, 3) true\n(4, x) true\n', outputs)
+
+    MULTIPLE = """import Std.Program as program;
+import Std.Io.Console as console;
+let fa, fb = 10, 20;
+let Box = class (
+    export let v: int = 0;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a, b = 1, 2;
+        let xs: List<int> = new([1, 2, 3]);
+        let box: Box = new;
+        a, b = b, a;
+        xs[a], box.v = xs[b], a + b;
+        let c, d = (a, b);
+        console.print_line($"{a} {b} {c} {d} {xs[2]} {box.v} {fa} {fb}");
+        return program.ExitCode.Ok;
+    };
+);
+"""
+
+    def test_multiple_declarations_and_assignments_step_once_and_hide_temporaries(self):
+        # A multiple declaration or assignment is one line to step over, and
+        # its temporaries ($value, $place, $tuple) are in no variables view.
+        path = self.source('multiple.nra', self.MULTIPLE)
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 9}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        lines = []
+        while True:
+            frame = self.frame()
+            lines.append(frame['line'])
+            for scope in self.client.request('scopes', {'frameId': frame['id']})['scopes']:
+                variables = self.client.request('variables', {'variablesReference': scope['variablesReference']})
+                names = [variable['name'] for variable in variables['variables']]
+                self.assertFalse([name for name in names if name.startswith('$')], (frame['line'], names))
+                if scope['name'] == 'Locals':
+                    self.assertEqual(names, ['args', 'a', 'b', 'xs', 'box', 'c', 'd'])
+            if frame['line'] >= 15:
+                break
+            self.client.request('next', {'threadId': self.client.request('threads')['threads'][0]['id']})
+            self.client.event('stopped')
+        self.assertEqual(lines, [9, 10, 11, 12, 13, 14, 15])
+        locals_reference = next(scope for scope in self.client.request('scopes', {'frameId': self.frame()['id']})
+                                ['scopes'] if scope['name'] == 'Locals')['variablesReference']
+        values = {variable['name']: variable['value'] for variable in
+                  self.client.request('variables', {'variablesReference': locals_reference})['variables']}
+        self.assertEqual([values[name] for name in ('a', 'b', 'c', 'd')], ['2', '1', '2', '1'])
 
     def test_a_break_or_continue_line_stops_where_it_is(self):
         # The debugger's build keeps a block that holds only a `break` or a

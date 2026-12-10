@@ -20,7 +20,7 @@ let Ipv6Tests = module (
         _ => -100,
     };
 
-    let hex_of = func(bytes: uint8[list]) -> string {
+    let hex_of = func(bytes: List<uint8>) -> string {
         last digits = "0123456789abcdef";
         let text = "";
         for (let b in bytes) {
@@ -222,7 +222,7 @@ let Ipv6Tests = module (
         test.assert_equal_int64(3512, groups[1] as int64);
         test.assert_equal_int64(0, groups[2] as int64);
         test.assert_equal_int64(16762, groups[7] as int64);
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         bytes.append(7);
         for (let b in parsed("ff01::101").octets()) {
             bytes.append(b);

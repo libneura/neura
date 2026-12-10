@@ -85,6 +85,8 @@ app-ui-dom-browser 30  # estimate: unmeasured on Windows; the DOM adapter tests 
 expressions-string-joins 25  # estimate: not yet measured on Windows (about 40 neura runs)
 expressions-returned-conditionals 20  # estimate: not yet measured on Windows (about 70 neura runs)
 expressions-interpolation-text 10  # estimate: five small programs, two builds each, four runs per build
+expressions-multiple-assignment 30  # estimate: not yet measured (about 300 neura runs)
+expressions-multiple-assignment-scale 10  # estimate: not yet measured
 expressions-nil-elision 150  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-regalloc 147  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 project-build 144  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -200,6 +202,7 @@ nir-corpus-subset 60  # estimate: not yet measured on Windows (21 programs, thre
 parallel-step-clamp 30  # estimate: not yet measured on Windows (28 neura runs of about 0.1 s on Linux)
 parallel-heap-clamp 30  # estimate: not yet measured on Windows (28 neura runs of about 0.1 s on Linux)
 nir-visibility-routes 30  # estimate: not yet measured on Windows (one backend-test forge run and 54 neura runs, about 20 s on Linux)
+nir-absent-reference-forges 10  # estimate: not yet measured on Windows (one backend-test forge run, 28 neura builds and 168 runs, about 3 s on Linux)
 stdlib-bit-set 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-hash-set 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-quic 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -482,6 +485,8 @@ util-int128 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 util-line-endings 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 value-members-layered-enums 1  # estimate: Linux x86-64 at 1decb0ee took 0.12 s; not yet measured on Windows
 version-consistency 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+collections-equivalence 60  # estimate: Linux x86-64 took 4 s; not yet measured on Windows
+collections-scale 60  # estimate: Linux x86-64 took 11 s; not yet measured on Windows
 stdlib-net-fuzz 8  # estimate: not yet measured on Windows; about three times its Linux time
 stdlib-net-fuzz-h2 25  # estimate: not yet measured on Windows; about three times its Linux time
 stdlib-net-fuzz-ws 8  # estimate: not yet measured on Windows; about three times its Linux time

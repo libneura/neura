@@ -304,15 +304,15 @@ private:
 
 // The standard providers of neura run and neura test (Stdlib.md section 4.5):
 //
-//   neura.console.write(int32 stream, uint8[list] bytes) -> int32 count
-//   neura.console.read(int32 max) -> uint8[list]     (overlapping; version 2 cancellable)
+//   neura.console.write(int32 stream, List<uint8> bytes) -> int32 count
+//   neura.console.read(int32 max) -> List<uint8>     (overlapping; version 2 cancellable)
 //   neura.fs.open(string path, int32 mode) -> int64 file
-//   neura.fs.read(int64 file, int32 max) -> uint8[list]
-//   neura.fs.write(int64 file, uint8[list] bytes) -> int32 count
+//   neura.fs.read(int64 file, int32 max) -> List<uint8>
+//   neura.fs.write(int64 file, List<uint8> bytes) -> int32 count
 //   neura.fs.seek(int64 file, int64 offset, int32 origin) -> int64 position
 //   neura.fs.close(int64 file) -> void
 //   neura.fs.stat(string path, bool follow_links) -> [int32 kind, int64 size, int64 seconds, int32 nanos]
-//   neura.fs.list(string path) -> string[list]
+//   neura.fs.list(string path) -> List<string>
 //   neura.fs.make_directory(string path) -> void
 //   neura.fs.remove(string path, bool directory) -> void
 //   neura.fs.rename(string from, string to) -> void
@@ -320,7 +320,7 @@ private:
 //   neura.clock.wall() -> [int64 seconds, int32 nanos]
 //   neura.clock.monotonic() -> int64 nanos
 //   neura.clock.sleep(int64 nanos) -> void            (overlapping; version 2 cancellable)
-//   neura.entropy.fill(int32 count) -> uint8[list]
+//   neura.entropy.fill(int32 count) -> List<uint8>
 //   neura.env.get(string name) -> [bool found, string value]
 //   neura.process.exit(int32 status) -> void (terminal)
 //   neura.net.connect(string host, int32 port, int64 timeout_nanos) -> int64 socket
@@ -330,14 +330,14 @@ private:
 //   neura.net.accept(int64 listener) -> int64 socket  (overlapping; version 2 cancellable)
 //   neura.net.accept(int64 listener) -> [int64 socket, string address, int32 port]
 //                                                     (version 3: overlapping, cancellable, with the peer)
-//   neura.net.read(int64 socket, int32 max, int64 timeout_nanos) -> uint8[list]
+//   neura.net.read(int64 socket, int32 max, int64 timeout_nanos) -> List<uint8>
 //                                                     (overlapping; version 2 cancellable)
-//   neura.net.write(int64 socket, uint8[list] bytes) -> int32 count
+//   neura.net.write(int64 socket, List<uint8> bytes) -> int32 count
 //                                                     (overlapping; version 2 cancellable)
-//   neura.net.write(int64 socket, uint8[list] bytes, int64 timeout_nanos) -> [int32 count, uint32 code]
+//   neura.net.write(int64 socket, List<uint8> bytes, int64 timeout_nanos) -> [int32 count, uint32 code]
 //                                                     (version 4: overlapping, cancellable, every byte)
 //   neura.net.close(int64 socket) -> void
-//   neura.ffi.abi() -> [string triple, uint8[list] layouts]
+//   neura.ffi.abi() -> [string triple, List<uint8> layouts]
 //   neura.ffi.arena.open() -> int64 arena
 //   neura.ffi.arena.close(int64 arena) -> void
 //   neura.ffi.alloc(int64 arena, int64 size, int64 alignment) -> int64 address
@@ -345,10 +345,10 @@ private:
 //   neura.ffi.library.default() -> int64 library
 //   neura.ffi.library.embedded() -> int64 library
 //   neura.ffi.symbol(int64 library, string name) -> int64 address
-//   neura.ffi.read(int64 address, int64 length) -> uint8[list]
-//   neura.ffi.write(int64 address, uint8[list] bytes) -> void
+//   neura.ffi.read(int64 address, int64 length) -> List<uint8>
+//   neura.ffi.write(int64 address, List<uint8> bytes) -> void
 //   neura.ffi.strlen(int64 address, int64 max) -> int64 length
-//   neura.ffi.call(int64 function, uint8[list] signature, uint8[list] arguments) -> uint8[list] result
+//   neura.ffi.call(int64 function, List<uint8> signature, List<uint8> arguments) -> List<uint8> result
 //
 // All are version 1 with a uint32 error. The six marked services also exist
 // as version 2, with the same signature and behavior, whose requests can be

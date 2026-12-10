@@ -31,11 +31,15 @@ The built-in types are listed below. [Numbers](Numbers.md) specifies the numeric
 
 Low-precision formats such as FP8 and packed integer formats are not part of the language. Every numeric operation is computed by neuron circuits, so no type depends on hardware support.
 
-Arrays and lists are built-in collection types, written `string[]` and `string[list]` respectively. Arrays have a fixed length; lists can grow and shrink. Suffixes can be combined for nested collections. See [Arrays and lists](Collections.md) for their syntax and safety rules.
+Arrays and lists are built-in collection types, written `string[]` and `List<string>` respectively. Arrays have a fixed length; lists can grow and shrink. The two forms nest: `List<int[]>` is a list of arrays and `List<int>[]` an array of lists. See [Arrays and lists](Collections.md) for their syntax and safety rules.
+
+### Built-in type names
+
+The names of the built-in types in the table above other than `class`, together with `List` and [`any`](#the-type-any), are built-in type names: wherever a type is read, such a name means the built-in type, whatever the file declares or imports. No declaration that names a type takes one: a class, record, interface, tagged union, type alias, type parameter, or an import item or alias of a type is [E0589](../diagnostics/E0589.md) when it does, in every scope, a module's members and the modules a file imports included. A module, an import alias of a module (`import Std.Core.Int32 as int32;`), a function, field, parameter or local binding with such a name keeps its meaning. `any` is reserved more widely: no module or import alias takes it either ([E0311](../diagnostics/E0311.md)). (`class` is a keyword, so nothing takes it.) The rule exists because such a declaration would either be unreachable as a type, as a class named `string` is, or change what a program means: 0.3.0 allowed a program's own `List`, and `List<int>` now names the built-in list.
 
 ### Text primitives
 
-String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `uint8[list]` and returns `(bool, string)`. Invalid input returns `(false, "")`. Valid empty input returns `(true, "")`.
+String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `List<uint8>` and returns `(bool, string)`. Invalid input returns `(false, "")`. Valid empty input returns `(true, "")`.
 
 ### Primitive companions
 
@@ -84,7 +88,7 @@ A borrow of a local or value parameter is valid within the binding's activation 
   - keeping it in the boxed payload of a [recursive enum](#recursive-enums), even within its frame;
   - capturing it in an escaping closure or a task;
   - passing it to a closure, a function value or a generic function that may keep or return it, even within its frame.
-- **Library generics:** a generic that keeps or returns its type argument cannot be instantiated with a type that holds a borrow, even when only borrows of globals are stored. `HashMap<int, S>`, `IntMap<S>` and `value_or<S>` are E0452 at the program's use, as `HashMap<int, int[]>` is E0451. `ArrayList<S>`, `Cell.of<S>` and `Optional.map` are accepted.
+- **Library generics:** a generic that keeps or returns its type argument cannot be instantiated with a type that holds a borrow, even when only borrows of globals are stored. `Map<int, S>`, `IntMap<S>` and `value_or<S>` are E0452 at the program's use, as `Map<int, int[]>` is E0451. `ArrayList<S>`, `Cell.of<S>` and `Optional.map` are accepted.
 
 A borrow of a global, a static field or a field of a long-lived owner may be kept and returned. A function returning `&T` can return a borrow of a global, static field, or field of an explicitly constructed owner. A field borrow keeps its owner reachable for collection. After explicit destruction of that owner, accessing the borrow traps with `invalid reference handle`. Reading an uninitialized referent also traps. Primitive references are unavailable as generic type arguments. See [primitive-references.nra](../../examples/types/primitive-references.nra).
 
@@ -129,30 +133,27 @@ flattened into the run. A tuple of more than 64 value words is
 reference stored in it keeps the identity of the object it names. See
 [Backend](../Backend.md#tuples-and-enums-are-words).
 
-### Typed and listed destructuring
+### Typed destructuring
 
-A destructuring declaration can annotate its names with a tuple type, and it
-can give each name its own value:
+A destructuring declaration can annotate its names with a tuple type:
 
 ```text
-destructuring := ("let" | "const") "(" names ")" [":" tuple-type] "=" values ";"
+destructuring := ("let" | "const") "(" names ")" [":" tuple-type] "=" expression ";"
 names         := name ("," name)* [","]
-values        := expression ("," expression)*
 ```
 
-With one value, that value is the tuple to destructure, as above; an
-annotation checks it, and a tuple literal takes the annotation as its
-expected type. With two or more values, there is one value for each name, in
-order, and each value is lowered with its element of the annotation as its
-expected type, so a value that needs a type, such as `new` without a class
-([Object lifecycle](ObjectLifecycle.md#target-typed-new)), takes it from the
-annotation. Without an annotation each name has its value's type. The values
-are evaluated from left to right before any name is bound, so no name is in
-scope in the values. A count that differs from the number of names is
-[E0436](../diagnostics/E0436.md), and an annotation that is not a tuple type is
-[E0437](../diagnostics/E0437.md). The declaration is a statement in a block or
-at file level, where destructuring is allowed; a module or class body declares
-its members one at a time.
+The annotation checks the value, and a tuple literal takes it as its
+expected type. A count of types that differs from the number of names is
+[E0436](../diagnostics/E0436.md), and an annotation that is not a tuple type
+is [E0437](../diagnostics/E0437.md). The declaration is a statement in a block
+or at file level; a module or class body declares its members one at a time.
+
+Names in parentheses take a single tuple. Several names with one value each
+are a [multiple declaration](CoreLanguage.md#multiple-declarations), `let a, b
+= x, y;`, without parentheses; it can also take a single tuple apart, and
+gives each name its own type, as in `let a, b: int = pair;`. The 0.3.0
+spelling with parentheses, `let (a, b) = x, y;`, is
+[E0224](../diagnostics/E0224.md), whose fix writes the multiple declaration.
 
 <!-- example: check -->
 ```neura
@@ -164,9 +165,9 @@ let Point = class (
     };
 );
 
-let (width, height) = 640, 480;
-const (origin, corner): (Point, Point) = new, new(width);
-let (label, scale): (string, float64) = "zoom", 2.0;
+let (width, height): (int, int) = (640, 480);
+const origin, corner: Point = new, new(width);
+let label: string, scale: float64 = "zoom", 2.0;
 ```
 
 ## Type overlays
@@ -594,6 +595,8 @@ const sum = func(first: Node?) -> int {
 | `V?`, any other `V` | `V` | the present value | absent: `absent optional value` |
 | `T?` in a generic body | `T` | one layer, at every instantiation | absent: as the row the instantiation selects |
 | `nil` | `T?` | the absent value | never |
+
+In these rows `C`, `B` and `D` are classes or interfaces, the root `class` included: their optionals are one word. `any` is a `V`.
 
 Any other cast through an optional layer is [E0403](../diagnostics/E0403.md): `C??` to `C` (write `(e as C?) as C`), `V?` to a numeric `U` (write `(e as V) as U`), a conversion method through an optional, `C` to `C??`, and an optional to `any`, which needs `??`, a test, or an expected `any?`. `nil as C` is [E0425](../diagnostics/E0425.md).
 

@@ -211,10 +211,15 @@ private:
         for (const auto& argument : value.arguments) type(argument);
         // An optional suffix joins the type before it, and so does a
         // collection suffix after one: `C?`, `C??`, `C?[]`. Other collection
-        // suffixes keep their spacing (`class [list]`).
-        for (std::size_t i = 0; i < value.suffixes.size() && i < value.suffix_spans.size(); ++i)
-            if (value.suffixes[i] == TypeSuffix::Optional || (i > 0 && value.suffixes[i - 1] == TypeSuffix::Optional))
+        // suffixes keep their spacing (`class []`). A list written
+        // `List<T>` begins before its element, so it joins nothing:
+        // `List<C?>` keeps the space before `List`.
+        for (std::size_t i = 0; i < value.suffixes.size() && i < value.suffix_spans.size(); ++i) {
+            const bool after = i == 0 || value.suffix_spans[i].offset > value.suffix_spans[i - 1].offset;
+            if (value.suffixes[i] == TypeSuffix::Optional ||
+                (i > 0 && after && value.suffixes[i - 1] == TypeSuffix::Optional))
                 hints_.postfix.insert(value.suffix_spans[i].offset);
+        }
     }
 
     void types(const std::vector<TypeSyntax>& values) {
@@ -731,6 +736,12 @@ private:
         }
         if (value.declaration) declaration(*value.declaration, inline_tags);
         if (value.binding_type) type(*value.binding_type);
+        // A multiple declaration's group shares one written type, copied to
+        // each of its names: visited once.
+        for (std::size_t i = 0; i < value.binding_types.size(); ++i)
+            if (value.binding_types[i] && (i == 0 || !value.binding_types[i - 1] ||
+                                           value.binding_types[i - 1]->span.offset != value.binding_types[i]->span.offset))
+                type(*value.binding_types[i]);
         for (const auto& item : value.expressions) expression(item);
         for (const auto& item : value.body) statement(item);
         for (const auto& item : value.alternative) statement(item);

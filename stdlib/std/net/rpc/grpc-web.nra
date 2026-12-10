@@ -27,8 +27,8 @@ export let GrpcWeb = module (
 
     /// @brief The payload of a trailer frame: `name: value\r\n` for each entry, in order.
     .NoDiscard
-    export let trailer_block = func(trailers: metadata.Metadata) -> uint8[list] {
-        last out: uint8[list] = new;
+    export let trailer_block = func(trailers: metadata.Metadata) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let pair in trailers.entries()) {
             last line = strings.to_ascii_lower(pair[0]) + ": " + pair[1] + "\r\n";
             for (let i = 0; i < line.byte_length; i++) {
@@ -40,8 +40,8 @@ export let GrpcWeb = module (
 
     /// @brief The length-prefixed trailer frame (flags 0x80) of `trailers`.
     .NoDiscard
-    export let encode_trailers = func(trailers: metadata.Metadata) -> uint8[list] {
-        last out: uint8[list] = new;
+    export let encode_trailers = func(trailers: metadata.Metadata) -> List<uint8> {
+        last out: List<uint8> = new;
         framing.append_frame(out, TrailerFrameFlags, trailer_block(trailers));
         return out;
     };
@@ -50,13 +50,13 @@ export let GrpcWeb = module (
     /// `name: value` with optional whitespace around the value. A line without `:` or with an empty name fails
     /// with a Parse error. Names are lower-cased.
     .NoDiscard
-    export let parse_trailer_block = func(block: uint8[list]) -> Result<metadata.Metadata> {
+    export let parse_trailer_block = func(block: List<uint8>) -> Result<metadata.Metadata> {
         last decoded = string.from_utf8(block);
         if (!decoded[0]) {
             return Result<metadata.Metadata>.Err(errors.Error.Encoding { offset: 0,
                 message: "trailer block is not UTF-8" });
         }
-        last pairs: (string, string)[list] = new;
+        last pairs: List<(string, string)> = new;
         let at = 0;
         for (let line in strings.split(decoded[1], "\r\n")) {
             if (line.byte_length > 0) {
@@ -75,14 +75,14 @@ export let GrpcWeb = module (
     /// @brief A decoded gRPC-Web response body: its messages in order and its trailers.
     export const WebBody = class (
         /// @brief The message frames before the trailers.
-        export last messages: framing.Frame[list];
+        export last messages: List<framing.Frame>;
         /// @brief The trailers (empty when the body had no trailer frame).
         export last trailers: metadata.Metadata;
         /// @brief Whether a trailer frame was present.
         export last has_trailers: bool;
 
         /// @brief A body with every part given.
-        export const init = func(frames: framing.Frame[list], trailer_metadata: metadata.Metadata, present: bool) {
+        export const init = func(frames: List<framing.Frame>, trailer_metadata: metadata.Metadata, present: bool) {
             messages = frames;
             trailers = trailer_metadata;
             has_trailers = present;
@@ -97,9 +97,9 @@ export let GrpcWeb = module (
     /// frame follows the trailer frame, when the trailer frame is compressed (no DEFLATE in this library), or
     /// when the trailer block is malformed; framing failures as in `Framing.MessageDecoder`.
     .NoDiscard
-    export let decode_body = func(body: uint8[list], max_message_size: int) -> Result<WebBody> {
+    export let decode_body = func(body: List<uint8>, max_message_size: int) -> Result<WebBody> {
         last frames = framing.decode_all(body, max_message_size, true)?;
-        last messages: framing.Frame[list] = new;
+        last messages: List<framing.Frame> = new;
         let trailers = metadata.empty();
         let seen = false;
         for (let frame in frames) {
@@ -130,7 +130,7 @@ export let GrpcWeb = module (
     /// @brief The text variant of bytes: padded standard base64. A sender may encode each flush separately and
     /// concatenate the texts.
     .NoDiscard
-    export let encode_text = func(bytes: uint8[list]) -> string => base64.encode(bytes);
+    export let encode_text = func(bytes: List<uint8>) -> string => base64.encode(bytes);
 
     /// @brief Decodes a text-variant stream that arrives in chunks: whole 4-character groups are decoded as they
     /// arrive, and padding may end any group, not only the last.
@@ -146,23 +146,23 @@ export let GrpcWeb = module (
         /// @brief Decodes the whole groups of `pending + chunk`; keeps the rest. A non-ASCII byte or a group with
         /// characters outside the alphabet fails with an Encoding error.
         .NoDiscard
-        export const push = func(chunk: string) -> Result<uint8[list]> {
+        export const push = func(chunk: string) -> Result<List<uint8>> {
             for (let i = 0; i < chunk.byte_length; i++) {
                 if (chunk.byte_at(i) >= 128) {
-                    return Result<uint8[list]>.Err(errors.Error.Encoding { offset: i,
+                    return Result<List<uint8>>.Err(errors.Error.Encoding { offset: i,
                         message: "non-ASCII byte in a grpc-web-text body" });
                 }
             }
             last text = pending + chunk;
             last whole = text.byte_length - text.byte_length % 4;
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             for (let i = 0; i < whole; i += 4) {
                 for (let b in base64.decode(text.slice(i, i + 4))?) {
                     out.append(b);
                 }
             }
             pending = text.slice(whole, text.byte_length);
-            return Result<uint8[list]>.Ok(out);
+            return Result<List<uint8>>.Ok(out);
         };
 
         /// @brief Whether the stream ended on a group boundary.
@@ -176,13 +176,13 @@ export let GrpcWeb = module (
 
     /// @brief Decodes a complete text-variant body; fails on bad base64 or a body that ends inside a group.
     .NoDiscard
-    export let decode_text = func(text: string) -> Result<uint8[list]> {
+    export let decode_text = func(text: string) -> Result<List<uint8>> {
         last decoder = new TextDecoder();
         last bytes = decoder.push(text)?;
         if (!decoder.is_complete()) {
-            return Result<uint8[list]>.Err(errors.Error.Encoding { offset: text.byte_length,
+            return Result<List<uint8>>.Err(errors.Error.Encoding { offset: text.byte_length,
                 message: "text body ends inside a base64 group" });
         }
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 );

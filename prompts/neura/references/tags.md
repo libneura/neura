@@ -105,8 +105,8 @@ The fix is `let _ = write("data");`, or using the result.
 <!-- example: check -->
 ```neura
 .Pure
-const squares = func(count: int32) -> int64[list] {
-    let result: int64[list] = new;
+const squares = func(count: int32) -> List<int64> {
+    let result: List<int64> = new;
     for (let i = 0; i < count; i++) {
         result.append((i as int64) * (i as int64));
     }
@@ -137,7 +137,7 @@ These parse but fail with `E0908`; do not write them. The message names the alte
 | Group | Reserved tags | Write instead |
 | --- | --- | --- |
 | Correctness | `Total`, `NoTrap`, `Idempotent`, `Commutative`, `Associative`, `Unsafe`, `Requires`, `Ensures`, `Invariant` | A doc comment and tests; check a precondition at the top of the body and `trap_with_message`. |
-| Optimization | `Unroll`, `NoUnroll`, `Vectorize`, `Memoize`, `Specialize`, `TailCall`, `Flatten`, `CompileTime` | Nothing (generics are already specialized, `const` literals already folded), a `HashMap` cache, a loop instead of recursion, `#Inline(always: true)` on callees, or `Parallel.map`. |
+| Optimization | `Unroll`, `NoUnroll`, `Vectorize`, `Memoize`, `Specialize`, `TailCall`, `Flatten`, `CompileTime` | Nothing (generics are already specialized, `const` literals already folded), a `Map` cache, a loop instead of recursion, `#Inline(always: true)` on callees, or `Parallel.map`. |
 | Concurrency | `Isolated`, `Atomic`, `Blocking`, `NonBlocking`, `Cancellable`, `GuardedBy` | `neura check --task-safety`, `AtomicInt64`, `Guarded<T>`, or polling cancellation. |
 | Testing | `Test`, `Ignore`, `Benchmark`, `Fixture`, `Timeout`, `ExpectTrap`, `Property`, `BeforeEach`, `AfterEach`, `Repeat` | `Std.Test` with exported `test_` functions ([cli.md](cli.md#test)). |
 | Interop and layout | `Export`, `Callback`, `NativeName`, `Repr`, `Align`, `Packed` | `import c(...)` and `Std.DynamicForeign` ([foreign.md](foreign.md)). |

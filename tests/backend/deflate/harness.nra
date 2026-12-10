@@ -49,43 +49,43 @@ export let DeflateHarness = module (
     };
 
     /// @brief The result of one operation; the outer Result fails only for a malformed manifest line.
-    let perform = func(operation: string, input: uint8[list], fields: string[list]) -> Result<Result<uint8[list]>> {
+    let perform = func(operation: string, input: List<uint8>, fields: List<string>) -> Result<Result<List<uint8>>> {
         if (operation == "inflate-raw") {
-            return Result<Result<uint8[list]>>.Ok(deflate.decompress_raw(input, int32.parse(fields[3])?));
+            return Result<Result<List<uint8>>>.Ok(deflate.decompress_raw(input, int32.parse(fields[3])?));
         }
         if (operation == "inflate-zlib") {
-            return Result<Result<uint8[list]>>.Ok(deflate.decompress_zlib(input, int32.parse(fields[3])?));
+            return Result<Result<List<uint8>>>.Ok(deflate.decompress_zlib(input, int32.parse(fields[3])?));
         }
         if (operation == "inflate-gzip") {
-            return Result<Result<uint8[list]>>.Ok(deflate.decompress_gzip(input, int32.parse(fields[3])?));
+            return Result<Result<List<uint8>>>.Ok(deflate.decompress_gzip(input, int32.parse(fields[3])?));
         }
         if (operation == "deflate-raw") {
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(deflate.compress_raw(input)));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(deflate.compress_raw(input)));
         }
         if (operation == "deflate-zlib") {
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(deflate.compress_zlib(input)));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(deflate.compress_zlib(input)));
         }
         if (operation == "deflate-gzip") {
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(deflate.compress_gzip(input)));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(deflate.compress_gzip(input)));
         }
         if (operation == "code-lengths") {
-            let frequencies: int[list] = new;
+            let frequencies: List<int> = new;
             for (let at = 0; at + 4 <= input.length; at += 4) {
                 frequencies.append(((input[at] as int) << 24) | ((input[at + 1] as int) << 16) |
                     ((input[at + 2] as int) << 8) | (input[at + 3] as int));
             }
-            let lengths: uint8[list] = new;
+            let lengths: List<uint8> = new;
             for (let length in deflate.code_lengths(frequencies, int32.parse(fields[3])?)) {
                 lengths.append(length as uint8);
             }
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(lengths));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(lengths));
         }
         if (operation == "stream-inflate") {
             last bits = int32.parse(fields[3])?;
             last limit = int32.parse(fields[4])?;
             last reset = fields[5] == "1";
             let inflater = new deflate.Inflater(bits);
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             for (let frame in frames(input)) {
                 if (reset) {
                     inflater.reset();
@@ -99,37 +99,37 @@ export let DeflateHarness = module (
                         append_frame(out, bytes);
                     },
                     Result.Err(failure) => {
-                        return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Err(failure));
+                        return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Err(failure));
                     },
                 }
             }
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(out));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(out));
         }
         if (operation == "stream-deflate") {
             last bits = int32.parse(fields[3])?;
             last reset = fields[4] == "1";
             let deflater = new deflate.Deflater(bits);
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             for (let frame in frames(input)) {
                 if (reset) {
                     deflater.reset();
                 }
                 append_frame(out, deflater.compress(frame, false));
             }
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(out));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(out));
         }
-        return Result<Result<uint8[list]>>.Err(custom("test.deflate", "unknown operation " + operation));
+        return Result<Result<List<uint8>>>.Err(custom("test.deflate", "unknown operation " + operation));
     };
 
     /// @brief The frames of a stream file.
-    let frames = func(data: uint8[list]) -> uint8[list][list] {
-        let out: uint8[list][list] = new;
+    let frames = func(data: List<uint8>) -> List<List<uint8>> {
+        let out: List<List<uint8>> = new;
         let at = 0;
         while (at + 4 <= data.length) {
             last length = ((data[at] as int) << 24) | ((data[at + 1] as int) << 16) | ((data[at + 2] as int) << 8) |
                 (data[at + 3] as int);
             at += 4;
-            let frame: uint8[list] = new;
+            let frame: List<uint8> = new;
             for (let i = 0; i < length; i++) {
                 frame.append(data[at + i]);
             }
@@ -140,7 +140,7 @@ export let DeflateHarness = module (
     };
 
     /// @brief Appends a frame: its 4-byte big-endian length, then its bytes.
-    let append_frame = func(out: uint8[list], bytes: uint8[list]) {
+    let append_frame = func(out: List<uint8>, bytes: List<uint8>) {
         last length = bytes.length;
         out.append(((length >> 24) & 255) as uint8);
         out.append(((length >> 16) & 255) as uint8);

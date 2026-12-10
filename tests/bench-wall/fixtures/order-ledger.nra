@@ -8,7 +8,7 @@
 // print the same line.
 import Std.Core.StringBuilder as builders;
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Core.Int32 as int32s;
 import Std.Core.Int64 as int64s;
 import Std.Collections.Lists as lists;
@@ -54,7 +54,7 @@ export let OrderLedger = module:program.Entry (
     let OrderLine = class (export product: Product, export quantity: int);
 
     let Order = class (export id: int, export customer: Customer, export day: int) (
-        export last lines: OrderLine[list] = new;
+        export last lines: List<OrderLine> = new;
 
         export let subtotal = func() -> int64 {
             let sum: int64 = 0;
@@ -116,7 +116,7 @@ export let OrderLedger = module:program.Entry (
         };
     );
 
-    let totals_for = func(table: hash_map.HashMap<string, Totals>, key: string) -> Totals =>
+    let totals_for = func(table: hash_map.Map<string, Totals>, key: string) -> Totals =>
         table.get_or_put(key, func() -> Totals => new Totals(key));
 
     let by_key = func(a: Totals, b: Totals) -> ordering.Ordering => strings.compare(a.key, b.key);
@@ -124,8 +124,8 @@ export let OrderLedger = module:program.Entry (
     let by_spend = func(a: Customer, b: Customer) -> ordering.Ordering =>
         ordering.then(int64s.compare(b.spent_cents, a.spent_cents), int32s.compare(a.id, b.id));
 
-    let catalogue = func(random: Random) -> Product[list] {
-        last products: Product[list] = new;
+    let catalogue = func(random: Random) -> List<Product> {
+        last products: List<Product> = new;
         for (let i = 0; i < ProductCount; i++) {
             last category = Categories[random.next(Categories.length)];
             last sku = $"{strings.to_ascii_upper(category.slice(0, 3))}-{1000 + i}";
@@ -134,16 +134,16 @@ export let OrderLedger = module:program.Entry (
         return products;
     };
 
-    let customers = func(random: Random) -> Customer[list] {
-        last people: Customer[list] = new;
+    let customers = func(random: Random) -> List<Customer> {
+        last people: List<Customer> = new;
         for (let i = 0; i < CustomerCount; i++) {
             people.append(new Customer(i, Regions[random.next(Regions.length)], random.next(4)));
         }
         return people;
     };
 
-    let place_orders = func(random: Random, count: int, buyers: Customer[list], products: Product[list]) -> Order[list] {
-        last orders: Order[list] = new;
+    let place_orders = func(random: Random, count: int, buyers: List<Customer>, products: List<Product>) -> List<Order> {
+        last orders: List<Order> = new;
         for (let i = 0; i < count; i++) {
             last order = new Order(i, buyers[random.next(buyers.length)], i / 500);
             last line_count = 1 + random.next(6);
@@ -155,13 +155,13 @@ export let OrderLedger = module:program.Entry (
         return orders;
     };
 
-    let sorted_totals = func(table: hash_map.HashMap<string, Totals>) -> Totals[list] {
+    let sorted_totals = func(table: hash_map.Map<string, Totals>) -> List<Totals> {
         last values = table.values();
         sorting.sort<Totals>(values, by_key);
         return values;
     };
 
-    let report_section = func(report: builders.StringBuilder, title: string, rows: Totals[list]) {
+    let report_section = func(report: builders.StringBuilder, title: string, rows: List<Totals>) {
         report.append_line($"== {title} ({rows.length})");
         for (let row in rows) {
             last average = row.revenue_cents / (row.orders as int64);
@@ -191,7 +191,7 @@ export let OrderLedger = module:program.Entry (
         last products = catalogue(random);
         last buyers = customers(random);
         last orders = place_orders(random, order_count, buyers, products);
-        last rules: PricingRule[list] = new([new TierDiscount(), new BulkDiscount(24), new WeekendSurcharge()]);
+        last rules: List<PricingRule> = new([new TierDiscount(), new BulkDiscount(24), new WeekendSurcharge()]);
 
         last by_region = hash_map.create<string, Totals>();
         last by_category = hash_map.create<string, Totals>();

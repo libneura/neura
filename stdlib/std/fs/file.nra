@@ -22,7 +22,7 @@ export let File = module (
     /// @brief Represents a host success with an identifier or position, or an unsigned host error code.
     const IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Represents returned bytes or an unsigned host error code.
-    const BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief Represents a host byte count or an unsigned host error code.
     const CountOutcome = enum (Ok(int), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
@@ -32,7 +32,7 @@ export let File = module (
     /// @brief Requests up to the specified number of bytes from the provider.
     let read_file = func(file: int64, max: int) -> BytesOutcome host("neura.fs.read", 1);
     /// @brief Requests a provider write and receives the byte count, which may be partial.
-    let write_file = func(file: int64, data: uint8[list]) -> CountOutcome host("neura.fs.write", 1);
+    let write_file = func(file: int64, data: List<uint8>) -> CountOutcome host("neura.fs.write", 1);
     /// @brief Requests a position change and receives the new absolute position.
     let seek_file = func(file: int64, offset: int64, origin: int) -> IdOutcome host("neura.fs.seek", 1);
     /// @brief Requests that the provider release the open file.
@@ -56,18 +56,18 @@ export let File = module (
         /// @brief Up to `max` bytes from the current position; an empty list at the end of the file. A maximum
         /// below 1 traps.
         .NoDiscard
-        export const read = func(max: int) -> result.Result<uint8[list]> {
+        export const read = func(max: int) -> result.Result<List<uint8>> {
             bytes.check_maximum(max);
-            return unless (open_now) result.Result<uint8[list]>.Err(bytes.closed("file", handle.path));
+            return unless (open_now) result.Result<List<uint8>>.Err(bytes.closed("file", handle.path));
             return match (read_file(handle.id, max)) {
-                BytesOutcome.Ok(chunk) => result.Result<uint8[list]>.Ok(chunk),
-                BytesOutcome.Error(code) => result.Result<uint8[list]>.Err(host_error.io(code, "file read failed", handle.path)),
+                BytesOutcome.Ok(chunk) => result.Result<List<uint8>>.Ok(chunk),
+                BytesOutcome.Error(code) => result.Result<List<uint8>>.Err(host_error.io(code, "file read failed", handle.path)),
             };
         };
 
         /// @brief Writes every byte, repeating partial host writes.
         .NoDiscard
-        export const write = func(data: uint8[list]) -> result.Result<Unit> {
+        export const write = func(data: List<uint8>) -> result.Result<Unit> {
             return unless (open_now) result.Result<Unit>.Err(bytes.closed("file", handle.path));
             let remaining = data;
             while (remaining.length > 0) {

@@ -24,7 +24,7 @@ const spin = func(rounds: int) -> int {
 };
 
 const churn = func(count: int) -> int {
-    let junk: int[list] = new;
+    let junk: List<int> = new;
     for (let j: int = 0; j < count; j++) {
         junk.append(j);
     }

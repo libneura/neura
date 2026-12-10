@@ -24,14 +24,14 @@ export let Wire = module (
     .[NotThreadSafe]
     export const WireReader = class (
         /// @brief The whole message.
-        last data: uint8[list];
+        last data: List<uint8>;
         /// @brief The next byte to read.
         let position: int = 0;
 
         /// @brief A reader at offset 0 of `message`; or at `start`.
-        export const init = func(message: uint8[list]) {
+        export const init = func(message: List<uint8>) {
             data = message;
-        } or func(message: uint8[list], start: int) {
+        } or func(message: List<uint8>, start: int) {
             data = message;
             position = start;
         };
@@ -94,21 +94,21 @@ export let Wire = module (
 
         /// @brief The next `count` bytes.
         .NoDiscard
-        export const read_bytes = func(count: int) -> Result<uint8[list]> {
+        export const read_bytes = func(count: int) -> Result<List<uint8>> {
             if (count < 0 || position + count > data.length) {
-                return Result<uint8[list]>.Err(truncated(position, "byte string"));
+                return Result<List<uint8>>.Err(truncated(position, "byte string"));
             }
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             for (let i = 0; i < count; i++) {
                 out.append(data[position + i]);
             }
             position = position + count;
-            return Result<uint8[list]>.Ok(out);
+            return Result<List<uint8>>.Ok(out);
         };
 
         /// @brief A character-string: a length byte and that many bytes (RFC 1035 section 3.3).
         .NoDiscard
-        export const read_character_string = func -> Result<uint8[list]> {
+        export const read_character_string = func -> Result<List<uint8>> {
             last count = read_u8()?;
             return read_bytes(count);
         };
@@ -117,7 +117,7 @@ export let Wire = module (
         /// (past the first pointer when there is one).
         .NoDiscard
         export const read_name = func -> Result<names.DnsName> {
-            last labels: uint8[list][list] = new;
+            last labels: List<List<uint8>> = new;
             let at = position;
             // The start of the current run of labels: a pointer must point strictly before it.
             let run_start = position;
@@ -159,7 +159,7 @@ export let Wire = module (
                 if (total > names.MaxNameLength) {
                     return name_error(errors.ParseErrorKind.OutOfRange, at, "name longer than 255 bytes");
                 }
-                last label: uint8[list] = new;
+                last label: List<uint8> = new;
                 for (let i = 1; i <= head; i++) {
                     label.append(data[at + i]);
                 }
@@ -179,7 +179,7 @@ export let Wire = module (
     .[NotThreadSafe]
     export const WireWriter = class (
         /// @brief The bytes written.
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         /// @brief The offset of each name suffix written, by its lowered text, ordered by that text so that names
         /// whose hash codes collide cost no more to look up.
         last suffixes: tree_maps.TreeMap<string, int> = tree_maps.create<string, int>(strings.compare);
@@ -190,7 +190,7 @@ export let Wire = module (
 
         /// @brief The bytes written so far (the writer's own list).
         .NoDiscard
-        export const bytes = func -> uint8[list] => out;
+        export const bytes = func -> List<uint8> => out;
 
         /// @brief The number of bytes written.
         .NoDiscard
@@ -225,14 +225,14 @@ export let Wire = module (
         };
 
         /// @brief Appends bytes.
-        export const write_bytes = func(bytes: uint8[list]) {
+        export const write_bytes = func(bytes: List<uint8>) {
             for (let b in bytes) {
                 out.append(b);
             }
         };
 
         /// @brief Appends a character-string; more than 255 bytes traps with "invalid argument: character-string".
-        export const write_character_string = func(bytes: uint8[list]) {
+        export const write_character_string = func(bytes: List<uint8>) {
             if (bytes.length > 255) {
                 trap_with_message("invalid argument: character-string");
             }

@@ -2082,6 +2082,16 @@ if(BUILD_TESTING AND NEURA_SDK)
     # a two-word enum does, in exact tier-0 steps.
     add_test(NAME expressions-optional-steps COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-steps.py" "$<TARGET_FILE:neura>")
+    # Collection programs (docs/lang/Collections.md), each in every tier,
+    # with the JIT on and off, optimized or not, and from a .nir module.
+    add_test(NAME collections-equivalence COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/equivalence" --every-mode)
+    set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 300)
+    # Building, lookup, iteration and removal grow linearly, by step counts.
+    add_test(NAME collections-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(collections-scale PROPERTIES TIMEOUT 300)
     add_test(NAME expressions-nil-narrowing COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.nra")
@@ -2128,6 +2138,16 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME calls-private-members COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/calls/private-members.py" "$<TARGET_FILE:neura>")
     set_tests_properties(calls-private-members PROPERTIES TIMEOUT 300)
+    # Multiple declarations and multiple assignment: the order of their
+    # phases and stores, in every build and tier (CoreLanguage.md).
+    add_test(NAME expressions-multiple-assignment COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/multiple-assignment.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-multiple-assignment PROPERTIES TIMEOUT 600)
+    # Multiple declarations and assignments at scale: thousands of names and
+    # places, nesting limits, and every prefix of the forms.
+    add_test(NAME expressions-multiple-assignment-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/multiple-assignment-scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-multiple-assignment-scale PROPERTIES TIMEOUT 600)
     add_test(NAME records-boundary COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/records.py" "$<TARGET_FILE:neura>")
     set_tests_properties(records-boundary PROPERTIES TIMEOUT 300)
@@ -2575,6 +2595,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     # NeuraIR and optimization); the forges come from neura_backend_tests.
     add_test(NAME nir-visibility-routes COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-visibility-routes.py" "$<TARGET_FILE:neura>"
+        "$<TARGET_FILE:neura_backend_tests>" "${CMAKE_CURRENT_SOURCE_DIR}")
+    # A forged artifact cannot make a never-absent value nil: each forge traps
+    # at its projection in both builds, at every tier, with the JIT on and off.
+    add_test(NAME nir-absent-reference-forges COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/absent-reference-forges.py" "$<TARGET_FILE:neura>"
         "$<TARGET_FILE:neura_backend_tests>" "${CMAKE_CURRENT_SOURCE_DIR}")
     # The sanitizer jobs raise it: backend-tier3 took 5,419 s of its 9,000 there (Tier 2 run 46275845565)
     # and reached the limit when it shared a shard with pointer-qualification (run 46302333378).

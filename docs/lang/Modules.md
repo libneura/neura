@@ -130,7 +130,7 @@ A module in that tree may also mark a function with a block body as a host callb
 
 <!-- example: fragment: a host callback with an ellipsis for its body, accepted only inside a module of the trusted standard library -->
 ```neura
-let dispatch = func(stub: int64, arguments: uint8[list]) -> uint8[list] {
+let dispatch = func(stub: int64, arguments: List<uint8>) -> List<uint8> {
     ...
 } callback("neura.ffi.upcall", 1);
 ```

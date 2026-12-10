@@ -156,7 +156,7 @@ def public_aliases():
     return result
 
 
-BUILTIN_NAMES = {'func', 'void', 'any', 'class', 'nil', 'list', 'string', 'bool', 'int8', 'int16', 'int32', 'int64',
+BUILTIN_NAMES = {'func', 'void', 'any', 'class', 'nil', 'List', 'string', 'bool', 'int8', 'int16', 'int32', 'int64',
                  'uint8', 'uint16', 'uint32', 'uint64', 'float16', 'bfloat16', 'float32', 'float64'}
 
 def public_names():
@@ -201,7 +201,7 @@ import Std.Net.Quic.QuicConnection as quic_connection;
 import Std.Net.Quic.QuicEndpoint as quic_endpoint;
 import Std.Net.Quic.QuicStream as quic_stream;
 
-let held: pending.Pending<int>[list] = new;
+let held: List<pending.Pending<int>> = new;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

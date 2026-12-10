@@ -1,5 +1,5 @@
 import Std.Core.Character as character;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Set as hash_set;
 import * from Std.Core.Optional;
 import Std.Core.Optional as optional;
 import * from Std.Core.Ordering;
@@ -244,12 +244,12 @@ let CharacterTests = module (
         test.assert(character.utf8_length(2048) == 3);
         test.assert(character.utf8_length(65535) == 3);
         test.assert(character.utf8_length(65536) == 4);
-        test.assert(character.to_utf8(8364).equals(new uint8[list]([226, 130, 172])));
-        test.assert(character.to_utf8(128512).equals(new uint8[list]([240, 159, 152, 128])));
-        test.assert(character.to_chars(65).equals(new uint16[list]([65])));
-        test.assert(character.to_chars(55296).equals(new uint16[list]([55296])));
-        test.assert(character.to_chars(128512).equals(new uint16[list]([55357, 56832])));
-        last units: uint16[list] = new([65, 55357, 56832, 56832, 55357]);
+        test.assert(character.to_utf8(8364).equals(new List<uint8>([226, 130, 172])));
+        test.assert(character.to_utf8(128512).equals(new List<uint8>([240, 159, 152, 128])));
+        test.assert(character.to_chars(65).equals(new List<uint16>([65])));
+        test.assert(character.to_chars(55296).equals(new List<uint16>([55296])));
+        test.assert(character.to_chars(128512).equals(new List<uint16>([55357, 56832])));
+        last units: List<uint16> = new([65, 55357, 56832, 56832, 55357]);
         test.assert(character.code_point_at(units, 1) == 128512 && character.code_point_at(units, 2) == 56832);
         test.assert(character.code_point_at(units, 4) == 55357);
         test.assert(character.code_point_before(units, 3) == 128512 && character.code_point_before(units, 1) == 65);

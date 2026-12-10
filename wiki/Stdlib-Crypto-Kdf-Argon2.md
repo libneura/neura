@@ -32,9 +32,9 @@ The following public declarations are taken from the module source; each links t
 - **Argon2.Argon2Params** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L47)
 - **Argon2.Argon2Params** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L55)
 - **Argon2.Argon2Params** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L59)
-- **Argon2** · [`export let argon2id = func(password: uint8[list], salt: uint8[list], params: Argon2Params) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L65)
+- **Argon2** · [`export let argon2id = func(password: List<uint8>, salt: List<uint8>, params: Argon2Params) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L65)
   The Argon2id tag of the password with the salt (at least 8 bytes) and parameters. Tagged `.NoDiscard`. Since 0.3.0.
-- **Argon2** · [`export let argon2id_with = func(password: uint8[list], salt: uint8[list], secret: uint8[list], associated_data: uint8[list], params: Argon2Params) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L70)
+- **Argon2** · [`export let argon2id_with = func(password: List<uint8>, salt: List<uint8>, secret: List<uint8>, associated_data: List<uint8>, params: Argon2Params) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L70)
   Argon2id with the optional secret value K and associated data X of RFC 9106, section 3.1. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

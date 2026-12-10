@@ -1,0 +1,3 @@
+// A type form among the values of a multiple declaration declares a type,
+// which a multiple declaration does not: E0204.
+let Point, origin = record (x: int, y: int), 0;

@@ -74,10 +74,10 @@ export let Message = module (
         /// @brief The option code.
         export last code: int;
         /// @brief The option data.
-        export last data: uint8[list];
+        export last data: List<uint8>;
 
         /// @brief An option; a code outside 0-65535 traps with "invalid argument: option code".
-        export const init = func(option_code: int, option_data: uint8[list]) {
+        export const init = func(option_code: int, option_data: List<uint8>) {
             if (option_code < 0 || option_code > 65535) {
                 trap_with_message("invalid argument: option code");
             }
@@ -112,11 +112,11 @@ export let Message = module (
         /// @brief The DO bit (RFC 3225).
         export last dnssec_ok: bool;
         /// @brief The options.
-        export last options: EdnsOption[list];
+        export last options: List<EdnsOption>;
 
         /// @brief EDNS parameters. Fields out of range trap with "invalid argument: edns".
         export const init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool,
-            edns_options: EdnsOption[list]) {
+            edns_options: List<EdnsOption>) {
             if (payload_size < 0 || payload_size > 65535 || rcode_high < 0 || rcode_high > 255 || edns_version < 0
                 || edns_version > 255) {
                 trap_with_message("invalid argument: edns");
@@ -175,7 +175,7 @@ export let Message = module (
         Cname(names.DnsName),
         Ptr(names.DnsName),
         Mx { preference: int, exchange: names.DnsName },
-        Txt(uint8[list][list]),
+        Txt(List<List<uint8>>),
         Soa { mname: names.DnsName, rname: names.DnsName, serial: int64, refresh: int64, retry: int64, expire: int64,
             minimum: int64 },
 
@@ -183,8 +183,8 @@ export let Message = module (
         Naptr { order: int, preference: int, flags: string, services: string, regexp: string,
             replacement: names.DnsName },
 
-        Opt(EdnsOption[list]),
-        Unknown(uint8[list])
+        Opt(List<EdnsOption>),
+        Unknown(List<uint8>)
     );
 
     /// @brief One question: a name, a QTYPE and a raw QCLASS (16 bits; mDNS uses the top bit).
@@ -354,13 +354,13 @@ export let Message = module (
         /// @brief The header.
         export last header: Header = new;
         /// @brief The question section.
-        export last questions: Question[list] = new;
+        export last questions: List<Question> = new;
         /// @brief The answer section.
-        export last answers: ResourceRecord[list] = new;
+        export last answers: List<ResourceRecord> = new;
         /// @brief The authority section.
-        export last authorities: ResourceRecord[list] = new;
+        export last authorities: List<ResourceRecord> = new;
         /// @brief The additional section without the OPT record.
-        export last additionals: ResourceRecord[list] = new;
+        export last additionals: List<ResourceRecord> = new;
         /// @brief The EDNS(0) parameters, from or for the OPT record.
         export let edns: Edns? = Optional<Edns>.None;
 
@@ -418,14 +418,14 @@ export let Message = module (
     /// @brief Encodes a message. Err (Custom `dns.too_large`) when it would exceed 65,535 bytes or a section
     /// exceeds 65,535 entries.
     .NoDiscard
-    export let encode = func(message: Message) -> Result<uint8[list]> {
+    export let encode = func(message: Message) -> Result<List<uint8>> {
         last writer = new wire.WireWriter();
         last header = message.header;
         last has_opt = is_some<Edns>(message.edns);
         last additional_total = message.additionals.length + (if (has_opt) 1 else 0);
         if (message.questions.length > 65535 || message.answers.length > 65535 || message.authorities.length > 65535
             || additional_total > 65535) {
-            return Result<uint8[list]>.Err(errors.custom("dns.too_large", "a section has more than 65535 entries"));
+            return Result<List<uint8>>.Err(errors.custom("dns.too_large", "a section has more than 65535 entries"));
         }
         if (header.id < 0 || header.id > 65535) {
             trap_with_message("invalid argument: id");
@@ -458,14 +458,14 @@ export let Message = module (
             Optional.None => {
             },
         }
-        return if (writer.length() > 65535) Result<uint8[list]>.Err(errors.custom("dns.too_large", "message longer than 65535 bytes"))
-            else Result<uint8[list]>.Ok(writer.bytes());
+        return if (writer.length() > 65535) Result<List<uint8>>.Err(errors.custom("dns.too_large", "message longer than 65535 bytes"))
+            else Result<List<uint8>>.Ok(writer.bytes());
     };
 
     /// @brief Decodes a message. Err (Parse) for a truncated or malformed message, a bad name, rdata that does
     /// not use exactly RDLENGTH, more than one OPT record or trailing bytes.
     .NoDiscard
-    export let decode = func(bytes: uint8[list]) -> Result<Message> {
+    export let decode = func(bytes: List<uint8>) -> Result<Message> {
         last reader = new wire.WireReader(bytes);
         last message = new Message();
         last header = message.header;
@@ -510,16 +510,16 @@ export let Message = module (
 
     /// @brief The record data as raw bytes, as RFC 3597 section 5 writes it for an unknown type (uncompressed).
     .NoDiscard
-    export let rdata_bytes = func(data: RecordData) -> Result<uint8[list]> {
+    export let rdata_bytes = func(data: RecordData) -> Result<List<uint8>> {
         last writer = new wire.WireWriter();
         write_data(writer, data, false)?;
-        return Result<uint8[list]>.Ok(writer.bytes());
+        return Result<List<uint8>>.Ok(writer.bytes());
     };
 
     /// @brief The character-strings of TXT data as text (invalid UTF-8 replaced); empty for other data.
     .NoDiscard
-    export let txt_strings = func(data: RecordData) -> string[list] {
-        last texts: string[list] = new;
+    export let txt_strings = func(data: RecordData) -> List<string> {
+        last texts: List<string> = new;
         match (data) {
             RecordData.Txt(parts) => {
                 for (let part in parts) {
@@ -534,8 +534,8 @@ export let Message = module (
 
     /// @brief TXT data of text strings; a string above 255 bytes traps with "invalid argument: character-string".
     .NoDiscard
-    export let txt_of = func(texts: string[list]) -> RecordData {
-        last parts: uint8[list][list] = new;
+    export let txt_of = func(texts: List<string>) -> RecordData {
+        last parts: List<List<uint8>> = new;
         for (let text in texts) {
             last bytes = strings.to_bytes(text);
             if (bytes.length > 255) {
@@ -746,7 +746,7 @@ export let Message = module (
             return Result<RecordData>.Ok(RecordData.Mx { preference: preference, exchange: exchange });
         }
         if (rtype == TypeTxt) {
-            last parts: uint8[list][list] = new;
+            last parts: List<List<uint8>> = new;
             if (length == 0) {
                 return Result<RecordData>.Err(parse_error(start, "TXT rdata is empty"));
             }
@@ -785,7 +785,7 @@ export let Message = module (
                 services: services, regexp: regexp, replacement: replacement });
         }
         if (rtype == TypeOpt) {
-            last options: EdnsOption[list] = new;
+            last options: List<EdnsOption> = new;
             while (reader.offset() < end) {
                 last code = reader.read_u16()?;
                 last size = reader.read_u16()?;
@@ -833,7 +833,7 @@ export let Message = module (
     };
 
     /// @brief Character-strings in double quotes.
-    let quoted = func(parts: uint8[list][list]) -> string {
+    let quoted = func(parts: List<List<uint8>>) -> string {
         let text = "";
         for (let i = 0; i < parts.length; i++) {
             if (i > 0) {
@@ -845,9 +845,9 @@ export let Message = module (
     };
 
     /// @brief Lowercase hexadecimal.
-    let hex_text = func(bytes: uint8[list]) -> string {
+    let hex_text = func(bytes: List<uint8>) -> string {
         last digits = "0123456789abcdef";
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         for (let b in bytes) {
             out.append(digits.byte_at((b / 16) as int));
             out.append(digits.byte_at((b % 16) as int));
@@ -856,7 +856,7 @@ export let Message = module (
     };
 
     /// @brief Whether two byte lists are equal.
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -869,7 +869,7 @@ export let Message = module (
     };
 
     /// @brief Folds bytes into a hash.
-    let hash_bytes = func(seed: uint32, bytes: uint8[list]) -> uint32 {
+    let hash_bytes = func(seed: uint32, bytes: List<uint8>) -> uint32 {
         let hash = seed;
         for (let b in bytes) {
             hash = hashing.combine(hash, b as uint32);

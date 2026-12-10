@@ -8,7 +8,7 @@ import HpkeVectors as vectors;
 // HPKE (RFC 9180) for DHKEM(X25519) and DHKEM(X448) against the official test vectors and, for P-384 and HKDF-SHA384, an
 // independent reference checked against them (support/hpke-vectors.nra, scripts/crypto-vectors/gen-asymmetric-hpke.py).
 let HpkeXTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_sealed_messages_compare_by_both_byte_sequences = func {
         last original = new hpke.SealedMessage(new([1]), new([2, 3]));
@@ -73,11 +73,11 @@ let HpkeXTests = module (
     };
 
     /// @brief Runs every row whose KEM id is in `kems`; checks sequence 256 on the first row of each AEAD.
-    let run = func(kems: string[list]) -> int {
+    let run = func(kems: List<string>) -> int {
         last rows = vectors.vectors;
         last width = 32;
         let count = 0;
-        let long_runs: string[list] = new;
+        let long_runs: List<string> = new;
         for (let i = 0; i < rows.length; i += width) {
             let wanted = false;
             for (let k in kems) {
@@ -100,8 +100,8 @@ let HpkeXTests = module (
             test.assert_equal_string(rows[i + 9], hex.encode(recipient.expose()));
             test.assert_equal_string(rows[i + 12], hex.encode(recipient.public_key_bytes()));
             test.assert_equal_string(rows[i + 11], hex.encode(ephemeral.expose()));
-            let senders: hpke.HpkePrivateKey[list] = new;
-            let sender_publics: hpke.HpkePublicKey[list] = new;
+            let senders: List<hpke.HpkePrivateKey> = new;
+            let sender_publics: List<hpke.HpkePublicKey> = new;
             if (rows[i + 8] != "") {
                 last sender = hpke.derive_key_pair(kem, decode(rows[i + 8]));
                 test.assert_equal_string(rows[i + 10], hex.encode(sender.expose()));
@@ -193,7 +193,7 @@ let HpkeXTests = module (
         last first = test.assert_ok(plain.ephemeral_key());
         last second = test.assert_ok(plain.ephemeral_key());
         test.assert(!first.public_key().equals(second.public_key()));
-        let seed: uint8[list] = new;
+        let seed: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             seed.append(i as uint8);
         }
@@ -202,14 +202,14 @@ let HpkeXTests = module (
         test.assert(test.assert_ok(one.ephemeral_key()).public_key().equals(test.assert_ok(two.ephemeral_key()).public_key()));
         last recipient = test.assert_ok(hpke.generate_key_pair(kem));
         last suite = new hpke.Suite(kem, hpke.Kdf.HkdfSha256, hpke.Aead.ChaCha20Poly1305);
-        last message: uint8[list] = new([104, 105]);
+        last message: List<uint8> = new([104, 105]);
         last sealed_bytes = test.assert_ok(suite.seal(recipient.public_key(), new, new, message));
         test.assert_equal_string("6869", hex.encode(test.assert_ok(suite.open(sealed_bytes.enc, recipient, new, new, sealed_bytes.ciphertext))));
     };
 
     // Single-shot seal and open, every mode through the named setups, and fresh keys.
     export let test_round_trips = func {
-        let seed: uint8[list] = new;
+        let seed: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             seed.append(i as uint8);
         }
@@ -218,12 +218,12 @@ let HpkeXTests = module (
         last suite = new hpke.Suite(kem, hpke.Kdf.HkdfSha256, hpke.Aead.ChaCha20Poly1305, random);
         last recipient = test.assert_ok(hpke.generate_key_pair(kem, random));
         last sender = test.assert_ok(hpke.generate_key_pair(kem));
-        last message: uint8[list] = new([104, 105]);
+        last message: List<uint8> = new([104, 105]);
         last sealed_bytes = test.assert_ok(suite.seal(recipient.public_key(), new([1]), new([2]), message));
         test.assert_equal_string("6869", hex.encode(test.assert_ok(suite.open(sealed_bytes.enc, recipient, new([1]), new([2]), sealed_bytes.ciphertext))));
         test.assert_err(suite.open(sealed_bytes.enc, recipient, new([9]), new([2]), sealed_bytes.ciphertext));
-        last psk: uint8[list] = new([7, 7, 7, 7]);
-        last psk_id: uint8[list] = new([1]);
+        last psk: List<uint8> = new([7, 7, 7, 7]);
+        last psk_id: List<uint8> = new([1]);
         last a = test.assert_ok(suite.setup_psk_sender(recipient.public_key(), new, psk, psk_id));
         last b = test.assert_ok(suite.setup_psk_receiver(a.enc, recipient, new, psk, psk_id));
         test.assert_equal_string("6869", hex.encode(test.assert_ok(b.open(new, a.seal(new, message)))));

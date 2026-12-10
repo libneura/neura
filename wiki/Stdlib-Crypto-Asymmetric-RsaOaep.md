@@ -19,11 +19,11 @@ The following public declarations are taken from the module source; each links t
   `Algorithm.RsaOaep`.
 - **RsaOaep.RsaOaep** · [`export const max_message_length = func(key: rsa.RsaPublicKey) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L64)
   The largest message for the key, k - 2 hLen - 2 bytes. Tagged `.NoDiscard`.
-- **RsaOaep.RsaOaep** · [`export const encrypt_with_seed = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list], seed: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L70)
+- **RsaOaep.RsaOaep** · [`export const encrypt_with_seed = func(key: rsa.RsaPublicKey, message: List<uint8>, label: List<uint8>, seed: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L70)
   The ciphertext (k bytes) with the given hLen-byte seed. A message too long or a seed of another length traps. Tagged `.NoDiscard`.
-- **RsaOaep.RsaOaep** · [`export const encrypt = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L79)
+- **RsaOaep.RsaOaep** · [`export const encrypt = func(key: rsa.RsaPublicKey, message: List<uint8>, label: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L79)
   The ciphertext with a fresh seed. A message too long traps; an entropy failure is returned. Tagged `.NoDiscard`.
-- **RsaOaep.RsaOaep** · [`export const decrypt = func(key: rsa.RsaPrivateKey, ciphertext: uint8[list], label: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L96)
+- **RsaOaep.RsaOaep** · [`export const decrypt = func(key: rsa.RsaPrivateKey, ciphertext: List<uint8>, label: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L96)
   The message, or `Custom` code `crypto.decryption` for any decryption failure, or the entropy source's error when no blinding factor could be drawn. A wiped key traps. Tagged `.NoDiscard`.
 - **RsaOaep.RsaOaep** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L131)
 <!-- END SOURCE API -->

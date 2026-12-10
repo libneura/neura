@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
   The 1-based number of this attempt since the client was made.
 - **Client.SseRequest** · [`export const init = func(target: string, cursor: string, number: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L58)
   Stores the fields.
-- **Client.SseRequest** · [`export const header_lines = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L67)
+- **Client.SseRequest** · [`export const header_lines = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L67)
   The request header lines: `Accept: text/event-stream`, `Cache-Control: no-store`, and `Last-Event-ID` when the cursor is not empty. Tagged `.NoDiscard`.
 - **Client.SseRequest** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L78)
   Equal when the URL, cursor and attempt number are equal.
@@ -52,9 +52,9 @@ The following public declarations are taken from the module source; each links t
   The HTTP status code.
 - **Client.SseResponse** · [`export last content_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L101)
   The Content-Type header value.
-- **Client.SseResponse** · [`export last body: func() -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L103)
+- **Client.SseResponse** · [`export last body: func() -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L103)
   Reads the next chunk of the body.
-- **Client.SseResponse** · [`export const init = func(code: int, media_type: string, reader: func() -> Result<uint8[list]?>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L106)
+- **Client.SseResponse** · [`export const init = func(code: int, media_type: string, reader: func() -> Result<List<uint8>?>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L106)
   Stores the fields.
 - **Client.SseResponse** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L113)
   `SseResponse(status, content type)`.

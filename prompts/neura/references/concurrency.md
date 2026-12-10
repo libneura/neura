@@ -214,18 +214,18 @@ Prefer one task owning state and serving requests over a channel (send a reply `
 import Std.Concurrent.Guarded as guards;
 import Std.Concurrent.AtomicInt64 as atomics;
 import Std.Concurrent.Semaphore as semaphores;
-import Std.Collections.HashMap as maps;
+import Std.Collections.Map as maps;
 
-const count_visit = func(visits: guards.Guarded<maps.HashMap<string, int>>, page: string) {
-    visits.with<bool>(func(table: maps.HashMap<string, int>) -> bool {   // exclusive access
+const count_visit = func(visits: guards.Guarded<maps.Map<string, int>>, page: string) {
+    visits.with<bool>(func(table: maps.Map<string, int>) -> bool {   // exclusive access
         table.set(page, table.get_or(page, 0) + 1);
         return true;
     });
 };
 
 const tally = func -> int64 {
-    let visits = guards.create<maps.HashMap<string, int>>(
-        func -> maps.HashMap<string, int> => maps.create<string, int>());
+    let visits = guards.create<maps.Map<string, int>>(
+        func -> maps.Map<string, int> => maps.create<string, int>());
     let hits = atomics.create(0);
     let permits = semaphores.create(2);
     scope {
@@ -345,7 +345,7 @@ let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let squares = parallel.map<int, int>([1, 2, 3, 4], square, parallel.limits(100000, 100000));
         console.println("{} {}", squares[3], squares.length);
-        let calls: (func() -> int)[list] = new([one, two]);
+        let calls: List<(func() -> int)> = new([one, two]);
         let results = tasks.all<int>(calls);                   // results in call order
         console.println("{}", results[0] + results[1]);
         return program.ExitCode.Ok;

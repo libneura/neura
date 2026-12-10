@@ -107,12 +107,12 @@ A call of a generic function or method that writes no type arguments infers them
 ```neura
 const identity = func<T>(value: T) -> T => value;
 const same = func<T>(a: T, b: T) -> T => b;
-const empty = func<T>() -> T[list] => new;
+const empty = func<T>() -> List<T> => new;
 
 const use = func(big: int64) {
     let seven = identity(7);          // T is int32, a literal's default type
     let wide = same(1, big);          // T is int64 from big; the literal takes it
-    let names: string[list] = empty(); // T is string from the expected type
+    let names: List<string> = empty(); // T is string from the expected type
 };
 ```
 

@@ -5,32 +5,32 @@ import Std.Io.Console as console;
 import Std.Ui.Internal.Host as host;
 
 export let Counter = module (
-    let put8 = func(bytes: uint8[list], value: int) {
+    let put8 = func(bytes: List<uint8>, value: int) {
         bytes.append(value as uint8);
     };
 
-    let put32 = func(bytes: uint8[list], value: int) {
+    let put32 = func(bytes: List<uint8>, value: int) {
         bytes.append((value & 255) as uint8);
         bytes.append(((value >> 8) & 255) as uint8);
         bytes.append(((value >> 16) & 255) as uint8);
         bytes.append(((value >> 24) & 255) as uint8);
     };
 
-    let put_text = func(bytes: uint8[list], text: string) {
+    let put_text = func(bytes: List<uint8>, text: string) {
         put32(bytes, text.byte_length);
         for (let i: int = 0; i < text.byte_length; i++) {
             bytes.append(text.byte_at(i));
         }
     };
 
-    let read32 = func(bytes: uint8[list], at: int) -> int {
+    let read32 = func(bytes: List<uint8>, at: int) -> int {
         return (bytes[at] as int) | ((bytes[at + 1] as int) << 8) | ((bytes[at + 2] as int) << 16)
             | ((bytes[at + 3] as int) << 24);
     };
 
     // Commit encoding 1: element 2, text 3, attribute 6, handler 8; parent 0 is the container.
-    let mount_operations = func -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let mount_operations = func -> List<uint8> {
+        last bytes: List<uint8> = new;
         put8(bytes, 1);
         put32(bytes, 5);
         put8(bytes, 2);
@@ -64,8 +64,8 @@ export let Counter = module (
         return bytes;
     };
 
-    let label_operations = func(count: int) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let label_operations = func(count: int) -> List<uint8> {
+        last bytes: List<uint8> = new;
         put8(bytes, 1);
         put32(bytes, 1);
         put8(bytes, 5);
@@ -145,7 +145,7 @@ export let Counter = module (
             },
         }
         show("mount", host.commit(root, mount_operations()));
-        last broken: uint8[list] = new;
+        last broken: List<uint8> = new;
         put8(broken, 9);
         show("unknown commit encoding", host.commit(root, broken));
         let count = 0;

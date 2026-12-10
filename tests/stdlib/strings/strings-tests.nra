@@ -4,8 +4,8 @@ import Std.Text.Strings as strings;
 import Std.Test as test;
 
 let StringsTests = module (
-    let check_list = func(expected: string[list], actual: string[list]) -> void {
-        test.assert_equal<string[list]>(expected, actual);
+    let check_list = func(expected: List<string>, actual: List<string>) -> void {
+        test.assert_equal<List<string>>(expected, actual);
     };
 
     export let test_length_and_emptiness = func() -> void {
@@ -125,7 +125,7 @@ let StringsTests = module (
     };
 
     export let test_join_and_repeat = func() -> void {
-        let none: string[list] = new;
+        let none: List<string> = new;
         test.assert_equal_string("", strings.join(none, ","));
         test.assert_equal_string("a", strings.join(new(["a"]), ","));
         test.assert_equal_string("a, b, c", strings.join(new(["a", "b", "c"]), ", "));

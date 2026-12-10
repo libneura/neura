@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
   The pair at an index from 0; an index out of range traps.
 - **Query.QueryString** · [`export const get = func(key: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L83)
   The first value for the key: Some("") for a flag, None when the key is missing.
-- **Query.QueryString** · [`export const get_all = func(key: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L93)
+- **Query.QueryString** · [`export const get_all = func(key: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L93)
   Every value for the key in order, flags as empty text.
 - **Query.QueryString** · [`export const contains = func(key: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L104)
   Tests whether any pair has the key.
@@ -72,9 +72,9 @@ The following public declarations are taken from the module source; each links t
   One node of the nested-key tree: the values assigned at its path and its children in first-seen order. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **Query.QueryNode** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L223)
   The node's segment name; the root's is empty.
-- **Query.QueryNode** · [`export last values: string[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L225)
+- **Query.QueryNode** · [`export last values: List<string> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L225)
   The values assigned at exactly this path, in order (a flag adds the empty text).
-- **Query.QueryNode** · [`export last children: QueryNode[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L227)
+- **Query.QueryNode** · [`export last children: List<QueryNode> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L227)
   The child nodes in first-seen order.
 - **Query.QueryNode** · [`export const init = func(node_name: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L230)
   A node with no values or children.
@@ -82,7 +82,7 @@ The following public declarations are taken from the module source; each links t
   The child with the name, if any.
 - **Query.QueryNode** · [`export const value = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L245)
   The first value at this path, if any.
-- **Query.QueryNode** · [`export const child_names = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L251)
+- **Query.QueryNode** · [`export const child_names = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L251)
   The names of the children in order.
 - **Query.QueryNode** · [`export const child_for = func(segment: string) -> QueryNode`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L261)
   The existing child with the name, or a new one appended; the empty name appends a child named by its index.
@@ -90,7 +90,7 @@ The following public declarations are taken from the module source; each links t
   The node as `name{values}[children]`, for diagnostics.
 - **Query** · [`export let parse = func(raw: string, mode: QueryMode) -> Result<QueryString>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L302)
   The pairs of a raw query (the text after `?`, without it). Errors: Parse InvalidCharacter at the offset in `raw` of a `%` not followed by two hex digits; Encoding at the offset in `raw` of decoded bytes that are not UTF-8. Tagged `.NoDiscard`. Since 0.3.0.
-- **Query** · [`export let key_path = func(key: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L333)
+- **Query** · [`export let key_path = func(key: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/query.nra#L333)
   The path segments of a key under the bracket convention; a key that does not fit it is one segment. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

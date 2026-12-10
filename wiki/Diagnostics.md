@@ -51,6 +51,7 @@ Errors about the grammar.
 | [E0220](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0220.md) | malformed using statement |
 | [E0221](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0221.md) | malformed generator or yield |
 | [E0222](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0222.md) | yield outside a generator |
+| [E0224](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0224.md) | retired listed destructuring |
 | [E0225](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0225.md) | positional argument after a named argument |
 | [E0226](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0226.md) | default value on a parameter that takes none |
 | [E0227](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0227.md) | malformed interpolated string |
@@ -121,6 +122,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
 | [E0295](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0295.md) | removed class hook clause |
 | [E0296](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0296.md) | retired constructor shorthand |
+| [E0297](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0297.md) | retired list suffix |
 | [E0301](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |
 | [E0303](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0303.md) | duplicate parameter or field name |
@@ -298,10 +300,12 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0593](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0593.md) | use of a partly constructed instance |
 | [E0594](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0594.md) | overridable code run on a constructor's instance |
 | [E0595](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0595.md) | static field without an initializer |
+| [E0598](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0598.md) | a place assigned twice in one multiple assignment |
 | [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
 | [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md) | let on a declaration that is closed |
 | [E0583](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0583.md) | const on an interface |
+| [E0589](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0589.md) | declaration takes a built-in type name |
 
 ## E06xx: Concurrency
 

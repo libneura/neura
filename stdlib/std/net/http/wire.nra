@@ -274,7 +274,7 @@ export let Wire = module (
         /// @brief The limits applied.
         last limits: Limits;
         /// @brief Every byte received.
-        last buffer: uint8[list] = new;
+        last buffer: List<uint8> = new;
         /// @brief The next byte to examine.
         let scan: int = 0;
         /// @brief The offset of the line being examined.
@@ -298,7 +298,7 @@ export let Wire = module (
         /// @brief Adds received bytes. Ok(true) once a complete head is buffered (later bytes join the remainder);
         /// Ok(false) while more are needed; 431 when the head passes `max_head_bytes`.
         .NoDiscard
-        export const feed = func(chunk: uint8[list]) -> Result<bool> {
+        export const feed = func(chunk: List<uint8>) -> Result<bool> {
             if (failed) {
                 return too_large<bool>(limits.max_head_bytes);
             }
@@ -344,7 +344,7 @@ export let Wire = module (
         /// @brief The head's bytes, empty line included, as a new list. Traps with "invalid state: head is not
         /// complete" before `feed` returned Ok(true).
         .NoDiscard
-        export const head_bytes = func -> uint8[list] {
+        export const head_bytes = func -> List<uint8> {
             check_complete();
             return copy_range(buffer, 0, head_end);
         };
@@ -359,7 +359,7 @@ export let Wire = module (
 
         /// @brief The bytes received after the head, as a new list. Traps as `head_bytes` does when incomplete.
         .NoDiscard
-        export const remainder = func -> uint8[list] {
+        export const remainder = func -> List<uint8> {
             check_complete();
             return copy_range(buffer, head_end, buffer.length);
         };
@@ -407,7 +407,7 @@ export let Wire = module (
     /// RFC 9112 section 7.1); a Content-Length that is not digits, or a list of differing values (400, RFC 9112
     /// section 6.3 item 5); a Content-Length over `max_body_bytes` (413).
     .NoDiscard
-    export let parse_request_head = func(bytes: uint8[list], limits: Limits) -> Result<RequestHead> {
+    export let parse_request_head = func(bytes: List<uint8>, limits: Limits) -> Result<RequestHead> {
         last lines = head_lines(bytes, limits)?;
         last start = first_line(lines);
         last line = lines[start];
@@ -465,7 +465,7 @@ export let Wire = module (
         return Result<RequestHead>.Ok(head);
     }
     /// @brief `parse_request_head` with the default limits.
-    or func(bytes: uint8[list]) -> Result<RequestHead> {
+    or func(bytes: List<uint8>) -> Result<RequestHead> {
         return parse_request_head(bytes, new Limits());
     };
 
@@ -480,7 +480,7 @@ export let Wire = module (
     /// its colon is removed (RFC 9112 section 5.1); a missing space after the code is accepted. Host, method and
     /// body-size rules do not apply.
     .NoDiscard
-    export let parse_response_head = func(bytes: uint8[list], limits: Limits) -> Result<ResponseHead> {
+    export let parse_response_head = func(bytes: List<uint8>, limits: Limits) -> Result<ResponseHead> {
         last lines = head_lines(bytes, limits)?;
         last start = first_line(lines);
         last line = lines[start];
@@ -524,7 +524,7 @@ export let Wire = module (
         return Result<ResponseHead>.Ok(new ResponseHead(version, status, reason, fields));
     }
     /// @brief `parse_response_head` with the default limits.
-    or func(bytes: uint8[list]) -> Result<ResponseHead> {
+    or func(bytes: List<uint8>) -> Result<ResponseHead> {
         return parse_response_head(bytes, new Limits());
     };
 
@@ -613,7 +613,7 @@ export let Wire = module (
     /// @brief The head as bytes: the request-line, each field as "Name: value", each line ending in CRLF, then
     /// CRLF.
     .NoDiscard
-    export let write_request_head = func(head: RequestHead) -> uint8[list] {
+    export let write_request_head = func(head: RequestHead) -> List<uint8> {
         last out = builders.create();
         out.append(head.method);
         out.append(" ");
@@ -628,7 +628,7 @@ export let Wire = module (
     /// @brief The head as bytes: the status-line, with the reason phrase of `Status.reason_phrase` when the head's
     /// reason is empty, then the fields as `write_request_head` writes them.
     .NoDiscard
-    export let write_response_head = func(head: ResponseHead) -> uint8[list] {
+    export let write_response_head = func(head: ResponseHead) -> List<uint8> {
         last out = builders.create();
         out.append(head.version);
         out.append(" ");
@@ -689,28 +689,28 @@ export let Wire = module (
 
     /// @brief The head's lines without terminators, after the size, UTF-8 and line-end checks; the last line is
     /// the empty line that ends the head and the only empty line after the start-line.
-    let head_lines = func(bytes: uint8[list], limits: Limits) -> Result<string[list]> {
+    let head_lines = func(bytes: List<uint8>, limits: Limits) -> Result<List<string>> {
         if (bytes.length > limits.max_head_bytes) {
-            return too_large<string[list]>(limits.max_head_bytes);
+            return too_large<List<string>>(limits.max_head_bytes);
         }
         let (valid, text) = string.from_utf8(bytes);
-        return unless (valid) fail<string[list]>(400, "head is not UTF-8");
+        return unless (valid) fail<List<string>>(400, "head is not UTF-8");
         last lines = split_lines(text, limits.allow_bare_lf)?;
         last start = first_line(lines);
         if (start >= lines.length) {
-            return fail<string[list]>(400, "empty head");
+            return fail<List<string>>(400, "empty head");
         }
         for (let i = start + 1; i < lines.length; i++) {
             if (lines[i].byte_length == 0) {
-                return if (i != lines.length - 1) fail<string[list]>(400, "bytes after the end of the head")
-                    else Result<string[list]>.Ok(lines);
+                return if (i != lines.length - 1) fail<List<string>>(400, "bytes after the end of the head")
+                    else Result<List<string>>.Ok(lines);
             }
         }
-        return fail<string[list]>(400, "head does not end with an empty line");
+        return fail<List<string>>(400, "head does not end with an empty line");
     };
 
     /// @brief The index of the first non-empty line.
-    let first_line = func(lines: string[list]) -> int {
+    let first_line = func(lines: List<string>) -> int {
         let i = 0;
         while (i < lines.length && lines[i].byte_length == 0) {
             i++;
@@ -719,8 +719,8 @@ export let Wire = module (
     };
 
     /// @brief Splits text into lines at CRLF (and at a single LF when allowed); the text must end with a line end.
-    let split_lines = func(text: string, bare_lf: bool) -> Result<string[list]> {
-        last lines: string[list] = new;
+    let split_lines = func(text: string, bare_lf: bool) -> Result<List<string>> {
+        last lines: List<string> = new;
         last count = text.byte_length;
         let start = 0;
         let i = 0;
@@ -728,13 +728,13 @@ export let Wire = module (
             last b = text.byte_at(i);
             if (b == 13) {
                 if (i + 1 >= count || text.byte_at(i + 1) != 10) {
-                    return fail<string[list]>(400, "bare CR");
+                    return fail<List<string>>(400, "bare CR");
                 }
                 lines.append(text.slice(start, i));
                 i += 2;
                 start = i;
             } else if (b == 10) {
-                return unless (bare_lf) fail<string[list]>(400, "bare LF");
+                return unless (bare_lf) fail<List<string>>(400, "bare LF");
                 lines.append(text.slice(start, i));
                 i++;
                 start = i;
@@ -742,15 +742,15 @@ export let Wire = module (
                 i++;
             }
         }
-        return if (start != count) fail<string[list]>(400, "line without a line end")
-            else Result<string[list]>.Ok(lines);
+        return if (start != count) fail<List<string>>(400, "line without a line end")
+            else Result<List<string>>.Ok(lines);
     };
 
     /// @brief The fields of lines[from, to), all non-empty.
-    let fields_from_lines = func(lines: string[list], from: int, to: int, limits: Limits, lenient: bool)
+    let fields_from_lines = func(lines: List<string>, from: int, to: int, limits: Limits, lenient: bool)
         -> Result<http_headers.Headers> {
-        last names: string[list] = new;
-        last values: string[list] = new;
+        last names: List<string> = new;
+        last values: List<string> = new;
         for (let i = from; i < to; i++) {
             last line = lines[i];
             if (line.byte_length == 0) {
@@ -876,8 +876,8 @@ export let Wire = module (
     };
 
     /// @brief A new list holding bytes[start, end).
-    let copy_range = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let copy_range = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(bytes[i]);
         }

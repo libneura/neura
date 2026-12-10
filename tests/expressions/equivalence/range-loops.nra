@@ -548,7 +548,7 @@ export let Main = module : program.Entry (
             compare("continue at the top", counted, " 2147483644 2147483646 2147483647");
         }
         {
-            let actions: (func() -> int)[list] = new;
+            let actions: List<(func() -> int)> = new;
             for (let value in 0 .. 4) {
                 actions.append(new func() -> int => value * value);
             }
@@ -559,7 +559,7 @@ export let Main = module : program.Entry (
             for (let action in actions) {
                 counted = counted + " " + action().to_string();
             }
-            let built_actions: (func() -> int)[list] = new;
+            let built_actions: List<(func() -> int)> = new;
             let squares = 0 .. 4;
             for (let value in squares) {
                 built_actions.append(new func() -> int => value * value);
@@ -577,7 +577,7 @@ export let Main = module : program.Entry (
         {
             let top: int64 = 9223372036854775807;
             let low: uint8 = 253;
-            let counted_actions: (func() -> string)[list] = new;
+            let counted_actions: List<(func() -> string)> = new;
             for (let value in 0 .. 9 : 4) {
                 counted_actions.append(new func() -> string => value.to_string());
             }
@@ -597,7 +597,7 @@ export let Main = module : program.Entry (
             for (let action in counted_actions) {
                 counted = counted + " " + action();
             }
-            let built_actions: (func() -> string)[list] = new;
+            let built_actions: List<(func() -> string)> = new;
             let stepped = 0 .. 9 : 4;
             for (let value in stepped) {
                 built_actions.append(new func() -> string => value.to_string());

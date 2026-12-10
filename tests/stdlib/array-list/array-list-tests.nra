@@ -40,7 +40,7 @@ let ArrayListTests = module (
         test.assert_equal_int32(0, empty.size());
         test.assert(empty.is_empty());
 
-        let source: int[list] = new([1, 2]);
+        let source: List<int> = new([1, 2]);
         let copied = array_list.of<int>(source);
         source.append(3);
         test.assert_equal_string("[1, 2]", text(copied));
@@ -48,7 +48,7 @@ let ArrayListTests = module (
         test.assert_equal_string("[7, 7, 7]", text(array_list.filled<int>(3, 7)));
         test.assert_equal_string("[]", text(array_list.filled<int>(0, 7)));
 
-        let shared: int[list] = new([1]);
+        let shared: List<int> = new([1]);
         let wrapped = array_list.wrap<int>(shared);
         shared.append(2);
         wrapped.add(3);
@@ -91,7 +91,7 @@ let ArrayListTests = module (
         test.assert_equal_string("[1, 2, 3, 4]", text(items));
         items.add_all(items.items());
         test.assert_equal_string("[1, 2, 3, 4, 1, 2, 3, 4]", text(items));
-        let empty: int[list] = new;
+        let empty: List<int> = new;
         items.add_all(empty);
         test.assert_equal_int32(8, items.size());
     };
@@ -143,7 +143,7 @@ let ArrayListTests = module (
 
     // clear and truncate shorten the same backing list the wrapper adopted.
     export let test_clear_and_truncate_through_wrapped_list = func() -> void {
-        let backing: int[list] = new([1, 2, 3, 4]);
+        let backing: List<int> = new([1, 2, 3, 4]);
         let wrapped = array_list.wrap<int>(backing);
         let version = backing.version;
         wrapped.truncate(2);
@@ -190,7 +190,7 @@ let ArrayListTests = module (
         test.assert_equal_int32(2, walk.next());
         test.assert(!walk.has_next());
         test.assert(!walk.has_next());
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         for (let value in items) {
             seen.append(value);
         }
@@ -222,7 +222,7 @@ let ArrayListTests = module (
     };
 
     export let test_for_each_order = func() -> void {
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         numbers().for_each(func(value: int) -> void {
             seen.append(value);
         });
@@ -231,7 +231,7 @@ let ArrayListTests = module (
 
     export let test_remove_if_and_retain_if = func() -> void {
         let items = numbers();
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         let removed = items.remove_if(func(value: int) -> bool {
             seen.append(value);
             return value == 1;

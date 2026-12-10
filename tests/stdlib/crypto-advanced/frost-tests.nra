@@ -8,7 +8,7 @@ import Std.Test as test;
 import FrostVectors as vectors;
 
 let FrostTests = module (
-    let bytes = func(text: string) -> uint8[list] => cases.bytes(text);
+    let bytes = func(text: string) -> List<uint8> => cases.bytes(text);
 
     export let test_appendix_e3_rounds_and_aggregation = func {
         last group = cases.trusted_group();

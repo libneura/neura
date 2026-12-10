@@ -11,7 +11,7 @@ export let CryptoSigner = module (
     /// @brief Adapts a provider and a handle to the standard Signer contract.
     /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
     .[Since("0.3.0")]
-    export const CryptoSigner = class<Handle> implements Signer<Handle, uint8[list]> (
+    export const CryptoSigner = class<Handle> implements Signer<Handle, List<uint8>> (
         last store: KeyStoreProvider<Handle>;
         last key: Handle;
         last scheme: Algorithm;
@@ -34,12 +34,12 @@ export let CryptoSigner = module (
         /// @brief Signs through the provider and returns any provider error.
         /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
         .[NoDiscard, Since("0.3.0")]
-        export const try_sign = func(message: uint8[list]) -> Result<uint8[list]> => store.sign(key, message);
+        export const try_sign = func(message: List<uint8>) -> Result<List<uint8>> => store.sign(key, message);
 
         /// @brief Signs through the provider. A provider failure traps. Call try_sign to handle it.
         /// @see [Std.Crypto.Enclave.CryptoSigner](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-CryptoSigner)
         .[NoDiscard, Since("0.3.0")]
-        export const sign = func(message: uint8[list]) -> uint8[list] {
+        export const sign = func(message: List<uint8>) -> List<uint8> {
             match (try_sign(message)) {
                 Result.Ok(signature) => {
                     return signature;

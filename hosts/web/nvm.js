@@ -121,7 +121,7 @@ const result = {
         }
         return { elements: [{ bits: BigInt.asUintN(64, int64(value.seconds)) }, { bits: BigInt(value.nanos) }] };
     },
-    // neura.http.fetch: [uint32 status, text list of alternating header names and values, uint8[list] body].
+    // neura.http.fetch: [uint32 status, text list of alternating header names and values, List<uint8> body].
     response: value => {
         if (!value || !Number.isInteger(value.status) || value.status < 0 || value.status > 0xffffffff ||
             !Array.isArray(value.headers) || !(value.body instanceof Uint8Array)) {

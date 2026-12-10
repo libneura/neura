@@ -16,7 +16,7 @@ let StateTests = module (
     // The seed of every filter here: a test value, where a server draws 32 bytes from SecureRandom.
     const Seed: string = "server-secret-0123456789";
 
-    let positions_of = func(filter: replay.ReplayFilter, token: string) -> int64[list] =>
+    let positions_of = func(filter: replay.ReplayFilter, token: string) -> List<int64> =>
         filter.positions(strings.to_bytes(token));
 
     let accepts = func(filter: replay.ReplayFilter, token: string) -> bool =>
@@ -41,7 +41,7 @@ let StateTests = module (
 
     // A restart: the filter of a snapshot taken by a 1024-bit, four-probe, 10 s filter, on a new clock whose
     // monotonic reading starts at zero.
-    let restore = func(clock: fixed_clock.FixedClock, snapshot: uint8[list]) -> replay.ReplayFilter =>
+    let restore = func(clock: fixed_clock.FixedClock, snapshot: List<uint8>) -> replay.ReplayFilter =>
         test.assert_ok<replay.ReplayFilter>(replay.restore(1024, 4, strings.to_bytes(Seed), clock,
             duration.of_seconds(10), snapshot));
 
@@ -51,7 +51,7 @@ let StateTests = module (
     export let test_probe_positions = func {
         last clock = fixed_clock.of(instant.Epoch);
         last filter = ready(clock, 4096, 4, duration.of_seconds(10));
-        last expected: int64[list] = new([2099, 686, 3369, 1956]);
+        last expected: List<int64> = new([2099, 686, 3369, 1956]);
         last actual = positions_of(filter, "ticket-1");
         test.assert_equal<int>(4, actual.length);
         let i = 0;
@@ -77,7 +77,7 @@ let StateTests = module (
         test.assert_equal_string("the replay filter seed must be at least 16 secret bytes", error.message(short));
         last empty = test.assert_err<replay.ReplayFilter>(replay.create(1024, 4, new, clock, duration.of_seconds(10)));
         test.assert_equal_string("quic.replay_seed", error_code(empty));
-        last snapshot = test.assert_ok<uint8[list]>(ready(clock, 1024, 4, duration.of_seconds(10)).snapshot());
+        last snapshot = test.assert_ok<List<uint8>>(ready(clock, 1024, 4, duration.of_seconds(10)).snapshot());
         test.assert_equal_string("quic.replay_seed", error_code(test.assert_err<replay.ReplayFilter>(replay.restore(1024,
             4, strings.to_bytes("k"), clock, duration.of_seconds(10), snapshot))));
         test.assert_ok<replay.ReplayFilter>(replay.create(1024, 4, strings.to_bytes("sixteen-byte-key"), clock,
@@ -106,7 +106,7 @@ let StateTests = module (
         last old = ready(clock, 1024, 4, duration.of_seconds(10));
         test.assert(accepts(old, "seen"));
         clock.advance(duration.of_seconds(3));
-        last snapshot = test.assert_ok<uint8[list]>(old.snapshot());
+        last snapshot = test.assert_ok<List<uint8>>(old.snapshot());
         test.assert(!accepts(old, "after-the-snapshot"));
         // Restarted at the same wall time: nothing to cover, so new tokens are accepted at once.
         last restarted = fixed_clock.of(instant.of_epoch_seconds(1013, 0));
@@ -137,7 +137,7 @@ let StateTests = module (
         last clock = fixed_clock.of(instant.of_epoch_seconds(1000, 0));
         last old = ready(clock, 1024, 4, duration.of_seconds(10));
         test.assert(accepts(old, "seen"));
-        last snapshot = test.assert_ok<uint8[list]>(old.snapshot());
+        last snapshot = test.assert_ok<List<uint8>>(old.snapshot());
         last stale_clock = fixed_clock.of(instant.of_epoch_seconds(1020, 0));
         last stale = restore(stale_clock, snapshot);
         test.assert(!accepts(stale, "new"));
@@ -150,7 +150,7 @@ let StateTests = module (
         test.assert(!accepts(future, "new"));
         future_clock.advance(duration.of_seconds(10));
         test.assert(accepts(future, "new-2"));
-        last altered: uint8[list] = new;
+        last altered: List<uint8> = new;
         for (let b in snapshot) {
             altered.append(b);
         }
@@ -278,7 +278,7 @@ let StateTests = module (
             error.message(violation));
     };
 
-    let tls_client = func(lowest: tls.TlsVersion, alpn: string[list]) -> tls.TlsConfig {
+    let tls_client = func(lowest: tls.TlsVersion, alpn: List<string>) -> tls.TlsConfig {
         last builder = tls.builder();
         builder.set_versions(lowest, tls.TlsVersion.Tls13);
         builder.set_alpn(alpn);
@@ -319,7 +319,7 @@ let StateTests = module (
             let _ = test.assert_err<config.QuicConfig>(config.create(good, 100, 100, 0, duration.of_seconds(0), 1350,
                 algorithm, false));
         }
-        last messages: string[list] = new;
+        last messages: List<string> = new;
         messages.append(error.message(test.assert_err<config.QuicConfig>(config.create(
             tls_client(tls.TlsVersion.Tls12, new(["h3"])), 1, 1, 0, duration.of_seconds(0), 1200,
             config.CongestionAlgorithm.Cubic, false))));

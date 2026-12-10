@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 
 - **IoSlice** · [`export const IoSlice = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L21)
   A read-only window over a backing byte list. Tagged `.NoDiscard`. Since 0.3.0.
-- **IoSlice.IoSlice** · [`export const init = func(bytes: uint8[list], offset: int, length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L31)
+- **IoSlice.IoSlice** · [`export const init = func(bytes: List<uint8>, offset: int, length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L31)
   Constructs the view of `bytes[offset]` to `bytes[offset + length - 1]`; traps when that range is not inside the list.
 - **IoSlice.IoSlice** · [`export const length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L41)
   The number of bytes in the view.
@@ -28,19 +28,19 @@ The following public declarations are taken from the module source; each links t
   Byte `index` of the view (0 is the first); traps when the index is outside the view.
 - **IoSlice.IoSlice** · [`export const slice = func(start: int, end: int) -> IoSlice`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L53)
   The view of bytes `start` to `end - 1` of this view, over the same backing list; traps unless 0 <= start <= end <= length.
-- **IoSlice.IoSlice** · [`export const to_list = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L61)
+- **IoSlice.IoSlice** · [`export const to_list = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L61)
   A new list holding a copy of the view's bytes.
-- **IoSlice.IoSlice** · [`export const append_to = func(target: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L68)
+- **IoSlice.IoSlice** · [`export const append_to = func(target: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L68)
   Appends a copy of the view's bytes to `target`.
 - **IoSlice.IoSlice** · [`export const index_of = func(value: uint8) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L75)
   The index in the view of the first byte equal to `value`, or -1.
-- **IoSlice.IoSlice** · [`export const equals_bytes = func(bytes: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L85)
+- **IoSlice.IoSlice** · [`export const equals_bytes = func(bytes: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L85)
   Tests whether the view holds exactly the bytes of `bytes`.
 - **IoSlice.IoSlice** · [`export const content_equals = func(other: IoSlice) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L91)
   Tests whether two views hold the same bytes (wherever they are stored).
-- **IoSlice.IoSlice** · [`export const starts_with = func(prefix: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L104)
+- **IoSlice.IoSlice** · [`export const starts_with = func(prefix: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L104)
   Tests whether the view begins with the bytes of `prefix`.
-- **IoSlice.IoSlice** · [`export const backing = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L117)
+- **IoSlice.IoSlice** · [`export const backing = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L117)
   The backing list itself (not a copy), for a host call that takes a list and a range.
 - **IoSlice.IoSlice** · [`export const offset = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L120)
   The index in the backing list of the view's first byte.
@@ -56,25 +56,25 @@ The following public declarations are taken from the module source; each links t
   The number of views.
 - **IoSlice.IoSliceList** · [`export const get = func(index: int) -> IoSlice`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L147)
   View `index`; traps when it is outside the list.
-- **IoSlice.IoSliceList** · [`export const slices = func -> IoSlice[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L155)
+- **IoSlice.IoSliceList** · [`export const slices = func -> List<IoSlice>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L155)
   A new list of the views (the views themselves are shared).
 - **IoSlice.IoSliceList** · [`export const total_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L164)
   The sum of the views' lengths.
-- **IoSlice.IoSliceList** · [`export const gather = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L167)
+- **IoSlice.IoSliceList** · [`export const gather = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L167)
   A new list holding the views' bytes in order.
 - **IoSlice.IoSliceList** · [`export const write_to = func(writer: func(IoSlice) -> Result<int>) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L170)
   Writes the views in order through `writer`, as `write_gather` does.
 - **IoSlice.IoSliceList** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L174)
   `IoSliceList(N slices, M bytes)`.
-- **IoSlice** · [`export let of = func(bytes: uint8[list]) -> IoSlice`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L180)
+- **IoSlice** · [`export let of = func(bytes: List<uint8>) -> IoSlice`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L180)
   The view of the whole list. Tagged `.NoDiscard`, `.ThreadSafe`.
-- **IoSlice** · [`export let view = func(bytes: uint8[list], offset: int, length: int) -> IoSlice`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L184)
+- **IoSlice** · [`export let view = func(bytes: List<uint8>, offset: int, length: int) -> IoSlice`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L184)
   The view of `length` bytes from `offset`; traps when that range is not inside the list. Tagged `.NoDiscard`, `.ThreadSafe`.
-- **IoSlice** · [`export let total_length = func(slices: IoSlice[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L189)
+- **IoSlice** · [`export let total_length = func(slices: List<IoSlice>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L189)
   The sum of the views' lengths. Tagged `.ThreadSafe`.
-- **IoSlice** · [`export let gather = func(slices: IoSlice[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L193)
+- **IoSlice** · [`export let gather = func(slices: List<IoSlice>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L193)
   A new list holding the views' bytes in order (one copy of each byte). Tagged `.NoDiscard`, `.ThreadSafe`.
-- **IoSlice** · [`export let write_gather = func(slices: IoSlice[list], writer: func(IoSlice) -> Result<int>) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L203)
+- **IoSlice** · [`export let write_gather = func(slices: List<IoSlice>, writer: func(IoSlice) -> Result<int>) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/io-slice.nra#L203)
   Writes the views in order through `writer` and returns the number of bytes written. `writer` is offered the unwritten rest of one view at a time and returns how many of its bytes it took, 1 to the view's length; after a short write it is offered the rest of the same view. Empty views are skipped. An error from `writer` is returned as is (the bytes written before it are not reported); a count of 0 or more than offered is an `Io` error of kind `Other`. This is the writev-style entry point: a runtime with a vectored host write would take the whole list in one call. Tagged `.NoDiscard`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

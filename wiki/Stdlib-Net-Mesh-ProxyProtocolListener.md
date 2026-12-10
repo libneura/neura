@@ -26,9 +26,9 @@ The following public declarations are taken from the module source; each links t
   The underlying connection, positioned after the header (and after `prefix`).
 - **ProxyProtocolListener.ProxiedConnection** · [`export last header: pp.ProxyHeader`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L35)
   The header the peer sent.
-- **ProxyProtocolListener.ProxiedConnection** · [`export last prefix: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L37)
+- **ProxyProtocolListener.ProxiedConnection** · [`export last prefix: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L37)
   Bytes read past the header, which belong to the application stream before any further read.
-- **ProxyProtocolListener.ProxiedConnection** · [`export const init = func(conn: C, received: pp.ProxyHeader, extra: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L40)
+- **ProxyProtocolListener.ProxiedConnection** · [`export const init = func(conn: C, received: pp.ProxyHeader, extra: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L40)
   Pairs a connection with its header and the bytes read past it.
 - **ProxyProtocolListener.ProxiedConnection** · [`export const source = func -> sockets.SocketAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L49)
   The real client address, or None for LOCAL, UNKNOWN, Unix and UNSPEC headers, where the connection's own peer address applies. Tagged `.NoDiscard`.
@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   Text such as "ProxiedConnection(ProxyHeader(...), 0 prefix bytes)".
 - **ProxyProtocolListener** · [`export const ProxyProtocolListener = class<A, C> implements Listener<A, ProxiedConnection<C>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L69)
   A listener whose connections start with a PROXY header (version 1 or 2). Tagged `.NotThreadSafe`.
-- **ProxyProtocolListener.ProxyProtocolListener** · [`export const init = func(listener: Listener<A, C>, reader: func(C, int) -> Result<uint8[list]>, closer: func(C) -> Result<Unit>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L78)
+- **ProxyProtocolListener.ProxyProtocolListener** · [`export const init = func(listener: Listener<A, C>, reader: func(C, int) -> Result<List<uint8>>, closer: func(C) -> Result<Unit>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L78)
   Wraps `listener`, reading through `reader` and closing rejected connections with `closer`.
 - **ProxyProtocolListener.ProxyProtocolListener** · [`export const address = func -> A`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L86)
   The wrapped listener's address.
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
   The fixed text "ProxyProtocolListener".
 - **ProxyProtocolListener** · [`export const ProxyProtocolConnector = class<A, C> implements Connector<A, C>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L140)
   A connector that writes a PROXY header on each new connection before returning it. Tagged `.NotThreadSafe`.
-- **ProxyProtocolListener.ProxyProtocolConnector** · [`export const init = func(connector: Connector<A, C>, header: func(C) -> Result<uint8[list]>, writer: func(C, uint8[list]) -> Result<Unit>, closer: func(C) -> Result<Unit>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L151)
+- **ProxyProtocolListener.ProxyProtocolConnector** · [`export const init = func(connector: Connector<A, C>, header: func(C) -> Result<List<uint8>>, writer: func(C, List<uint8>) -> Result<Unit>, closer: func(C) -> Result<Unit>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L151)
   Wraps `connector`; `header` gives each connection's header bytes.
 - **ProxyProtocolListener.ProxyProtocolConnector** · [`export const address = func -> A`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L160)
   The wrapped connector's address.
@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
   Connects and writes the header first. If building or writing the header fails, the connection is closed and the failure returned.
 - **ProxyProtocolListener.ProxyProtocolConnector** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L186)
   The fixed text "ProxyProtocolConnector".
-- **ProxyProtocolListener** · [`export let fixed_header = func<C>(header: pp.ProxyHeader, with_crc: bool) -> func(C) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L192)
+- **ProxyProtocolListener** · [`export let fixed_header = func<C>(header: pp.ProxyHeader, with_crc: bool) -> func(C) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/proxy-protocol-listener.nra#L192)
   The header bytes of a fixed `header` (in its own version, version 2 with a CRC32C when `with_crc`), as a `header_for` function that ignores the connection. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

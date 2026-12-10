@@ -53,11 +53,11 @@ The authoritative text is the comment at the top of
 | `neura_i8` ... `neura_u64`, `neura_f32`, `neura_f64` | scalar | A Neura integer or float of the same width |
 | `neura_bool` | bool | A Neura `bool`: 0 is false; kernels return 0 or 1 |
 | `neura_text` | text view | A Neura `string`, valid UTF-8, read-only |
-| `neura_bytes` | bytes view | A `uint8[list]` or `uint8[]`, any bytes, read-only |
+| `neura_bytes` | bytes view | A `List<uint8>` or `uint8[]`, any bytes, read-only |
 | `neura_view_T` | T view | A read-only array of T |
 | `neura_mut_T` | writable T view | An array of T the kernel changes in place |
 | `neura_out_text*` | text output | A buffer for new text, which becomes a `string` |
-| `neura_out_bytes*` | bytes output | A buffer for a new `uint8[list]` |
+| `neura_out_bytes*` | bytes output | A buffer for a new `List<uint8>` |
 | `neura_state*` | state | Bytes the caller keeps between calls, in the layout the kernel family documents |
 | `neura_work*` | work budget | The budget of a data-dependent kernel |
 | `neura_T*` for a scalar T | T result | Where the kernel stores an additional result |
@@ -89,7 +89,7 @@ A bodyless function of a trusted standard library module binds a kernel by endin
 
 <!-- example: fragment: a member of a trusted standard library module; user code cannot bind a kernel -->
 ```neura
-export let sha256 = func(bytes: uint8[list]) -> uint8[list] kernel("neura.digest.sha256", 1);
+export let sha256 = func(bytes: List<uint8>) -> List<uint8> kernel("neura.digest.sha256", 1);
 ```
 
 Only library source may bind a kernel (`E0780` elsewhere). Lowering looks the kernel up in the compiler's table
@@ -107,13 +107,13 @@ Each C parameter has one role:
 | --- | --- | --- |
 | Integer, float, or `neura_bool` scalar | Argument | The Neura scalar of the same width and signedness: `int8` ... `uint64`, `float32`, `float64`, `bool` |
 | `neura_text` | Argument | `string`, viewed in place |
-| `neura_bytes` | Argument | `uint8[list]` (an array `uint8[]` also binds) |
-| `neura_view_T` | Argument | `T[list]` or `T[]` |
-| `neura_mut_T` without a buffer size | Argument | `T[list]` or `T[]`, written in place |
+| `neura_bytes` | Argument | `List<uint8>` (an array `uint8[]` also binds) |
+| `neura_view_T` | Argument | `List<T>` or `T[]` |
+| `neura_mut_T` without a buffer size | Argument | `List<T>` or `T[]`, written in place |
 | `neura_mut_T` with a buffer size | Scratch | Nothing: the runtime supplies the scratch space |
-| `neura_state*` | Argument | `uint8[list]` (or `uint8[]`) of exactly the declared size, written in place |
+| `neura_state*` | Argument | `List<uint8>` (or `uint8[]`) of exactly the declared size, written in place |
 | `neura_out_text*` | Result | `string` |
-| `neura_out_bytes*` | Result | `uint8[list]` |
+| `neura_out_bytes*` | Result | `List<uint8>` |
 | `neura_T*` named `error_offset` | Error offset | The second element of the outcome tuple |
 | Any other `neura_T*` | Result | The scalar `T` |
 | `neura_work*` | None | The kernel has no binding yet: the runtime does not supply a work budget |

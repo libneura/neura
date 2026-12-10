@@ -1,0 +1,7 @@
+// The rule holds in every scope: a class declared inside a class cannot
+// take a built-in type name either.
+let Outer = class (
+    export let float32 = class (
+        export let size: int = 1;
+    );
+);

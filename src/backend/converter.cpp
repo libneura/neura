@@ -390,6 +390,9 @@ public:
 
     const IrProgram& program() const { return program_; }
     bool proves_non_nil(const IrNode& value) const { return nil_proof_ && nil_proof_->proves_non_nil(value); }
+    bool proves_check_redundant(const IrNode& branch) const {
+        return nil_proof_ && nil_proof_->proves_check_redundant(branch);
+    }
     bool has_managed_backing(const IrNode& array) const { return retained_arrays_.contains(&array); }
     bool uses_region(const IrNode& array) const {
         return array.type.kind == TypeKind::Array && !has_managed_backing(array);
@@ -919,7 +922,7 @@ std::uint32_t Converter::element_type(const IrType& element, const Span& where) 
     if (const auto found = element_types_.find(key); found != element_types_.end()) return found->second;
     if (!building_elements_.insert(key).second) {
         // A component is a collection of this element, as in an enum with a
-        // payload Node[list]: the aggregate is named before its components
+        // payload List<Node>: the aggregate is named before its components
         // are known, and they are filled in below.
         const auto layout_index = static_cast<std::uint32_t>(image_.layouts.size());
         image_.layouts.push_back({absent, {}, {}});
@@ -1351,7 +1354,10 @@ void Converter::order_initialization() {
                 continue;
             }
             for (const auto& instruction : body.instructions) {
+                // A temporary of a file-level statement is a local: it has
+                // no image-loaded value, so it is initialized in order.
                 if (instruction.op == IrOp::Initialize && !instruction.operands.empty() &&
+                    symbol(instruction.symbol).kind != SymbolKind::Local &&
                     constant_initializer(instruction.operands.front())) {
                     continue;
                 }
@@ -2828,6 +2834,9 @@ void FunctionCompiler::store(const IrNode& node) {
 }
 
 void FunctionCompiler::branch_statement(const IrNode& node) {
+    // A trap test `if (L == nil) fail` that the nil proof decides: the
+    // test reads only the slot, and its trap cannot run.
+    if (c_.proves_check_redundant(node)) return;
     const auto condition = expression(node.operands.front());
     const auto then_block = new_block();
     const auto join = new_block();
@@ -4269,7 +4278,8 @@ Values FunctionCompiler::dispatch_call(SymbolId cls, SymbolId method, std::vecto
 // The source spelling of a value member's operand type, for diagnostics.
 std::string describe_value_type(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return describe_value_type(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? describe_value_type(type.arguments.front()) + "[]"
+                                            : "List<" + describe_value_type(type.arguments.front()) + ">";
     }
     if (type.kind == TypeKind::Tuple) {
         std::string text = "(";

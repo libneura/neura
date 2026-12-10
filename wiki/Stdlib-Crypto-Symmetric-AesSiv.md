@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **AesSiv** · [`export const AesSiv = class implements AeadCipher<SymmetricKey<AesSiv>, uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L39)
+- **AesSiv** · [`export const AesSiv = class implements AeadCipher<SymmetricKey<AesSiv>, List<uint8>, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L39)
   AES-SIV with a 32-, 48- or 64-byte key: the first half keys CMAC, the second half CTR. As an `AeadCipher`, `seal(nonce, plaintext, data)` uses the items [data] for an empty nonce (deterministic) and [data, nonce] otherwise, so a nonce may have any length. `seal_items` takes RFC 5297's item vector. Since 0.3.0.
 - **AesSiv.AesSiv** · [`export const init = func(key: SymmetricKey<AesSiv>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L45)
   Keys the cipher with a 32-, 48- or 64-byte key (typed, or raw bytes); another length traps.
@@ -27,11 +27,11 @@ The following public declarations are taken from the module source; each links t
   0: AES-SIV takes a nonce of any length, or none.
 - **AesSiv.AesSiv** · [`export const tag_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L63)
   16, the synthetic IV.
-- **AesSiv.AesSiv** · [`export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L65)
-- **AesSiv.AesSiv** · [`export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L68)
-- **AesSiv.AesSiv** · [`export const seal_items = func(items: uint8[list][list], plaintext: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L81)
+- **AesSiv.AesSiv** · [`export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L65)
+- **AesSiv.AesSiv** · [`export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L68)
+- **AesSiv.AesSiv** · [`export const seal_items = func(items: List<List<uint8>>, plaintext: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L81)
   The IV followed by the ciphertext, for up to 126 associated-data items (more trap). Tagged `.NoDiscard`.
-- **AesSiv.AesSiv** · [`export const open_items = func(items: uint8[list][list], sealed_bytes: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L90)
+- **AesSiv.AesSiv** · [`export const open_items = func(items: List<List<uint8>>, sealed_bytes: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L90)
   The plaintext of `seal_items`' output, or the "crypto.authentication" error. Tagged `.NoDiscard`.
 - **AesSiv.AesSiv** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-siv.nra#L151)
 <!-- END SOURCE API -->

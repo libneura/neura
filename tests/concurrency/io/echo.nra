@@ -13,8 +13,8 @@ import Std.Program as program;
 import Std.Core.Result as result;
 import Std.Net.TcpStream as streams;
 
-const bytes_of = func(text: string) -> uint8[list] {
-    let out: uint8[list] = new;
+const bytes_of = func(text: string) -> List<uint8> {
+    let out: List<uint8> = new;
     let i = 0;
     while (i < text.byte_length) {
         out.append(text.byte_at(i));
@@ -23,7 +23,7 @@ const bytes_of = func(text: string) -> uint8[list] {
     return out;
 };
 
-const text_of = func(data: uint8[list]) -> string {
+const text_of = func(data: List<uint8>) -> string {
     let (valid, text) = string.from_utf8(data);
     if (!valid) {
         return "<invalid>";
@@ -80,7 +80,7 @@ const serve = func(ports: channels.Sender<int>, served: channels.Sender<int>) {
 const ask = func(stream: streams.TcpStream, line: string) -> string {
     let sent = stream.write(bytes_of(line));
     // Half-close is not offered, so read exactly what was sent.
-    let reply: uint8[list] = new;
+    let reply: List<uint8> = new;
     let wanted = line.byte_length;
     while (reply.length < wanted) {
         match (stream.read(64)) {

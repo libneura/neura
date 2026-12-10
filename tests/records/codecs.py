@@ -90,8 +90,8 @@ class Codecs(unittest.TestCase):
              "'Json.Codec' cannot encode W.x: int32[] is outside the supported JSON shapes"),
             # Absence where a member cannot be left out: a list of optionals, and a record that reaches itself
             # through an optional field.
-            ("const W = record (x: int?[list]); let J = derive json.Codec<W>;", "E0590", "W>",
-             "'Json.Codec' cannot encode W.x: int32?[list] is outside the supported JSON shapes"),
+            ("const W = record (x: List<int?>); let J = derive json.Codec<W>;", "E0590", "W>",
+             "'Json.Codec' cannot encode W.x: List<int32?> is outside the supported JSON shapes"),
             ("const Node = record (name: string, next: Node?); let J = derive json.Codec<Node>;", "E0590", "Node>",
              "'Json.Codec' cannot encode Node.next: Node reaches itself"),
         ]

@@ -20,11 +20,11 @@ import Std.Crypto.Symmetric.XChaCha20Poly1305 as xchacha20_poly1305;
 // AES, the AEADs and the ChaCha20 stream against cryptography 43, RFC 8452 Appendix C, RFC 5297 Appendix A and
 // draft-irtf-cfrg-xchacha-03 (support/symmetric-vectors.nra, scripts/crypto-vectors/gen-symmetric.py).
 let AeadTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     // Seals, opens, and checks that a changed tag, ciphertext, data or nonce is rejected.
-    let check = func<K>(cipher: AeadCipher<K, uint8[list], uint8[list]>, nonce: uint8[list], data: uint8[list],
-            plaintext: uint8[list], expected: string) {
+    let check = func<K>(cipher: AeadCipher<K, List<uint8>, List<uint8>>, nonce: List<uint8>, data: List<uint8>,
+            plaintext: List<uint8>, expected: string) {
         last sealed_bytes = cipher.seal(nonce, plaintext, data);
         test.assert_equal_string(expected, hex.encode(sealed_bytes));
         test.assert_equal_string(hex.encode(plaintext), hex.encode(test.assert_ok(cipher.open(nonce, sealed_bytes, data))));
@@ -45,7 +45,7 @@ let AeadTests = module (
         test.assert(!is_ok(cipher.open(nonce, new([1, 2, 3]), data)));
     };
 
-    let is_ok = func(result: Result<uint8[list]>) -> bool {
+    let is_ok = func(result: Result<List<uint8>>) -> bool {
         if (results.is_ok(result)) {
             return true;
         }
@@ -71,7 +71,7 @@ let AeadTests = module (
 
     export let test_aeads = func {
         last rows = vectors.aeads;
-        let counts: int[list] = new([0, 0, 0, 0]);
+        let counts: List<int> = new([0, 0, 0, 0]);
         for (let i = 0; i < rows.length; i += 6) {
             last name = rows[i];
             last key = decode(rows[i + 1]);
@@ -115,7 +115,7 @@ let AeadTests = module (
         last rows = vectors.aes_siv;
         for (let i = 0; i < rows.length; i += 5) {
             let cipher = new aes_siv.AesSiv(decode(rows[i]));
-            let items: uint8[list][list] = new;
+            let items: List<List<uint8>> = new;
             last text = rows[i + 1];
             let start = 0;
             for (let k = 0; k <= text.byte_length; k++) {

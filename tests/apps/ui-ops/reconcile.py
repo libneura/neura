@@ -54,7 +54,7 @@ import Std.Ui.Testing as testing;
 import Std.Core.Optional as optional;
 import * from Std.Core.Optional;
 
-let clicks: int[list] = new();
+let clicks: List<int> = new();
 let record_ = new func(event: ui.ClickEvent) { clicks.append(event.detail); };
 let other = new func(event: ui.ClickEvent) { clicks.append(1000 + event.detail); };
 
@@ -65,8 +65,8 @@ let tap = html(on_press: func(ui.ClickEvent) -> void) {
 
 // Events as a program gets them: a model host of its own delivers a click and an input to the handlers it is
 // given. The click's detail is 1.
-let clicked: ui.ClickEvent[list] = new();
-let typed_in: ui.InputEvent[list] = new();
+let clicked: List<ui.ClickEvent> = new();
+let typed_in: List<ui.InputEvent> = new();
 const take_events = func {
     let host = new model.Host();
     let top = ui.component<int>(new ui.State<int>(0), new func(value: int) -> ui.View =>

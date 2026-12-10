@@ -3,7 +3,7 @@
 // or is nil for an optional; null is nil in a `T?` member, `Some(nil)` in a `T??` member, and an error in any
 // other; encoding leaves out an absent optional member. Each construction path: a header's constructor, a written
 // `init` without parameters, a written `init` whose parameters name the fields, and a record's constructor.
-import Std.Collections.HashMap as maps;
+import Std.Collections.Map as maps;
 import * from Std.Core.Error;
 import Std.Core.Optional as optional;
 import * from Std.Core.Optional;
@@ -52,13 +52,13 @@ const Rec = record (size: int, note: string?);
 const Node = record (name: string, next: Node?);
 
 let Lists = class (
-    export let items: int?[list] = new;
-    export let layers: int??[list] = new;
+    export let items: List<int?> = new;
+    export let layers: List<int??> = new;
 );
 
 // A map is a class whose fields are not exported: it has no JSON shape of its own.
 let Scores = class (
-    export let scores: maps.HashMap<string, int?> = maps.create<string, int?>();
+    export let scores: maps.Map<string, int?> = maps.create<string, int?>();
 );
 
 const error_code = func(problem: Error) -> string => match (problem) {

@@ -29,8 +29,8 @@ let TcpTests = module (
     let serve = func() -> tcp_server.TcpServer =>
         test.assert_ok<tcp_server.TcpServer>(tcp_server.bind(address("127.0.0.1:0")));
 
-    let bytes_of = func(text: string) -> uint8[list] {
-        let out: uint8[list] = new;
+    let bytes_of = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             out.append(text.byte_at(i));
@@ -39,14 +39,14 @@ let TcpTests = module (
         return out;
     };
 
-    let text_of = func(data: uint8[list]) -> string {
+    let text_of = func(data: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(data);
         test.assert(valid);
         return text;
     };
 
-    let received = func(socket: transport.Transport<uint8[list], uint8[list]>) -> string =>
-        text_of(test.assert_some<uint8[list]>(test.assert_ok<uint8[list]?>(socket.receive())));
+    let received = func(socket: transport.Transport<List<uint8>, List<uint8>>) -> string =>
+        text_of(test.assert_some<List<uint8>>(test.assert_ok<List<uint8>?>(socket.receive())));
 
     export let test_server_reports_the_chosen_port = func {
         last server = serve();
@@ -67,14 +67,14 @@ let TcpTests = module (
         last accepting: listener.Listener<socket_addr.SocketAddr, tcp_socket.TcpSocket> = server;
         last accepted = test.assert_ok<tcp_socket.TcpSocket>(accepting.accept());
         last client_side: stream_socket.StreamSocket<socket_addr.SocketAddr> = client;
-        last server_side: transport.Transport<uint8[list], uint8[list]> = accepted;
+        last server_side: transport.Transport<List<uint8>, List<uint8>> = accepted;
         test.assert_ok<unit.Unit>(client_side.send(bytes_of("ping é")));
         test.assert_equal_string("ping é", received(server_side));
         test.assert_ok<unit.Unit>(server_side.send(bytes_of("pong")));
         test.assert_equal_string("pong", received(client));
         test.assert_ok<unit.Unit>(accepted.close());
         // The peer closed: the end of its data is None, unlike an empty unit.
-        test.assert_none<uint8[list]>(test.assert_ok<uint8[list]?>(client.receive()));
+        test.assert_none<List<uint8>>(test.assert_ok<List<uint8>?>(client.receive()));
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(server.close());
     };
@@ -110,12 +110,12 @@ let TcpTests = module (
         test.assert_equal_int64(0, accepted.read_timeout().to_nanos());
         accepted.set_read_timeout(duration.of_millis(30));
         test.assert_equal_int64(30000000, accepted.read_timeout().to_nanos());
-        last failure = test.assert_err<uint8[list]>(accepted.read(16));
+        last failure = test.assert_err<List<uint8>>(accepted.read(16));
         test.assert(kind_of(failure) == error.IoErrorKind.TimedOut);
         test.assert_ok<unit.Unit>(client.write(bytes_of("late")));
-        test.assert_equal_string("late", text_of(test.assert_ok<uint8[list]>(accepted.read(16))));
+        test.assert_equal_string("late", text_of(test.assert_ok<List<uint8>>(accepted.read(16))));
         test.assert_ok<unit.Unit>(client.close());
-        test.assert_equal<int>(0, test.assert_ok<uint8[list]>(accepted.read(16)).length);
+        test.assert_equal<int>(0, test.assert_ok<List<uint8>>(accepted.read(16)).length);
         test.assert_ok<unit.Unit>(accepted.close());
         test.assert_ok<unit.Unit>(server.close());
     };
@@ -126,7 +126,7 @@ let TcpTests = module (
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(client.close());
         test.assert(kind_of(test.assert_err<unit.Unit>(client.send(bytes_of("x")))) == error.IoErrorKind.Closed);
-        test.assert(kind_of(test.assert_err<uint8[list]?>(client.receive())) == error.IoErrorKind.Closed);
+        test.assert(kind_of(test.assert_err<List<uint8>?>(client.receive())) == error.IoErrorKind.Closed);
         test.assert(kind_of(test.assert_err<int>(client.local_port())) == error.IoErrorKind.Closed);
         test.assert(kind_of(test.assert_err<socket_addr.SocketAddr>(client.local_address())) == error.IoErrorKind.Closed);
         test.assert(kind_of(test.assert_err<unit.Unit>(client.shutdown(stream_socket.Shutdown.Write)))

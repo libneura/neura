@@ -10,9 +10,9 @@ let Row = class (export key: string, export count: int32);
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let mine: Row[list] = new;
+        let mine: List<Row> = new;
         mine.append(new Row("a", 1));
-        let theirs: shelf.Row[list] = new;
+        let theirs: List<shelf.Row> = new;
         theirs.append(new shelf.Row("b"));
         last left = box.copy_of_list<Row>(mine);
         last right = box.copy_of_list<shelf.Row>(theirs);

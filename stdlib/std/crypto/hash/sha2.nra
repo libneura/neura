@@ -38,19 +38,19 @@ export let Sha2 = module (
         export const algorithm = func -> Algorithm => Algorithm.Sha224;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             core.update(bytes);
         };
 
         /// @brief Pads the message, ends the digest, and returns the 28-byte hash.
-        export const finish = func -> uint8[list] => core.finish();
+        export const finish = func -> List<uint8> => core.finish();
 
         export override const to_string = func -> string => "SHA-224";
     );
 
     /// @brief The SHA-224 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let sha224 = func(bytes: uint8[list]) -> uint8[list] {
+    export let sha224 = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha224();
         digest.update(bytes);
         return digest.finish();
@@ -81,19 +81,19 @@ export let Sha2 = module (
         export const algorithm = func -> Algorithm => Algorithm.Sha256;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             core.update(bytes);
         };
 
         /// @brief Pads the message, ends the digest, and returns the 32-byte hash.
-        export const finish = func -> uint8[list] => core.finish();
+        export const finish = func -> List<uint8> => core.finish();
 
         export override const to_string = func -> string => "SHA-256";
     );
 
     /// @brief The SHA-256 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let sha256 = func(bytes: uint8[list]) -> uint8[list] {
+    export let sha256 = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha256();
         digest.update(bytes);
         return digest.finish();
@@ -124,19 +124,19 @@ export let Sha2 = module (
         export const algorithm = func -> Algorithm => Algorithm.Sha384;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             core.update(bytes);
         };
 
         /// @brief Pads the message, ends the digest, and returns the 48-byte hash.
-        export const finish = func -> uint8[list] => core.finish();
+        export const finish = func -> List<uint8> => core.finish();
 
         export override const to_string = func -> string => "SHA-384";
     );
 
     /// @brief The SHA-384 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let sha384 = func(bytes: uint8[list]) -> uint8[list] {
+    export let sha384 = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha384();
         digest.update(bytes);
         return digest.finish();
@@ -167,19 +167,19 @@ export let Sha2 = module (
         export const algorithm = func -> Algorithm => Algorithm.Sha512;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             core.update(bytes);
         };
 
         /// @brief Pads the message, ends the digest, and returns the 64-byte hash.
-        export const finish = func -> uint8[list] => core.finish();
+        export const finish = func -> List<uint8> => core.finish();
 
         export override const to_string = func -> string => "SHA-512";
     );
 
     /// @brief The SHA-512 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let sha512 = func(bytes: uint8[list]) -> uint8[list] {
+    export let sha512 = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha512();
         digest.update(bytes);
         return digest.finish();
@@ -210,19 +210,19 @@ export let Sha2 = module (
         export const algorithm = func -> Algorithm => Algorithm.Sha512_256;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             core.update(bytes);
         };
 
         /// @brief Pads the message, ends the digest, and returns the 32-byte hash.
-        export const finish = func -> uint8[list] => core.finish();
+        export const finish = func -> List<uint8> => core.finish();
 
         export override const to_string = func -> string => "SHA-512/256";
     );
 
     /// @brief The SHA-512/256 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let sha512_256 = func(bytes: uint8[list]) -> uint8[list] {
+    export let sha512_256 = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha512_256();
         digest.update(bytes);
         return digest.finish();

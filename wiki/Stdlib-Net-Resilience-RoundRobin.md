@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 
 - **RoundRobin** · [`export const RoundRobin = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L13)
   Round-robin over a fixed endpoint list. Tagged `.NotThreadSafe`.
-- **RoundRobin.RoundRobin** · [`export const init = func(targets: Endpoint[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L22)
+- **RoundRobin.RoundRobin** · [`export const init = func(targets: List<Endpoint>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L22)
   A balancer over a copy of `targets`; the first pick is the first endpoint.
 - **RoundRobin.RoundRobin** · [`export const pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L30)
   The endpoint after the previous pick.
@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   The pending requests of endpoint `index`.
 - **RoundRobin.RoundRobin** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L57)
   Text such as "RoundRobin(3 endpoints)".
-- **RoundRobin** · [`export let of = func<Endpoint>(endpoints: Endpoint[list]) -> RoundRobin<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L62)
+- **RoundRobin** · [`export let of = func<Endpoint>(endpoints: List<Endpoint>) -> RoundRobin<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/round-robin.nra#L62)
   A round-robin balancer over a copy of `endpoints`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

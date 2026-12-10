@@ -62,11 +62,11 @@ let JwsRsaSigningTests = module (
         let key = cases.rsa_key(0);
         defer key.wipe();
         last alg = jwk.RsaAlgorithm.Rs256;
-        for (let bad in new uint8[list][list]([cases.factor(key, 0), cases.factor(key, 1), key.public_key.modulus()])) {
+        for (let bad in new List<List<uint8>>([cases.factor(key, 0), cases.factor(key, 1), key.public_key.modulus()])) {
             let _ = test.assert_err(jws.sign_rsa_with_factor(new, key, alg, bad));
         }
         last prime = cases.bytes(vectors.rsa_keys[3]);
-        let noninvertible: uint8[list] = new;
+        let noninvertible: List<uint8> = new;
         for (let i in 0 .. (key.public_key.modulus().length - prime.length)) {
             noninvertible.append(0);
         }

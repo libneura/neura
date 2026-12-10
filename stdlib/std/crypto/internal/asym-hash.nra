@@ -48,7 +48,7 @@ export let AsymHash = module (
     };
 
     /// @brief The digest of the bytes.
-    export let digest = func(algorithm: Algorithm, bytes: uint8[list]) -> uint8[list] {
+    export let digest = func(algorithm: Algorithm, bytes: List<uint8>) -> List<uint8> {
         check(algorithm);
         return match (algorithm) {
             Algorithm.Sha224 => sha2.sha224(bytes),
@@ -64,7 +64,7 @@ export let AsymHash = module (
     };
 
     /// @brief HMAC of the data under the key with the hash.
-    export let mac = func(algorithm: Algorithm, key: uint8[list], data: uint8[list]) -> uint8[list] {
+    export let mac = func(algorithm: Algorithm, key: List<uint8>, data: List<uint8>) -> List<uint8> {
         check(algorithm);
         return match (algorithm) {
             Algorithm.Sha224 => hmac.mac<sha2.Sha224>(key, data),
@@ -80,8 +80,8 @@ export let AsymHash = module (
     };
 
     /// @brief MGF1 of PKCS #1 (RFC 8017, appendix B.2.1): `length` bytes from the seed.
-    export let mgf1 = func(algorithm: Algorithm, seed: uint8[list], length: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    export let mgf1 = func(algorithm: Algorithm, seed: List<uint8>, length: int) -> List<uint8> {
+        let out: List<uint8> = new;
         let counter: uint32 = 0;
         while (out.length < length) {
             let block = words.copy(seed);

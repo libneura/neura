@@ -54,7 +54,7 @@ export let UnixDatagram = module (
 
         /// @brief Sends `data` as one datagram to `target`; the count the host sent.
         .NoDiscard
-        export const send_to = func(data: uint8[list], target: UnixAddr) -> Result<int> {
+        export const send_to = func(data: List<uint8>, target: UnixAddr) -> Result<int> {
             return unless (open_now) Result<int>.Err(bytes.closed("socket", label()));
             return match (host.unix_send_to(id, target.to_string(), data)) {
                 host.CountOutcome.Ok(count) => Result<int>.Ok(count),
@@ -121,7 +121,7 @@ export let UnixDatagram = module (
     };
 
     /// @brief A datagram from the host's [bytes, path, 0]; an empty path is an unnamed sender.
-    let datagram_of = func(received: (uint8[list], string, int)) -> Result<Datagram<UnixAddr>> {
+    let datagram_of = func(received: (List<uint8>, string, int)) -> Result<Datagram<UnixAddr>> {
         let (data, text, port) = received;
         if (text.byte_length == 0) {
             return Result<Datagram<UnixAddr>>.Ok(new Datagram<UnixAddr>(data, Optional<UnixAddr>.None));

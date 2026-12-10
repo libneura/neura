@@ -3,7 +3,7 @@
 const identity = func<T>(value: T) -> T => value;
 const pair = func<A, B>(a: A, b: B) -> B => b;
 const same = func<T>(a: T, b: T) -> T => b;
-const empty = func<T>() -> T[list] => new;
+const empty = func<T>() -> List<T> => new;
 
 let Renderable = interface (
     let render = func -> string;
@@ -27,7 +27,7 @@ const use = func(big: int64, alert: Alert) {
     let text: string = pair(1, "a");
     let larger: int64 = same(1, big);
     let real: float64 = same(1.0, 2.5);
-    let xs: int[list] = empty();
+    let xs: List<int> = empty();
     let shown = render(alert);
     let box = new Box<int>(3);
     let other: string = box.pair("x");

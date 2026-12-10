@@ -26,16 +26,16 @@ export let GeneralName = module (
     export const GeneralName = class (
         export last kind: GeneralNameKind;
         export last text: string;
-        export last bytes: uint8[list];
+        export last bytes: List<uint8>;
         export last directory: names.Name?;
         export last oid: Oid?;
         /// @brief The DER encoding of the alternative, with its context tag.
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
 
         /// @brief Records a checked name; `parse` and the `dns`, `ip`, `email`, `uri` and `directory_name`
         /// functions build names.
-        export const init = func(which: GeneralNameKind, value_text: string, value_bytes: uint8[list],
-            dir: names.Name?, id: Oid?, encoded: uint8[list]) {
+        export const init = func(which: GeneralNameKind, value_text: string, value_bytes: List<uint8>,
+            dir: names.Name?, id: Oid?, encoded: List<uint8>) {
             kind = which;
             text = value_text;
             bytes = value_bytes;
@@ -116,7 +116,7 @@ export let GeneralName = module (
 
     /// @brief Dotted IPv4, RFC 5952 IPv6 text, or either followed by "/" and the mask for 8 or 32 bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let ip_text = func(bytes: uint8[list]) -> string {
+    export let ip_text = func(bytes: List<uint8>) -> string {
         if (bytes.length == 4 || bytes.length == 16) {
             return address_text(bytes, 0, bytes.length);
         }
@@ -127,12 +127,12 @@ export let GeneralName = module (
         return hex.encode(bytes);
     };
 
-    let address_text = func(bytes: uint8[list], start: int, count: int) -> string {
+    let address_text = func(bytes: List<uint8>, start: int, count: int) -> string {
         if (count == 4) {
             return $"{bytes[start]}.{bytes[start + 1]}.{bytes[start + 2]}.{bytes[start + 3]}";
         }
         // RFC 5952: lowercase hex, no leading zeros, the longest run of two or more zero groups as "::".
-        let groups: int[list] = new;
+        let groups: List<int> = new;
         for (let i in 0 .. 8) {
             groups.append(((bytes[start + 2 * i] as int) << 8) | (bytes[start + 2 * i + 1] as int));
         }
@@ -248,21 +248,21 @@ export let GeneralName = module (
 
     /// @brief Reads GeneralNames: a non-empty SEQUENCE of GeneralName.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_names = func(e: der.Element) -> Result<GeneralName[list]> {
+    export let parse_names = func(e: der.Element) -> Result<List<GeneralName>> {
         if (!e.is_universal(der.TagSequence)) {
-            return fail<GeneralName[list]>(e.offset, "GeneralNames must be a SEQUENCE");
+            return fail<List<GeneralName>>(e.offset, "GeneralNames must be a SEQUENCE");
         }
-        let out: GeneralName[list] = new;
+        let out: List<GeneralName> = new;
         for (let child in e.children()?) {
             out.append(parse(child)?);
         }
         if (out.length == 0) {
-            return fail<GeneralName[list]>(e.offset, "GeneralNames must not be empty");
+            return fail<List<GeneralName>>(e.offset, "GeneralNames must not be empty");
         }
-        return Result<GeneralName[list]>.Ok(out);
+        return Result<List<GeneralName>>.Ok(out);
     };
 
-    let built = func(encoded: uint8[list]) -> GeneralName {
+    let built = func(encoded: List<uint8>) -> GeneralName {
         match (der.parse(encoded)) {
             Result.Ok(e) => {
                 match (parse(e)) {
@@ -295,15 +295,15 @@ export let GeneralName = module (
 
     /// @brief iPAddress of 4 or 16 bytes (8 or 32 with a mask); another length traps.
     .[NoDiscard, Since("0.3.0")]
-    export let ip = func(address: uint8[list]) -> GeneralName => built(writer.implicit(7, false, address));
+    export let ip = func(address: List<uint8>) -> GeneralName => built(writer.implicit(7, false, address));
 
     /// @brief directoryName.
     .[NoDiscard, Since("0.3.0")]
     export let directory_name = func(name: names.Name) -> GeneralName =>
         built(writer.tlv(2, true, 4, name.der_bytes));
 
-    let ascii = func(text: string) -> uint8[list] {
-        let out: uint8[list] = new;
+    let ascii = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < text.byte_length; i++) {
             if (text.byte_at(i) >= 128) {
                 trap_with_message("invalid argument: GeneralName text must be ASCII");

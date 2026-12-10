@@ -15,16 +15,16 @@ export let Closures = module:program.Entry (
     const Values: int = 1000;
     const Mask: int64 = 1073741823;
 
-    let map_values = func(values: int64[list], transform: func(int64) -> int64) -> int64[list] {
-        last mapped: int64[list] = new;
+    let map_values = func(values: List<int64>, transform: func(int64) -> int64) -> List<int64> {
+        last mapped: List<int64> = new;
         for (let i = 0; i < values.length; i = i + 1) {
             mapped.append(transform(values[i]));
         }
         return mapped;
     };
 
-    let filter_values = func(values: int64[list], keep: func(int64) -> bool) -> int64[list] {
-        last kept: int64[list] = new;
+    let filter_values = func(values: List<int64>, keep: func(int64) -> bool) -> List<int64> {
+        last kept: List<int64> = new;
         for (let i = 0; i < values.length; i = i + 1) {
             if (keep(values[i])) {
                 kept.append(values[i]);
@@ -33,7 +33,7 @@ export let Closures = module:program.Entry (
         return kept;
     };
 
-    let fold_values = func(values: int64[list], initial: int64, combine: func(int64, int64) -> int64) -> int64 {
+    let fold_values = func(values: List<int64>, initial: int64, combine: func(int64, int64) -> int64) -> int64 {
         let total = initial;
         for (let i = 0; i < values.length; i = i + 1) {
             total = combine(total, values[i]);
@@ -47,7 +47,7 @@ export let Closures = module:program.Entry (
 
     export override let main = func(args: string[]) -> program.ExitCode {
         last n = result.value_or<int32>(int32s.parse(args[0]), 0);
-        last values: int64[list] = new;
+        last values: List<int64> = new;
         let seed: int64 = 12345;
         for (let i = 0; i < Values; i = i + 1) {
             seed = (seed * 1103515245 + 12345) & 2147483647;

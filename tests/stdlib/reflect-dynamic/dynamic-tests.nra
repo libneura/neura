@@ -19,7 +19,7 @@ let Counter = class (
         };
         | set: tracked = value * 10;
     export let owner: Point? = nil;
-    export let names: string[list] = new;
+    export let names: List<string> = new;
     export let pair: (int32, string) = (1, "one");
     export let maybe: int64? = Optional<int64>.None;
     export let init = func { };
@@ -75,7 +75,7 @@ let DynamicTests = module (
         counter.names.append("b");
         last value = variants.of(counter);
         last names = value.field_named("names");
-        test.assert_equal_string("string[list]", names.descriptor().name);
+        test.assert_equal_string("List<string>", names.descriptor().name);
         test.assert_equal_int32(2, names.length());
         test.assert_equal_string("b", names.element(1).get<string>());
         last pair = value.field_named("pair");
@@ -100,30 +100,30 @@ let DynamicTests = module (
         test.assert_equal_int32(0, dot.variant_index());
         test.assert_equal_int32(0, dot.length());
         last shape = types.of<Shape>();
-        last arguments: variants.Variant[list] = new;
+        last arguments: List<variants.Variant> = new;
         arguments.append(variants.of(6 as int32));
         last line = variants.construct(shape, 1, arguments).get<Shape>();
         test.assert_equal_string("Line(6)", line.to_string());
-        last none: variants.Variant[list] = new;
+        last none: List<variants.Variant> = new;
         test.assert_equal_string("Dot", variants.construct(shape, 0, none).get<Shape>().to_string());
     };
 
     export let test_construct_records_classes_lists_and_tuples = func() -> void {
-        last arguments: variants.Variant[list] = new;
+        last arguments: List<variants.Variant> = new;
         arguments.append(variants.of(3 as int32));
         arguments.append(variants.of(4 as int32));
         last point = variants.construct(types.of<Point>(), 0, arguments).get<Point>();
         test.assert(point === new Point(3, 4));
-        last none: variants.Variant[list] = new;
+        last none: List<variants.Variant> = new;
         last counter = variants.construct(types.of<Counter>(), 0, none).get<Counter>();
         test.assert_equal_int32(5, counter.tracked);
-        last items: variants.Variant[list] = new;
+        last items: List<variants.Variant> = new;
         items.append(variants.of("p"));
         items.append(variants.of("q"));
-        last list = variants.construct(types.of<string[list]>(), 0, items).get<string[list]>();
+        last list = variants.construct(types.of<List<string>>(), 0, items).get<List<string>>();
         test.assert_equal_int32(2, list.length);
         test.assert_equal_string("q", list[1]);
-        last parts: variants.Variant[list] = new;
+        last parts: List<variants.Variant> = new;
         parts.append(variants.of(9 as int32));
         parts.append(variants.of("nine"));
         last tuple = variants.construct(types.of<(int32, string)>(), 0, parts).get<(int32, string)>();
@@ -133,11 +133,11 @@ let DynamicTests = module (
     export let test_invoke = func() -> void {
         last counter = new Counter();
         last value = variants.of(counter);
-        last arguments: variants.Variant[list] = new;
+        last arguments: List<variants.Variant> = new;
         arguments.append(variants.of(4 as int32));
         test.assert_equal_int32(4, value.invoke_named("add", arguments).get<int32>());
         test.assert_equal_int32(8, value.invoke_named("add", arguments).get<int32>());
-        last none: variants.Variant[list] = new;
+        last none: List<variants.Variant> = new;
         test.assert(value.invoke_named("clear", none).is_nil());
         test.assert_equal_int32(0, counter.count);
         // Root methods are not listed; a descriptor's methods are the class's own and inherited ones.
@@ -161,7 +161,7 @@ let DynamicTests = module (
         test.assert_equal_int32(6, at.value().get<int32>());
         test.assert_equal_string("int32", at.descriptor().name);
         test.assert_equal_string("z", cursors.at(root).child(names_field.index).child(0).value().get<string>());
-        last steps: int[list] = new;
+        last steps: List<int> = new;
         steps.append(count_field.index);
         new cursors.ValueCursorMut(root, steps).write(variants.of(11 as int32));
         test.assert_equal_int32(11, counter.count);

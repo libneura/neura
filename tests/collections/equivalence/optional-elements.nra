@@ -1,0 +1,65 @@
+// Lists, maps and sets of optionals, and optional lists (docs/lang/Collections.md,
+// docs/lang/Types.md, Optional types): a list of `Node?` holds absent
+// elements, a `List<Node>?` is absent as a whole, a `Map<K, V?>` tells an
+// absent key (`get` gives nil) from a present absent value (`get` gives a
+// present `V?` that is nil), and a `Set<T?>` holds nil once. Lists are also
+// the components and body fields of header and const classes, and typeof
+// writes `List<T?>` and `List<T>?`.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.Map as map;
+import Std.Collections.Set as set;
+
+let Node = class (export id: int);
+
+const Holder = class (
+    export let items: List<int> = new([1, 2]);
+);
+
+const Pair = class (export names: List<string>, export maybe: List<Node?>? = nil) (
+    export last count: List<int> = new([names.length]);
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let nodes: List<Node?> = new([new Node(1), nil]);
+        nodes.append(nil);
+        nodes[1] = new Node(2);
+        let present = 0;
+        for (let node in nodes) {
+            if (node != nil) {
+                present += node.id;
+            }
+        }
+        let whole: List<Node>? = nil;
+        console.print_line(nodes.length.to_string() + " " + present.to_string() + " " + (whole == nil).to_string());
+        whole = new([new Node(5)]);
+        if (whole != nil) {
+            console.print_line(whole[0].id.to_string());
+        }
+        console.print_line(typeof(nodes).name + " | " + typeof(whole).name);
+
+        let values = map.create<string, int?>();
+        values.put("x", nil);
+        values.put("z", 5);
+        let x = values.get("x");
+        let y = values.get("y");
+        console.print_line(typeof(x).name + " " + (x == nil).to_string() + " " + (y == nil).to_string() + " " +
+                           values.contains_key("x").to_string() + " " + (values.require("x") == nil).to_string() +
+                           " " + (values.get_or("y", 9) == nil).to_string() + " " + values.size().to_string());
+
+        let marks = set.create<int?>();
+        marks.add(nil);
+        marks.add(1);
+        marks.add(nil);
+        console.print_line(marks.size().to_string() + " " + marks.contains(nil).to_string());
+
+        let holder = new Holder();
+        holder.items.append(3);
+        let pair = new Pair(new(["a", "b"]));
+        let other = new Pair(new(["c"]), new([nil]));
+        console.print_line(holder.items.to_string() + " " + pair.names.to_string() + " " + pair.count.to_string() +
+                           " " + (pair.maybe == nil).to_string() + " " + (other.maybe != nil).to_string());
+        return program.ExitCode.Ok;
+    };
+);

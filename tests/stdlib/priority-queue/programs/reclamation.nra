@@ -8,8 +8,8 @@ import Std.Program as program;
 // elements stayed reachable the loop would need about 200,000 cells, far
 // above the limit.
 export let Main = module:program.Entry (
-    let block = func(seed: int) -> int[list] {
-        let values: int[list] = new;
+    let block = func(seed: int) -> List<int> {
+        let values: List<int> = new;
         let i = 0;
         while (i < 100) {
             values.append(seed + i);
@@ -18,7 +18,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    let by_first = func(a: int[list], b: int[list]) -> ordering.Ordering {
+    let by_first = func(a: List<int>, b: List<int>) -> ordering.Ordering {
         if (a[0] < b[0]) {
             return ordering.Ordering.Less;
         }
@@ -29,7 +29,7 @@ export let Main = module:program.Entry (
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let items = priority_queue.create<int[list]>(by_first);
+        let items = priority_queue.create<List<int>>(by_first);
         let total: int64 = 0;
         let round = 0;
         while (round < 400) {

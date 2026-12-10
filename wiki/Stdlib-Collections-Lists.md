@@ -17,27 +17,27 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Lists** · [`export let copy = func<T>(items: T[list]) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L10)
+- **Lists** · [`export let copy = func<T>(items: List<T>) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L10)
   A new list with the same elements.
-- **Lists** · [`export let concat = func<T>(a: T[list], b: T[list]) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L22)
+- **Lists** · [`export let concat = func<T>(a: List<T>, b: List<T>) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L22)
   A new list with the elements of `a` followed by those of `b`.
-- **Lists** · [`export let reverse = func<T>(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L34)
+- **Lists** · [`export let reverse = func<T>(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L34)
   Reverses the list in place. Not structural.
-- **Lists** · [`export let swap = func<T>(items: T[list], i: int, j: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L47)
+- **Lists** · [`export let swap = func<T>(items: List<T>, i: int, j: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L47)
   Exchanges two elements. Not structural.
-- **Lists** · [`export let fill = func<T>(items: T[list], value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L54)
+- **Lists** · [`export let fill = func<T>(items: List<T>, value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L54)
   Replaces every element with `value`. Not structural.
-- **Lists** · [`export let insert_at = func<T>(items: T[list], index: int, value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L65)
+- **Lists** · [`export let insert_at = func<T>(items: List<T>, index: int, value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L65)
   Inserts `value` before position `index`, or appends when the index equals the length. Appends the last element again and shifts the suffix right by indexed writes.
-- **Lists** · [`export let truncate = func<T>(items: T[list], length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L86)
+- **Lists** · [`export let truncate = func<T>(items: List<T>, length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L86)
   Removes elements from the end until `length` remain. Traps with "invalid argument: negative size" or "invalid argument: size above current size".
-- **Lists** · [`export let clear = func<T>(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L99)
+- **Lists** · [`export let clear = func<T>(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L99)
   Removes every element from the end of the same list.
-- **Lists** · [`export let filled = func<T>(count: int, value: T) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L107)
+- **Lists** · [`export let filled = func<T>(count: int, value: T) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L107)
   A new list of `count` copies of `value`. Traps with "invalid argument: negative count".
-- **Lists** · [`export let from_array = func<T>(items: T[]) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L121)
+- **Lists** · [`export let from_array = func<T>(items: T[]) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L121)
   A new list with the array's elements.
-- **Lists** · [`export let same_elements = func<T>(a: list.List<T>, b: list.List<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L134)
+- **Lists** · [`export let same_elements = func<T>(a: list.ListView<T>, b: list.ListView<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L134)
   Whether two lists of any classes have the same size and equal elements at each position, by equals with the element of `a` first.
 <!-- END SOURCE API -->
 
@@ -62,16 +62,18 @@ All of this needs G3.
 
 All of this needs G4. The interfaces are declared in `Std.Collections` and the concrete classes are marked as implementing them; no member changes.
 
+The read-only interfaces are `ListView<T>`, `SetView<T>` and `MapView<K, V>`; before 0.3.1 they were `List`, `Set` and `Map`, names that now belong to the built-in list `List<T>` and the hash classes `Map` and `Set` ([Map and Set](Collections#map-and-set)).
+
 ```text
 Iterable<T>
 └── Collection<T>            size, is_empty, contains, to_list, iterator
     ├── MutableCollection<T> add, remove, clear, ...
-    ├── List<T> ──────────── MutableList<T>
-    ├── Set<T> ───────────── MutableSet<T>
+    ├── ListView<T> ──────── MutableList<T>
+    ├── SetView<T> ───────── MutableSet<T>
     │   └── SortedSet<T>
     └── Queue<T> ─────────── Deque<T>
 
-Map<K, V> ── MutableMap<K, V>
+MapView<K, V> ── MutableMap<K, V>
 └── SortedMap<K, V>
 ```
 
@@ -86,7 +88,7 @@ Map<K, V> ── MutableMap<K, V>
 
 The module `Sorting`. Generic sorting needs G1 for the comparator.
 
-**`sort<T>(items: T[list], c: (T, T) → Ordering)`** is stable:
+**`sort<T>(items: List<T>, c: (T, T) → Ordering)`** is stable:
 
 1. Sort each consecutive block of 16 elements (the last may be shorter) in place with binary insertion sort: for each element, binary-search the sorted prefix for the position after the last element not `Greater` than it, and shift the tail right by one.
 2. Create a buffer: a second built-in list of the same length, filled by appending the elements themselves. They are references the list already holds, so the buffer keeps nothing extra alive, and no "empty" value is needed.
@@ -97,7 +99,7 @@ It makes at most about `n log2 n` comparator calls. `ArrayList.sort` calls it on
 
 **`sort_ascending(items)`** sorts an `int64`, `uint64`, `float64`, `int32`, or `uint32` list in ascending order, with the result `sort` gives with the type's `compare` (`Float64.total_compare` for `float64`, so `-0.0` comes before `0.0` and every NaN comes last, in its original order). The kernels `neura.sort.i64`, `u64`, and `f64` do the work (P2a) for one step per eight element comparisons; an `int32` or `uint32` list is widened into a new list for the kernel and written back by index. Like `sort`, it writes elements and leaves the list's version unchanged. The comparator `sort` stays in Neura, because a kernel cannot call back into the program.
 
-**`binary_search<T>(items: T[list], value: T, c) → int`** requires `items` sorted by `c`. It finds the lowest index whose element is not `Less` than `value`. If that element compares `Equal`, it returns the index, the first of any equal run. Otherwise it returns `-(insertion point) - 1`.
+**`binary_search<T>(items: List<T>, value: T, c) → int`** requires `items` sorted by `c`. It finds the lowest index whose element is not `Less` than `value`. If that element compares `Equal`, it returns the index, the first of any equal run. Otherwise it returns `-(insertion point) - 1`.
 
 The module **`Lists`** has helpers for built-in lists that need no callback: `copy<T>(items)`, `concat<T>(a, b)`, `reverse<T>(items)`, `swap<T>(items, i, j)`, `fill<T>(items, value)`, `insert_at<T>(items, index, value)`, `truncate<T>(items, length)`, `clear<T>(items)`, `filled<T>(count, value)`, and `from_array<T>(items: T[])`. There is no conversion from a list to an array, because an array's length must come from a literal.
 

@@ -1,6 +1,6 @@
 // run-options: --max-heap-cells 9500
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Program as program;
 
 // Releasing the last entry removes it and the dead entries before it from
@@ -9,8 +9,8 @@ import Std.Program as program;
 // removes it again. The run needs about 8,500 cells; keeping even the 7 dead
 // entries that compaction rule 2 would allow needs about 23,000.
 export let Main = module:program.Entry (
-    let block = func(seed: int) -> int[list] {
-        let values: int[list] = new;
+    let block = func(seed: int) -> List<int> {
+        let values: List<int> = new;
         let i = 0;
         while (i < 2000) {
             values.append(seed + i);
@@ -20,10 +20,10 @@ export let Main = module:program.Entry (
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let map = hash_map.with_capacity<int, int[list]>(1000);
+        let map = hash_map.with_capacity<int, List<int>>(1000);
         let i = 0;
         while (i < 7) {
-            let small: int[list] = new([i]);
+            let small: List<int> = new([i]);
             map.set(-1 - i, small);
             i = i + 1;
         }
@@ -37,7 +37,7 @@ export let Main = module:program.Entry (
                 total = total + (map.require(round)[2] as int64);
                 let removed = map.remove(round);
             } else {
-                map.remove_if(func(key: int, value: int[list]) -> bool {
+                map.remove_if(func(key: int, value: List<int>) -> bool {
                     return key >= 0;
                 });
             }

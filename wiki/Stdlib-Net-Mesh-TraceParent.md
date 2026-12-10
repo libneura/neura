@@ -34,13 +34,13 @@ The following public declarations are taken from the module source; each links t
   One parsed or generated `traceparent` value.
 - **TraceParent.TraceParent** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L36)
   The version the value was parsed from (0 for a value this library made). Emission always writes version 00.
-- **TraceParent.TraceParent** · [`export last trace_id: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L38)
+- **TraceParent.TraceParent** · [`export last trace_id: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L38)
   The 16-byte trace id; never all zero.
-- **TraceParent.TraceParent** · [`export last parent_id: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L40)
+- **TraceParent.TraceParent** · [`export last parent_id: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L40)
   The 8-byte id of the caller's span; never all zero.
 - **TraceParent.TraceParent** · [`export last flags: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L42)
   The 8-bit trace flags as received or set.
-- **TraceParent.TraceParent** · [`export const init = func(parsed_version: int, trace: uint8[list], parent: uint8[list], trace_flags: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L46)
+- **TraceParent.TraceParent** · [`export const init = func(parsed_version: int, trace: List<uint8>, parent: List<uint8>, trace_flags: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L46)
   A value with every field given. Wrong lengths, all-zero ids, flags outside 0 to 255 or a version outside 0 to 254 trap with "invalid argument: <name>"; use `parse` for untrusted text.
 - **TraceParent.TraceParent** · [`export const sampled = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L67)
   Whether the sampled flag is set. Tagged `.NoDiscard`.
@@ -52,9 +52,9 @@ The following public declarations are taken from the module source; each links t
   The parent id as 16 lowercase hex digits. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export const to_header = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L83)
   The version-00 header value, with the flags this version does not define cleared. Tagged `.NoDiscard`.
-- **TraceParent.TraceParent** · [`export const child = func(span_id: uint8[list]) -> TraceParent`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L90)
+- **TraceParent.TraceParent** · [`export const child = func(span_id: List<uint8>) -> TraceParent`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L90)
   The same trace continued by a new span: the same trace id, `span_id` as the parent id, the known flags kept (the random-trace-id flag must not change while the trace id is kept). Traps like `init` on a bad `span_id`. Tagged `.NoDiscard`.
-- **TraceParent.TraceParent** · [`export const child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L96)
+- **TraceParent.TraceParent** · [`export const child_sampled = func(span_id: List<uint8>, sample: bool) -> TraceParent`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L96)
   As `child` with the sampled flag set to `sample`; the spec allows changing it only together with the parent id. Tagged `.NoDiscard`.
 - **TraceParent.TraceParent** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L100)
   Equal when the version, both ids and the flags are.
@@ -64,7 +64,7 @@ The following public declarations are taken from the module source; each links t
   The version-00 header value.
 - **TraceParent** · [`export let parse = func(text: string) -> Result<TraceParent>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L126)
   Parses a `traceparent` value by the rules described for the module. Tagged `.NoDiscard`.
-- **TraceParent** · [`export let random_id = func(random: RandomSource, count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L166)
+- **TraceParent** · [`export let random_id = func(random: RandomSource, count: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L166)
   `count` random bytes from `random` that are not all zero (drawn again in the rare all-zero case). Tagged `.NoDiscard`.
 - **TraceParent** · [`export let start = func(random: RandomSource, sample: bool) -> TraceParent`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-parent.nra#L181)
   A new trace: a random trace id (with the random-trace-id flag set), a random parent id, and the sampled flag set to `sample`. The IDs go to every peer the header reaches: pass `SecureRandom.create()` in production. A seeded `Random`, or one from `Random.from_entropy`, makes them predictable, and from them every other value the same generator gives, such as DNS query IDs or WebSocket masking keys; use it only in tests. Tagged `.NoDiscard`.

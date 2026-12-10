@@ -41,7 +41,7 @@ def check_rejection(neura):
     source = HERE / "fixtures" / "capture-context.nra"
     result = subprocess.run([neura, "check", str(source)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             timeout=120, **PIPED_TEXT)
-    expected = ["error[E0602]: a value of type func(Call) -> Result<uint8[list]> is not transferable",
+    expected = ["error[E0602]: a value of type func(Call) -> Result<List<uint8>> is not transferable",
                 # Diagnostics name files with forward slashes on every system.
                 f"--> {source.as_posix()}:15:16", "captures a value of type Context here"]
     missing = [text for text in expected if text not in result.stdout]

@@ -10,6 +10,6 @@ export let Verifier = module (
         /// @brief The public key.
         let public_key = func -> PubKey;
         /// @brief Whether the signature is valid for the message.
-        let verify = func(message: uint8[list], signature: Sig) -> bool;
+        let verify = func(message: List<uint8>, signature: Sig) -> bool;
     );
 );

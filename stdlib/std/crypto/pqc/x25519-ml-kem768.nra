@@ -48,13 +48,13 @@ export let X25519MlKem768 = module (
     /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
     .[Since("0.3.0")]
     export const X25519MlKem768PublicKey = class (
-        last encoded: uint8[list];
+        last encoded: List<uint8>;
 
         /// @brief Validates and copies the public key. Invalid bytes trap. Use `parse_public_key` for
         /// untrusted input.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export const init = func(bytes: uint8[list]) {
+        export const init = func(bytes: List<uint8>) {
             crypto_policy.require(Algorithm.X25519MlKem768);
             match (hybrid.validate_public_key(bytes, false)) {
                 Result.Err(e) => {
@@ -68,7 +68,7 @@ export let X25519MlKem768 = module (
         /// @brief A copy of the encoded key.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .[NoDiscard, Since("0.3.0")]
-        export const to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> List<uint8> => words.copy(encoded);
 
         /// @brief Whether the other key has the same type and bytes.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
@@ -102,12 +102,12 @@ export let X25519MlKem768 = module (
     .[Since("0.3.0")]
     export const X25519MlKem768PrivateKey = class implements PrivateKey<X25519MlKem768> (
         last material: SecretBytes;
-        last public_encoded: uint8[list];
+        last public_encoded: List<uint8>;
 
         /// @brief Derives the key from the 96-byte Neura seed `d || z || x`. A wrong length traps.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export const init = func(seed: uint8[list]) {
+        export const init = func(seed: List<uint8>) {
             crypto_policy.require(Algorithm.X25519MlKem768);
             let expanded = hybrid.expand(seed, false);
             material = new(seed);
@@ -118,7 +118,7 @@ export let X25519MlKem768 = module (
         /// @brief A copy of the private-key seed. Traps after wiping.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export const expose = func -> uint8[list] => words.copy(material.expose());
+        export const expose = func -> List<uint8> => words.copy(material.expose());
 
         /// @brief Overwrites the stored seed and invalidates it.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
@@ -138,7 +138,7 @@ export let X25519MlKem768 = module (
         /// @brief A copy of the encoded public key.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export const public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
+        export const public_key_bytes = func -> List<uint8> => words.copy(public_encoded);
 
         /// @brief The matching X25519MLKEM768 public key.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
@@ -155,7 +155,7 @@ export let X25519MlKem768 = module (
     /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
     .[Since("0.3.0")]
     export const X25519MlKem768 = class implements KeyEncapsulation<X25519MlKem768PublicKey, X25519MlKem768PrivateKey,
-        SecretBytes, uint8[list]> (
+        SecretBytes, List<uint8>> (
         let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
@@ -175,9 +175,9 @@ export let X25519MlKem768 = module (
         .Since("0.3.0")
         export const algorithm = func -> Algorithm => Algorithm.X25519MlKem768;
 
-        const random_bytes = func(count: int) -> Result<uint8[list]> {
+        const random_bytes = func(count: int) -> Result<List<uint8>> {
             if (has_generator) {
-                return Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(count));
+                return Result<List<uint8>>.Ok((generator as drbg.ChaCha20Drbg).fill(count));
             }
             return entropy.os_bytes(count);
         };
@@ -185,7 +185,7 @@ export let X25519MlKem768 = module (
         /// @brief Deterministic key generation from the 96-byte Neura seed `d || z || x`. A wrong length traps.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .[NoDiscard, Since("0.3.0")]
-        export const key_pair_from_seed = func(seed: uint8[list]) -> X25519MlKem768PrivateKey => new(seed);
+        export const key_pair_from_seed = func(seed: List<uint8>) -> X25519MlKem768PrivateKey => new(seed);
 
         /// @brief Generates a private key, or reports an entropy failure.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
@@ -200,7 +200,7 @@ export let X25519MlKem768 = module (
         /// @brief Checks a received public key's length and ML-KEM modulus. Also rejects low-order X25519 shares.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .[NoDiscard, Since("0.3.0")]
-        export const parse_public_key = func(bytes: uint8[list]) -> Result<X25519MlKem768PublicKey> {
+        export const parse_public_key = func(bytes: List<uint8>) -> Result<X25519MlKem768PublicKey> {
             hybrid.validate_public_key(bytes, false)?;
             return Result<X25519MlKem768PublicKey>.Ok(new X25519MlKem768PublicKey(bytes));
         };
@@ -209,24 +209,24 @@ export let X25519MlKem768 = module (
         /// 32-byte ephemeral X25519 scalar. Another length traps.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .[NoDiscard, Since("0.3.0")]
-        export const encapsulate_with = func(public_key: X25519MlKem768PublicKey, seed: uint8[list])
-            -> Encapsulation<SecretBytes, uint8[list]> => hybrid.encapsulate(public_key.to_bytes(), seed, false);
+        export const encapsulate_with = func(public_key: X25519MlKem768PublicKey, seed: List<uint8>)
+            -> Encapsulation<SecretBytes, List<uint8>> => hybrid.encapsulate(public_key.to_bytes(), seed, false);
 
         /// @brief Encapsulates with fresh randomness, or reports an entropy failure.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .[NoDiscard, Since("0.3.0")]
-        export const try_encapsulate = func(public_key: X25519MlKem768PublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>> {
+        export const try_encapsulate = func(public_key: X25519MlKem768PublicKey) -> Result<Encapsulation<SecretBytes, List<uint8>>> {
             let seed = random_bytes(hybrid.EncapsulationSeedLength)?;
             last result = encapsulate_with(public_key, seed);
             words.wipe(seed);
-            return Result<Encapsulation<SecretBytes, uint8[list]>>.Ok(result);
+            return Result<Encapsulation<SecretBytes, List<uint8>>>.Ok(result);
         };
 
         /// @brief Encapsulates with fresh randomness. An entropy failure traps. Use `try_encapsulate`
         /// to handle that failure.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export const encapsulate = func(public_key: X25519MlKem768PublicKey) -> Encapsulation<SecretBytes, uint8[list]> {
+        export const encapsulate = func(public_key: X25519MlKem768PublicKey) -> Encapsulation<SecretBytes, List<uint8>> {
             match (try_encapsulate(public_key)) {
                 Result.Ok(value) => {
                     return value;
@@ -241,7 +241,7 @@ export let X25519MlKem768 = module (
         /// X25519 share also fails.
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
-        export const decapsulate = func(private_key: X25519MlKem768PrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes> {
+        export const decapsulate = func(private_key: X25519MlKem768PrivateKey, ciphertext: List<uint8>) -> Result<SecretBytes> {
             if (ciphertext.length != CiphertextLength) {
                 return Result<SecretBytes>.Err(error.custom("crypto.invalid_ciphertext", "X25519MLKEM768 ciphertext must be 1120 bytes"));
             }

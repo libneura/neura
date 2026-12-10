@@ -1,7 +1,7 @@
 import Std.Collections.ArrayList as array_list;
 import Std.Core.Cell as cell;
-import Std.Collections.HashMap as hash_map;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
 import * from Std.Collections.Iterable;
 import * from Std.Collections.Iterator;
 import Std.Core.Optional as optional;
@@ -64,7 +64,7 @@ export let Sequence = module (
             begin();
             last more = has_next;
             last pull = next;
-            last buffer: T[list] = new;
+            last buffer: List<T> = new;
             return buffered<T>(buffer, new func(request: Pull) -> bool {
                 while (more(Pull.Next)) {
                     last value = pull(Pull.Next);
@@ -78,11 +78,11 @@ export let Sequence = module (
         };
 
         /// @brief The elements of each list `f` returns, in order.
-        export const flat_map = func<U>(f: func(T) -> U[list]) -> Sequence<U> {
+        export const flat_map = func<U>(f: func(T) -> List<U>) -> Sequence<U> {
             begin();
             last more = has_next;
             last pull = next;
-            last buffer: U[list] = new;
+            last buffer: List<U> = new;
             return buffered<U>(buffer, new func(request: Pull) -> bool {
                 while (more(Pull.Next)) {
                     last items = f(pull(Pull.Next));
@@ -156,7 +156,7 @@ export let Sequence = module (
             last more = has_next;
             last pull = next;
             last done = cell.of<bool>(false);
-            last buffer: T[list] = new;
+            last buffer: List<T> = new;
             return buffered<T>(buffer, new func(request: Pull) -> bool {
                 if (done.value) {
                     return false;
@@ -179,7 +179,7 @@ export let Sequence = module (
             last more = has_next;
             last pull = next;
             last started = cell.of<bool>(false);
-            last buffer: T[list] = new;
+            last buffer: List<T> = new;
             return buffered<T>(buffer, new func(request: Pull) -> bool {
                 if (!started.value) {
                     started.value = true;
@@ -258,17 +258,17 @@ export let Sequence = module (
 
         /// @brief Returns successive new lists of `n` elements, with a shorter final list when needed.
         /// Traps with "invalid argument: chunk size" when `n` is below 1.
-        export const chunked = func(n: int) -> Sequence<T[list]> {
+        export const chunked = func(n: int) -> Sequence<List<T>> {
             begin();
             if (n < 1) {
                 trap_with_message("invalid argument: chunk size");
             }
             last more = has_next;
             last pull = next;
-            last buffer: T[list][list] = new;
-            return buffered<T[list]>(buffer, new func(request: Pull) -> bool {
+            last buffer: List<List<T>> = new;
+            return buffered<List<T>>(buffer, new func(request: Pull) -> bool {
                 return unless (more(Pull.Next)) false;
-                last chunk: T[list] = new;
+                last chunk: List<T> = new;
                 while (chunk.length < n && more(Pull.Next)) {
                     chunk.append(pull(Pull.Next));
                 }
@@ -280,16 +280,16 @@ export let Sequence = module (
         /// @brief Every run of `n` consecutive elements, each a new list, advancing
         /// by one. There are no windows when there are fewer than `n` elements. Traps with "invalid
         /// argument: window size" when `n` is below 1.
-        export const windowed = func(n: int) -> Sequence<T[list]> {
+        export const windowed = func(n: int) -> Sequence<List<T>> {
             begin();
             if (n < 1) {
                 trap_with_message("invalid argument: window size");
             }
             last more = has_next;
             last pull = next;
-            last window: T[list] = new;
-            last buffer: T[list][list] = new;
-            return buffered<T[list]>(buffer, new func(request: Pull) -> bool {
+            last window: List<T> = new;
+            last buffer: List<List<T>> = new;
+            return buffered<List<T>>(buffer, new func(request: Pull) -> bool {
                 if (window.length == n) {
                     return unless (more(Pull.Next)) false;
                     window.remove_at(0);
@@ -300,7 +300,7 @@ export let Sequence = module (
                         window.append(pull(Pull.Next));
                     }
                 }
-                last copy: T[list] = new;
+                last copy: List<T> = new;
                 let i = 0;
                 while (i < n) {
                     copy.append(window[i]);
@@ -318,7 +318,7 @@ export let Sequence = module (
             last more = has_next;
             last pull = next;
             last loaded = cell.of<bool>(false);
-            last buffer: T[list] = new;
+            last buffer: List<T> = new;
             return buffered<T>(buffer, new func(request: Pull) -> bool {
                 if (loaded.value) {
                     return false;
@@ -338,7 +338,7 @@ export let Sequence = module (
             last more = has_next;
             last pull = next;
             last loaded = cell.of<bool>(false);
-            last buffer: T[list] = new;
+            last buffer: List<T> = new;
             return buffered<T>(buffer, new func(request: Pull) -> bool {
                 if (loaded.value) {
                     return false;
@@ -366,7 +366,7 @@ export let Sequence = module (
             last more = has_next;
             last pull = next;
             last seen = hash_set.create<T>();
-            last buffer: T[list] = new;
+            last buffer: List<T> = new;
             return buffered<T>(buffer, new func(request: Pull) -> bool {
                 while (more(Pull.Next)) {
                     last value = pull(Pull.Next);
@@ -380,9 +380,9 @@ export let Sequence = module (
         };
 
         /// @brief Consumes the sequence into a new built-in list in traversal order.
-        export const to_list = func -> T[list] {
+        export const to_list = func -> List<T> {
             begin();
-            last result: T[list] = new;
+            last result: List<T> = new;
             while (has_next(Pull.Next)) {
                 result.append(next(Pull.Next));
             }
@@ -395,8 +395,8 @@ export let Sequence = module (
         /// @brief Consumes the sequence into two ArrayLists in input order. The first holds matches and the second holds nonmatches.
         export const partition = func(test: func(T) -> bool) -> (array_list.ArrayList<T>, array_list.ArrayList<T>) {
             begin();
-            last passed: T[list] = new;
-            last failed: T[list] = new;
+            last passed: List<T> = new;
+            last failed: List<T> = new;
             while (has_next(Pull.Next)) {
                 last value = next(Pull.Next);
                 if (test(value)) {
@@ -524,9 +524,9 @@ export let Sequence = module (
         export const max = func(c: func(T, T) -> ordering.Ordering) -> T? =>
             extreme(c, ordering.Ordering.Greater);
 
-        /// @brief A HashSet of the elements in first-occurrence order, by equals and
+        /// @brief A Set of the elements in first-occurrence order, by equals and
         /// hash_code.
-        export const to_set = func -> hash_set.HashSet<T> {
+        export const to_set = func -> hash_set.Set<T> {
             begin();
             last result = hash_set.create<T>();
             while (has_next(Pull.Next)) {
@@ -535,10 +535,10 @@ export let Sequence = module (
             return result;
         };
 
-        /// @brief A HashMap from key(element) to value(element), by the keys' equals
+        /// @brief A Map from key(element) to value(element), by the keys' equals
         /// and hash_code. Traps with "invalid argument: duplicate key" when two
         /// elements give equal keys.
-        export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.HashMap<K, V> {
+        export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.Map<K, V> {
             begin();
             last result = hash_map.create<K, V>();
             while (has_next(Pull.Next)) {
@@ -554,7 +554,7 @@ export let Sequence = module (
 
         /// @brief The elements grouped by key(element), groups in first-seen key
         /// order and each group in sequence order.
-        export const group_by = func<K>(key: func(T) -> K) -> hash_map.HashMap<K, array_list.ArrayList<T>> {
+        export const group_by = func<K>(key: func(T) -> K) -> hash_map.Map<K, array_list.ArrayList<T>> {
             begin();
             last groups = hash_map.create<K, array_list.ArrayList<T>>();
             let make = func -> array_list.ArrayList<T> => array_list.create<T>();
@@ -632,7 +632,7 @@ export let Sequence = module (
     /// @brief A sequence whose elements come from `buffer`, which `refill` appends
     /// to when it is used up. `refill` returns false at the end and true only
     /// after appending at least one element.
-    let buffered = func<U>(buffer: U[list], refill: func(Pull) -> bool) -> Sequence<U> {
+    let buffered = func<U>(buffer: List<U>, refill: func(Pull) -> bool) -> Sequence<U> {
         last position = cell.of<int>(0);
         let more = new func(request: Pull) -> bool {
             if (position.value < buffer.length) {
@@ -657,7 +657,7 @@ export let Sequence = module (
     /// @brief The list's elements in order. It fails fast with "collection modified
     /// during iteration" when the list changes structurally, as the built-in
     /// for-each does.
-    export let from_list = func<T>(items: T[list]) -> Sequence<T> {
+    export let from_list = func<T>(items: List<T>) -> Sequence<T> {
         last position = cell.of<int>(0);
         last version = items.version;
         let more = new func(request: Pull) -> bool {

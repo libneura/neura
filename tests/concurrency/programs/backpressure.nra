@@ -50,9 +50,9 @@ const consume = func(incoming: channels.Receiver<int>, total: int, delay: int) -
 const run = func(label: string, delay: int) -> void {
     let (out, incoming, closer) = channels.open<int>(Capacity);
     let sum = 0;
-    let waits: int[list] = new;
+    let waits: List<int> = new;
     scope {
-        let producers: tasks.Task<int>[list] = new;
+        let producers: List<tasks.Task<int>> = new;
         for (let id: int = 1; id <= Producers; id++) {
             producers.append(spawn produce(id, out, PerProducer));
         }

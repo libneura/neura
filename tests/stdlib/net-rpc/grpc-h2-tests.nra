@@ -30,11 +30,11 @@ let GrpcH2Tests = module (
 
     let code_of = func(e: errors.Error) -> int => statuses.number(statuses.of_error(e).code);
 
-    let shout = func(message: uint8[list]) -> result.Result<uint8[list]> {
+    let shout = func(message: List<uint8>) -> result.Result<List<uint8>> {
         if (message.length == 0) {
-            return result.Result<uint8[list]>.Err(statuses.error(statuses.Code.InvalidArgument, "empty"));
+            return result.Result<List<uint8>>.Err(statuses.error(statuses.Code.InvalidArgument, "empty"));
         }
-        return result.Result<uint8[list]>.Ok(strings.to_bytes(strings.to_ascii_upper(strings.from_bytes_lossy(message))));
+        return result.Result<List<uint8>>.Ok(strings.to_bytes(strings.to_ascii_upper(strings.from_bytes_lossy(message))));
     };
 
     let serve = func(connection: accepted.AcceptedConnection) -> string {
@@ -65,19 +65,19 @@ let GrpcH2Tests = module (
             last server_task = spawn serve(connection);
             last client = test.assert_ok<h2.H2Client>(client_task.join());
             last channel = grpc.channel_over(client, "proto", 4194304);
-            last reply = test.assert_ok<uint8[list]>(channel.unary(echo_path(), strings.to_bytes("hi"), meta.empty(),
+            last reply = test.assert_ok<List<uint8>>(channel.unary(echo_path(), strings.to_bytes("hi"), meta.empty(),
                 no_timeout()));
             test.assert_equal_string("HI", strings.from_bytes_lossy(reply));
             // A handler error travels Trailers-Only and comes back as the same status.
-            last failure = test.assert_err<uint8[list]>(channel.unary(echo_path(), new, meta.empty(), no_timeout()));
+            last failure = test.assert_err<List<uint8>>(channel.unary(echo_path(), new, meta.empty(), no_timeout()));
             test.assert_equal<int>(3, code_of(failure));
             test.assert_equal_string("empty", statuses.of_error(failure).message);
             // An unknown method is UNIMPLEMENTED.
-            test.assert_equal<int>(12, code_of(test.assert_err<uint8[list]>(channel.unary(
+            test.assert_equal<int>(12, code_of(test.assert_err<List<uint8>>(channel.unary(
                 new calls.MethodPath("test.v1.Echo", "Nope"), new, meta.empty(), no_timeout()))));
             // A message of 200,000 octets crosses the stream windows both ways.
             last big = strings.repeat("a", 200000);
-            last loud = test.assert_ok<uint8[list]>(channel.unary(echo_path(), strings.to_bytes(big), meta.empty(),
+            last loud = test.assert_ok<List<uint8>>(channel.unary(echo_path(), strings.to_bytes(big), meta.empty(),
                 no_timeout()));
             test.assert_equal<int>(200000, loud.length);
             let _ = client.close();
@@ -339,8 +339,8 @@ let GrpcH2Tests = module (
     };
 
     // One HTTP/2 frame (RFC 9113 section 4.1).
-    let frame = func(kind: int, flags: int, stream: int, payload: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new([((payload.length >> 16) & 255) as uint8, ((payload.length >> 8) & 255) as uint8,
+    let frame = func(kind: int, flags: int, stream: int, payload: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new([((payload.length >> 16) & 255) as uint8, ((payload.length >> 8) & 255) as uint8,
             (payload.length & 255) as uint8, kind as uint8, flags as uint8, ((stream >> 24) & 127) as uint8,
             ((stream >> 16) & 255) as uint8, ((stream >> 8) & 255) as uint8, (stream & 255) as uint8]);
         for (let b in payload) {
@@ -470,7 +470,7 @@ let GrpcH2Tests = module (
                         let _ = call.send(strings.to_bytes("late"));
                         let _ = call.close_send();
                         outcome = match (call.receive()) {
-                            result.Result.Ok(found) => strings.from_bytes_lossy(optional.value_or<uint8[list]>(found, new)),
+                            result.Result.Ok(found) => strings.from_bytes_lossy(optional.value_or<List<uint8>>(found, new)),
                             result.Result.Err(problem) => "error " + problem.to_string(),
                         };
                     },
@@ -507,7 +507,7 @@ let GrpcH2Tests = module (
         last backoff = new serving.AcceptBackoff();
         last limit = errors.custom("net.unadopted_limit", "full");
         last other = errors.Error.Io { kind: errors.IoErrorKind.Other, message: "EMFILE", path: "" };
-        last pauses: int64[list] = new;
+        last pauses: List<int64> = new;
         for (let i = 0; i < 9; i++) {
             pauses.append(backoff.next_pause(limit));
         }
@@ -529,8 +529,8 @@ let GrpcH2Tests = module (
         }
     };
 
-    let map_text = func(values: int64[list]) -> string[list] {
-        last out: string[list] = new;
+    let map_text = func(values: List<int64>) -> List<string> {
+        last out: List<string> = new;
         for (let v in values) {
             out.append(v.to_string());
         }
@@ -594,7 +594,7 @@ let GrpcH2Tests = module (
         match (listener.accept()) {
             result.Result.Ok(stream) => {
                 stream.read_timeout = duration.of_seconds(5);
-                let seen: uint8[list] = new;
+                let seen: List<uint8> = new;
                 let headers_stream = -1;
                 while (headers_stream < 0) {
                     match (stream.read(4096)) {

@@ -18,7 +18,7 @@ let Holder = class (
 const Pair = record (mine: Optional<int32>, real: int32?);
 
 let Paths = class implements walks.ReflectVisitor (
-    export let seen: string[list] = new;
+    export let seen: List<string> = new;
     export let enter = func(path: string, value: variants.Variant, control: walks.WalkControl) -> walks.WalkControl {
         seen.append(path + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);
         return walks.WalkControl.Continue;

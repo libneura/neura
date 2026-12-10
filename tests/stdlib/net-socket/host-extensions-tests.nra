@@ -49,17 +49,17 @@ let SocketHostExtensions = module (
         }
     };
 
-    let check_bytes = func(expected: uint8[list], actual: uint8[list]) {
+    let check_bytes = func(expected: List<uint8>, actual: List<uint8>) {
         test.assert_equal<int>(expected.length, actual.length);
         for (let i = 0; i < expected.length; i++) {
             test.assert_equal<uint8>(expected[i], actual[i]);
         }
     };
 
-    let read_exact = func(socket: tcp.TcpSocket, count: int) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let read_exact = func(socket: tcp.TcpSocket, count: int) -> List<uint8> {
+        let bytes: List<uint8> = new;
         while (bytes.length < count) {
-            last next = test.assert_ok<uint8[list]>(socket.read(count - bytes.length));
+            last next = test.assert_ok<List<uint8>>(socket.read(count - bytes.length));
             test.assert(next.length > 0);
             for (let byte in next) {
                 bytes.append(byte);
@@ -80,7 +80,7 @@ let SocketHostExtensions = module (
         test.assert_ok<unit.Unit>(client.shutdown(streams.Shutdown.Write));
         peer.set_read_timeout(duration.of_seconds(2));
         check_bytes(new([17, 23]), read_exact(peer, 2));
-        test.assert_equal<int>(0, test.assert_ok<uint8[list]>(peer.read(2)).length);
+        test.assert_equal<int>(0, test.assert_ok<List<uint8>>(peer.read(2)).length);
         test.assert_ok<unit.Unit>(peer.write(new([42])));
         client.set_read_timeout(duration.of_seconds(2));
         check_bytes(new([42]), read_exact(client, 1));

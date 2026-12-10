@@ -10,7 +10,7 @@ let Box = class (
 );
 
 const run = func() -> int {
-    let items: Box[list] = new([new Box(), new Box()]);
+    let items: List<Box> = new([new Box(), new Box()]);
     let taken = sequences.from_list<Box>(items).take(1);
     let made = sequences.generate<Box>(func() -> Box => new Box()).take(2);
     let stepped = sequences.iterate<Box>(new Box(), func(previous: Box) -> Box => new Box()).take(2);

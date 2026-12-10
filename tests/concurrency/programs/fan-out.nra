@@ -27,7 +27,7 @@ const twice = func<T>(value: T, work: func(T) -> T) -> T {
 const fan_out = func(width: int) -> int {
     let sum = 0;
     scope {
-        let pending: tasks.Task<int>[list] = new;
+        let pending: List<tasks.Task<int>> = new;
         for (let i: int = 0; i < width; i++) {
             pending.append(spawn Counter.count_to("w" + i.to_string(), 3));
         }

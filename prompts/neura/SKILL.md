@@ -104,7 +104,7 @@ let App = module:program.Entry (
         let board: Board = new;
         board.limit = 2;
 
-        let (write, review): (Task, Task) = new("write the parser", 1), new("review the tests", 2);
+        let write, review: Task = new("write the parser", 1), new("review the tests", 2);
         last added = board.add(write) && board.add(review);
         let _ = board.add(new("deploy", 3));            // dropped on purpose: the board is full
         write.finish();
@@ -186,8 +186,8 @@ neura explain E0441                    # what an error code means, with a fixed 
 15. `==` on class references compares identity; `a === b` calls `a.equals(b)`. Write `&` before a place bound as a primitive reference: `increment(&count)`, `let alias: &int = &count;`, `return &total;` from a `&T` function, `alias = &seed;` where `init` binds a `&T` field; without it the place is E0286, and `&` before a value passed by value is E0293.
 16. Write each comparison: `x == 1 || x == 2 || x == 3`. `&&` and `||` are the Boolean operators; the comparison chain `x == 1 or 2 or 3` is retired (E0292).
 17. `a .. b` is a half-open range (`{0 .. 5}` is `[0, 1, 2, 3, 4]`); `a .. b : step` adds a step.
-18. Array and list literals do not allow a trailing comma. An empty literal needs an expected type: `let names: string[] = [];`. A list is constructed with `new`: `new([1, 2])`, `new(0 .. n)`, `new` for an empty one, or `new int[list]([1, 2])`; a bare literal or range where a list is expected is `E0450`, and `neura check --fix` inserts the `new`.
-19. `T[]` is a fixed-length array; `T[list]` is a growable list with `append` and `remove_at`. Both have `length`. There is no `new int[5]`; use an array literal, a range, or `Std.Collections.Lists.filled<T>(count, value)`.
+18. Array and list literals do not allow a trailing comma. An empty literal needs an expected type: `let names: string[] = [];`. A list is constructed with `new`: `new([1, 2])`, `new(0 .. n)`, `new` for an empty one, or `new List<int>([1, 2])`; a bare literal or range where a list is expected is `E0450`, and `neura check --fix` inserts the `new`.
+19. `T[]` is a fixed-length array; `List<T>` is a growable list with `append` and `remove_at`. Both have `length`. There is no `new int[5]`; use an array literal, a range, or `Std.Collections.Lists.filled<T>(count, value)`.
 
 **Generics, enums, and errors**
 
@@ -199,7 +199,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 
 **Imports**
 
-25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `import Std.Collections.HashMap as maps;` then `maps.HashMap<string, int>` for the type and `maps.create<string, int>()` for a new map.
+25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `import Std.Collections.Map as maps;` then `maps.Map<string, int>` for the type and `maps.create<string, int>()` for a new map.
 26. An import alias shares the file's scope with its declarations. Pick an alias no member uses (`hashing` for `Std.Core.Hash` if the file exports `hash`).
 27. `import * from Std.Core.Optional;` brings a module's exports into scope unqualified (`Optional<int>.Some(1)`). See [references/modules.md](references/modules.md).
 

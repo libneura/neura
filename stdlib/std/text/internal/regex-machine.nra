@@ -15,7 +15,7 @@ export let RegexMachine = module (
     export const Inst = enum (
         Scalar(uint32),
         Any,
-        Class { ranges: uint32[list], negated: bool, ascii: uint32[list] },
+        Class { ranges: List<uint32>, negated: bool, ascii: List<uint32> },
         Split { first: int, second: int },
         Jump(int),
         Save(int),
@@ -39,23 +39,23 @@ export let RegexMachine = module (
         /// @brief The option bits captured at compile time.
         export let options: int = 0;
         /// @brief The compiled instruction sequence.
-        export let insts: Inst[list] = new;
+        export let insts: List<Inst> = new;
         /// @brief The count of capture and progress slots.
         export let slot_count: int = 2;
         /// @brief The table of candidate first bytes used to skip ahead in the input.
-        export let first_bytes: bool[list] = new;
+        export let first_bytes: List<bool> = new;
         /// @brief Whether the search may skip bytes that cannot start a match.
         export let can_skip: bool = false;
         /// @brief Whether the program requires a match at the start of the input.
         export let anchored: bool = false;
         /// @brief The last visited generation for each program counter.
-        export let marks: int[list] = new;
+        export let marks: List<int> = new;
         /// @brief The generation used to deduplicate threads at the current input position.
         export let generation: int = 0;
         /// @brief The work stack of program counters for pending epsilon transitions.
-        export let stack_pcs: int[list] = new;
+        export let stack_pcs: List<int> = new;
         /// @brief The capture-slot lists corresponding to the pending program counters.
-        export let stack_caps: (int[list])[list] = new;
+        export let stack_caps: List<(List<int>)> = new;
 
         /// @brief Names the program and its instruction count.
         export override const to_string = func -> string => "Program(" + insts.length.to_string() + " instructions)";
@@ -85,7 +85,7 @@ export let RegexMachine = module (
     /// @brief Emits instructions and allocates capture and progress slots for a parsed tree.
     const Compiler = class (
         /// @brief The instructions emitted so far.
-        export let insts: Inst[list] = new;
+        export let insts: List<Inst> = new;
         /// @brief Whether literal and class instructions fold ASCII case.
         last fold_case: bool;
         /// @brief Whether text anchors compile as line anchors.
@@ -137,7 +137,7 @@ export let RegexMachine = module (
                     }
                 },
                 parser.Node.Alternate(branches) => {
-                    last jumps: int[list] = new;
+                    last jumps: List<int> = new;
                     last final_branch = branches.length - 1;
                     let k = 0;
                     while (k < final_branch) {
@@ -209,7 +209,7 @@ export let RegexMachine = module (
                 slot = next_slot;
                 next_slot += 1;
             }
-            last splits: int[list] = new;
+            last splits: List<int> = new;
             k = min;
             while (k < max) {
                 splits.append(emit(Inst.Jump(0)));
@@ -242,8 +242,8 @@ export let RegexMachine = module (
 
     /// @brief A class instruction with its ASCII members as a 128-bit set, so that matching an ASCII scalar is
     /// one read.
-    let class_of = func(ranges: uint32[list], negated: bool) -> Inst {
-        last ascii: uint32[list] = new([0, 0, 0, 0]);
+    let class_of = func(ranges: List<uint32>, negated: bool) -> Inst {
+        last ascii: List<uint32> = new([0, 0, 0, 0]);
         let c: uint32 = 0;
         while (c < 128) {
             if (in_ranges(ranges, c) != negated) {
@@ -256,8 +256,8 @@ export let RegexMachine = module (
     };
 
     /// @brief Sorted, merged ranges; with case folding, each ASCII letter range also adds the other case.
-    let normalize = func(ranges: uint32[list], fold_case: bool) -> uint32[list] {
-        last pairs: uint32[list] = new;
+    let normalize = func(ranges: List<uint32>, fold_case: bool) -> List<uint32> {
+        last pairs: List<uint32> = new;
         let k = 0;
         while (k < ranges.length) {
             last low = ranges[k];
@@ -286,7 +286,7 @@ export let RegexMachine = module (
             pairs[2 * j + 3] = high;
             i += 1;
         }
-        last merged: uint32[list] = new;
+        last merged: List<uint32> = new;
         i = 0;
         while (i < count) {
             last low = pairs[2 * i];
@@ -306,7 +306,7 @@ export let RegexMachine = module (
     };
 
     /// @brief Adds the part of [low, high] inside [from, to] moved to the other case.
-    let add_shifted = func(pairs: uint32[list], low: uint32, high: uint32, from: uint32, to: uint32, up: bool) {
+    let add_shifted = func(pairs: List<uint32>, low: uint32, high: uint32, from: uint32, to: uint32, up: bool) {
         let a = low;
         if (a < from) {
             a = from;
@@ -330,7 +330,7 @@ export let RegexMachine = module (
     /// @brief Finds the bytes that can begin a match, and whether every match must start at offset 0, by
     /// following the epsilon instructions from the start.
     let analyze_start = func(program: Program) {
-        last first: bool[list] = new;
+        last first: List<bool> = new;
         let k = 0;
         while (k < 256) {
             first.append(false);
@@ -349,15 +349,15 @@ export let RegexMachine = module (
     /// set. Marks the first bytes of the consuming instructions reached and returns true when a match
     /// instruction or an instruction consuming any scalar is reached (no byte can be ruled out), or, without
     /// `through_start`, when any consuming instruction is.
-    let reaches_input = func(insts: Inst[list], first: bool[list], through_start: bool) -> bool {
-        last seen: bool[list] = new;
+    let reaches_input = func(insts: List<Inst>, first: List<bool>, through_start: bool) -> bool {
+        last seen: List<bool> = new;
         let k = 0;
         while (k < insts.length) {
             seen.append(false);
             k += 1;
         }
         let open = false;
-        last stack: int[list] = new([0]);
+        last stack: List<int> = new([0]);
         while (stack.length > 0) {
             last pc = stack[stack.length - 1];
             stack.remove_at(stack.length - 1);
@@ -417,7 +417,7 @@ export let RegexMachine = module (
 
     /// @brief Marks the first bytes of the UTF-8 encodings of [low, high]. The lead byte grows with the value,
     /// so the leads of the ends bound the rest.
-    let mark_range = func(first: bool[list], low: uint32, high: uint32) {
+    let mark_range = func(first: List<bool>, low: uint32, high: uint32) {
         let a = lead_byte(low);
         last b = lead_byte(high);
         while (a <= b) {
@@ -427,7 +427,7 @@ export let RegexMachine = module (
     };
 
     /// @brief Marks lead bytes for the complement of the sorted scalar ranges.
-    let mark_complement = func(first: bool[list], ranges: uint32[list]) {
+    let mark_complement = func(first: List<bool>, ranges: List<uint32>) {
         let next: uint32 = 0;
         let r = 0;
         while (r < ranges.length) {
@@ -457,8 +457,8 @@ export let RegexMachine = module (
 
     /// @brief Runs the program over `input` from the byte offset `start`. Returns the capture slots of the
     /// match, or an empty list when there is none.
-    export let search = func(program: Program?, input: string, start: int, mode: int) -> int[list] {
-        last none: int[list] = new;
+    export let search = func(program: Program?, input: string, start: int, mode: int) -> List<int> {
+        last none: List<int> = new;
         if ((program as Program).anchored && start > 0) {
             return none;
         }
@@ -473,7 +473,7 @@ export let RegexMachine = module (
         last skip = (program as Program).can_skip && mode != Whole;
         last first = (program as Program).first_bytes;
         last length = input.byte_length;
-        last initial: int[list] = new;
+        last initial: List<int> = new;
         let k = 0;
         while (k < (program as Program).slot_count) {
             initial.append(-1);
@@ -481,8 +481,8 @@ export let RegexMachine = module (
         }
         let matched = none;
         let found = false;
-        let current_pcs: int[list] = new;
-        let current_caps: (int[list])[list] = new;
+        let current_pcs: List<int> = new;
+        let current_caps: List<(List<int>)> = new;
         let pos = start;
         let generation = (program as Program).generation + 1;
         loop {
@@ -538,8 +538,8 @@ export let RegexMachine = module (
                 }
             }
             generation += 1;
-            last next_pcs: int[list] = new;
-            last next_caps: (int[list])[list] = new;
+            last next_pcs: List<int> = new;
+            last next_caps: List<(List<int>)> = new;
             last at_end = pos >= length;
             let i = 0;
             while (i < count) {
@@ -593,9 +593,9 @@ export let RegexMachine = module (
     /// assertions that hold at `pos`.
     ///
     /// A pc already marked with this generation is skipped. The stacks are empty on entry and on return.
-    let add_thread = func(insts: Inst[list], marks: int[list], generation: int, stack_pcs: int[list],
-        stack_caps: (int[list])[list], pcs: int[list], caps_list: (int[list])[list], start_pc: int,
-        start_caps: int[list], input: string, pos: int) {
+    let add_thread = func(insts: List<Inst>, marks: List<int>, generation: int, stack_pcs: List<int>,
+        stack_caps: List<(List<int>)>, pcs: List<int>, caps_list: List<(List<int>)>, start_pc: int,
+        start_caps: List<int>, input: string, pos: int) {
         let pc = start_pc;
         let caps = start_caps;
         loop {
@@ -651,12 +651,12 @@ export let RegexMachine = module (
 
     /// @brief A copy of the slots with one changed. Threads share slot lists, so a save never writes in place.
     /// Small counts use one list construction.
-    let copy_with = func(caps: int[list], slot: int, value: int) -> int[list] {
+    let copy_with = func(caps: List<int>, slot: int, value: int) -> List<int> {
         last count = caps.length;
         if (count == 2) {
             return if (slot == 0) new([value, caps[1]]) else new([caps[0], value]);
         }
-        let copy: int[list] = new;
+        let copy: List<int> = new;
         if (count == 4) {
             copy = new([caps[0], caps[1], caps[2], caps[3]]);
         } else {
@@ -703,7 +703,7 @@ export let RegexMachine = module (
         (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
 
     /// @brief Sorted ranges: stop at the first range above the value.
-    let in_ranges = func(ranges: uint32[list], value: uint32) -> bool {
+    let in_ranges = func(ranges: List<uint32>, value: uint32) -> bool {
         last count = ranges.length;
         let r = 0;
         while (r < count) {

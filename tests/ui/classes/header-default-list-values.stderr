@@ -1,0 +1,9 @@
+error[E0485]: a default is a literal, nil, or a variant without payload
+ --> $DIR/header-default-list-values.nra:4:61
+  |
+4 | const Bag = class (export size: int, let items: List<int> = new([1, 2]));
+  |                                                             ^^^^^^^^^^^ not a constant
+  |
+  = help: declare it in the class body instead of the header: 'let items: List<int> = new([1, 2]);'
+
+For more information about this error, try `neura explain E0485`.

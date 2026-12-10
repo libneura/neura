@@ -22,13 +22,13 @@ The following public declarations are taken from the module source; each links t
   Encodes messages of type `T` to bytes and decodes them back.
 - **Codec** · [`export let content_type = func<T>(codec: RpcCodec<T>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L33)
   The gRPC content type of a codec: `application/grpc+<subtype>`. Tagged `.NoDiscard`.
-- **Codec** · [`export const RawCodec = class implements RpcCodec<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L36)
+- **Codec** · [`export const RawCodec = class implements RpcCodec<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L36)
   Bytes as they are; subtype `proto` by default, since raw gRPC payloads are usually protobuf.
 - **Codec.RawCodec** · [`export const init = func(subtype_name: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L41)
   A raw codec reporting `subtype_name`.
-- **Codec.RawCodec** · [`export const encode = func(value: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L46)
+- **Codec.RawCodec** · [`export const encode = func(value: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L46)
   The bytes unchanged.
-- **Codec.RawCodec** · [`export const decode = func(bytes: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L49)
+- **Codec.RawCodec** · [`export const decode = func(bytes: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L49)
   The bytes unchanged.
 - **Codec.RawCodec** · [`export const subtype = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L52)
   The subtype given.
@@ -38,9 +38,9 @@ The following public declarations are taken from the module source; each links t
   JSON values as UTF-8 JSON text (RFC 8259), subtype `json`.
 - **Codec.JsonCodec** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L61)
   A JSON codec.
-- **Codec.JsonCodec** · [`export const encode = func(value: JsonValue) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L65)
+- **Codec.JsonCodec** · [`export const encode = func(value: JsonValue) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L65)
   The compact JSON text of the value.
-- **Codec.JsonCodec** · [`export const decode = func(bytes: uint8[list]) -> Result<JsonValue>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L68)
+- **Codec.JsonCodec** · [`export const decode = func(bytes: List<uint8>) -> Result<JsonValue>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L68)
   Parses UTF-8 JSON text.
 - **Codec.JsonCodec** · [`export const subtype = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L77)
   `json`.
@@ -50,9 +50,9 @@ The following public declarations are taken from the module source; each links t
   A type mapped to JSON through two functions, subtype `json`.
 - **Codec.MappedJsonCodec** · [`export const init = func(write: func(T) -> JsonValue, read: func(JsonValue) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L91)
   A codec from the two mappings.
-- **Codec.MappedJsonCodec** · [`export const encode = func(value: T) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L97)
+- **Codec.MappedJsonCodec** · [`export const encode = func(value: T) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L97)
   The JSON text of the mapped value.
-- **Codec.MappedJsonCodec** · [`export const decode = func(bytes: uint8[list]) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L100)
+- **Codec.MappedJsonCodec** · [`export const decode = func(bytes: List<uint8>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L100)
   Parses JSON text, then maps it.
 - **Codec.MappedJsonCodec** · [`export const subtype = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L109)
   `json`.
@@ -62,9 +62,9 @@ The following public declarations are taken from the module source; each links t
   A type mapped to protobuf through a writer function and a reader function, subtype `proto`.
 - **Codec.ProtoCodec** · [`export const init = func(write: func(T, proto.ProtoWriter) -> void, read: func(proto.ProtoReader) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L123)
   A codec from the two functions.
-- **Codec.ProtoCodec** · [`export const encode = func(value: T) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L129)
+- **Codec.ProtoCodec** · [`export const encode = func(value: T) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L129)
   The protobuf bytes of the value.
-- **Codec.ProtoCodec** · [`export const decode = func(bytes: uint8[list]) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L136)
+- **Codec.ProtoCodec** · [`export const decode = func(bytes: List<uint8>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L136)
   Reads the value from protobuf bytes.
 - **Codec.ProtoCodec** · [`export const subtype = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L139)
   `proto`.
@@ -76,9 +76,9 @@ The following public declarations are taken from the module source; each links t
   The fully qualified table type, as the schema names it; informational.
 - **Codec.FlatBuffersCodec** · [`export const init = func(table_name: string, write: func(T, flat.FlatBuilder) -> int, read: func(flat.FlatTable) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L157)
   A codec for `table_name` from the two functions.
-- **Codec.FlatBuffersCodec** · [`export const encode = func(value: T) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L165)
+- **Codec.FlatBuffersCodec** · [`export const encode = func(value: T) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L165)
   The FlatBuffers buffer of the value.
-- **Codec.FlatBuffersCodec** · [`export const decode = func(bytes: uint8[list]) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L171)
+- **Codec.FlatBuffersCodec** · [`export const decode = func(bytes: List<uint8>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L171)
   Reads the value from a FlatBuffers buffer; a malformed buffer is a Parse error.
 - **Codec.FlatBuffersCodec** · [`export const subtype = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L174)
   `flatbuffers`.
@@ -90,9 +90,9 @@ The following public declarations are taken from the module source; each links t
   The fully qualified struct type, as the schema names it; informational.
 - **Codec.CapnProtoCodec** · [`export const init = func(name: string, write: func(T, capnp.CapnpBuilder) -> void, read: func(capnp.CapnpStruct) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L193)
   A codec for `name` from the two functions.
-- **Codec.CapnProtoCodec** · [`export const encode = func(value: T) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L201)
+- **Codec.CapnProtoCodec** · [`export const encode = func(value: T) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L201)
   The framed message of the value.
-- **Codec.CapnProtoCodec** · [`export const decode = func(bytes: uint8[list]) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L208)
+- **Codec.CapnProtoCodec** · [`export const decode = func(bytes: List<uint8>) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L208)
   Reads the value from a framed message; a malformed message is a Parse error.
 - **Codec.CapnProtoCodec** · [`export const subtype = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/codec.nra#L211)
   `capnp`.

@@ -1,0 +1,5 @@
+// A header component's default written as a class call (E0485): the body
+// field is suggested with 'new', which constructs the class there.
+let Node = class (export id: int = 0);
+
+const Holder = class (export node: Node = Node(3));

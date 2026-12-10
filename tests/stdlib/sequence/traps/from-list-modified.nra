@@ -5,7 +5,7 @@ import Std.Collections.Sequence as sequence;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let values: int[list] = new([1, 2, 3]);
+        let values: List<int> = new([1, 2, 3]);
         let items = sequence.from_list<int>(values).iterator();
         items.next();
         values.append(4);

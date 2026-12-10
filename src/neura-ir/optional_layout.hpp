@@ -18,6 +18,11 @@ namespace neura {
 // second time changes nothing.
 void erase_reference_optionals(IrProgram& program);
 
+// Whether Optional<T> of the payload `type` is made one word: a class, an
+// interface or `class` reference, not a compiler-made class or a primitive
+// reference's cell.
+bool one_word_optional_payload(const IrProgram& program, const IrType& type);
+
 // Whether `generic` is the library's Optional enum.
 bool is_library_optional(const IrProgram& program, SymbolId generic);
 

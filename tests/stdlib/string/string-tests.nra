@@ -46,21 +46,21 @@ let StringTests = module (
         test.assert(text.char_at(source, 1) == 233);
         test.assert(text.char_at(source, 2) == 55357);
         test.assert(text.char_at(source, 3) == 56898);
-        test.assert_equal<uint16[list]>(new([65, 233, 55357, 56898]), text.to_char_array(source));
-        test.assert_equal<uint16[list]>(new([65, 233, 55357, 56898]), text.chars(source));
-        test.assert_equal<uint16[list]>(new, text.to_char_array(""));
+        test.assert_equal<List<uint16>>(new([65, 233, 55357, 56898]), text.to_char_array(source));
+        test.assert_equal<List<uint16>>(new([65, 233, 55357, 56898]), text.chars(source));
+        test.assert_equal<List<uint16>>(new, text.to_char_array(""));
         let destination: uint16[] = [7, 7, 7, 7];
         text.get_chars(source, 2, 4, destination, 1);
         test.assert_equal<uint16[]>([7, 55357, 56898, 7], destination);
-        let list: uint16[list] = new([7, 7]);
+        let list: List<uint16> = new([7, 7]);
         text.get_chars(source, 3, 4, list, 0);
         text.get_chars(source, 4, 4, list, list.length);
-        test.assert_equal<uint16[list]>(new([56898, 7]), list);
+        test.assert_equal<List<uint16>>(new([56898, 7]), list);
         test.assert_equal_string(source, text.from_char_array(text.to_char_array(source)));
         test.assert_equal_string("", text.from_char_array(new));
         let boundaries = text.from_scalars(new([55295, 57344, 65535, 65536, 1114111]));
         let units = text.to_char_array(boundaries);
-        test.assert_equal<uint16[list]>(new([55295, 57344, 65535, 55296, 56320, 56319, 57343]), units);
+        test.assert_equal<List<uint16>>(new([55295, 57344, 65535, 55296, 56320, 56319, 57343]), units);
         test.assert_equal_string(boundaries, text.from_char_array(units));
     };
 
@@ -74,8 +74,8 @@ let StringTests = module (
         test.assert(text.code_point_at(source, 3) == 128578);
         test.assert(text.code_point_before(source, 7) == 128578);
         test.assert_equal_int32(2, text.code_point_count(source, 1, 7));
-        test.assert_equal<uint32[list]>(new([65, 233, 128578, 233]), text.code_points(source));
-        test.assert_equal<uint8[list]>(new([195, 169]), text.get_bytes("é"));
+        test.assert_equal<List<uint32>>(new([65, 233, 128578, 233]), text.code_points(source));
+        test.assert_equal<List<uint8>>(new([195, 169]), text.get_bytes("é"));
         test.assert_equal_int32(9, text.offset_by_code_points(source, 1, 3));
         test.assert_equal_int32(1, text.offset_by_code_points(source, 9, -3));
         test.assert_equal_int32(7, text.offset_by_code_points(source, 7, 0));
@@ -95,8 +95,8 @@ let StringTests = module (
         test.assert_equal_string(non_breaking_space, text.strip(" " + non_breaking_space + " "));
         test.assert_equal_string("é", text.trim(nul + " é\t" + nul));
         test.assert_equal_string(em_space, text.trim(" " + em_space + " "));
-        test.assert_equal<string[list]>(new, text.lines(""));
-        test.assert_equal<string[list]>(new(["a", "b", "", "c"]), text.lines("a\rb\r\n\nc\n"));
+        test.assert_equal<List<string>>(new, text.lines(""));
+        test.assert_equal<List<string>>(new(["a", "b", "", "c"]), text.lines("a\rb\r\n\nc\n"));
         test.assert_equal_string("", text.indent("", 2));
         test.assert_equal_string("  a\n  b\n", text.indent("a\rb\r", 2));
         test.assert_equal_string(" a\nb\n", text.indent("  a\r" + em_space + "b", -1));
@@ -110,12 +110,12 @@ let StringTests = module (
         test.assert(!text.matches("x1234", "[0-9]+"));
         test.assert_equal_string("<12>,<34>", text.replace_all("12,34", "([0-9]+)", "<$1>"));
         test.assert_equal_string("x,34", text.replace_first_regex("12,34", "[0-9]+", "x"));
-        test.assert_equal<string[list]>(new(["a", "b", ""]), text.split_regex("a::b:", ":+"));
-        test.assert_equal<string[list]>(new(["a", "b:"]), text.split_regex_limit("a::b:", ":+", 2));
-        test.assert_equal<string[list]>(new(["a::b:"]), text.split_regex_limit("a::b:", ":+", 1));
-        test.assert_equal<string[list]>(new(["a", "::", "b", ":", ""]), text.split_with_delimiters("a::b:", ":+", 3));
-        test.assert_equal<string[list]>(new(["a", "::", "b:"]), text.split_with_delimiters("a::b:", ":+", 2));
-        test.assert_equal<string[list]>(new(["", "", "é", "", "🙂"]), text.split_with_delimiters("é🙂", "", 3));
+        test.assert_equal<List<string>>(new(["a", "b", ""]), text.split_regex("a::b:", ":+"));
+        test.assert_equal<List<string>>(new(["a", "b:"]), text.split_regex_limit("a::b:", ":+", 2));
+        test.assert_equal<List<string>>(new(["a::b:"]), text.split_regex_limit("a::b:", ":+", 1));
+        test.assert_equal<List<string>>(new(["a", "::", "b", ":", ""]), text.split_with_delimiters("a::b:", ":+", 3));
+        test.assert_equal<List<string>>(new(["a", "::", "b:"]), text.split_with_delimiters("a::b:", ":+", 2));
+        test.assert_equal<List<string>>(new(["", "", "é", "", "🙂"]), text.split_with_delimiters("é🙂", "", 3));
     };
 
     export let test_format_and_transform = func {

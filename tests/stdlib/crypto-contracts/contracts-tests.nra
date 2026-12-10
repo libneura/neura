@@ -27,17 +27,17 @@ let ToySum = class implements ExtendableOutput<ToySum> (
     export static const block_length = func() -> int => 1;
     export let algorithm = func -> Algorithm => Algorithm.Blake3;
 
-    export let update = func(bytes: uint8[list]) {
+    export let update = func(bytes: List<uint8>) {
         for (let b in bytes) {
             total = (total + (b as int)) % 256;
         }
     };
 
-    export let finish = func -> uint8[list] => squeeze(1);
+    export let finish = func -> List<uint8> => squeeze(1);
 
-    export let squeeze = func(count: int) -> uint8[list] {
+    export let squeeze = func(count: int) -> List<uint8> {
         done = true;
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(((total + i) % 256) as uint8);
         }
@@ -49,14 +49,14 @@ let ToySum = class implements ExtendableOutput<ToySum> (
 
 // A key: bytes that can be wiped.
 let ToyKey = class implements SymmetricKey<ToyCipher>, PrivateKey<ToySigner> (
-    let bytes: uint8[list];
+    let bytes: List<uint8>;
     let wiped: bool = false;
 
-    export let init = func(material: uint8[list]) {
+    export let init = func(material: List<uint8>) {
         bytes = material;
     };
 
-    export let expose = func -> uint8[list] {
+    export let expose = func -> List<uint8> {
         if (wiped) {
             trap_with_message("invalid state: secret wiped");
         }
@@ -74,12 +74,12 @@ let ToyKey = class implements SymmetricKey<ToyCipher>, PrivateKey<ToySigner> (
     export let lock = func {
     };
     export let key_length = func -> int => bytes.length;
-    export let public_key_bytes = func -> uint8[list] => new([bytes[0]]);
+    export let public_key_bytes = func -> List<uint8> => new([bytes[0]]);
     export override let to_string = func -> string => "ToyKey(<redacted>)";
 );
 
 // An exclusive or with the key's first byte, tagged with the toy sum.
-let ToyCipher = class implements AeadCipher<ToyKey, uint8[list], uint8[list]> (
+let ToyCipher = class implements AeadCipher<ToyKey, List<uint8>, List<uint8>> (
     last key: ToyKey;
 
     export let init = func(value: ToyKey) {
@@ -90,7 +90,7 @@ let ToyCipher = class implements AeadCipher<ToyKey, uint8[list], uint8[list]> (
     export let nonce_length = func -> int => 1;
     export let tag_length = func -> int => 1;
 
-    let tag = func(nonce: uint8[list], body: uint8[list], data: uint8[list]) -> uint8 {
+    let tag = func(nonce: List<uint8>, body: List<uint8>, data: List<uint8>) -> uint8 {
         let sum = new ToySum();
         sum.update(nonce);
         sum.update(body);
@@ -98,8 +98,8 @@ let ToyCipher = class implements AeadCipher<ToyKey, uint8[list], uint8[list]> (
         return sum.finish()[0];
     };
 
-    export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] {
-        let out: uint8[list] = new;
+    export let seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let b in plaintext) {
             out.append(b ^ key.expose()[0]);
         }
@@ -107,20 +107,20 @@ let ToyCipher = class implements AeadCipher<ToyKey, uint8[list], uint8[list]> (
         return out;
     };
 
-    export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-            -> Result<uint8[list]> {
-        let body: uint8[list] = new;
+    export let open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
+            -> Result<List<uint8>> {
+        let body: List<uint8> = new;
         for (let i = 0; i + 1 < sealed_bytes.length; i++) {
             body.append(sealed_bytes[i]);
         }
         if (sealed_bytes.length < 1 || tag(nonce, body, associated_data) != sealed_bytes[sealed_bytes.length - 1]) {
-            return Result<uint8[list]>.Err(error.custom("crypto.authentication", "authentication failed"));
+            return Result<List<uint8>>.Err(error.custom("crypto.authentication", "authentication failed"));
         }
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let b in body) {
             out.append(b ^ key.expose()[0]);
         }
-        return Result<uint8[list]>.Ok(out);
+        return Result<List<uint8>>.Ok(out);
     };
 
     export override let to_string = func -> string => "ToyCipher";
@@ -136,13 +136,13 @@ let ToySigner = class implements Signer<ToyKey, uint8>, Verifier<uint8, uint8> (
     export let algorithm = func -> Algorithm => Algorithm.Ed25519;
     export let public_key = func -> uint8 => key.public_key_bytes()[0];
 
-    export let sign = func(message: uint8[list]) -> uint8 {
+    export let sign = func(message: List<uint8>) -> uint8 {
         let sum = new ToySum();
         sum.update(message);
         return sum.finish()[0] ^ key.expose()[0];
     };
 
-    export let verify = func(message: uint8[list], signature: uint8) -> bool {
+    export let verify = func(message: List<uint8>, signature: uint8) -> bool {
         let sum = new ToySum();
         sum.update(message);
         return (sum.finish()[0] ^ public_key()) == signature;
@@ -163,7 +163,7 @@ let ToyKem = class implements KeyEncapsulation<uint8, ToyKey, uint8, uint8> (
 );
 
 let ToyStore = class implements KeyStoreProvider<int> (
-    let keys: ToyKey[list] = new;
+    let keys: List<ToyKey> = new;
 
     export let provider_name = func -> string => "toy";
 
@@ -172,13 +172,13 @@ let ToyStore = class implements KeyStoreProvider<int> (
         return Result<int>.Ok(keys.length - 1);
     };
 
-    export let sign = func(key: int, message: uint8[list]) -> Result<uint8[list]> =>
-        Result<uint8[list]>.Ok(new([new ToySigner(keys[key]).sign(message)]));
+    export let sign = func(key: int, message: List<uint8>) -> Result<List<uint8>> =>
+        Result<List<uint8>>.Ok(new([new ToySigner(keys[key]).sign(message)]));
 
-    export let wrap_key = func(key: int, data_key: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]> =>
-        Result<uint8[list]>.Ok(new ToyCipher(keys[key]).seal(new([0]), data_key, associated_data));
+    export let wrap_key = func(key: int, data_key: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>> =>
+        Result<List<uint8>>.Ok(new ToyCipher(keys[key]).seal(new([0]), data_key, associated_data));
 
-    export let unwrap_key = func(key: int, wrapped: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]> =>
+    export let unwrap_key = func(key: int, wrapped: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>> =>
         new ToyCipher(keys[key]).open(new([0]), wrapped, associated_data);
 
     export let delete_key = func(key: int) -> Result<Unit> {
@@ -189,7 +189,7 @@ let ToyStore = class implements KeyStoreProvider<int> (
     export override let to_string = func -> string => "ToyStore";
 );
 
-const digest_of = func<D: StreamingDigest<D>>(bytes: uint8[list]) -> uint8[list] {
+const digest_of = func<D: StreamingDigest<D>>(bytes: List<uint8>) -> List<uint8> {
     let digest = D.create();
     digest.update(bytes);
     return digest.finish();
@@ -210,7 +210,7 @@ let ContractsTests = module (
     };
 
     export let test_aead_round_trip_and_rejection = func {
-        let cipher: AeadCipher<ToyKey, uint8[list], uint8[list]> = new ToyCipher(new ToyKey(new([90])));
+        let cipher: AeadCipher<ToyKey, List<uint8>, List<uint8>> = new ToyCipher(new ToyKey(new([90])));
         last sealed_bytes = cipher.seal(new([1]), new([5, 6]), new([9]));
         last opened = test.assert_ok(cipher.open(new([1]), sealed_bytes, new([9])));
         test.assert_equal_int32(6, opened[1] as int);

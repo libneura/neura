@@ -55,7 +55,7 @@ export let Http = module (
     /// @brief Where a request body comes from: bytes in memory, the server host, or a test's source.
     export let BodySource = interface (
         /// @brief Up to `max` bytes; an empty list at the end of the body.
-        let read = func(max: int) -> Result<uint8[list]>;
+        let read = func(max: int) -> Result<List<uint8>>;
         /// @brief Releases the source.
         let close = func -> Result<Unit>;
     );
@@ -64,23 +64,23 @@ export let Http = module (
     .[NotThreadSafe]
     export const MemoryBody = class implements BodySource (
         /// @brief The bytes.
-        last data: uint8[list];
+        last data: List<uint8>;
         /// @brief How many bytes have been read.
         let position: int = 0;
 
         /// @brief A source over `content`, which it keeps (it does not copy).
-        export const init = func(content: uint8[list]) {
+        export const init = func(content: List<uint8>) {
             data = content;
         };
 
         /// @brief The next bytes, at most `max`.
-        export const read = func(max: int) -> Result<uint8[list]> {
-            last chunk: uint8[list] = new;
+        export const read = func(max: int) -> Result<List<uint8>> {
+            last chunk: List<uint8> = new;
             while (position < data.length && chunk.length < max) {
                 chunk.append(data[position]);
                 position++;
             }
-            return Result<uint8[list]>.Ok(chunk);
+            return Result<List<uint8>>.Ok(chunk);
         };
 
         /// @brief Does nothing.
@@ -102,15 +102,15 @@ export let Http = module (
         };
 
         /// @brief The next bytes from the host, at most `max`.
-        export const read = func(max: int) -> Result<uint8[list]> {
+        export const read = func(max: int) -> Result<List<uint8>> {
             if (finished) {
-                return Result<uint8[list]>.Ok(new);
+                return Result<List<uint8>>.Ok(new);
             }
             last chunk = host_body_read(max as int32)?;
             if (chunk.length == 0) {
                 finished = true;
             }
-            return Result<uint8[list]>.Ok(chunk);
+            return Result<List<uint8>>.Ok(chunk);
         };
 
         /// @brief Does nothing: the host releases the body when the response completes.
@@ -142,17 +142,17 @@ export let Http = module (
         /// @brief Up to `max` bytes; an empty list at the end. Fails with "http.body_too_large" past the limit
         /// and with Closed after close. A maximum below 1 traps.
         .NoDiscard
-        export const read = func(max: int) -> Result<uint8[list]> {
+        export const read = func(max: int) -> Result<List<uint8>> {
             if (max < 1) {
                 trap_with_message("invalid argument: maximum below 1");
             }
             if (closed) {
-                return Result<uint8[list]>.Err(io_error(errors.IoErrorKind.Closed, "request body closed"));
+                return Result<List<uint8>>.Err(io_error(errors.IoErrorKind.Closed, "request body closed"));
             }
             last chunk = source.read(max)?;
             total = total + (chunk.length as int64);
-            return if (total > limit) Result<uint8[list]>.Err(too_large(limit))
-                else Result<uint8[list]>.Ok(chunk);
+            return if (total > limit) Result<List<uint8>>.Err(too_large(limit))
+                else Result<List<uint8>>.Ok(chunk);
         };
 
         /// @brief Bytes read so far.
@@ -174,7 +174,7 @@ export let Http = module (
     /// @brief Where a response body goes: memory, or the server host.
     export let BodySink = interface (
         /// @brief Writes bytes, waiting while the receiver applies backpressure.
-        let write = func(data: uint8[list]) -> Result<Unit>;
+        let write = func(data: List<uint8>) -> Result<Unit>;
         /// @brief Ends the body.
         let close = func -> Result<Unit>;
     );
@@ -183,7 +183,7 @@ export let Http = module (
     .[NotThreadSafe]
     export const MemorySink = class implements BodySink (
         /// @brief The bytes written.
-        last collected: uint8[list] = new;
+        last collected: List<uint8> = new;
         /// @brief Whether close ran.
         let closed: bool = false;
 
@@ -192,7 +192,7 @@ export let Http = module (
         };
 
         /// @brief Appends the bytes; fails with Closed after close.
-        export const write = func(data: uint8[list]) -> Result<Unit> {
+        export const write = func(data: List<uint8>) -> Result<Unit> {
             if (closed) {
                 return Result<Unit>.Err(io_error(errors.IoErrorKind.Closed, "response body closed"));
             }
@@ -209,7 +209,7 @@ export let Http = module (
         };
 
         /// @brief The bytes written so far (the sink's own list).
-        export const bytes = func -> uint8[list] => collected;
+        export const bytes = func -> List<uint8> => collected;
 
         /// @brief Whether close ran.
         export const is_closed = func -> bool => closed;
@@ -227,7 +227,7 @@ export let Http = module (
         };
 
         /// @brief Hands the bytes to the host, which applies backpressure.
-        export const write = func(data: uint8[list]) -> Result<Unit> => host_body_write(data);
+        export const write = func(data: List<uint8>) -> Result<Unit> => host_body_write(data);
 
         /// @brief Ends the body at the host.
         export const close = func -> Result<Unit> => host_body_close();
@@ -246,14 +246,14 @@ export let Http = module (
         /// @brief How it was established, such as "bearer" or "session".
         export last scheme: string;
         /// @brief The granted scopes or roles, in order.
-        last granted: string[list];
+        last granted: List<string>;
 
         /// @brief A principal without scopes, or with the given scopes (copied).
         export const init = func(identity: string, method: string) {
             subject = identity;
             scheme = method;
             granted = new;
-        } or func(identity: string, method: string, scopes: string[list]) {
+        } or func(identity: string, method: string, scopes: List<string>) {
             subject = identity;
             scheme = method;
             granted = new;
@@ -264,8 +264,8 @@ export let Http = module (
 
         /// @brief The scopes, as a new list.
         .NoDiscard
-        export const scopes = func -> string[list] {
-            last copy: string[list] = new;
+        export const scopes = func -> List<string> {
+            last copy: List<string> = new;
             for (let s in granted) {
                 copy.append(s);
             }
@@ -320,9 +320,9 @@ export let Http = module (
     .[NotThreadSafe]
     export const Params = class (
         /// @brief The names in order.
-        last names: string[list] = new;
+        last names: List<string> = new;
         /// @brief The values, parallel to `names`.
-        last values: string[list] = new;
+        last values: List<string> = new;
 
         /// @brief An empty list.
         export const init = func {
@@ -347,8 +347,8 @@ export let Http = module (
 
         /// @brief Every value of `name` in order.
         .NoDiscard
-        export const get_all = func(name: string) -> string[list] {
-            last found: string[list] = new;
+        export const get_all = func(name: string) -> List<string> {
+            last found: List<string> = new;
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == name) {
                     found.append(values[i]);
@@ -405,7 +405,7 @@ export let Http = module (
 
         /// @brief The text "Params{a=1, b=2}".
         export override const to_string = func -> string {
-            last parts: string[list] = new;
+            last parts: List<string> = new;
             for (let i = 0; i < names.length; i++) {
                 parts.append(names[i] + "=" + values[i]);
             }
@@ -443,17 +443,17 @@ export let Http = module (
         /// @brief Where the body comes from.
         last source: BodySource;
         /// @brief Shared body state: element 0 is the cached whole body, once read.
-        let cache: uint8[list][list];
+        let cache: List<List<uint8>>;
         /// @brief Shared flag list: non-empty once the body was opened for streaming.
-        let opened: bool[list];
+        let opened: List<bool>;
         /// @brief Zero or one authenticated principal.
-        last identity: Principal[list];
+        last identity: List<Principal>;
 
         /// @brief A request with an in-memory body (for tests and conversions): client "", scheme "http",
         /// request id "", the default body limit. The second form gives every field. An invalid method traps
         /// with "invalid argument: method".
         export const init = func(request_method: string, request_target: string, request_headers: Headers,
-            content: uint8[list]) {
+            content: List<uint8>) {
             check_method(request_method);
             method = request_method;
             target = request_target;
@@ -514,16 +514,16 @@ export let Http = module (
         /// @brief The whole body within `body_limit`, read once and kept. Fails with "http.body_too_large" past
         /// the limit, and with InvalidInput after `open_body()` streamed it.
         .NoDiscard
-        export const body = func -> Result<uint8[list]> {
+        export const body = func -> Result<List<uint8>> {
             if (cache.length == 1) {
-                return Result<uint8[list]>.Ok(copy_bytes(cache[0]));
+                return Result<List<uint8>>.Ok(copy_bytes(cache[0]));
             }
             if (opened.length > 0) {
-                return Result<uint8[list]>.Err(io_error(errors.IoErrorKind.InvalidInput, "request body already opened"));
+                return Result<List<uint8>>.Err(io_error(errors.IoErrorKind.InvalidInput, "request body already opened"));
             }
             opened.append(true);
             last reader = new BodyReader(source, body_limit);
-            last whole: uint8[list] = new;
+            last whole: List<uint8> = new;
             while (true) {
                 last chunk = reader.read(ReadChunk)?;
                 if (chunk.length == 0) {
@@ -535,7 +535,7 @@ export let Http = module (
             }
             reader.close()?;
             cache.append(whole);
-            return Result<uint8[list]>.Ok(copy_bytes(whole));
+            return Result<List<uint8>>.Ok(copy_bytes(whole));
         };
 
         /// @brief The body as UTF-8 text; invalid UTF-8 is an Encoding error.
@@ -566,7 +566,7 @@ export let Http = module (
         };
 
         /// @brief Makes this request share another's body state (used by `with_principal`).
-        const share_body = func(other_cache: uint8[list][list], other_opened: bool[list]) {
+        const share_body = func(other_cache: List<List<uint8>>, other_opened: List<bool>) {
             cache = other_cache;
             opened = other_opened;
         };
@@ -593,7 +593,7 @@ export let Http = module (
         /// @brief The header fields (mutable).
         export last headers: Headers;
         /// @brief The body bytes when not streamed.
-        last content: uint8[list];
+        last content: List<uint8>;
         /// @brief Whether the body is a stream.
         last streamed: bool;
         /// @brief The stream's producer (a no-op for a byte body).
@@ -608,7 +608,7 @@ export let Http = module (
             content = new;
             streamed = false;
             producer = no_stream;
-        } or func(code: int, fields: Headers, body: uint8[list]) {
+        } or func(code: int, fields: Headers, body: List<uint8>) {
             check_status(code);
             status = code;
             headers = fields;
@@ -625,7 +625,7 @@ export let Http = module (
         };
 
         /// @brief The body bytes (the response's own list); empty for a streamed body.
-        export const body = func -> uint8[list] => content;
+        export const body = func -> List<uint8> => content;
 
         /// @brief The body as UTF-8 text, invalid sequences replaced.
         export const body_text = func -> string => strings.from_bytes_lossy(content);
@@ -653,7 +653,7 @@ export let Http = module (
             if (!streamed && !fields.contains("Content-Length") && !statuses.has_no_content(status)) {
                 fields.set("Content-Length", content.length.to_string());
             }
-            return new Response(status, fields, new uint8[list]());
+            return new Response(status, fields, new List<uint8>());
         };
 
         /// @brief The text "Response(STATUS, N bytes)" or "Response(STATUS, streamed)".
@@ -677,7 +677,7 @@ export let Http = module (
 
     /// @brief A response with the given content type and bytes.
     .NoDiscard
-    export let binary = func(status: int, content_type: string, body: uint8[list]) -> Response {
+    export let binary = func(status: int, content_type: string, body: List<uint8>) -> Response {
         last fields = new Headers();
         fields.set("Content-Type", content_type);
         return new Response(status, fields, body);
@@ -708,11 +708,11 @@ export let Http = module (
     /// `application/json` response.
     .NoDiscard
     export let envelope = func(status: int, code: string, message: string, request_id: string) -> Response {
-        last inner: (string, json_text.JsonValue)[list] = new;
+        last inner: List<(string, json_text.JsonValue)> = new;
         inner.append(("code", json_text.JsonValue.Text(code)));
         inner.append(("message", json_text.JsonValue.Text(message)));
         inner.append(("request_id", json_text.JsonValue.Text(request_id)));
-        last outer: (string, json_text.JsonValue)[list] = new;
+        last outer: List<(string, json_text.JsonValue)> = new;
         outer.append(("error", json_text.JsonValue.Object(inner)));
         return json_value(status, json_text.JsonValue.Object(outer));
     };
@@ -720,11 +720,11 @@ export let Http = module (
     /// @brief A request with an empty header map and body (for tests).
     .NoDiscard
     export let request = func(method: string, target: string) -> Request =>
-        new Request(method, target, new Headers(), new uint8[list]());
+        new Request(method, target, new Headers(), new List<uint8>());
 
     /// @brief A request with the given fields and in-memory body (for tests).
     .NoDiscard
-    export let request_with = func(method: string, target: string, fields: Headers, body: uint8[list]) -> Request =>
+    export let request_with = func(method: string, target: string, fields: Headers, body: List<uint8>) -> Request =>
         new Request(method, target, fields, body);
 
     /// @brief The request the server host assigned (`neura.http.server.next` gives these fields to `Std.App`).
@@ -738,35 +738,35 @@ export let Http = module (
 
     /// @brief The request as a protocol-agnostic message with its whole body (read within the limit).
     .NoDiscard
-    export let to_message = func(request: Request) -> Result<messages.HttpRequest<uint8[list]>> {
+    export let to_message = func(request: Request) -> Result<messages.HttpRequest<List<uint8>>> {
         last body = request.body()?;
         last method = match (methods.parse(request.method)) {
             Optional.Some(m) => m,
             Optional.None => methods.HttpMethod.Extension(request.method),
         };
-        return Result<messages.HttpRequest<uint8[list]>>.Ok(
-            new messages.HttpRequest<uint8[list]>(method, request.target, request.headers, body,
+        return Result<messages.HttpRequest<List<uint8>>>.Ok(
+            new messages.HttpRequest<List<uint8>>(method, request.target, request.headers, body,
                 messages.Version.Http11));
     };
 
     /// @brief A request with the message's method, target, fields and body.
     .NoDiscard
-    export let from_message = func(message: messages.HttpRequest<uint8[list]>) -> Request =>
+    export let from_message = func(message: messages.HttpRequest<List<uint8>>) -> Request =>
         new Request(message.method_name(), message.target, message.headers, message.body);
 
     /// @brief The response as a message; a streamed body is run into memory.
     .NoDiscard
-    export let response_to_message = func(response: Response) -> Result<messages.HttpResponse<uint8[list]>> {
+    export let response_to_message = func(response: Response) -> Result<messages.HttpResponse<List<uint8>>> {
         last sink = new MemorySink();
         response.write_to(sink)?;
-        return Result<messages.HttpResponse<uint8[list]>>.Ok(
-            new messages.HttpResponse<uint8[list]>(response.status, response.headers.copy(), sink.bytes(),
+        return Result<messages.HttpResponse<List<uint8>>>.Ok(
+            new messages.HttpResponse<List<uint8>>(response.status, response.headers.copy(), sink.bytes(),
                 messages.Version.Http11));
     };
 
     /// @brief A response with the message's status, fields and body.
     .NoDiscard
-    export let response_from_message = func(message: messages.HttpResponse<uint8[list]>) -> Response =>
+    export let response_from_message = func(message: messages.HttpResponse<List<uint8>>) -> Response =>
         new Response(message.status, message.headers.copy(), message.body);
 
     // ---------------------------------------------------------------- middleware
@@ -955,7 +955,7 @@ export let Http = module (
         /// @brief The handler.
         export last handler: func(Request, Params) -> Result<Response>;
         /// @brief The route's middleware, in order.
-        export last layers: Layer[list] = new;
+        export last layers: List<Layer> = new;
 
         /// @brief A route without middleware.
         export const init = func(route_method: string, path_pattern: string, host_pattern: string,
@@ -989,9 +989,9 @@ export let Http = module (
         /// @brief The host pattern, or "".
         export last host: string;
         /// @brief The routes in the order added.
-        last entries: Route[list] = new;
+        last entries: List<Route> = new;
         /// @brief The group's middleware.
-        export last layers: Layer[list] = new;
+        export last layers: List<Layer> = new;
 
         /// @brief A group for any host, or for `host_pattern` (lowercased).
         export const init = func {
@@ -1050,12 +1050,12 @@ export let Http = module (
         /// @brief The route.
         export last route: Route;
         /// @brief The group's middleware.
-        export last group_layers: Layer[list];
+        export last group_layers: List<Layer>;
         /// @brief The pattern's parameter names, in order.
-        export last parameter_names: string[list];
+        export last parameter_names: List<string>;
 
         /// @brief An entry.
-        export const init = func(registered: Route, group: Layer[list], names: string[list]) {
+        export const init = func(registered: Route, group: List<Layer>, names: List<string>) {
             route = registered;
             group_layers = group;
             parameter_names = names;
@@ -1101,13 +1101,13 @@ export let Http = module (
     .[NotThreadSafe]
     export const Router = class implements services.Service<Request, Response> (
         /// @brief The trees, the any-host tree first.
-        last trees: HostTree[list] = new;
+        last trees: List<HostTree> = new;
         /// @brief The registered routes.
-        last entries: Entry[list] = new;
+        last entries: List<Entry> = new;
         /// @brief The router's middleware.
-        last layers: Layer[list] = new;
+        last layers: List<Layer> = new;
         /// @brief Registration problems found so far.
-        last problems: string[list] = new;
+        last problems: List<string> = new;
         /// @brief Where errors from handlers and middleware are logged.
         let error_sink: func(string) -> void = stderr_line;
 
@@ -1118,27 +1118,27 @@ export let Http = module (
 
         /// @brief Adds a GET route.
         export const get = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
-            register(new Route("GET", pattern, "", handler), new Layer[list]());
+            register(new Route("GET", pattern, "", handler), new List<Layer>());
 
         /// @brief Adds a POST route.
         export const post = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
-            register(new Route("POST", pattern, "", handler), new Layer[list]());
+            register(new Route("POST", pattern, "", handler), new List<Layer>());
 
         /// @brief Adds a PUT route.
         export const put = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
-            register(new Route("PUT", pattern, "", handler), new Layer[list]());
+            register(new Route("PUT", pattern, "", handler), new List<Layer>());
 
         /// @brief Adds a PATCH route.
         export const patch = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
-            register(new Route("PATCH", pattern, "", handler), new Layer[list]());
+            register(new Route("PATCH", pattern, "", handler), new List<Layer>());
 
         /// @brief Adds a DELETE route.
         export const delete = func(pattern: string, handler: func(Request, Params) -> Result<Response>) =>
-            register(new Route("DELETE", pattern, "", handler), new Layer[list]());
+            register(new Route("DELETE", pattern, "", handler), new List<Layer>());
 
         /// @brief Adds every route of `group`, with the group's host pattern and middleware.
         export const mount = func(group: Routes) {
-            last group_layers: Layer[list] = new;
+            last group_layers: List<Layer> = new;
             for (let layer in group.layers) {
                 group_layers.append(layer);
             }
@@ -1177,8 +1177,8 @@ export let Http = module (
 
         /// @brief The registration problems, as a new list.
         .NoDiscard
-        export const problems_found = func -> string[list] {
-            last copy: string[list] = new;
+        export const problems_found = func -> List<string> {
+            last copy: List<string> = new;
             for (let p in problems) {
                 copy.append(p);
             }
@@ -1192,7 +1192,7 @@ export let Http = module (
             if (problems.length > 0) {
                 return envelope(500, "startup_check_failed", strings.join(problems, "; "), "");
             }
-            last members: (string, json_text.JsonValue)[list] = new;
+            last members: List<(string, json_text.JsonValue)> = new;
             members.append(("status", json_text.JsonValue.Text("ok")));
             members.append(("routes", json_text.number_of_int64(size() as int64)));
             return json_value(200, json_text.JsonValue.Object(members));
@@ -1218,7 +1218,7 @@ export let Http = module (
             let inner: services.Service<Request, Response> = new FixedService(404, "not_found", "no route matches", "");
             let matched = false;
             for (let t in candidates) {
-                last values: string[list] = new;
+                last values: List<string> = new;
                 last index = t.root.find(segments, 0, lookup, values);
                 if (index >= 0) {
                     inner = route_service(entries[index], values);
@@ -1227,7 +1227,7 @@ export let Http = module (
                 }
             }
             if (!matched) {
-                last allowed: string[list] = new;
+                last allowed: List<string> = new;
                 for (let t in candidates) {
                     t.root.collect_methods(segments, 0, allowed);
                 }
@@ -1267,7 +1267,7 @@ export let Http = module (
         export override const to_string = func -> string => "Router(" + size().to_string() + " routes)";
 
         /// @brief The handler of `entry` wrapped in its group's and its own middleware.
-        const route_service = func(entry: Entry, values: string[list]) -> services.Service<Request, Response> {
+        const route_service = func(entry: Entry, values: List<string>) -> services.Service<Request, Response> {
             last params = new Params();
             for (let i = 0; i < values.length; i++) {
                 params.add(entry.parameter_names[i], percent_decode_segment(values[i]));
@@ -1283,7 +1283,7 @@ export let Http = module (
         };
 
         /// @brief Validates and stores a route, recording any problem.
-        const register = func(route: Route, group_layers: Layer[list]) {
+        const register = func(route: Route, group_layers: List<Layer>) {
             last label = route.method + " " + route.host + route.pattern;
             if (!header_maps.is_token(route.method)) {
                 problems.append(label + ": invalid method");
@@ -1293,8 +1293,8 @@ export let Http = module (
                 problems.append(label + ": invalid host pattern");
                 return;
             }
-            last shape: string[list] = new;
-            last names: string[list] = new;
+            last shape: List<string> = new;
+            last names: List<string> = new;
             last problem = parse_pattern(route.pattern, shape, names);
             if (problem.byte_length > 0) {
                 problems.append(label + ": " + problem);
@@ -1324,8 +1324,8 @@ export let Http = module (
         };
 
         /// @brief The trees to search for `host`: exact, then wildcard, then the any-host tree.
-        const trees_for = func(host: string) -> HostTree[list] {
-            last chosen: HostTree[list] = new;
+        const trees_for = func(host: string) -> List<HostTree> {
+            last chosen: List<HostTree> = new;
             for (let t in trees) {
                 if (t.host.byte_length > 0 && !strings.starts_with(t.host, "*.") && t.host == host) {
                     chosen.append(t);
@@ -1466,13 +1466,13 @@ export let Http = module (
     .[NotThreadSafe]
     export const CorsPolicy = class (
         /// @brief The admitted origins, lowercase scheme and host.
-        last origins: string[list] = new;
+        last origins: List<string> = new;
         /// @brief The admitted methods.
-        last allowed_methods: string[list] = new;
+        last allowed_methods: List<string> = new;
         /// @brief The admitted request headers, lowercase.
-        last allowed_headers: string[list] = new;
+        last allowed_headers: List<string> = new;
         /// @brief Response headers scripts may read.
-        last exposed_headers: string[list] = new;
+        last exposed_headers: List<string> = new;
         /// @brief Whether credentials are allowed.
         let credentials: bool = false;
         /// @brief The preflight cache time in seconds, or -1 for none.
@@ -1480,7 +1480,7 @@ export let Http = module (
 
         /// @brief A policy for `allowed_origins` (each "scheme://host[:port]"), admitting GET, HEAD and POST
         /// and no extra headers. "*", "null" or an empty origin traps with "invalid argument: origin".
-        export const init = func(allowed_origins: string[list]) {
+        export const init = func(allowed_origins: List<string>) {
             for (let origin in allowed_origins) {
                 if (origin == "*" || origin == "null" || !strings.contains(origin, "://")) {
                     trap_with_message("invalid argument: origin");
@@ -1493,7 +1493,7 @@ export let Http = module (
         };
 
         /// @brief Replaces the admitted methods.
-        export const allow_methods = func(names: string[list]) {
+        export const allow_methods = func(names: List<string>) {
             while (allowed_methods.length > 0) {
                 allowed_methods.remove_at(0);
             }
@@ -1503,7 +1503,7 @@ export let Http = module (
         };
 
         /// @brief Replaces the admitted request headers.
-        export const allow_headers = func(names: string[list]) {
+        export const allow_headers = func(names: List<string>) {
             while (allowed_headers.length > 0) {
                 allowed_headers.remove_at(0);
             }
@@ -1513,7 +1513,7 @@ export let Http = module (
         };
 
         /// @brief Replaces the exposed response headers.
-        export const expose_headers = func(names: string[list]) {
+        export const expose_headers = func(names: List<string>) {
             while (exposed_headers.length > 0) {
                 exposed_headers.remove_at(0);
             }
@@ -1652,7 +1652,7 @@ export let Http = module (
         /// @brief The header fields (mutable).
         export last headers: Headers;
         /// @brief The body bytes.
-        let content: uint8[list] = new;
+        let content: List<uint8> = new;
         /// @brief The longest the exchange may take; zero means no deadline beyond the host's (W-3).
         let timeout: durations.Duration = durations.of_nanos(0);
         /// @brief The credentials mode.
@@ -1665,7 +1665,7 @@ export let Http = module (
             method = request_method;
             url = target_url;
             headers = new Headers();
-        } or func(request_method: string, target_url: string, fields: Headers, body: uint8[list]) {
+        } or func(request_method: string, target_url: string, fields: Headers, body: List<uint8>) {
             check_method(request_method);
             method = request_method;
             url = target_url;
@@ -1674,10 +1674,10 @@ export let Http = module (
         };
 
         /// @brief The body bytes.
-        export const body = func -> uint8[list] => content;
+        export const body = func -> List<uint8> => content;
 
         /// @brief Replaces the body.
-        export const set_body = func(body: uint8[list]) {
+        export const set_body = func(body: List<uint8>) {
             content = body;
         };
 
@@ -1770,7 +1770,7 @@ export let Http = module (
 
         /// @brief A POST of `body` with `content_type` to `url`.
         .NoDiscard
-        export const post = func(url: string, content_type: string, body: uint8[list]) -> Result<Response> {
+        export const post = func(url: string, content_type: string, body: List<uint8>) -> Result<Response> {
             last request = new ClientRequest("POST", url);
             request.headers.set("Content-Type", content_type);
             request.set_body(body);
@@ -1784,14 +1784,14 @@ export let Http = module (
     // ---------------------------------------------------------------- host service wrappers
 
     /// @brief Reads the current request's body under the server request deadline.
-    let host_body_read = func(max: int32) -> Result<uint8[list]> => match (http_server.read_body(max)) {
-        http_server.BytesOutcome.Ok(chunk) => Result<uint8[list]>.Ok(chunk),
-        http_server.BytesOutcome.Error(code) => Result<uint8[list]>.Err(
+    let host_body_read = func(max: int32) -> Result<List<uint8>> => match (http_server.read_body(max)) {
+        http_server.BytesOutcome.Ok(chunk) => Result<List<uint8>>.Ok(chunk),
+        http_server.BytesOutcome.Error(code) => Result<List<uint8>>.Err(
             host_errors.io(code, "request body read failed", "")),
     };
 
     /// @brief Writes response body bytes under the server request deadline.
-    let host_body_write = func(data: uint8[list]) -> Result<Unit> => match (http_server.write_body(data)) {
+    let host_body_write = func(data: List<uint8>) -> Result<Unit> => match (http_server.write_body(data)) {
         http_server.DoneOutcome.Ok => Result<Unit>.Ok(Unit.Value),
         http_server.DoneOutcome.Error(code) => Result<Unit>.Err(host_errors.io(code, "response body write failed", "")),
     };
@@ -1804,7 +1804,7 @@ export let Http = module (
 
     /// @brief Runs a client exchange through the shared Fetch binding and converts its response.
     let host_fetch = func(request: ClientRequest) -> Result<Response> {
-        last pairs: (string, string)[list] = new;
+        last pairs: List<(string, string)> = new;
         for (let i = 0; i < request.headers.size(); i++) {
             pairs.append((request.headers.name_at(i), request.headers.value_at(i)));
         }
@@ -1866,7 +1866,7 @@ export let Http = module (
         if (!strings.contains(text, "%") && !(plus_is_space && strings.contains(text, "+"))) {
             return text;
         }
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             last b = text.byte_at(i);
@@ -1930,8 +1930,8 @@ export let Http = module (
     };
 
     /// @brief The segments of a path: "/" has none; "/a/b" has "a" and "b"; "/a/" has "a" and "".
-    let split_path = func(path: string) -> string[list] {
-        last segments: string[list] = new;
+    let split_path = func(path: string) -> List<string> {
+        last segments: List<string> = new;
         if (path.byte_length == 0 || path == "/" || path.byte_at(0) != 47) {
             if (path.byte_length > 0 && path.byte_at(0) != 47) {
                 segments.append(path);
@@ -1946,7 +1946,7 @@ export let Http = module (
 
     /// @brief Parses a pattern into its shape (`{}` for parameters) and parameter names; returns "" or the
     /// problem.
-    let parse_pattern = func(pattern: string, shape: string[list], names: string[list]) -> string {
+    let parse_pattern = func(pattern: string, shape: List<string>, names: List<string>) -> string {
         if (pattern.byte_length == 0 || pattern.byte_at(0) != 47) {
             return "pattern must start with /";
         }
@@ -2034,8 +2034,8 @@ export let Http = module (
     };
 
     /// @brief The Allow value for `found` methods in the fixed order.
-    let allow_text = func(found: string[list]) -> string {
-        last ordered: string[list] = new;
+    let allow_text = func(found: List<string>) -> string {
+        last ordered: List<string> = new;
         last standard: string[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
         for (let m in standard) {
             let present = false;
@@ -2119,8 +2119,8 @@ export let Http = module (
     };
 
     /// @brief A copy of a byte list.
-    let copy_bytes = func(data: uint8[list]) -> uint8[list] {
-        last copy: uint8[list] = new;
+    let copy_bytes = func(data: List<uint8>) -> List<uint8> {
+        last copy: List<uint8> = new;
         for (let b in data) {
             copy.append(b);
         }

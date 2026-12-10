@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+  --> $DIR/multiple-assignment-optional-object.nra:10:18
+   |
+10 |     gauge.level, gauge.inner.level = 1, 2;
+   |                  ^^^^^^^^^^^^^^^^^
+   |                  ----------- this has type Gauge?, which may be absent
+   |
+   = help: bind it to a local and test that: a test does not narrow a 'let' field, which any call can change ('const value = gauge.inner;')
+help: unwrap it, which traps when it is absent
+   |
+10 |     gauge.level, (gauge.inner as Gauge).level = 1, 2;
+   |                  +           ++++++++++
+
+For more information about this error, try `neura explain E0592`.

@@ -7,15 +7,15 @@ import Std.Net.Quic.VarInt as varint;
 // Std.Net.Quic wire rules: variable-length integers (RFC 9000 section 16 and A.1), stream IDs (section 2.1)
 // and DATAGRAM frames (RFC 9221 section 4).
 let WireTests = module (
-    let list_of = func(values: int[list]) -> uint8[list] {
-        let out: uint8[list] = new;
+    let list_of = func(values: List<int>) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let v in values) {
             out.append(v as uint8);
         }
         return out;
     };
 
-    let assert_bytes = func(expected: int[list], actual: uint8[list]) {
+    let assert_bytes = func(expected: List<int>, actual: List<uint8>) {
         test.assert_equal<int>(expected.length, actual.length);
         let i = 0;
         while (i < expected.length) {
@@ -24,7 +24,7 @@ let WireTests = module (
         }
     };
 
-    let decoded = func(bytes: int[list]) -> (uint64, int) =>
+    let decoded = func(bytes: List<int>) -> (uint64, int) =>
         test.assert_ok<(uint64, int)>(varint.decode(list_of(bytes), 0));
 
     // RFC 9000 section A.1: 0xc2197c5eff14e88c is 151,288,809,941,952,652; 0x9d7f3e7d is 494,878,333; 0x7bbd is
@@ -147,17 +147,17 @@ let WireTests = module (
     // Section 2.1: a stream used out of order opens every lower-numbered stream of its type.
     export let test_peer_streams_open_implicitly = func {
         last server_side = new stream_id.PeerStreams(false, 10, 2);
-        last opened = test.assert_ok<int64[list]>(server_side.receive(8));
+        last opened = test.assert_ok<List<int64>>(server_side.receive(8));
         test.assert_equal<int>(3, opened.length);
         test.assert_equal_int64(0, opened[0]);
         test.assert_equal_int64(4, opened[1]);
         test.assert_equal_int64(8, opened[2]);
-        test.assert_equal<int>(0, test.assert_ok<int64[list]>(server_side.receive(4)).length);
-        test.assert_equal<int>(1, test.assert_ok<int64[list]>(server_side.receive(12)).length);
-        last own = test.assert_err<int64[list]>(server_side.receive(1));
+        test.assert_equal<int>(0, test.assert_ok<List<int64>>(server_side.receive(4)).length);
+        test.assert_equal<int>(1, test.assert_ok<List<int64>>(server_side.receive(12)).length);
+        last own = test.assert_err<List<int64>>(server_side.receive(1));
         test.assert_equal_string("stream 1 is opened by this endpoint, not the peer", error.message(own));
-        test.assert_equal<int>(2, test.assert_ok<int64[list]>(server_side.receive(6)).length);
-        last over = test.assert_err<int64[list]>(server_side.receive(10));
+        test.assert_equal<int>(2, test.assert_ok<List<int64>>(server_side.receive(6)).length);
+        last over = test.assert_err<List<int64>>(server_side.receive(10));
         test.assert_equal_string("stream 10 exceeds the limit of 2 streams", error.message(over));
         test.assert_equal_string("PeerStreams(4 bidirectional, 2 unidirectional)", server_side.to_string());
     };
@@ -168,14 +168,14 @@ let WireTests = module (
         assert_bytes(new([49, 3, 1, 2, 3]), datagram.encode(payload, true));
         assert_bytes(new([48, 1, 2, 3]), datagram.encode(payload, false));
         assert_bytes(new([49, 0]), datagram.encode(list_of(new()), true));
-        let (data, end) = test.assert_ok<(uint8[list], int)>(datagram.decode(list_of(new([9, 49, 2, 7, 8, 5])), 1));
+        let (data, end) = test.assert_ok<(List<uint8>, int)>(datagram.decode(list_of(new([9, 49, 2, 7, 8, 5])), 1));
         assert_bytes(new([7, 8]), data);
         test.assert_equal<int>(5, end);
-        let (rest, rest_end) = test.assert_ok<(uint8[list], int)>(datagram.decode(list_of(new([48, 7, 8, 5])), 0));
+        let (rest, rest_end) = test.assert_ok<(List<uint8>, int)>(datagram.decode(list_of(new([48, 7, 8, 5])), 0));
         assert_bytes(new([7, 8, 5]), rest);
         test.assert_equal<int>(4, rest_end);
-        test.assert_err<(uint8[list], int)>(datagram.decode(list_of(new([49, 4, 1])), 0));
-        test.assert_err<(uint8[list], int)>(datagram.decode(list_of(new([50, 1])), 0));
+        test.assert_err<(List<uint8>, int)>(datagram.decode(list_of(new([49, 4, 1])), 0));
+        test.assert_err<(List<uint8>, int)>(datagram.decode(list_of(new([50, 1])), 0));
         test.assert_equal<int>(103, datagram.encoded_size(100, true));
         test.assert_equal<int>(1 + 2 + 1000, datagram.encoded_size(1000, true));
         test.assert(datagram.fits(1000, true, 1003));

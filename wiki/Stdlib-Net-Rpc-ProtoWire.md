@@ -34,9 +34,9 @@ The following public declarations are taken from the module source; each links t
   The largest field number (2^29 - 1).
 - **ProtoWire** · [`export const MaxVarintBytes: int = 10`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L36)
   The longest varint in bytes.
-- **ProtoWire** · [`export let append_varint = func(out: uint8[list], value: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L46)
+- **ProtoWire** · [`export let append_varint = func(out: List<uint8>, value: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L46)
   Appends the varint encoding of `value` to `out`.
-- **ProtoWire** · [`export let varint = func(value: uint64) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L57)
+- **ProtoWire** · [`export let varint = func(value: uint64) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L57)
   The varint encoding of `value`. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let varint_size = func(value: uint64) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L65)
   The number of bytes the varint encoding of `value` takes. Tagged `.NoDiscard`.
@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
   Builds one protobuf message by appending fields. Tagged `.NotThreadSafe`.
 - **ProtoWire.ProtoWriter** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L139)
   An empty writer.
-- **ProtoWire.ProtoWriter** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L144)
+- **ProtoWire.ProtoWriter** · [`export const to_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L144)
   The bytes written so far (the writer's own list). Tagged `.NoDiscard`.
 - **ProtoWire.ProtoWriter** · [`export const size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L148)
   The number of bytes written. Tagged `.NoDiscard`.
@@ -94,13 +94,13 @@ The following public declarations are taken from the module source; each links t
   Writes a `float` field (IEEE 754 binary32).
 - **ProtoWire.ProtoWriter** · [`export const write_double = func(field: int, value: float64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L205)
   Writes a `double` field (IEEE 754 binary64).
-- **ProtoWire.ProtoWriter** · [`export const write_bytes = func(field: int, value: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L208)
+- **ProtoWire.ProtoWriter** · [`export const write_bytes = func(field: int, value: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L208)
   Writes a length-delimited `bytes` field.
 - **ProtoWire.ProtoWriter** · [`export const write_string = func(field: int, value: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L217)
   Writes a `string` field as its UTF-8 bytes.
 - **ProtoWire.ProtoWriter** · [`export const write_message = func(field: int, message: ProtoWriter)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L226)
   Writes an embedded message field from another writer's bytes.
-- **ProtoWire.ProtoWriter** · [`export const write_packed_uint64 = func(field: int, values: uint64[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L229)
+- **ProtoWire.ProtoWriter** · [`export const write_packed_uint64 = func(field: int, values: List<uint64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L229)
   Writes a packed repeated varint field (`repeated uint64 [packed = true]`).
 - **ProtoWire.ProtoWriter** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L238)
   The number of bytes written.
@@ -126,7 +126,7 @@ The following public declarations are taken from the module source; each links t
   How many embedded messages enclose this reader's range. Since 0.3.1.
 - **ProtoWire.ProtoReader** · [`export last max_nesting: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L299)
   How deep `read_message` may go. Since 0.3.1.
-- **ProtoWire.ProtoReader** · [`export const init = func(bytes: uint8[list], start: int, stop: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L303)
+- **ProtoWire.ProtoReader** · [`export const init = func(bytes: List<uint8>, start: int, stop: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L303)
   A reader over `data[start, stop)` that follows embedded messages `DefaultMaxNesting` deep; a range outside the list traps with "invalid argument: range".
 - **ProtoWire.ProtoReader** · [`export const has_next = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L345)
   Whether bytes remain. Tagged `.NoDiscard`.
@@ -162,19 +162,19 @@ The following public declarations are taken from the module source; each links t
   Reads a `float`. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export const read_double = func -> Result<float64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L442)
   Reads a `double`. Tagged `.NoDiscard`.
-- **ProtoWire.ProtoReader** · [`export const read_bytes = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L446)
+- **ProtoWire.ProtoReader** · [`export const read_bytes = func -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L446)
   Reads a length-delimited field's bytes. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export const read_string = func -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L457)
   Reads a length-delimited field as UTF-8 text; invalid UTF-8 is an Encoding error. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export const read_message = func -> Result<ProtoReader>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L470)
   A reader over an embedded message field, without copying its bytes. A message deeper than `max_nesting` is a Parse error of kind `OutOfRange`. Tagged `.NoDiscard`.
-- **ProtoWire.ProtoReader** · [`export const read_packed_uint64 = func -> Result<uint64[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L482)
+- **ProtoWire.ProtoReader** · [`export const read_packed_uint64 = func -> Result<List<uint64>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L482)
   Reads a packed repeated varint field. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export const skip = func(wire_type: int) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L493)
   Skips the value of a field with wire type `wire_type`. Tagged `.NoDiscard`.
 - **ProtoWire.ProtoReader** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L509)
   The position and the end.
-- **ProtoWire** · [`export let reader = func(bytes: uint8[list]) -> ProtoReader`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L543)
+- **ProtoWire** · [`export let reader = func(bytes: List<uint8>) -> ProtoReader`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L543)
   A reader over all of `bytes`. Tagged `.NoDiscard`.
 - **ProtoWire** · [`export let writer = func -> ProtoWriter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/proto-wire.nra#L547)
   A new empty writer. Tagged `.NoDiscard`.

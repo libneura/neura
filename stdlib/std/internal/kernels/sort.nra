@@ -6,13 +6,13 @@
 export let Sort = module (
     /// @brief Sorting.sort of an int64 list with Int64.compare.
     /// Step charge: `1 + items * (1 + log2(items)) / 8`.
-    export let i64 = func(items: int64[list]) kernel("neura.sort.i64", 1);
+    export let i64 = func(items: List<int64>) kernel("neura.sort.i64", 1);
 
     /// @brief Sorting.sort of a uint64 list with UInt64.compare.
     /// Step charge: `1 + items * (1 + log2(items)) / 8`.
-    export let u64 = func(items: uint64[list]) kernel("neura.sort.u64", 1);
+    export let u64 = func(items: List<uint64>) kernel("neura.sort.u64", 1);
 
     /// @brief Sorting.sort of a float64 list with Float64.total_compare.
     /// Step charge: `1 + items * (1 + log2(items)) / 8`.
-    export let f64 = func(items: float64[list]) kernel("neura.sort.f64", 1);
+    export let f64 = func(items: List<float64>) kernel("neura.sort.f64", 1);
 );

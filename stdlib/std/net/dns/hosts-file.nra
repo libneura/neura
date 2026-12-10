@@ -33,10 +33,10 @@ export let HostsFile = module (
         /// @brief The address of the line.
         export last address: ips.IpAddr;
         /// @brief The canonical name followed by the aliases, as written (trailing dot dropped).
-        export last names: string[list];
+        export last names: List<string>;
 
         /// @brief An entry for `ip` with `host_names` (at least one).
-        export const init = func(ip: ips.IpAddr, host_names: string[list]) {
+        export const init = func(ip: ips.IpAddr, host_names: List<string>) {
             address = ip;
             names = host_names;
         };
@@ -122,23 +122,23 @@ export let HostsFile = module (
     /// @brief A parsed host table: its entries in file order and the lines it skipped.
     export const HostsFile = class (
         /// @brief The accepted lines in file order.
-        last table: HostsEntry[list];
+        last table: List<HostsEntry>;
         /// @brief The skipped lines in file order.
-        last skipped: HostsProblem[list];
+        last skipped: List<HostsProblem>;
 
         /// @brief A table of `accepted` entries and `rejected` lines.
-        export const init = func(accepted: HostsEntry[list], rejected: HostsProblem[list]) {
+        export const init = func(accepted: List<HostsEntry>, rejected: List<HostsProblem>) {
             table = accepted;
             skipped = rejected;
         };
 
         /// @brief The accepted entries in file order.
         .NoDiscard
-        export const entries = func -> HostsEntry[list] => table;
+        export const entries = func -> List<HostsEntry> => table;
 
         /// @brief The skipped lines in file order.
         .NoDiscard
-        export const problems = func -> HostsProblem[list] => skipped;
+        export const problems = func -> List<HostsProblem> => skipped;
 
         /// @brief The number of accepted entries.
         .NoDiscard
@@ -146,8 +146,8 @@ export let HostsFile = module (
 
         /// @brief Every address listed for `name`, in file order, both families; empty when none.
         .NoDiscard
-        export const lookup = func(name: string) -> ips.IpAddr[list] {
-            last found: ips.IpAddr[list] = new;
+        export const lookup = func(name: string) -> List<ips.IpAddr> {
+            last found: List<ips.IpAddr> = new;
             for (let entry in table) {
                 if (entry.has_name(name)) {
                     found.append(entry.address);
@@ -158,8 +158,8 @@ export let HostsFile = module (
 
         /// @brief The addresses of `name` of one family (`AddressFamily.Ipv4` or `Ipv6`), in file order.
         .NoDiscard
-        export const lookup_family = func(name: string, wanted: AddressFamily) -> ips.IpAddr[list] {
-            last found: ips.IpAddr[list] = new;
+        export const lookup_family = func(name: string, wanted: AddressFamily) -> List<ips.IpAddr> {
+            last found: List<ips.IpAddr> = new;
             for (let ip in lookup(name)) {
                 if (ips.family(ip) == wanted) {
                     found.append(ip);
@@ -170,17 +170,17 @@ export let HostsFile = module (
 
         /// @brief The IPv4 addresses of `name`.
         .NoDiscard
-        export const lookup_v4 = func(name: string) -> ips.IpAddr[list] => lookup_family(name, AddressFamily.Ipv4);
+        export const lookup_v4 = func(name: string) -> List<ips.IpAddr> => lookup_family(name, AddressFamily.Ipv4);
 
         /// @brief The IPv6 addresses of `name`.
         .NoDiscard
-        export const lookup_v6 = func(name: string) -> ips.IpAddr[list] => lookup_family(name, AddressFamily.Ipv6);
+        export const lookup_v6 = func(name: string) -> List<ips.IpAddr> => lookup_family(name, AddressFamily.Ipv6);
 
         /// @brief Every name listed for `ip` (equal addresses, zone included), in file order, canonical names
         /// first within each line; empty when none.
         .NoDiscard
-        export const reverse = func(ip: ips.IpAddr) -> string[list] {
-            last found: string[list] = new;
+        export const reverse = func(ip: ips.IpAddr) -> List<string> {
+            last found: List<string> = new;
             for (let entry in table) {
                 if (ips.equals(entry.address, ip)) {
                     for (let n in entry.names) {
@@ -232,8 +232,8 @@ export let HostsFile = module (
     /// @brief Parses host-table text; never fails. Invalid lines are skipped and listed in `problems`.
     .NoDiscard
     export let parse = func(text: string) -> HostsFile {
-        last accepted: HostsEntry[list] = new;
-        last rejected: HostsProblem[list] = new;
+        last accepted: List<HostsEntry> = new;
+        last rejected: List<HostsProblem> = new;
         last lines = strings.lines(text);
         for (let i = 0; i < lines.length; i++) {
             last raw = lines[i];
@@ -250,7 +250,7 @@ export let HostsFile = module (
                     if (fields.length < 2) {
                         rejected.append(new HostsProblem(i + 1, raw, "no host name"));
                     } else {
-                        last names: string[list] = new;
+                        last names: List<string> = new;
                         let why = "";
                         for (let k = 1; k < fields.length && why == ""; k++) {
                             last problem = name_problem(fields[k]);
@@ -330,8 +330,8 @@ export let HostsFile = module (
     };
 
     /// @brief The fields of a line separated by spaces, tabs and carriage returns.
-    let fields_of = func(line: string) -> string[list] {
-        last fields: string[list] = new;
+    let fields_of = func(line: string) -> List<string> {
+        last fields: List<string> = new;
         let start = -1;
         for (let i = 0; i <= line.byte_length; i++) {
             last blank = i == line.byte_length || line.byte_at(i) == 32 || line.byte_at(i) == 9

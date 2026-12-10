@@ -118,7 +118,6 @@ class DotTagTests(unittest.TestCase):
             ("const count = func() {\n    @Note(\"Loop\")\n    while (false) {}\n};\n", "E0909", 3, 5, 5),
             ("@Note(\"Destructure\")\nlet (value, status) = (1, true);\n", "E0909", 2, 1, 3),
             ("@Note(\"Discard\")\nlet _ = 1;\n", "E0909", 1, 1, 16),
-            ("let Session = class (\n    @Deprecated\n    | get: instance;\n);\n", "E0215", 2, 5, 11),
         )
         for source, *location in cases:
             with self.subTest(source=source):

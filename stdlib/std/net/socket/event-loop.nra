@@ -65,7 +65,7 @@ export let EventLoop = module (
 
     /// @brief The default preference: `IoUring`, `Epoll`, `Kqueue`, `Poll`.
     .NoDiscard
-    export let default_order = func -> EventLoopBackend[list] =>
+    export let default_order = func -> List<EventLoopBackend> =>
         new([EventLoopBackend.IoUring, EventLoopBackend.Epoll, EventLoopBackend.Kqueue, EventLoopBackend.Poll]);
 
     /// @brief Whether `platform` has `backend` (see the module documentation).
@@ -85,7 +85,7 @@ export let EventLoop = module (
     /// @brief The first backend of `preference` that `platform` has, else the first of the default order it
     /// has. The portable backend on Windows waits with WSAPoll and Win32 handle events.
     .NoDiscard
-    export let select = func(platform: Platform, preference: EventLoopBackend[list]) -> Result<EventLoopBackend> {
+    export let select = func(platform: Platform, preference: List<EventLoopBackend>) -> Result<EventLoopBackend> {
         for (let backend in preference) {
             if (is_available(backend, platform)) {
                 return Result<EventLoopBackend>.Ok(backend);

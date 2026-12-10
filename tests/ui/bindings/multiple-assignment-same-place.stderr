@@ -1,0 +1,11 @@
+error[E0598]: 'a' is assigned twice in one multiple assignment
+ --> $DIR/multiple-assignment-same-place.nra:5:11
+  |
+5 |     a, b, a = 1, 2, 3;
+  |           ^ assigned again here
+  |     - first assigned here
+  |
+  = note: the stores run from left to right, so the later store would replace the earlier one
+  = help: assign each place once, or write the assignments as statements of their own
+
+For more information about this error, try `neura explain E0598`.

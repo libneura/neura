@@ -9,15 +9,15 @@ import * from Std.Core.Unit;
 // SHA-1 known answers and the RFC 6455 opening handshake.
 let HandshakeTests = module (
     // Bytes (i * 7 + 1) mod 256 for i below n, the input of the generated vectors.
-    let pattern = func(n: int) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let pattern = func(n: int) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < n; i++) {
             bytes.append(((i * 7 + 1) % 256) as uint8);
         }
         return bytes;
     };
 
-    let sha1_hex = func(bytes: uint8[list]) -> string => hex.encode(handshake.sha1(bytes));
+    let sha1_hex = func(bytes: List<uint8>) -> string => hex.encode(handshake.sha1(bytes));
 
     // Generated with:
     // python3 -I -c 'import hashlib
@@ -74,7 +74,7 @@ let HandshakeTests = module (
         test.assert_equal_string("http://example.com", offer.origin);
         test.assert_equal<int>(2, offer.protocols.length);
         test.assert_equal_string("superchat", offer.protocols[1]);
-        last supported: string[list] = new(["superchat", "chat"]);
+        last supported: List<string> = new(["superchat", "chat"]);
         last chosen = handshake.choose_protocol(offer.protocols, supported);
         test.assert_equal_string("chat", test.assert_some<string>(chosen));
         last headers = offer.accept_headers(chosen, "");
@@ -124,7 +124,7 @@ let HandshakeTests = module (
     };
 
     let client_request = func -> handshake.ClientRequest {
-        last protocols: string[list] = new(["chat", "superchat"]);
+        last protocols: List<string> = new(["chat", "superchat"]);
         return new handshake.ClientRequest("server.example.com", "/chat", "dGhlIHNhbXBsZSBub25jZQ==", protocols,
             "permessage-deflate");
     };
@@ -147,8 +147,8 @@ let HandshakeTests = module (
     // The parts of a client request are checked before they are written: a path, host, protocol or extension
     // offer that could end a header line, or is not the token or syntax RFC 6455 asks for, is refused.
     export let test_client_request_parts_are_checked = func {
-        last none: string[list] = new;
-        last refused = func(host: string, path: string, protocols: string[list], extensions: string) -> string {
+        last none: List<string> = new;
+        last refused = func(host: string, path: string, protocols: List<string>, extensions: string) -> string {
             last request = new handshake.ClientRequest(host, path, "dGhlIHNhbXBsZSBub25jZQ==", protocols, extensions);
             return errors.message(test.assert_err<Unit>(request.check()));
         };

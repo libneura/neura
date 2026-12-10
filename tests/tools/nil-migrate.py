@@ -179,8 +179,8 @@ let f = func(d: Base) -> int => d.take(nil);
 
 case("element-and-alias", """
 let f = func() -> int {
-    let items: Box[list] = new;
-    let same: Box[list] = items;
+    let items: List<Box> = new;
+    let same: List<Box> = items;
     items.append(nil);
     return same[0].v;
 };
@@ -251,9 +251,9 @@ let f = func() -> int { let c: Cell<Box?> = make<Box?>(new Box()); let d = new C
 # A list a function returns shares its elements with the parameter it is
 # passed to.
 case("list-result-argument", """
-let Holder = class ( export let items: Box[list]; export let init = func(given: Box[list]) { items = given; }; );
-let copy = func(from: Box[list]) -> Box[list] { last out: Box[list] = new(); out.append(from[0]); return out; };
-let f = func() -> int { let b: Box = nil; let all: Box[list] = new(); all.append(b); return new Holder(copy(all)).items.length; };
+let Holder = class ( export let items: List<Box>; export let init = func(given: List<Box>) { items = given; }; );
+let copy = func(from: List<Box>) -> List<Box> { last out: List<Box> = new(); out.append(from[0]); return out; };
+let f = func() -> int { let b: Box = nil; let all: List<Box> = new(); all.append(b); return new Holder(copy(all)).items.length; };
 """, """
 let Holder = class ( export let items: Box?[list]; export let init = func(given: Box?[list]) { items = given; }; );
 let copy = func(from: Box?[list]) -> Box?[list] { last out: Box?[list] = new(); out.append(from[0]); return out; };

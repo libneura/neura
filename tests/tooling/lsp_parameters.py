@@ -28,6 +28,13 @@ CALLS = ('const schedule = func(job: string, retries: int = 3, urgent: bool = fa
          '    return schedule(urgent: true, job: nameof(total), retries: retries) + text;\n'
          '};\n')
 
+MULTIPLE = ('let width, height: int64 = 1, 2;\n'
+            'const use = func() -> int64 {\n'
+            '    let a, b = 1, "x";\n'
+            '    a, b = 2, "y";\n'
+            '    return width + height;\n'
+            '};\n')
+
 EXTENSIONS = ('extension const shout = func(text: string, marks: int = 1) -> string => text + "!";\n'
               'const use = func(word: string) -> string {\n'
               '    return word.shout();\n'
@@ -69,6 +76,63 @@ class ParameterEditorTests(unittest.TestCase):
             self.assertIn(name + ': float64', hover['contents']['value'])
         semantic = self.client.request('textDocument/semanticTokens/full', params(path))['data']
         self.assertEqual(len(semantic) % 5, 0)
+
+    def test_each_name_of_a_multiple_declaration_hovers_with_its_type(self):
+        path = self.open(MULTIPLE)
+        for line, column, text in ((0, 5, 'width: int64'), (0, 12, 'height: int64'), (2, 9, 'a: int32'),
+                                   (2, 12, 'b: string')):
+            hover = self.client.request('textDocument/hover', params(path, line, column))
+            self.assertIn(text, hover['contents']['value'], (line, column))
+        # The group's one written type is one token, not one per name.
+        semantic = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        tokens, line, start = [], 0, 0
+        for index in range(0, len(semantic), 5):
+            line += semantic[index]
+            start = semantic[index + 1] if semantic[index] else start + semantic[index + 1]
+            tokens.append((line, start, semantic[index + 2]))
+        self.assertEqual([token for token in tokens if token[0] == 0 and token[1] == 19], [(0, 19, 5)])
+
+    def test_each_name_of_a_multiple_declaration_navigates_and_renames(self):
+        # Definition, references and rename on each name, at its declaration
+        # and at a use: a file-level group, a local group with a single tuple,
+        # and names a multiple assignment assigns.
+        source = ('let width, height: int64 = 1, 2;\n'
+                  'const pair = func() -> (int64, string) => (1, "x");\n'
+                  'const use = func() -> int64 {\n'
+                  '    let a, b = pair();\n'
+                  '    a, b = 2, b + "y";\n'
+                  '    return width + height + a;\n'
+                  '};\n')
+        lines = source.splitlines()
+        path = self.open(source)
+
+        def at(line, word, nth=0):
+            column = -1
+            for _ in range(nth + 1):
+                column = lines[line].index(word, column + 1)
+            return line, column
+
+        def places(result):
+            return sorted((item['range']['start']['line'], item['range']['start']['character']) for item in result)
+
+        names = {
+            'width': [at(0, 'width'), at(5, 'width')],
+            'height': [at(0, 'height'), at(5, 'height')],
+            'a': [at(3, 'a'), at(4, 'a'), at(5, 'a')],
+            'b': [at(3, 'b'), at(4, 'b'), at(4, 'b', 1)],
+        }
+        for name, uses in names.items():
+            for line, column in uses:
+                definition = self.client.request('textDocument/definition', params(path, line, column))
+                definition = definition if isinstance(definition, list) else [definition]
+                self.assertEqual(places(definition), [uses[0]], (name, line, column))
+                references = self.client.request('textDocument/references',
+                                                 {**params(path, line, column), 'context': {'includeDeclaration': True}})
+                self.assertEqual(places(references), sorted(uses), (name, line, column))
+            rename = self.client.request('textDocument/rename', {**params(path, *uses[-1]), 'newName': name + '2'})
+            edits = rename['documentChanges'][0]['edits']
+            self.assertEqual(places(edits), sorted(uses), name)
+            self.assertTrue(all(edit['newText'] == name + '2' for edit in edits), name)
 
     def test_header_components_are_symbols_and_hover(self):
         # A header's components are the class's fields, and the constructor

@@ -100,7 +100,7 @@ import Std.Core.StringBuilder as builders;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let csv = " alpha,beta,gamma ";
-        let parts = csv.trim().split(",");                 // string[list]
+        let parts = csv.trim().split(",");                 // List<string>
         console.print_line(strings.join(parts, " | "));
         console.print_line(parts[1].to_upper_case());
         console.print_line(csv.contains("beta").to_string());
@@ -211,8 +211,8 @@ ada true
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Collections.ArrayList as array_lists;
-import Std.Collections.HashMap as maps;
-import Std.Collections.HashSet as sets;
+import Std.Collections.Map as maps;
+import Std.Collections.Set as sets;
 import Std.Collections.TreeMap as tree_maps;
 import Std.Collections.Sorting as sorting;
 import Std.Collections.Lists as lists;
@@ -223,7 +223,7 @@ import Std.Text.Strings as strings;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         // Built-in list plus helpers
-        let numbers: int[list] = new([5, 3, 9, 1]);
+        let numbers: List<int> = new([5, 3, 9, 1]);
         sorting.sort_ascending(numbers);                          // in place, on a kernel
         lists.insert_at<int>(numbers, 0, 0);
         console.println("{} {} {}", numbers[0], numbers[1], numbers.length);
@@ -235,7 +235,7 @@ let App = module:program.Entry (
         names.sort(strings.compare);                              // a function value as comparator
         console.print_line(names.to_string());
 
-        // HashMap
+        // Map
         let ages = maps.create<string, int>();
         ages.set("ada", 36);
         ages.set("lin", 29);
@@ -255,7 +255,7 @@ let App = module:program.Entry (
             console.println("{}={}", entry[0], entry[1]);
         }
 
-        // HashSet
+        // Set
         let seen = sets.create<int>();
         seen.add(3);
         seen.add(3);
@@ -339,9 +339,9 @@ const list_dir = func(directory: string) {
     }
 };
 
-const first_bytes = func(location: string) -> result.Result<uint8[list]> {
-    return files.with_open<uint8[list]>(path.of(location), files.OpenMode.Read,
-        func(file: files.File) -> result.Result<uint8[list]> => file.read(16));   // closed for you
+const first_bytes = func(location: string) -> result.Result<List<uint8>> {
+    return files.with_open<List<uint8>>(path.of(location), files.OpenMode.Read,
+        func(file: files.File) -> result.Result<List<uint8>> => file.read(16));   // closed for you
 };
 ```
 
@@ -384,7 +384,7 @@ let App = module:program.Entry (
                 return program.ExitCode.Failure;
             },
         }
-        let members: (string, json.JsonValue)[list] = new;
+        let members: List<(string, json.JsonValue)> = new;
         members.append(("ok", json.JsonValue.Boolean(true)));
         members.append(("count", json.number_of_int64(3)));
         console.print_line(json.write(json.JsonValue.Object(members)));
@@ -398,7 +398,7 @@ name: "Ada"
 {"ok":true,"count":3}
 ```
 
-`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(JsonValue[list]) | Object((string, JsonValue)[list])`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
+`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(List<JsonValue>) | Object(List<(string, JsonValue)>)`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
 
 ## Time
 
@@ -439,7 +439,7 @@ let App = module:program.Entry (
         let first = rng.next_int_below(100);
         let again = randoms.seeded(42).next_int_below(100);
         console.println("{}", first == again);
-        let deck: int[list] = new([1, 2, 3, 4]);
+        let deck: List<int> = new([1, 2, 3, 4]);
         rng.shuffle<int>(deck);
         console.println("{}", deck.length);
         return program.ExitCode.Ok;
@@ -516,7 +516,7 @@ Assertions: `assert`, `assert_with`, `fail`, `assert_equal_int32`, `assert_equal
 | --- | --- |
 | `Std.Core` | `Optional`, `Result`, `Error`, `Unit`, `Cell`, `Ordering`, `Comparable`, `Comparators`, `Hash`, `IntRange`, `Version`, `String`, `StringBuilder`, `Variadic`, `Failure`, `Bool`, `Int8`..`Int64`, `UInt8`..`UInt64`, `Float16`, `BFloat16`, `Float32`, `Float64` |
 | `Std.Text` | `Strings`, `Scalars`, `Regex`, `Charsets` |
-| `Std.Collections` | Interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; classes `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `HashMap`, `HashSet`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`; helpers `Sorting`, `Lists`, `Sets`, `Maps` |
+| `Std.Collections` | Interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; classes `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `Map`, `Set`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`; helpers `Sorting`, `Lists`, `Sets`, `Maps` |
 | `Std.Math` | `Math`, `BigInteger`, `BigDecimal` |
 | `Std.Time` | `Duration`, `Instant`, `Clock`, `SystemClock`, `FixedClock`, `Stopwatch`, `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset`, `DayOfWeek` |
 | `Std.Concurrent` | `Task`, `Scope`, `Channel`, `Cancellation`, `Timer`, `Tasks`, `WorkerGroup`, `Parallel`, `AtomicInt64`, `Semaphore`, `Guarded` |

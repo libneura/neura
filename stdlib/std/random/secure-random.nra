@@ -47,7 +47,7 @@ export let SecureRandom = module (
             ((next_uint64() >> 11) as float64) * 0.00000000000000011102230246251565404236316680908203125;
 
         /// @brief A new list of `count` DRBG bytes. A negative count traps with "invalid argument: negative count".
-        export const fill_bytes = func(count: int) -> uint8[list] {
+        export const fill_bytes = func(count: int) -> List<uint8> {
             if (count < 0) {
                 trap_with_message("invalid argument: negative count");
             }

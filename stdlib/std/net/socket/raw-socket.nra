@@ -56,7 +56,7 @@ export let RawSocket = module (
         /// @brief Sends one IP payload to `target`, which must be of the socket's family (else the call traps
         /// with "invalid argument: address family").
         .NoDiscard
-        export const send_to = func(data: uint8[list], target: ips.IpAddr) -> Result<int> {
+        export const send_to = func(data: List<uint8>, target: ips.IpAddr) -> Result<int> {
             if (ips.family(target) != family) {
                 trap_with_message("invalid argument: address family");
             }
@@ -132,7 +132,7 @@ export let RawSocket = module (
     };
 
     /// @brief A datagram from the host's [bytes, address, port].
-    let datagram_of = func(received: (uint8[list], string, int)) -> Result<Datagram<ips.IpAddr>> {
+    let datagram_of = func(received: (List<uint8>, string, int)) -> Result<Datagram<ips.IpAddr>> {
         let (data, text, port) = received;
         last sender = ip_of((text, port))?;
         return Result<Datagram<ips.IpAddr>>.Ok(new Datagram<ips.IpAddr>(data, Optional<ips.IpAddr>.Some(sender)));

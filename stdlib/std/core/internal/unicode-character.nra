@@ -222,9 +222,9 @@ export let UnicodeCharacter = module (
 
     /// @brief The UTF-8 bytes of a scalar value. Traps as check_scalar.
     .[Pure, ThreadSafe]
-    export let utf8 = func(code_point: uint32) -> uint8[list] {
+    export let utf8 = func(code_point: uint32) -> List<uint8> {
         check_scalar(code_point);
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         if (code_point < 128) {
             bytes.append(code_point as uint8);
         } else if (code_point < 2048) {

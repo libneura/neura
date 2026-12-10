@@ -165,6 +165,20 @@ def function_lines(lines, function):
     return start, end
 
 
+def own_functions(neura, image, source):
+    """The listing lines of the functions whose location is in `source`."""
+    listing = image.with_suffix(".own.nvra")
+    build(neura, "disassemble", image, "-o", listing)
+    lines = listing.read_text(encoding="utf-8").splitlines()
+    functions = sorted({int(function) for function, file, _ in LOCATION.findall("\n".join(lines))
+                        if Path(file.replace("\\", "/")).name == source.name})
+    result = []
+    for function in functions:
+        start, end = function_lines(lines, function)
+        result.append(lines[start:end])
+    return result
+
+
 def forge_nil_argument(text, callee, position):
     lines = text.splitlines()
     calls = [index for index, line in enumerate(lines)
@@ -329,7 +343,23 @@ def qualify(neura, native, work):
     unchanged = FIXTURES / "no-removable-check.nra"
     contract = trap(unchanged, "// trap: contract")
     # Checked, it runs to the end; the forged artifacts reach its read with nil.
-    count += exercise(neura, native, work, "no-removable-check", unchanged, [Case()], False)
+    count += exercise(neura, native, work, "no-removable-check", unchanged, [Case()])
+    # The linked library's present reads lose the tests specialization put on
+    # them (Project.md, nil proof), so only the fixture's own functions are
+    # compared. Elision adds one receiver hint, on main's read of `holder`, a
+    # local that holds an allocation, which the calls before the read cannot
+    # write; the reads through the parameter of `read` and of `pick` keep
+    # their tests.
+    own = [own_functions(neura, work / f"no-removable-check-{variant}.nvr", unchanged)
+           for variant in ("optimized", "disabled")]
+    hinted = [index for index, (left, right) in enumerate(zip(*own)) if left != right]
+    assert len(own[0]) == len(own[1]) and own[0], ("no-removable-check", "the fixture's functions differ")
+    assert len(hinted) == 1, ("no-removable-check", "elision changed more than main", hinted)
+    changed = [(left, right) for left, right in zip(own[0][hinted[0]], own[1][hinted[0]]) if left != right]
+    assert changed == [(line, line.replace(" non-nil-receiver", "")) for line, _ in changed] and len(changed) == 1, \
+        ("no-removable-check", changed)
+    assert all(HINTED_FIELD_READ not in line for index, lines in enumerate(own[0]) if index != hinted[0]
+               for line in lines), ("no-removable-check", "a parameter's read was hinted")
     count += verify_artifacts(neura, native, work, contract)
     count += verify_tier2_wrong_hint(neura, native, work)
 

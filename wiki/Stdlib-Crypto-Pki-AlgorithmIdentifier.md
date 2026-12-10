@@ -13,11 +13,11 @@ The following public declarations are taken from the module source; each links t
   An algorithm OID with its optional parameters, kept as DER. Since 0.3.0.
 - **AlgorithmIdentifier.AlgorithmIdentifier** · [`export last oid: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L18)
   The algorithm.
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export last parameters: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L20)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export last parameters: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L20)
   The DER encoding of the parameters; empty when they are absent.
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L22)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export last der_bytes: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L22)
   The DER encoding of the whole AlgorithmIdentifier.
-- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export const init = func(algorithm: Oid, parameter_der: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L25)
+- **AlgorithmIdentifier.AlgorithmIdentifier** · [`export const init = func(algorithm: Oid, parameter_der: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L25)
   An identifier with the OID and the DER of its parameters (empty for none).
 - **AlgorithmIdentifier.AlgorithmIdentifier** · [`export const has_parameters = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L36)
   Whether parameters are present.

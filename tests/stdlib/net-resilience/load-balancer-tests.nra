@@ -98,8 +98,8 @@ import Std.Core.Unit as unit;
 //   p2c sim  -> picks [2, 1, 1, 2, 0, 1, 0, 2] for seed 3, 3 endpoints, reports of endpoint 1 twice after pick 5
 //   ewma     -> picks [2, 1, 1, 1, 0, 1, 0] for seed 3, tau 1 s, default 100 ms (script in the test below)
 let LoadBalancerTests = module (
-    let endpoints = func -> string[list] {
-        last list: string[list] = new;
+    let endpoints = func -> List<string> {
+        last list: List<string> = new;
         list.append("a");
         list.append("b");
         list.append("c");
@@ -129,7 +129,7 @@ let LoadBalancerTests = module (
     };
 
     export let test_empty_balancer = func {
-        last empty: string[list] = new;
+        last empty: List<string> = new;
         last e = test.assert_err<balancers.Selection<string>>(round_robin.of<string>(empty).pick());
         last code = match (e) {
             errors.Error.Custom(detail) => detail.code(),
@@ -160,7 +160,7 @@ let LoadBalancerTests = module (
     };
 
     export let test_p2c_single_endpoint_draws_nothing = func {
-        last one: string[list] = new;
+        last one: List<string> = new;
         one.append("only");
         last random = randoms.seeded(5);
         last balancer = p2c.of<string>(one, random);

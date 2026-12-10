@@ -32,7 +32,7 @@ const describe = func(failure: errors.Error) -> string => match (failure) {
 const write_all = func(connection: accepted.AcceptedConnection, ready: channels.Sender<string>)
         -> result.Result<(streams.TlsStream, string)> {
     last stream = streams.adopt(connection)?;
-    let data: uint8[list] = new;
+    let data: List<uint8> = new;
     for (let i = 0; i < 8388608; i = i + 1) {
         data.append(120);
     }

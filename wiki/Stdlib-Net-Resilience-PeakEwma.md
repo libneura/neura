@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 
 - **PeakEwma** · [`export const PeakEwma = class<Endpoint> implements balancers.LoadBalancer<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L33)
   P2C over Peak EWMA cost. Tagged `.NotThreadSafe`.
-- **PeakEwma.PeakEwma** · [`export const init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration, source: RandomSource, time: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L52)
+- **PeakEwma.PeakEwma** · [`export const init = func(targets: List<Endpoint>, decay: durations.Duration, default_rtt: durations.Duration, source: RandomSource, time: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L52)
   A balancer over a copy of `targets`. Every estimate starts at `default_rtt` stamped with the clock's reading at construction (zero if the clock fails then). Traps with "invalid argument: <name>" unless `decay` is positive and `default_rtt` is not negative.
 - **PeakEwma.PeakEwma** · [`export const pick = func -> Result<balancers.Selection<Endpoint>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L76)
   The lower-cost of two random distinct endpoints.
@@ -36,7 +36,7 @@ The following public declarations are taken from the module source; each links t
   The pending requests of endpoint `index`.
 - **PeakEwma.PeakEwma** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L126)
   Text such as "PeakEwma(3 endpoints)".
-- **PeakEwma** · [`export let of = func<Endpoint>(endpoints: Endpoint[list], tau: durations.Duration, default_rtt: durations.Duration, random: RandomSource, clock: Clock) -> PeakEwma<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L158)
+- **PeakEwma** · [`export let of = func<Endpoint>(endpoints: List<Endpoint>, tau: durations.Duration, default_rtt: durations.Duration, random: RandomSource, clock: Clock) -> PeakEwma<Endpoint>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/peak-ewma.nra#L158)
   A Peak EWMA balancer over a copy of `endpoints` with decay time `tau` and initial estimate `default_rtt`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

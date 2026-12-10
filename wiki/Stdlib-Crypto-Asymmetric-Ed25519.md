@@ -11,27 +11,27 @@ The following public declarations are taken from the module source; each links t
 
 - **Ed25519** · [`export const Ed25519PublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L34)
   An Ed25519 public key: the 32-byte encoding of A. Equal keys have equal bytes. The point is checked when a signature is verified. Since 0.3.0.
-- **Ed25519.Ed25519PublicKey** · [`export const init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L38)
+- **Ed25519.Ed25519PublicKey** · [`export const init = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L38)
   Copies the 32 bytes; another length traps (use `parse_public_key` for outside input).
-- **Ed25519.Ed25519PublicKey** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L48)
+- **Ed25519.Ed25519PublicKey** · [`export const to_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L48)
   A copy of the 32 bytes. Tagged `.NoDiscard`.
 - **Ed25519.Ed25519PublicKey** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L50)
 - **Ed25519.Ed25519PublicKey** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L57)
 - **Ed25519.Ed25519PublicKey** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L65)
 - **Ed25519** · [`export const Ed25519PrivateKey = class implements PrivateKey<Ed25519Signer>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L71)
   An Ed25519 private key: the 32-byte seed of RFC 8032 in secret memory, with its public key. `to_string` never prints it. Since 0.3.0.
-- **Ed25519.Ed25519PrivateKey** · [`export const init = func(seed: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L76)
+- **Ed25519.Ed25519PrivateKey** · [`export const init = func(seed: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L76)
   Copies the 32-byte seed and computes the public key; another length traps.
-- **Ed25519.Ed25519PrivateKey** · [`export const expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L88)
+- **Ed25519.Ed25519PrivateKey** · [`export const expose = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L88)
 - **Ed25519.Ed25519PrivateKey** · [`export const wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L89)
 - **Ed25519.Ed25519PrivateKey** · [`export const is_wiped = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L90)
 - **Ed25519.Ed25519PrivateKey** · [`export const lock = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L91)
-- **Ed25519.Ed25519PrivateKey** · [`export const public_key_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L92)
+- **Ed25519.Ed25519PrivateKey** · [`export const public_key_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L92)
 - **Ed25519.Ed25519PrivateKey** · [`export const public_key = func -> Ed25519PublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L96)
   The matching public key. Tagged `.NoDiscard`.
 - **Ed25519.Ed25519PrivateKey** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L99)
   A fixed placeholder, never the key.
-- **Ed25519** · [`export const Ed25519Signer = class implements Signer<Ed25519PrivateKey, uint8[list]>, Verifier<Ed25519PublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L104)
+- **Ed25519** · [`export const Ed25519Signer = class implements Signer<Ed25519PrivateKey, List<uint8>>, Verifier<Ed25519PublicKey, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L104)
   Signs with an Ed25519 private key; it also verifies against the matching public key. Since 0.3.0.
 - **Ed25519.Ed25519Signer** · [`export const init = func(private_key: Ed25519PrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L109)
   A signer over the key.
@@ -39,16 +39,16 @@ The following public declarations are taken from the module source; each links t
   `Algorithm.Ed25519`.
 - **Ed25519.Ed25519Signer** · [`export const public_key = func -> Ed25519PublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L118)
   The public key.
-- **Ed25519.Ed25519Signer** · [`export const sign = func(message: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L121)
+- **Ed25519.Ed25519Signer** · [`export const sign = func(message: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L121)
   The 64-byte Ed25519 signature R || S of the message (RFC 8032, section 5.1.6).
-- **Ed25519.Ed25519Signer** · [`export const sign_with_context = func(message: uint8[list], context: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L125)
+- **Ed25519.Ed25519Signer** · [`export const sign_with_context = func(message: List<uint8>, context: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L125)
   The Ed25519ctx signature under a context of 1 to 255 bytes; another length traps. Tagged `.NoDiscard`.
-- **Ed25519.Ed25519Signer** · [`export const sign_prehashed = func(message: uint8[list], context: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L133)
+- **Ed25519.Ed25519Signer** · [`export const sign_prehashed = func(message: List<uint8>, context: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L133)
   The Ed25519ph signature: the message is hashed with SHA-512 first. The context has at most 255 bytes; another length traps. Tagged `.NoDiscard`.
-- **Ed25519.Ed25519Signer** · [`export const verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L139)
+- **Ed25519.Ed25519Signer** · [`export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L139)
   Strict Ed25519 verification against the matching public key (see the module).
 - **Ed25519.Ed25519Signer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L144)
-- **Ed25519** · [`export const Ed25519Verifier = class implements Verifier<Ed25519PublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L150)
+- **Ed25519** · [`export const Ed25519Verifier = class implements Verifier<Ed25519PublicKey, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L150)
   Verifies Ed25519, Ed25519ctx and Ed25519ph signatures under a public key, strictly (see the module). Since 0.3.0.
 - **Ed25519.Ed25519Verifier** · [`export const init = func(public_key: Ed25519PublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L154)
   A verifier for the key.
@@ -56,16 +56,16 @@ The following public declarations are taken from the module source; each links t
   `Algorithm.Ed25519`.
 - **Ed25519.Ed25519Verifier** · [`export const public_key = func -> Ed25519PublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L163)
   The public key.
-- **Ed25519.Ed25519Verifier** · [`export const verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L167)
+- **Ed25519.Ed25519Verifier** · [`export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L167)
   Whether the 64-byte signature is a valid Ed25519 signature of the message. Any other length is false.
-- **Ed25519.Ed25519Verifier** · [`export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L173)
+- **Ed25519.Ed25519Verifier** · [`export const verify_with_context = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L173)
   Whether the signature is a valid Ed25519ctx signature under the context (1 to 255 bytes; another length traps). Tagged `.NoDiscard`.
-- **Ed25519.Ed25519Verifier** · [`export const verify_prehashed = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L181)
+- **Ed25519.Ed25519Verifier** · [`export const verify_prehashed = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L181)
   Whether the signature is a valid Ed25519ph signature (context of at most 255 bytes). Tagged `.NoDiscard`.
 - **Ed25519.Ed25519Verifier** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L187)
 - **Ed25519** · [`export let generate_key_pair = func -> Result<Ed25519PrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L289)
   A new private key from a 32-byte seed of `Entropy.os_bytes`, or from the given generator. Fails when the entropy source fails. Tagged `.NoDiscard`. Since 0.3.0.
-- **Ed25519** · [`export let parse_public_key = func(bytes: uint8[list]) -> Result<Ed25519PublicKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L310)
+- **Ed25519** · [`export let parse_public_key = func(bytes: List<uint8>) -> Result<Ed25519PublicKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ed25519.nra#L310)
   A public key from outside the program. A wrong length, or bytes that are not the canonical encoding of a point, is `Custom` code `crypto.invalid_key`. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

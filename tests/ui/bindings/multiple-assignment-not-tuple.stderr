@@ -1,0 +1,7 @@
+error[E0426]: tuple literal has the wrong number of elements
+ --> $DIR/multiple-assignment-not-tuple.nra:5:12
+  |
+5 |     a, b = (1, 2, 3);
+  |            ^^^^^^^^^
+
+For more information about this error, try `neura explain E0426`.

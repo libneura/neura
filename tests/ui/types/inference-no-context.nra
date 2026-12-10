@@ -1,5 +1,5 @@
 // Nothing gives the type parameter (edge case 44).
-const empty = func<T>() -> T[list] => new;
+const empty = func<T>() -> List<T> => new;
 const use = func {
     let xs = empty();
 };

@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
   The most bytes one `receive` returns: 65,536.
 - **StreamSocket** · [`export const Shutdown = enum (Read, Write, Both)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/stream-socket.nra#L23)
   Which direction `shutdown` ends: reading, writing (the peer then reads the end of the stream), or both.
-- **StreamSocket** · [`export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/stream-socket.nra#L26)
+- **StreamSocket** · [`export let StreamSocket = interface<Addr>:Transport<List<uint8>, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/stream-socket.nra#L26)
   A connected byte stream between two addresses of type `Addr`.
 <!-- END SOURCE API -->
 

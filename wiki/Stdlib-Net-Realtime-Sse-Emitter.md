@@ -34,7 +34,7 @@ The following public declarations are taken from the module source; each links t
   A block that only sets the client's reconnection time; it dispatches no event. A negative time fails. Tagged `.NoDiscard`.
 - **Emitter** · [`export const EventWriter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L93)
   Writes events to a byte sink, such as the write method of a stream or a response body. Tagged `.NotThreadSafe`.
-- **Emitter.EventWriter** · [`export const init = func(target: func(uint8[list]) -> Result<Unit>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L98)
+- **Emitter.EventWriter** · [`export const init = func(target: func(List<uint8>) -> Result<Unit>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L98)
   Writes through the sink.
 - **Emitter.EventWriter** · [`export const send = func(event: SseEvent) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L104)
   Writes one event, or fails without writing when it cannot be formatted. Tagged `.NoDiscard`.
@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
   Encodes and writes one value; an encoder error is returned and nothing is written. Tagged `.NoDiscard`.
 - **Emitter.TypedEventWriter** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L151)
   `TypedEventWriter`.
-- **Emitter** · [`export let split_lines = func(text: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L156)
+- **Emitter** · [`export let split_lines = func(text: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L156)
   The lines of the text split at CRLF, LF and CR; the empty text is one empty line. Tagged `.NoDiscard`, `.Pure`.
 <!-- END SOURCE API -->
 

@@ -12,7 +12,7 @@ const evens = iterator(limit: int) -> int {
 
 const none = iterator() -> string {};
 
-const all = iterator<T>(items: T[list]) -> T {
+const all = iterator<T>(items: List<T>) -> T {
     for (let item: T in items) {
         yield item;
     }
@@ -24,7 +24,7 @@ const sums = iterator(a, b: int) -> int {
 };
 
 let Catalog = class (
-    let entries: string[list] = new;
+    let entries: List<string> = new;
     export let each = iterator() -> string {
         for (let entry: string in entries) {
             yield entry;

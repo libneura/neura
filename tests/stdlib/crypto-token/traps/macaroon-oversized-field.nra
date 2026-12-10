@@ -7,7 +7,7 @@ import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let location: uint8[list] = new;
+        let location: List<uint8> = new;
         for (let i = 0; i < 32768; i++) {
             location.append(0);
         }

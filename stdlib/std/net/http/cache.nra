@@ -42,14 +42,14 @@ export let Cache = module (
         /// @brief The response header fields (a copy owned by the stored response).
         export last fields: header_map.Headers;
         /// @brief The response content (a copy owned by the stored response).
-        export last body: uint8[list];
+        export last body: List<uint8>;
         /// @brief The clock reading when the request was sent ("request_time").
         export last request_time: instant.Instant;
         /// @brief The clock reading when the response was received ("response_time").
         export last response_time: instant.Instant;
 
         /// @brief Copies the header fields and the content.
-        export const init = func(code: int, response_fields: header_map.Headers, content: uint8[list],
+        export const init = func(code: int, response_fields: header_map.Headers, content: List<uint8>,
             requested: instant.Instant, received: instant.Instant) {
             status = code;
             fields = response_fields.copy();
@@ -303,11 +303,11 @@ export let Cache = module (
         /// @brief The stored response.
         export last stored: StoredResponse;
         /// @brief The lowercase field names that Vary nominates.
-        export last vary_names: string[list] = new;
+        export last vary_names: List<string> = new;
         /// @brief The joined request values of `vary_names` ("" when absent), parallel to it.
-        export last vary_values: string[list] = new;
+        export last vary_values: List<string> = new;
         /// @brief Whether each nominated field was present in the request, parallel to `vary_names`.
-        export last vary_present: bool[list] = new;
+        export last vary_present: List<bool> = new;
         /// @brief The use counter value of the last store or lookup hit.
         export let used: int64 = 0;
 
@@ -368,7 +368,7 @@ export let Cache = module (
         /// @brief Whether heuristic freshness (section 4.2.2) is used.
         let heuristic: bool = true;
         /// @brief The entries, in insertion order.
-        last entries: Entry[list] = new;
+        last entries: List<Entry> = new;
         /// @brief The use counter.
         let tick: int64 = 0;
 

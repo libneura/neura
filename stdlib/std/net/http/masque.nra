@@ -66,8 +66,8 @@ export let Masque = module (
         /// @brief The pseudo-header names in the order of the RFC examples: :method, :protocol, :scheme, :path,
         /// :authority.
         .NoDiscard
-        export const pseudo_names = func -> string[list] {
-            last names: string[list] = new;
+        export const pseudo_names = func -> List<string> {
+            last names: List<string> = new;
             names.append(":method");
             names.append(":protocol");
             names.append(":scheme");
@@ -78,8 +78,8 @@ export let Masque = module (
 
         /// @brief The pseudo-header values, parallel to `pseudo_names`.
         .NoDiscard
-        export const pseudo_values = func -> string[list] {
-            last values: string[list] = new;
+        export const pseudo_values = func -> List<string> {
+            last values: List<string> = new;
             values.append(method);
             values.append(protocol);
             values.append(scheme);
@@ -104,7 +104,7 @@ export let Masque = module (
         export override const to_string = func -> string {
             last names = pseudo_names();
             last values = pseudo_values();
-            last lines: string[list] = new;
+            last lines: List<string> = new;
             for (let i = 0; i < names.length; i++) {
                 lines.append(names[i] + " = " + values[i]);
             }
@@ -129,14 +129,14 @@ export let Masque = module (
         /// @brief Returns `Io(Unsupported)` because MASQUE QUIC DATAGRAM transport is unavailable.
         /// @stub needs HTTP/3 datagrams over QUIC
         .[NoDiscard, Since("0.3.1")]
-        export const send_datagram = func(datagram: uint8[list]) -> Result<Unit> =>
+        export const send_datagram = func(datagram: List<uint8>) -> Result<Unit> =>
             Result<Unit>.Err(unavailable("MASQUE datagram transport is unavailable"));
 
         /// @brief Returns `Io(Unsupported)` because MASQUE QUIC DATAGRAM transport is unavailable.
         /// @stub needs HTTP/3 datagrams over QUIC
         .[NoDiscard, Since("0.3.1")]
-        export const receive_datagram = func -> Result<uint8[list]> =>
-            Result<uint8[list]>.Err(unavailable("MASQUE datagram transport is unavailable"));
+        export const receive_datagram = func -> Result<List<uint8>> =>
+            Result<List<uint8>>.Err(unavailable("MASQUE datagram transport is unavailable"));
 
         /// @brief Returns `Io(Unsupported)` because this value owns no native MASQUE tunnel to close.
         /// @stub needs HTTP/3 request stream close
@@ -216,7 +216,7 @@ export let Masque = module (
 
     /// @brief An HTTP Datagram payload carrying a UDP payload: Context ID 0, then the bytes (RFC 9298 section 5).
     .[NoDiscard]
-    export let encode_udp_datagram = func(payload: uint8[list]) -> uint8[list] {
+    export let encode_udp_datagram = func(payload: List<uint8>) -> List<uint8> {
         last bytes = h3.encode_varint(UdpPayloadContext);
         for (let b in payload) {
             bytes.append(b);
@@ -228,16 +228,16 @@ export let Masque = module (
     /// (UnexpectedEnd) without a complete Context ID; Err (Syntax) for another Context ID, which the receiver
     /// drops or buffers.
     .NoDiscard
-    export let decode_udp_datagram = func(datagram: uint8[list]) -> Result<uint8[list]> {
+    export let decode_udp_datagram = func(datagram: List<uint8>) -> Result<List<uint8>> {
         last context = h3.decode_varint(datagram, 0)?;
         if (context.value != UdpPayloadContext) {
-            return Result<uint8[list]>.Err(failure(ParseErrorKind.Syntax, 0, "context ID is not 0"));
+            return Result<List<uint8>>.Err(failure(ParseErrorKind.Syntax, 0, "context ID is not 0"));
         }
-        last payload: uint8[list] = new;
+        last payload: List<uint8> = new;
         for (let i = context.next; i < datagram.length; i++) {
             payload.append(datagram[i]);
         }
-        return Result<uint8[list]>.Ok(payload);
+        return Result<List<uint8>>.Ok(payload);
     };
 
     /// @brief Returns `Io(Unsupported)` because MASQUE needs HTTP/3 request streams and QUIC DATAGRAM

@@ -13,8 +13,8 @@ let WorkerGroupTests = module (
         export let bump = func { count += 1; };
     );
 
-    let drain = func(source: channels.Receiver<int>) -> int[list] {
-        let seen: int[list] = new;
+    let drain = func(source: channels.Receiver<int>) -> List<int> {
+        let seen: List<int> = new;
         let more = true;
         while (more) {
             match (source.try_receive()) {
@@ -25,7 +25,7 @@ let WorkerGroupTests = module (
         return seen;
     };
 
-    let sum = func(values: int[list]) -> int {
+    let sum = func(values: List<int>) -> int {
         let total = 0;
         for (let value: int in values) {
             total += value;

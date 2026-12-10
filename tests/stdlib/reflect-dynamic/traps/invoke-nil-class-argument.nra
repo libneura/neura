@@ -13,10 +13,10 @@ let Holder = class (
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let target = variants.of(new Holder());
-        last live: variants.Variant[list] = new;
+        last live: List<variants.Variant> = new;
         live.append(variants.of(new Box()));
         console.print_line(target.invoke_named("take", live).get<int32>().to_string());
-        last absent: variants.Variant[list] = new;
+        last absent: List<variants.Variant> = new;
         absent.append(variants.of<Box?>(nil));
         target.invoke_named("take", absent);
         console.print_line("after");

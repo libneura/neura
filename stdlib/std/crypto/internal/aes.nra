@@ -5,7 +5,7 @@
 .Since("0.3.0")
 export let Aes = module (
     /// @brief A new list of the table (a function, so that tasks can use it: arrays are not transferable).
-    let sbox_table = func -> uint8[list] => new([
+    let sbox_table = func -> List<uint8> => new([
         99, 124, 119, 123, 242, 107, 111, 197, 48, 1, 103, 43, 254, 215, 171, 118,
         202, 130, 201, 125, 250, 89, 71, 240, 173, 212, 162, 175, 156, 164, 114, 192,
         183, 253, 147, 38, 54, 63, 247, 204, 52, 165, 229, 241, 113, 216, 49, 21,
@@ -25,7 +25,7 @@ export let Aes = module (
     ]);
 
     /// @brief A new list of the table (a function, so that tasks can use it: arrays are not transferable).
-    let inverse_sbox_table = func -> uint8[list] => new([
+    let inverse_sbox_table = func -> List<uint8> => new([
         82, 9, 106, 213, 48, 54, 165, 56, 191, 64, 163, 158, 129, 243, 215, 251,
         124, 227, 57, 130, 155, 47, 255, 135, 52, 142, 67, 68, 196, 222, 233, 203,
         84, 123, 148, 50, 166, 194, 35, 61, 238, 76, 149, 11, 66, 250, 195, 78,
@@ -65,16 +65,16 @@ export let Aes = module (
     /// @brief An expanded AES key: encrypts and decrypts 16-byte blocks.
     export let Cipher = class (
         /// @brief The round keys, 16 bytes per round, rounds + 1 of them.
-        let round_keys: uint8[list] = new;
+        let round_keys: List<uint8> = new;
         /// @brief 10, 12 or 14.
         export last rounds: int;
-        let work: uint8[list] = new;
-        let sbox: uint8[list] = sbox_table();
-        let inverse_sbox: uint8[list] = inverse_sbox_table();
+        let work: List<uint8> = new;
+        let sbox: List<uint8> = sbox_table();
+        let inverse_sbox: List<uint8> = inverse_sbox_table();
 
         /// @brief Expands a 16-, 24- or 32-byte key; any other length traps with "invalid argument: AES key
         /// must be 16, 24 or 32 bytes".
-        export let init = func(key: uint8[list]) {
+        export let init = func(key: List<uint8>) {
             last nk = key.length / 4;
             if (key.length != 16 && key.length != 24 && key.length != 32) {
                 trap_with_message("invalid argument: AES key must be 16, 24 or 32 bytes");
@@ -115,8 +115,8 @@ export let Aes = module (
         };
 
         /// @brief The encryption of the 16 bytes at `offset` of `block`.
-        export let encrypt = func(block: uint8[list], offset: int) -> uint8[list] {
-            let s: uint8[list] = new;
+        export let encrypt = func(block: List<uint8>, offset: int) -> List<uint8> {
+            let s: List<uint8> = new;
             for (let i = 0; i < 16; i++) {
                 s.append(block[offset + i] ^ round_keys[i]);
             }
@@ -154,8 +154,8 @@ export let Aes = module (
         };
 
         /// @brief The decryption of the 16 bytes at `offset` of `block`.
-        export let decrypt = func(block: uint8[list], offset: int) -> uint8[list] {
-            let s: uint8[list] = new;
+        export let decrypt = func(block: List<uint8>, offset: int) -> List<uint8> {
+            let s: List<uint8> = new;
             last last_key = 16 * rounds;
             for (let i = 0; i < 16; i++) {
                 s.append(block[offset + i] ^ round_keys[last_key + i]);

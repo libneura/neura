@@ -32,7 +32,7 @@ The following public declarations are taken from the module source; each links t
   Use `parse` or `of`.
 - **Spiffe.SpiffeId** · [`export const member_of = func(domain: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L63)
   True when the ID belongs to `domain`. Tagged `.Pure`.
-- **Spiffe.SpiffeId** · [`export const segments = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L67)
+- **Spiffe.SpiffeId** · [`export const segments = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L67)
   The path segments; empty for an ID without a path. Tagged `.NoDiscard`.
 - **Spiffe.SpiffeId** · [`export const trust_domain_id = func -> SpiffeId`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/spiffe.nra#L74)
   The ID of the trust domain itself (`spiffe://<domain>`), as a signing authority uses. Tagged `.NoDiscard`.

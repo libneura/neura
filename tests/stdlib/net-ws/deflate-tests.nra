@@ -9,7 +9,7 @@ import Std.Test as test;
 
 // Sec-WebSocket-Extensions parsing and permessage-deflate negotiation (RFC 7692).
 let DeflateTests = module (
-    let parse = func(value: string) -> exts.Extension[list] => test.assert_ok<exts.Extension[list]>(exts.parse(value));
+    let parse = func(value: string) -> List<exts.Extension> => test.assert_ok<List<exts.Extension>>(exts.parse(value));
 
     let one = func(value: string) -> exts.Extension {
         last list = parse(value);
@@ -35,22 +35,22 @@ let DeflateTests = module (
     };
 
     export let test_extension_syntax_errors = func {
-        test.assert_err<exts.Extension[list]>(exts.parse(""));
-        test.assert_err<exts.Extension[list]>(exts.parse("; x"));
-        test.assert_err<exts.Extension[list]>(exts.parse("foo; =1"));
-        test.assert_err<exts.Extension[list]>(exts.parse("foo; x="));
-        test.assert_err<exts.Extension[list]>(exts.parse("foo; x=\"1 0\""));
-        test.assert_err<exts.Extension[list]>(exts.parse("foo; x=\"10"));
-        test.assert_err<exts.Extension[list]>(exts.parse("foo bar"));
+        test.assert_err<List<exts.Extension>>(exts.parse(""));
+        test.assert_err<List<exts.Extension>>(exts.parse("; x"));
+        test.assert_err<List<exts.Extension>>(exts.parse("foo; =1"));
+        test.assert_err<List<exts.Extension>>(exts.parse("foo; x="));
+        test.assert_err<List<exts.Extension>>(exts.parse("foo; x=\"1 0\""));
+        test.assert_err<List<exts.Extension>>(exts.parse("foo; x=\"10"));
+        test.assert_err<List<exts.Extension>>(exts.parse("foo bar"));
         // Non-ASCII inside quotes (U+00E9) and outside them.
-        test.assert_err<exts.Extension[list]>(exts.parse("foo; x=\"é\""));
-        test.assert_err<exts.Extension[list]>(exts.parse("foo; x=é"));
-        test.assert_err<exts.Extension[list]>(exts.parse("fé"));
+        test.assert_err<List<exts.Extension>>(exts.parse("foo; x=\"é\""));
+        test.assert_err<List<exts.Extension>>(exts.parse("foo; x=é"));
+        test.assert_err<List<exts.Extension>>(exts.parse("fé"));
         // Whitespace around separators and empty elements are accepted.
         test.assert_equal<int>(2, parse("  a ;b = 1 ,, c ").length);
     };
 
-    let offers = func(value: string) -> exts.Extension[list] => parse(value);
+    let offers = func(value: string) -> List<exts.Extension> => parse(value);
 
     let config = func(accept_limit: bool) -> deflate.ServerConfig => new deflate.ServerConfig(accept_limit, false,
         false, 0);
@@ -131,14 +131,14 @@ let DeflateTests = module (
 
     // RFC 7692 section 7.2.3.1: "Hello" compressed with the flush tail, the payload, and the frames.
     export let test_rfc7692_section_7_2_3_1_payload_and_frames = func {
-        last flushed = test.assert_ok<uint8[list]>(hex.decode("f248cdc9c907000000ffff"));
+        last flushed = test.assert_ok<List<uint8>>(hex.decode("f248cdc9c907000000ffff"));
         last payload = deflate.strip_tail(flushed);
         test.assert_equal_string("f248cdc9c90700", hex.encode(payload));
         test.assert_equal_string("f248cdc9c907000000ffff", hex.encode(deflate.append_tail(payload)));
         test.assert_equal_string("f248cdc9c90700", hex.encode(deflate.strip_tail(payload)));
         // 0xc1 0x07 ...: FIN, RSV1, text, unmasked, length 7; decodable once RSV1 is allowed.
         last decoder = new frames.FrameDecoder(frames.Role.Client, 1024, 4);
-        decoder.push(test.assert_ok<uint8[list]>(hex.decode("c107f248cdc9c90700" + "4103f248cd" + "8004c9c90700")));
+        decoder.push(test.assert_ok<List<uint8>>(hex.decode("c107f248cdc9c90700" + "4103f248cd" + "8004c9c90700")));
         last whole = test.assert_some<frames.Frame>(test.assert_ok<frames.Frame?>(decoder.next()));
         test.assert(whole.rsv1 && whole.fin);
         test.assert_equal_string("f248cdc9c90700", hex.encode(whole.payload));
@@ -147,11 +147,11 @@ let DeflateTests = module (
         last rest = test.assert_some<frames.Frame>(test.assert_ok<frames.Frame?>(decoder.next()));
         test.assert(!rest.rsv1 && rest.fin && rest.opcode == frames.Continuation);
         // The encoder writes the same bytes.
-        test.assert_equal_string("c107f248cdc9c90700", hex.encode(test.assert_ok<uint8[list]>(frames.encode(
-            new frames.Frame(true, true, false, false, frames.Text, payload), optional.Optional<uint8[list]>.None))));
+        test.assert_equal_string("c107f248cdc9c90700", hex.encode(test.assert_ok<List<uint8>>(frames.encode(
+            new frames.Frame(true, true, false, false, frames.Text, payload), optional.Optional<List<uint8>>.None))));
     };
 
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
 
     let codec = func(server_no_takeover: bool, client_no_takeover: bool, server_bits: int, client_bits: int,
         role: frames.Role) -> deflate.DeflateCodec =>
@@ -159,7 +159,7 @@ let DeflateTests = module (
                 client_bits), role);
 
     let inflated = func(c: deflate.DeflateCodec, payload: string) -> string =>
-        strings.from_bytes_lossy(test.assert_ok<uint8[list]>(c.decompress(bytes(payload), 1000)));
+        strings.from_bytes_lossy(test.assert_ok<List<uint8>>(c.decompress(bytes(payload), 1000)));
 
     // RFC 7692 section 7.2.3: the payloads a server sends for "Hello", decoded by a client.
     export let test_codec_decodes_rfc7692_section_7_2_3 = func {
@@ -174,7 +174,7 @@ let DeflateTests = module (
             "f24805000000ffffcac9c90700"));
         test.assert_equal_string("", inflated(codec(false, false, 0, 0, frames.Role.Client), "00"));
         // Section 7.2.3.1 the other way: a client compresses "Hello" to the same payload.
-        test.assert_equal_string("f248cdc9c90700", hex.encode(test.assert_ok<uint8[list]>(
+        test.assert_equal_string("f248cdc9c90700", hex.encode(test.assert_ok<List<uint8>>(
             codec(false, false, 0, 0, frames.Role.Client).compress(strings.to_bytes("Hello")))));
     };
 
@@ -195,18 +195,18 @@ let DeflateTests = module (
     // Two copies of `text` from `sender` to `receiver`: the second is as long as the first when the sender
     // resets, and shorter when it keeps its window; both decode.
     let check_direction = func(sender: deflate.DeflateCodec, receiver: deflate.DeflateCodec, reset: bool,
-        text: uint8[list]) {
-        last first = test.assert_ok<uint8[list]>(sender.compress(text));
-        last second = test.assert_ok<uint8[list]>(sender.compress(text));
+        text: List<uint8>) {
+        last first = test.assert_ok<List<uint8>>(sender.compress(text));
+        last second = test.assert_ok<List<uint8>>(sender.compress(text));
         if (reset) {
             test.assert_equal_string(hex.encode(first), hex.encode(second));
         } else {
             test.assert(second.length < first.length);
         }
         test.assert_equal_string(strings.from_bytes_lossy(text),
-            strings.from_bytes_lossy(test.assert_ok<uint8[list]>(receiver.decompress(first, 1000))));
+            strings.from_bytes_lossy(test.assert_ok<List<uint8>>(receiver.decompress(first, 1000))));
         test.assert_equal_string(strings.from_bytes_lossy(text),
-            strings.from_bytes_lossy(test.assert_ok<uint8[list]>(receiver.decompress(second, 1000))));
+            strings.from_bytes_lossy(test.assert_ok<List<uint8>>(receiver.decompress(second, 1000))));
     };
 
     // A receiver whose peer agreed not to take over context starts every message with an empty window, so the
@@ -215,10 +215,10 @@ let DeflateTests = module (
         last fresh = codec(true, false, 0, 0, frames.Role.Client);
         test.assert_equal_string("Hello", inflated(fresh, "f248cdc9c90700"));
         test.assert_equal<int>(close_status.InvalidPayload, close_status.status_of(
-            test.assert_err<uint8[list]>(fresh.decompress(bytes("f200110000"), 1000))));
+            test.assert_err<List<uint8>>(fresh.decompress(bytes("f200110000"), 1000))));
         last server = codec(false, true, 0, 0, frames.Role.Server);
         test.assert_equal_string("Hello", inflated(server, "f248cdc9c90700"));
-        test.assert_err<uint8[list]>(server.decompress(bytes("f200110000"), 1000));
+        test.assert_err<List<uint8>>(server.decompress(bytes("f200110000"), 1000));
     };
 
     // Section 7.2.1 allows a message to end with a final block (BFINAL; section 7.2.3.4). Under context takeover
@@ -230,7 +230,7 @@ let DeflateTests = module (
         test.assert_equal_string("Hello", inflated(kept, "f200110000"));
         last reset = codec(true, false, 0, 0, frames.Role.Client);
         test.assert_equal_string("Hello", inflated(reset, "f348cdc9c9070000"));
-        test.assert_err<uint8[list]>(reset.decompress(bytes("f200110000"), 1000));
+        test.assert_err<List<uint8>>(reset.decompress(bytes("f200110000"), 1000));
     };
 
     // A peer that agreed to an 8-bit window may compress with 9 bits, as zlib does: Python's zlib with a 10-bit
@@ -253,7 +253,7 @@ let DeflateTests = module (
             + "4a6d30f2854b9709ff44197d3365093ae54fd35ea7f758f66c361860d1385720a6177031dae16eb4b010350ba1b3ce15"
             + "d2240823d44a583f1000afcf5ce3";
         last server = codec(false, false, 0, 8, frames.Role.Server);
-        test.assert_equal_string(expected, hex.encode(test.assert_ok<uint8[list]>(server.decompress(payload, 1000))));
+        test.assert_equal_string(expected, hex.encode(test.assert_ok<List<uint8>>(server.decompress(payload, 1000))));
         // A server may ask a client for an 8-bit window, and a client that offered 8 is accepted.
         last eight = test.assert_some<deflate.DeflateParams>(deflate.negotiate(offers(
             "permessage-deflate; client_max_window_bits=8"), new deflate.ServerConfig(true, false, false, 8)));
@@ -263,8 +263,8 @@ let DeflateTests = module (
         // This end honours 8 when it compresses, and its peer decodes the result.
         last client = codec(false, false, 0, 8, frames.Role.Client);
         last data = bytes(expected);
-        last packed = test.assert_ok<uint8[list]>(client.compress(data));
-        test.assert_equal_string(expected, hex.encode(test.assert_ok<uint8[list]>(
+        last packed = test.assert_ok<List<uint8>>(client.compress(data));
+        test.assert_equal_string(expected, hex.encode(test.assert_ok<List<uint8>>(
             codec(false, false, 0, 8, frames.Role.Server).decompress(packed, 1000))));
     };
 
@@ -272,14 +272,14 @@ let DeflateTests = module (
     // fails with status 1007.
     export let test_codec_limits_and_malformed_data = func {
         last c = codec(false, false, 0, 0, frames.Role.Client);
-        last problem = test.assert_err<uint8[list]>(c.decompress(bytes("f248cdc9c90700"), 4));
+        last problem = test.assert_err<List<uint8>>(c.decompress(bytes("f248cdc9c90700"), 4));
         test.assert_equal<int>(close_status.MessageTooBig, close_status.status_of(problem));
         // The same error an uncompressed message over the limit gives.
         test.assert_equal_string(close_status.failure(close_status.MessageTooBig,
             "message exceeds the limit of 4 bytes").to_string(), problem.to_string());
-        test.assert_equal_string("Hello", strings.from_bytes_lossy(test.assert_ok<uint8[list]>(
+        test.assert_equal_string("Hello", strings.from_bytes_lossy(test.assert_ok<List<uint8>>(
             codec(false, false, 0, 0, frames.Role.Client).decompress(bytes("f248cdc9c90700"), 5))));
         test.assert_equal<int>(close_status.InvalidPayload, close_status.status_of(
-            test.assert_err<uint8[list]>(codec(false, false, 0, 0, frames.Role.Client).decompress(bytes("07"), 100))));
+            test.assert_err<List<uint8>>(codec(false, false, 0, 0, frames.Role.Client).decompress(bytes("07"), 100))));
     };
 );

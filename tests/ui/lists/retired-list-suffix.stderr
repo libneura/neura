@@ -1,0 +1,144 @@
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix.nra:3:31
+  |
+3 | const total = func(values: int[list]) -> int[list] => values;
+  |                               ^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+3 | const total = func(values: List<int>) -> int[list] => values;
+  |                            +++++   ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix.nra:3:45
+  |
+3 | const total = func(values: int[list]) -> int[list] => values;
+  |                                             ^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+3 | const total = func(values: int[list]) -> List<int> => values;
+  |                                          +++++   ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix.nra:6:29
+  |
+6 |     export let items: string[list] = new;
+  |                             ^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+6 |     export let items: List<string> = new;
+  |                       +++++      ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix.nra:7:25
+  |
+7 |     export let rows: int[list][list] = new;
+  |                         ^^^^^^^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+7 |     export let rows: List<List<int>> = new;
+  |                      ++++++++++   ~~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix.nra:8:28
+  |
+8 |     export let lists: int[][list] = new;
+  |                            ^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+8 |     export let lists: List<int[]> = new;
+  |                       +++++     ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix.nra:11:28
+   |
+11 | const rows = func(grid: int[list][]) -> int => grid.length;
+   |                            ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+11 | const rows = func(grid: List<int>[]) -> int => grid.length;
+   |                         +++++   ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix.nra:13:48
+   |
+13 | const pairs = func(count: int) -> (int, string)[list] => new;
+   |                                                ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+13 | const pairs = func(count: int) -> List<(int, string)> => new;
+   |                                   +++++             ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix.nra:17:31
+   |
+17 | const nested = func -> Box<int[list]>[list] => new;
+   |                               ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+17 | const nested = func -> Box<List<int>>[list] => new;
+   |                            +++++   ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix.nra:17:38
+   |
+17 | const nested = func -> Box<int[list]>[list] => new;
+   |                                      ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+17 | const nested = func -> List<Box<int[list]>> => new;
+   |                        +++++              ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix.nra:19:18
+   |
+19 | let adjacent: int[list]= new;
+   |                  ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+19 | let adjacent: List<int> = new;
+   |               +++++   ~~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix.nra:21:38
+   |
+21 | const generic = func<T>(item: T) -> T[list] => new T[list]([item]);
+   |                                      ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+21 | const generic = func<T>(item: T) -> List<T> => new T[list]([item]);
+   |                                     +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix.nra:21:53
+   |
+21 | const generic = func<T>(item: T) -> T[list] => new T[list]([item]);
+   |                                                     ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+21 | const generic = func<T>(item: T) -> T[list] => new List<T>([item]);
+   |                                                    +++++ ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix.nra:23:40
+   |
+23 | const call = func -> int => generic<int[list]>(new).length;
+   |                                        ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+23 | const call = func -> int => generic<List<int>>(new).length;
+   |                                     +++++   ~
+
+For more information about this error, try `neura explain E0297`.

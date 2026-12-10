@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
   The kind of a layout.
 - **MemoryLayout** · [`export const MemoryLayout = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L29)
   An immutable description of a region of native memory.
-- **MemoryLayout.MemoryLayout** · [`export const init = func(shape: Shape, carrier: Carrier, byte_size: int64, byte_alignment: int64, members: MemoryLayout[list], member_offsets: int64[list], elements: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L48)
+- **MemoryLayout.MemoryLayout** · [`export const init = func(shape: Shape, carrier: Carrier, byte_size: int64, byte_alignment: int64, members: List<MemoryLayout>, member_offsets: List<int64>, elements: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L48)
   Use the module functions; this constructor stores precomputed fields.
 - **MemoryLayout.MemoryLayout** · [`export const shape = func -> Shape`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L65)
   The kind of the layout. Tagged `.Pure`.
@@ -37,9 +37,9 @@ The following public declarations are taken from the module source; each links t
   A copy of this layout with the name `text`.
 - **MemoryLayout.MemoryLayout** · [`export const with_byte_alignment = func(bytes: int64) -> MemoryLayout`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L97)
   A copy of this layout with a larger alignment. Traps unless `bytes` is a power of two no smaller than the size's natural alignment requirement allows.
-- **MemoryLayout.MemoryLayout** · [`export const member_layouts = func -> MemoryLayout[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L108)
+- **MemoryLayout.MemoryLayout** · [`export const member_layouts = func -> List<MemoryLayout>`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L108)
   The members of a struct or union in order, or the element of a sequence. Tagged `.Pure`.
-- **MemoryLayout.MemoryLayout** · [`export const member_offsets = func -> int64[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L118)
+- **MemoryLayout.MemoryLayout** · [`export const member_offsets = func -> List<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L118)
   The offsets of the members of a struct or union, in the order of member_layouts. Tagged `.Pure`.
 - **MemoryLayout.MemoryLayout** · [`export const element_count = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L128)
   The number of elements of a sequence; 0 for other shapes. Tagged `.Pure`.

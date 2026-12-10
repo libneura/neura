@@ -88,7 +88,7 @@ export let TcpServer = module (
         export override const to_string = func -> string => "TcpServer(" + bound.to_string() + ")";
     );
 
-    let mptcp_listen_options = func(address: string, port: int, settings: int[list], values: int64[list])
+    let mptcp_listen_options = func(address: string, port: int, settings: List<int>, values: List<int64>)
         -> host.IdOutcome host("neura.net.mptcp.listen", 2);
 
     let bind_with_settings = func(address: SocketAddr, options: SocketOptions) -> host.IdOutcome {

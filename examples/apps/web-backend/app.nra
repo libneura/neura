@@ -61,7 +61,7 @@ let Call = class (export method: string, export path: string, export body: strin
 // Percent-encodes `text` for a query value: unreserved ASCII stays, every other byte becomes %XX.
 const query_value = func(text: string) -> string {
     last digits = "0123456789ABCDEF";
-    last out: uint8[list] = new;
+    last out: List<uint8> = new;
     for (let byte in strings.to_bytes(text)) {
         last unreserved = (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
             || byte == 45 || byte == 46 || byte == 95 || byte == 126;

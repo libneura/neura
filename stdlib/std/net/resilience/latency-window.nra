@@ -13,7 +13,7 @@ export let LatencyWindow = module (
     .[NotThreadSafe]
     export const LatencyWindow = class (
         /// @brief The samples in nanoseconds, a ring once full.
-        last samples: int64[list] = new;
+        last samples: List<int64> = new;
         /// @brief The most samples kept.
         last capacity: int;
         /// @brief The slot the next sample replaces once the window is full.
@@ -52,7 +52,7 @@ export let LatencyWindow = module (
             if (n == 0) {
                 return optional.Optional<durations.Duration>.None;
             }
-            last sorted: int64[list] = new;
+            last sorted: List<int64> = new;
             for (let i = 0; i < n; i++) {
                 // Insertion sort of a small window.
                 last value = samples[i];

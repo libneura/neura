@@ -54,12 +54,12 @@ export let HpackHarness = module (
     };
 
     /// @brief The result of one operation; the outer Result fails only for a malformed manifest line.
-    let perform = func(operation: string, input: uint8[list], fields: string[list]) -> Result<Result<uint8[list]>> {
+    let perform = func(operation: string, input: List<uint8>, fields: List<string>) -> Result<Result<List<uint8>>> {
         if (operation == "huff-encode") {
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(huffman.encode(input)));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(huffman.encode(input)));
         }
         if (operation == "huff-decode") {
-            return Result<Result<uint8[list]>>.Ok(huffman.decode(input, int32.parse(fields[3])?));
+            return Result<Result<List<uint8>>>.Ok(huffman.decode(input, int32.parse(fields[3])?));
         }
         if (operation == "hpack-decode") {
             last decoder = new hpack.Decoder(int32.parse(fields[3])?);
@@ -85,11 +85,11 @@ export let HpackHarness = module (
                     },
                 }
             }
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(strings.to_bytes(out)));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(strings.to_bytes(out)));
         }
         if (operation == "hpack-encode" || operation == "nghttp2-encode") {
             last encoder = new hpack.Encoder();
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             for (let list in frames(input)) {
                 last pairs = pairs_of(list)?;
                 if (operation == "hpack-encode") {
@@ -100,12 +100,12 @@ export let HpackHarness = module (
                             append_frame(out, block);
                         },
                         Result.Err(failure) => {
-                            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Err(failure));
+                            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Err(failure));
                         },
                     }
                 }
             }
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(out));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(out));
         }
         if (operation == "nghttp2-decode") {
             let out = "";
@@ -119,13 +119,13 @@ export let HpackHarness = module (
                     },
                 }
             }
-            return Result<Result<uint8[list]>>.Ok(Result<uint8[list]>.Ok(strings.to_bytes(out)));
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(strings.to_bytes(out)));
         }
-        return Result<Result<uint8[list]>>.Err(custom("test.hpack", "unknown operation " + operation));
+        return Result<Result<List<uint8>>>.Err(custom("test.hpack", "unknown operation " + operation));
     };
 
     /// @brief " NAME:VALUE" in hex for each field.
-    let field_text = func(list: (string, string)[list]) -> string {
+    let field_text = func(list: List<(string, string)>) -> string {
         let out = "";
         for (let field in list) {
             let (name, value) = field;
@@ -138,13 +138,13 @@ export let HpackHarness = module (
     let hex_of = func(text: string) -> string => hex.encode(strings.to_bytes(text));
 
     /// @brief The name and value pairs of a field list frame.
-    let pairs_of = func(list: uint8[list]) -> Result<(string, string)[list]> {
+    let pairs_of = func(list: List<uint8>) -> Result<List<(string, string)>> {
         last parts = frames(list);
-        last pairs: (string, string)[list] = new;
+        last pairs: List<(string, string)> = new;
         for (let i = 0; i + 1 < parts.length; i += 2) {
             pairs.append((strings.from_bytes(parts[i])?, strings.from_bytes(parts[i + 1])?));
         }
-        return Result<(string, string)[list]>.Ok(pairs);
+        return Result<List<(string, string)>>.Ok(pairs);
     };
 
     /// @brief The Custom error's code, "unsupported" for an Unsupported I/O error, or the error's text.
@@ -155,14 +155,14 @@ export let HpackHarness = module (
     };
 
     /// @brief The frames of a frames file.
-    let frames = func(data: uint8[list]) -> uint8[list][list] {
-        let out: uint8[list][list] = new;
+    let frames = func(data: List<uint8>) -> List<List<uint8>> {
+        let out: List<List<uint8>> = new;
         let at = 0;
         while (at + 4 <= data.length) {
             last length = ((data[at] as int) << 24) | ((data[at + 1] as int) << 16) | ((data[at + 2] as int) << 8)
                 | (data[at + 3] as int);
             at += 4;
-            let frame: uint8[list] = new;
+            let frame: List<uint8> = new;
             for (let i = 0; i < length; i++) {
                 frame.append(data[at + i]);
             }
@@ -173,7 +173,7 @@ export let HpackHarness = module (
     };
 
     /// @brief Appends a frame: its 4-byte big-endian length, then its octets.
-    let append_frame = func(out: uint8[list], bytes: uint8[list]) {
+    let append_frame = func(out: List<uint8>, bytes: List<uint8>) {
         last length = bytes.length;
         out.append(((length >> 24) & 255) as uint8);
         out.append(((length >> 16) & 255) as uint8);

@@ -21,7 +21,7 @@ export let SignatureVerifier = module (
         /// @brief Whether `signature` is a valid signature over `signed` under `key` with `algorithm`. The
         /// verifier must check that the algorithm fits the key (an RSA signature algorithm with an EC key is
         /// `Invalid`), including RSASSA-PSS parameters.
-        let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
-            signature: uint8[list]) -> SignatureCheck;
+        let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: List<uint8>,
+            signature: List<uint8>) -> SignatureCheck;
     );
 );

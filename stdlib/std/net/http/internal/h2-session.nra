@@ -174,10 +174,10 @@ export let H2Session = module (
         /// @brief The stream identifier.
         export last stream: int;
         /// @brief The payload.
-        export last payload: uint8[list];
+        export last payload: List<uint8>;
 
         /// @brief The parts.
-        export const init = func(frame_kind: int, frame_flags: int, frame_stream: int, data: uint8[list]) {
+        export const init = func(frame_kind: int, frame_flags: int, frame_stream: int, data: List<uint8>) {
             kind = frame_kind;
             flags = frame_flags;
             stream = frame_stream;
@@ -204,13 +204,13 @@ export let H2Session = module (
         /// @brief What the peer may still send on the stream.
         export let receive_window: int64 = 0;
         /// @brief The final header fields once received, pseudo-fields first.
-        export let fields: (string, string)[list] = new;
+        export let fields: List<(string, string)> = new;
         /// @brief Whether the final header fields arrived.
         export let has_fields: bool = false;
         /// @brief The trailer fields, empty when none arrived.
-        export let trailers: (string, string)[list] = new;
+        export let trailers: List<(string, string)> = new;
         /// @brief The body received and not yet taken.
-        export let data: uint8[list] = new;
+        export let data: List<uint8> = new;
         /// @brief The whole body received so far, taken or not.
         export let received: int64 = 0;
         /// @brief The DATA octets this end has sent on the stream.
@@ -284,7 +284,7 @@ export let H2Session = module (
     .[NotThreadSafe]
     export const Session = class (
         /// @brief The byte transport.
-        last wire: Transport<uint8[list], uint8[list]>;
+        last wire: Transport<List<uint8>, List<uint8>>;
         /// @brief Whether this end is the server.
         export last server: bool;
         /// @brief What this end advertises.
@@ -294,7 +294,7 @@ export let H2Session = module (
         /// @brief The HPACK encoder of sent blocks.
         last encoder: hpack.Encoder;
         /// @brief Received bytes not yet parsed, from `input_at`.
-        let input: uint8[list] = new;
+        let input: List<uint8> = new;
         let input_at: int = 0;
         /// @brief The peer's settings.
         let peer_max_frame: int = MaxFrameSize;
@@ -305,7 +305,7 @@ export let H2Session = module (
         let send_window: int64 = InitialWindow;
         let receive_window: int64 = InitialWindow;
         /// @brief The open streams, oldest first.
-        export let streams: Stream[list] = new;
+        export let streams: List<Stream> = new;
         /// @brief The highest stream the peer opened, and the next one this end opens.
         let highest_peer: int = 0;
         let next_local: int = 1;
@@ -338,12 +338,12 @@ export let H2Session = module (
         /// @brief Whether the header block being assembled declared its own stream as its dependency.
         let block_self_dependent: bool = false;
         /// @brief The streams this end reset most recently, at most `record_limit()`.
-        let recent_resets: int[list] = new;
+        let recent_resets: List<int> = new;
         /// @brief For each, the DATA octets the peer may still have in flight: the stream's receive window at the
         /// reset. Late DATA within it is not counted as a control frame.
-        let reset_allowance: int64[list] = new;
+        let reset_allowance: List<int64> = new;
         /// @brief The peer's streams that ended with its END_STREAM and were then dropped, at most `record_limit()`.
-        let recent_ends: int[list] = new;
+        let recent_ends: List<int> = new;
         /// @brief Body octets buffered and not yet taken, over all streams.
         export let buffered: int64 = 0;
         /// @brief Whether the peer's first SETTINGS arrived.
@@ -367,11 +367,11 @@ export let H2Session = module (
         export let window_raises: int = 0;
         /// @brief Whether a read just reset a stalled stream, which `read_frame` reports as a no-op frame.
         let stalled_now: bool = false;
-        let block: uint8[list] = new;
+        let block: List<uint8> = new;
         let block_end_stream: bool = false;
 
         /// @brief A session over `transport`; `start` opens it.
-        export const init = func(transport: Transport<uint8[list], uint8[list]>, is_server: bool, advertised: Limits) {
+        export const init = func(transport: Transport<List<uint8>, List<uint8>>, is_server: bool, advertised: Limits) {
             wire = transport;
             server = is_server;
             limits = advertised;
@@ -384,7 +384,7 @@ export let H2Session = module (
         /// WINDOW_UPDATE.
         .NoDiscard
         export const start = func -> Result<Unit> {
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             if (server) {
                 last expected = strings.to_bytes(Preface);
                 while (input.length - input_at < expected.length) {
@@ -403,7 +403,7 @@ export let H2Session = module (
                     out.append(b);
                 }
             }
-            last settings: uint8[list] = new;
+            last settings: List<uint8> = new;
             if (!server) {
                 append_setting(settings, 2, 0);
             } else {
@@ -455,7 +455,7 @@ export let H2Session = module (
 
         /// @brief Opens a stream with a request's header fields (a client), with `max_body` as its response limit.
         .NoDiscard
-        export const open = func(fields: (string, string)[list], end_stream: bool, max_body: int) -> Result<Stream> {
+        export const open = func(fields: List<(string, string)>, end_stream: bool, max_body: int) -> Result<Stream> {
             return unless (!closed) Result<Stream>.Err(custom(ClosedCode, "the HTTP/2 connection is closed"));
             if (goaway_last >= 0) {
                 return Result<Stream>.Err(custom(NotProcessedCode, "the server sent GOAWAY"));
@@ -492,7 +492,7 @@ export let H2Session = module (
 
         /// @brief Sends a header block (HEADERS and CONTINUATION) on `stream`, ending it when `end_stream`.
         .NoDiscard
-        export const send_fields = func(stream: Stream, fields: (string, string)[list], end_stream: bool) -> Result<Unit> {
+        export const send_fields = func(stream: Stream, fields: List<(string, string)>, end_stream: bool) -> Result<Unit> {
             if (stream.state == StreamState.Closed) {
                 // A stream this end or the peer reset: no frame but PRIORITY may follow (section 5.1).
                 return Result<Unit>.Err(match (stream.failure) {
@@ -510,7 +510,7 @@ export let H2Session = module (
                     + peer_list_limit.to_string() + " octets"));
             }
             last encoded = encoder.encode(fields);
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             let at = 0;
             let first = true;
             while (first || at < encoded.length) {
@@ -532,13 +532,13 @@ export let H2Session = module (
         /// needed, and ends the stream when `end_stream`. An empty final DATA frame needs no window (section
         /// 6.9.1), so it goes out whatever the windows are, a negative stream window included.
         .NoDiscard
-        export const send_data = func(stream: Stream, data: uint8[list], end_stream: bool) -> Result<Unit> {
+        export const send_data = func(stream: Stream, data: List<uint8>, end_stream: bool) -> Result<Unit> {
             let at = 0;
             while (true) {
                 fail_if_reset(stream)?;
                 if (at == data.length) {
                     if (end_stream) {
-                        last out: uint8[list] = new;
+                        last out: List<uint8> = new;
                         append_frame(out, Data, 1, stream.id, new);
                         transmit(out)?;
                         close_local(stream);
@@ -571,7 +571,7 @@ export let H2Session = module (
                 last piece = bytes.copy_range(data, at, at + size);
                 at += size;
                 last last_piece = end_stream && at == data.length;
-                last out: uint8[list] = new;
+                last out: List<uint8> = new;
                 append_frame(out, Data, if (last_piece) 1 else 0, stream.id, piece);
                 transmit(out)?;
                 progress(room);
@@ -587,7 +587,7 @@ export let H2Session = module (
 
         /// @brief Takes the body received on `stream` so far.
         .NoDiscard
-        export const take_data = func(stream: Stream) -> uint8[list] {
+        export const take_data = func(stream: Stream) -> List<uint8> {
             last got = stream.data;
             stream.data = new;
             buffered -= got.length as int64;
@@ -596,7 +596,7 @@ export let H2Session = module (
                 && stream.receive_window * 2 <= (limits.stream_window as int64)) {
                 last increment = (limits.stream_window as int64) - stream.receive_window;
                 stream.receive_window += increment;
-                last out: uint8[list] = new;
+                last out: List<uint8> = new;
                 append_frame(out, WindowUpdate, 0, stream.id, window_payload(increment));
                 let _ = transmit(out);
             }
@@ -606,7 +606,7 @@ export let H2Session = module (
         /// @brief Resets `stream` with `code` and drops it; the peer's late frames on it are then discarded.
         export const reset = func(stream: Stream, code: int) {
             if (!closed && stream.state != StreamState.Closed) {
-                last out: uint8[list] = new;
+                last out: List<uint8> = new;
                 append_frame(out, RstStream, 0, stream.id, code_payload(code));
                 let _ = transmit(out);
                 remember_reset(stream.id, stream.receive_window);
@@ -619,7 +619,7 @@ export let H2Session = module (
             if (stream.ended && !stream.reset_by_peer && !recently_reset(stream.id) && !recently_ended(stream.id)) {
                 recent_ends.append(stream.id);
                 if (recent_ends.length > record_limit()) {
-                    last kept_ids: int[list] = new;
+                    last kept_ids: List<int> = new;
                     for (let i = recent_ends.length - record_limit(); i < recent_ends.length; i++) {
                         kept_ids.append(recent_ends[i]);
                     }
@@ -629,7 +629,7 @@ export let H2Session = module (
             buffered -= stream.data.length as int64;
             stream.data = new;
             stream.state = StreamState.Closed;
-            last kept: Stream[list] = new;
+            last kept: List<Stream> = new;
             for (let other in streams) {
                 if (other.id != stream.id) {
                     kept.append(other);
@@ -653,7 +653,7 @@ export let H2Session = module (
                 return;
             }
             closed = true;
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             append_frame(out, Goaway, 0, 0, goaway_payload(highest_peer, NoError));
             let _ = wire.send(out);
         };
@@ -662,7 +662,7 @@ export let H2Session = module (
         export const fail_connection = func(code: int, reason: string) -> Error {
             if (!closed) {
                 closed = true;
-                last out: uint8[list] = new;
+                last out: List<uint8> = new;
                 append_frame(out, Goaway, 0, 0, goaway_payload(highest_peer, code));
                 let _ = wire.send(out);
                 let _ = wire.close();
@@ -671,7 +671,7 @@ export let H2Session = module (
         };
 
         /// @brief The transport the connection runs over.
-        export const transport = func -> Transport<uint8[list], uint8[list]> => wire;
+        export const transport = func -> Transport<List<uint8>, List<uint8>> => wire;
 
         /// @brief Ends the connection after an operation's wait failed (`pump` leaves it open then): GOAWAY with
         /// INTERNAL_ERROR if the wire still takes it, then the wire is closed. Returns `problem`.
@@ -682,7 +682,7 @@ export let H2Session = module (
         const abort = func(code: int, problem: Error) -> Error {
             if (!closed) {
                 closed = true;
-                last out: uint8[list] = new;
+                last out: List<uint8> = new;
                 append_frame(out, Goaway, 0, 0, goaway_payload(highest_peer, code));
                 let _ = wire.send(out);
                 let _ = wire.close();
@@ -692,7 +692,7 @@ export let H2Session = module (
 
         /// @brief Sends `out`; a failed send closes the connection. On a server, a send that found the connection
         /// reset first reads what the client sent before it went, for its GOAWAY (`read_after_reset`).
-        const transmit = func(out: uint8[list]) -> Result<Unit> {
+        const transmit = func(out: List<uint8>) -> Result<Unit> {
             match (guard) {
                 Optional.Some(asked) => {
                     asked.before_write();
@@ -757,8 +757,8 @@ export let H2Session = module (
             recent_resets.append(id);
             reset_allowance.append(if (allowance > 0) allowance else 0);
             if (recent_resets.length > record_limit()) {
-                last kept_ids: int[list] = new;
-                last kept_allowances: int64[list] = new;
+                last kept_ids: List<int> = new;
+                last kept_allowances: List<int64> = new;
                 for (let i = recent_resets.length - record_limit(); i < recent_resets.length; i++) {
                     kept_ids.append(recent_resets[i]);
                     kept_allowances.append(reset_allowance[i]);
@@ -816,7 +816,7 @@ export let H2Session = module (
                 input = bytes.copy_range(input, input_at, input.length);
                 input_at = 0;
             }
-            let received: uint8[list]? = Optional<uint8[list]>.None;
+            let received: List<uint8>? = Optional<List<uint8>>.None;
             match (guard) {
                 Optional.Some(asked) => {
                     asked.before_read(streams.length)?;
@@ -986,7 +986,7 @@ export let H2Session = module (
                     return Result<Unit>.Err(fail_connection(FrameSizeError, "PING is not 8 octets"));
                 }
                 if ((frame.flags & 1) == 0) {
-                    last out: uint8[list] = new;
+                    last out: List<uint8> = new;
                     append_frame(out, Ping, 1, 0, frame.payload);
                     return transmit(out);
                 }
@@ -1146,7 +1146,7 @@ export let H2Session = module (
                         && buffered < (limits.connection_buffer as int64) && stream.received < (stream.max_body as int64)) {
                         last increment = (limits.stream_window as int64) - stream.receive_window;
                         stream.receive_window += increment;
-                        last out: uint8[list] = new;
+                        last out: List<uint8> = new;
                         append_frame(out, WindowUpdate, 0, stream.id, window_payload(increment));
                         return transmit(out);
                     }
@@ -1212,7 +1212,7 @@ export let H2Session = module (
         const on_block = func(id: int) -> Result<Unit> {
             last decoded = decoder.decode(block, limits.header_list_limit);
             block = new;
-            let fields: (string, string)[list] = new;
+            let fields: List<(string, string)> = new;
             let problem = "";
             match (decoded) {
                 Result.Ok(list) => {
@@ -1305,7 +1305,7 @@ export let H2Session = module (
         };
 
         /// @brief A header block on an open stream: a response's (a client), or trailers.
-        const on_more_fields = func(stream: Stream, fields: (string, string)[list]) -> Result<Unit> {
+        const on_more_fields = func(stream: Stream, fields: List<(string, string)>) -> Result<Unit> {
             if (stream.ended || stream.state == StreamState.HalfClosedRemote) {
                 return Result<Unit>.Err(fail_connection(StreamClosed, "HEADERS after END_STREAM"));
             }
@@ -1409,7 +1409,7 @@ export let H2Session = module (
                             && buffered < (limits.connection_buffer as int64)) {
                             last increment = (limits.stream_window as int64) - stream.receive_window;
                             stream.receive_window += increment;
-                            last out: uint8[list] = new;
+                            last out: List<uint8> = new;
                             append_frame(out, WindowUpdate, 0, stream.id, window_payload(increment));
                             transmit(out)?;
                         }
@@ -1460,7 +1460,7 @@ export let H2Session = module (
                 }
             }
             peer_settings_received = true;
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             append_frame(out, Settings, 1, 0, new);
             return transmit(out);
         };
@@ -1534,7 +1534,7 @@ export let H2Session = module (
 
         /// @brief Resets stream `id` with `code`: the stream fails with `reason`, the connection goes on.
         const stream_error = func(id: int, code: int, reason: string) -> Result<Unit> {
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             append_frame(out, RstStream, 0, id, code_payload(code));
             transmit(out)?;
             match (find(id)) {
@@ -1565,14 +1565,14 @@ export let H2Session = module (
         };
 
         /// @brief The frame's payload without its padding (section 6.1).
-        const unpad = func(frame: Frame) -> Result<uint8[list]> {
+        const unpad = func(frame: Frame) -> Result<List<uint8>> {
             if ((frame.flags & 8) == 0) {
-                return Result<uint8[list]>.Ok(frame.payload);
+                return Result<List<uint8>>.Ok(frame.payload);
             }
             if (frame.payload.length < 1 || (frame.payload[0] as int) >= frame.payload.length) {
-                return Result<uint8[list]>.Err(fail_connection(ProtocolError, "padding longer than the frame"));
+                return Result<List<uint8>>.Err(fail_connection(ProtocolError, "padding longer than the frame"));
             }
-            return Result<uint8[list]>.Ok(
+            return Result<List<uint8>>.Ok(
                 bytes.copy_range(frame.payload, 1, frame.payload.length - (frame.payload[0] as int)));
         };
 
@@ -1581,7 +1581,7 @@ export let H2Session = module (
             if (receive_window < ConnectionWindow / 2) {
                 last increment = ConnectionWindow - receive_window;
                 receive_window = ConnectionWindow;
-                last out: uint8[list] = new;
+                last out: List<uint8> = new;
                 append_frame(out, WindowUpdate, 0, 0, window_payload(increment));
                 return transmit(out);
             }
@@ -1629,7 +1629,7 @@ export let H2Session = module (
     /// `:authority` and `host` are a host and port without userinfo, at most one `host`, which names the same
     /// authority (compared without regard to ASCII case) when both are present (section 8.3.1).
     .NoDiscard
-    export let check_fields = func(fields: (string, string)[list], request: bool, trailers: bool) -> string {
+    export let check_fields = func(fields: List<(string, string)>, request: bool, trailers: bool) -> string {
         let regular = false;
         let method = "";
         let method_seen = false;
@@ -1766,13 +1766,13 @@ export let H2Session = module (
     };
 
     /// @brief The stream a PRIORITY payload, or the priority part of HEADERS, depends on.
-    let dependency_of = func(payload: uint8[list]) -> int => (((payload[0] & 127) as int) << 24)
+    let dependency_of = func(payload: List<uint8>) -> int => (((payload[0] & 127) as int) << 24)
         | ((payload[1] as int) << 16) | ((payload[2] as int) << 8) | (payload[3] as int);
 
     /// @brief The content-length of `fields` (section 8.1.1): -1 when there is none, -2 when it is invalid. Repeated
     /// values must be equal.
     .NoDiscard
-    export let content_length = func(fields: (string, string)[list]) -> int64 {
+    export let content_length = func(fields: List<(string, string)>) -> int64 {
         let found: int64 = -1;
         for (let field in fields) {
             let (name, value) = field;
@@ -1799,7 +1799,7 @@ export let H2Session = module (
     };
 
     /// @brief Appends a frame to `out`.
-    export let append_frame = func(out: uint8[list], kind: int, flags: int, stream: int, payload: uint8[list]) {
+    export let append_frame = func(out: List<uint8>, kind: int, flags: int, stream: int, payload: List<uint8>) {
         last length = payload.length;
         out.append((length >> 16) as uint8);
         out.append(((length >> 8) & 255) as uint8);
@@ -1815,7 +1815,7 @@ export let H2Session = module (
         }
     };
 
-    let append_setting = func(out: uint8[list], id: int, value: int64) {
+    let append_setting = func(out: List<uint8>, id: int, value: int64) {
         out.append((id >> 8) as uint8);
         out.append((id & 255) as uint8);
         out.append(((value >> 24) & 255) as uint8);
@@ -1824,13 +1824,13 @@ export let H2Session = module (
         out.append((value & 255) as uint8);
     };
 
-    let window_payload = func(increment: int64) -> uint8[list] => new([((increment >> 24) & 127) as uint8,
+    let window_payload = func(increment: int64) -> List<uint8> => new([((increment >> 24) & 127) as uint8,
         ((increment >> 16) & 255) as uint8, ((increment >> 8) & 255) as uint8, (increment & 255) as uint8]);
 
-    let code_payload = func(code: int) -> uint8[list] => new([((code >> 24) & 255) as uint8,
+    let code_payload = func(code: int) -> List<uint8> => new([((code >> 24) & 255) as uint8,
         ((code >> 16) & 255) as uint8, ((code >> 8) & 255) as uint8, (code & 255) as uint8]);
 
-    let goaway_payload = func(last_stream: int, code: int) -> uint8[list] {
+    let goaway_payload = func(last_stream: int, code: int) -> List<uint8> {
         last out = window_payload(last_stream as int64);
         for (let b in code_payload(code)) {
             out.append(b);

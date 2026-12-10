@@ -20,6 +20,6 @@ export let RandomSource = module (
         let next_float64 = func -> float64;
         /// @brief A new list of `count` random bytes; a negative count traps with "invalid argument: negative
         /// count".
-        let fill_bytes = func(count: int) -> uint8[list];
+        let fill_bytes = func(count: int) -> List<uint8>;
     );
 );

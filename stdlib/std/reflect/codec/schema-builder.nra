@@ -256,7 +256,7 @@ export let SchemaBuilder = module (
         }
         if (type.kind == kinds.TypeKind.Char) {
             // JSON Schema counts a string's length in code points.
-            last members: (string, JsonValue)[list] = new;
+            last members: List<(string, JsonValue)> = new;
             members.append(("type", JsonValue.Text("string")));
             members.append(("minLength", JsonValue.Number("1")));
             members.append(("maxLength", JsonValue.Number("1")));

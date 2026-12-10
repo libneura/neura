@@ -47,27 +47,27 @@ help: convert the code point
   |            ~~~~~~~~~~~~~~~~~~~~
 
 error[E0587]: the class Character is retired; write 'char'
- --> $DIR/retired-character-class.nra:9:24
+ --> $DIR/retired-character-class.nra:9:26
   |
-9 | let each = func(items: character.Character[]) -> uint32 => items[0].code_point + 1;
-  |                        ^^^^^^^^^^^^^^^^^^^^^ write char
+9 | const each = func(items: character.Character[]) -> uint32 => items[0].code_point + 1;
+  |                          ^^^^^^^^^^^^^^^^^^^^^ write char
   |
   = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
 help: write char
   |
-9 | let each = func(items: char[]) -> uint32 => items[0].code_point + 1;
-  |                        ~~~~
+9 | const each = func(items: char[]) -> uint32 => items[0].code_point + 1;
+  |                          ~~~~
 
 error[E0587]: a char has no field 'code_point'; convert with 'as uint32'
- --> $DIR/retired-character-class.nra:9:60
+ --> $DIR/retired-character-class.nra:9:62
   |
-9 | let each = func(items: character.Character[]) -> uint32 => items[0].code_point + 1;
-  |                                                            ^^^^^^^^^^^^^^^^^^^ write (items[0] as uint32)
+9 | const each = func(items: character.Character[]) -> uint32 => items[0].code_point + 1;
+  |                                                              ^^^^^^^^^^^^^^^^^^^ write (items[0] as uint32)
   |
   = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
 help: convert to the code point
   |
-9 | let each = func(items: character.Character[]) -> uint32 => (items[0] as uint32) + 1;
-  |                                                            ~~~~~~~~~~~~~~~~~~~~
+9 | const each = func(items: character.Character[]) -> uint32 => (items[0] as uint32) + 1;
+  |                                                              ~~~~~~~~~~~~~~~~~~~~
 
 For more information about this error, try `neura explain E0587`.

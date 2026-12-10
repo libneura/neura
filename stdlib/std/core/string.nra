@@ -174,8 +174,8 @@ export let String = module:strings (
     /// @brief Copies the characters, one `char` per Unicode scalar, into a list in order (`chars` gives UTF-16
     /// units, as Java's does).
     .[Pure, ThreadSafe, Since("0.3.1")]
-    export let characters = func(s: string) -> char[list] {
-        last values: char[list] = new;
+    export let characters = func(s: string) -> List<char> {
+        last values: List<char> = new;
         for (let code in strings.scalars(s)) {
             values.append(code as char);
         }

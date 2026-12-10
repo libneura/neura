@@ -12,10 +12,10 @@ let last_scalar = 1114111 as char;
 let truncated = 255.9 as uint8;
 let negative_fraction = -0.9 as uint8;
 let computed = (-1 + 2) as uint8;
-let division_by_zero = func() -> uint8 => (1 / 0) as uint8;
-let overflow = func() -> int64 => (2147483647 + 1) as int64;
-let named = func() -> uint8 {
+const division_by_zero = func() -> uint8 => (1 / 0) as uint8;
+const overflow = func() -> int64 => (2147483647 + 1) as int64;
+const named = func() -> uint8 {
     let value = 300;
     return value as uint8;
 };
-let chosen = func(flag: bool) -> uint8 => (if (flag) 300 else 1) as uint8;
+const chosen = func(flag: bool) -> uint8 => (if (flag) 300 else 1) as uint8;

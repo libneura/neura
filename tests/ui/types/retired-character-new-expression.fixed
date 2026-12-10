@@ -4,5 +4,5 @@
 import Std.Core.Character as character;
 
 let sum = (60 + 5) as char;
-let chosen = func(flag: bool) -> char => (if (flag) 65 else 66) as char;
+const chosen = func(flag: bool) -> char => (if (flag) 65 else 66) as char;
 let typed: char = 67 as char;

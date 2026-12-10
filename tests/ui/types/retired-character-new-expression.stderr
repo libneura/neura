@@ -11,7 +11,7 @@ help: convert the code point
   |           ~~~~~~~~~~~~~~~~
 
 error[E0587]: the class Character is retired; write 'char'
- --> $DIR/retired-character-new-expression.nra:7:34
+ --> $DIR/retired-character-new-expression.nra:7:36
   |
 7 | ...n = func(flag: bool) -> character.Character => new character.Character(if (flag) 65 else 66);
   |                            ^^^^^^^^^^^^^^^^^^^ write char
@@ -19,11 +19,11 @@ error[E0587]: the class Character is retired; write 'char'
   = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
 help: write char
   |
-7 | let chosen = func(flag: bool) -> char => new character.Character(if (flag) 65 else 66);
-  |                                  ~~~~
+7 | const chosen = func(flag: bool) -> char => new character.Character(if (flag) 65 else 66);
+  |                                    ~~~~
 
 error[E0587]: the class Character is retired; convert with 'as char'
- --> $DIR/retired-character-new-expression.nra:7:57
+ --> $DIR/retired-character-new-expression.nra:7:59
   |
 7 | ...n = func(flag: bool) -> character.Character => new character.Character(if (flag) 65 else 66);
   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write (if (flag) 65 else 66) as char
@@ -31,8 +31,8 @@ error[E0587]: the class Character is retired; convert with 'as char'
   = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
 help: convert the code point
   |
-7 | let chosen = func(flag: bool) -> character.Character => (if (flag) 65 else 66) as char;
-  |                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+7 | const chosen = func(flag: bool) -> character.Character => (if (flag) 65 else 66) as char;
+  |                                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 error[E0587]: the class Character is retired; write 'char'
  --> $DIR/retired-character-new-expression.nra:8:12

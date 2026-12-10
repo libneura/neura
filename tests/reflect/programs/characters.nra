@@ -9,9 +9,9 @@ import Std.Reflect.Dynamic.Variant as variants;
 import Std.Reflect.Codec.JsonBridge as bridge;
 import Std.Reflect.Codec.SchemaBuilder as schemas;
 
-let Glyph = record (mark: char, pair: (char, int32));
+const Glyph = record (mark: char, pair: (char, int32));
 
-let outcome = func(decoded: result.Result<variants.Variant>) -> string => match (decoded) {
+const outcome = func(decoded: result.Result<variants.Variant>) -> string => match (decoded) {
     result.Result.Ok(value) => "ok " + value.to_string(),
     result.Result.Err(problem) => problem.to_string(),
 };

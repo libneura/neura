@@ -6,4 +6,4 @@ import Std.Core.Character as character;
 let letter: character.Character = new character.Character(65);
 let code: uint32 = letter.code_point;
 let next = new character.Character(code + 1).to_string();
-let each = func(items: character.Character[]) -> uint32 => items[0].code_point + 1;
+const each = func(items: character.Character[]) -> uint32 => items[0].code_point + 1;

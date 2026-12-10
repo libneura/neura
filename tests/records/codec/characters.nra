@@ -7,10 +7,10 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Result;
 
-let Glyph = record (letter: char, pair: (char, int32));
+const Glyph = record (letter: char, pair: (char, int32));
 let GlyphJson = derive json.Codec<Glyph>;
 
-let result_line = func<T>(value: Result<T>) {
+const result_line = func<T>(value: Result<T>) {
     match (value) {
         Result.Ok(_) => {
             console.print_line("ok");
@@ -28,7 +28,7 @@ let result_line = func<T>(value: Result<T>) {
     }
 };
 
-let text_of = func(value: Result<string>) -> string => match (value) {
+const text_of = func(value: Result<string>) -> string => match (value) {
     Result.Ok(text) => text,
     Result.Err(_) => "error",
 };

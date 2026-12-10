@@ -2,7 +2,7 @@ error[E0494]: optional access on a receiver that is never absent
  --> $DIR/retired-character-no-fix-optional-access.nra:5:12
   |
 5 |     return a?.to_string() ?? "none";
-  |            ^ char is not a reference or an Optional of one
+  |            ^ char is not an optional type
   |
   = help: use '.' to read the member
 

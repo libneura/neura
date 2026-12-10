@@ -1467,15 +1467,18 @@ Diagnostic Lowering::non_exhaustive_match(const Statement& stmt, const IrType& s
                                           bool produces_value) const {
     const Span keyword{stmt.span.file, stmt.span.line, stmt.span.column, stmt.span.offset, 5};
     const auto missing = cover_text(witness, subject);
+    // A character or string literal carries its own quotes, and is shown as
+    // written; any other pattern is quoted as a diagnostic quotes code.
+    const auto shown = missing.starts_with('\'') || missing.starts_with('"') ? missing : "'" + missing + "'";
     Diagnostic error = missing == "_"
         ? Diagnostic(keyword, "non-exhaustive match on a value of type " + describe(subject)).with_code("E0410")
               .label("a value may match no arm")
-        : Diagnostic(keyword, "non-exhaustive match, '" + missing + "' is not covered").with_code("E0410")
-              .label("'" + missing + "' is not covered");
+        : Diagnostic(keyword, "non-exhaustive match, " + shown + " is not covered").with_code("E0410")
+              .label(shown + " is not covered");
     error.note("a guarded arm covers no value; a match without a '_' arm needs an unguarded arm for every value");
     if (missing == "_")
         error.note("a type pattern covers every value only when it names the value's type or a base of it");
-    error.help(missing == "_" ? std::string("add a final '_' arm") : "add an arm for '" + missing + "', or a '_' arm");
+    error.help(missing == "_" ? std::string("add a final '_' arm") : "add an arm for " + shown + ", or a '_' arm");
     wildcard_fix(error, stmt, produces_value);
     return error;
 }

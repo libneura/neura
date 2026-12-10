@@ -69,7 +69,7 @@ ROWS = [
     ('char', "'b' => 1, '\\x62' => 2, _ => 3,", ('E0491', 2)),
     ('char', "'\\n' => 1, '\\u{A}' => 2, _ => 3,", ('E0491', 2)),
     ('char', "'\u00e9' => 1, '\\u{E9}' => 2, _ => 3,", ('E0491', 2)),
-    ('char', "'a' => 1, 'b' => 2,", ('E0410', "''\\u{0}'' is not covered")),
+    ('char', "'a' => 1, 'b' => 2,", ('E0410', ", '\\u{0}' is not covered")),
     ('char', "'a' => 1, c: char => 2,", OK),
     # A literal takes the type of the value it matches.
     ('uint8', '300 => 1, _ => 2,', ('E0424', 'outside the range of uint8')),
@@ -80,8 +80,8 @@ ROWS = [
     ('int8', ''.join(f'{i} => 1, ' for i in range(-128, 128) if i != 77), ('E0410', "'77' is not covered")),
     ('int16', ''.join(f'{i} => 1, ' for i in range(-128, 128)), ('E0410', "'128' is not covered")),
     # Strings.
-    ('string', '"" => 1, "a" => 2,', ('E0410', "'\"b\"' is not covered")),
-    ('string', '"a" => 1,', ('E0410', "'\"\"' is not covered")),
+    ('string', '"" => 1, "a" => 2,', ('E0410', ', "b" is not covered')),
+    ('string', '"a" => 1,', ('E0410', ', "" is not covered')),
     ('string', '"a" => 1, _ => 2,', OK),
     # Booleans: both arms are exhaustive, and `_` after them is unreachable.
     ('bool', 'true => 1, false => 2,', OK),

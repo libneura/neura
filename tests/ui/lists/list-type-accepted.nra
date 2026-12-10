@@ -35,3 +35,8 @@ const nested = func -> List<List<List<int>>> {
 };
 
 const assigned = func(items: List<int>) -> int => total(items) + wrap<int>(1).length;
+
+// `Map` and `Set` name library classes, not built-in types: a program's own
+// `const` declarations may take them.
+const Map = class (export size: int);
+const Set = record (count: int);

@@ -316,14 +316,14 @@ class EditorRegressionTests(unittest.TestCase):
         # hover writes `List<T>`, an array's writes `T[]`, and `List` is
         # highlighted as the type `string` is.
         path = self.root / 'list-type.nra'
-        source = ('let work = func(items: List<int>, grid: List<string>[], text: string) -> int {\n'
+        source = ('const work = func(items: List<int>, grid: List<string>[], text: string) -> int {\n'
                   '    let nested: List<List<int>> = new;\n'
                   '    return items.length + grid.length + nested.length;\n'
                   '};\n')
         self.client.open(path, source)
         hover = lambda line, column: self.client.request('textDocument/hover', params(path, line, column))
-        self.assertIn('items: List<int32>', hover(0, 16)['contents']['value'])
-        self.assertIn('grid: List<string>[]', hover(0, 34)['contents']['value'])
+        self.assertIn('items: List<int32>', hover(0, 18)['contents']['value'])
+        self.assertIn('grid: List<string>[]', hover(0, 36)['contents']['value'])
         self.assertIn('nested: List<List<int32>>', hover(1, 9)['contents']['value'])
         data = self.client.request('textDocument/semanticTokens/full', params(path))['data']
         line = column = 0

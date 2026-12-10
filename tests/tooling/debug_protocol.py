@@ -197,9 +197,11 @@ let App = module:program.Entry (
         # lists and an array of lists, and an index past the end fails.
         source = '''import Std.Program as program;
 import Std.Io.Console as console;
+let Node = class (export id: int);
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let numbers: List<int32> = new([3, 5, 8]);
+        let nodes: List<Node?> = new([new Node(1), nil]);
         let rows: List<List<string>> = new([new(["a"]), new(["b", "c"])]);
         let grid: List<int64>[] = [new([1]), new([2, 4])];
         console.print_line(numbers.length.to_string());
@@ -226,6 +228,11 @@ let App = module:program.Entry (
         self.assertEqual(locals_['rows']['type'], 'List<List<string>>')
         self.assertEqual(locals_['grid']['type'], 'List<int64>[]')
         self.assertEqual(locals_['args']['type'], 'string[]')
+        # A list of optional class references: the image names the element
+        # by its kind only, one word that is nil when absent.
+        self.assertEqual(locals_['nodes']['type'], 'List<object>')
+        nodes = self.client.request('variables', {'variablesReference': locals_['nodes']['variablesReference']})
+        self.assertEqual([child['value'] for child in nodes['variables']][1], 'nil')
         children = self.client.request('variables', {'variablesReference': locals_['numbers']['variablesReference']})
         self.assertEqual([child['value'] for child in children['variables']], ['3', '5', '8'])
         self.assertEqual((evaluate('numbers[2]')['result'], evaluate('numbers[2]')['type']), ('8', 'int32'))

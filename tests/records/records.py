@@ -226,10 +226,9 @@ export let Envelope = module (
         module = self.directory / 'envelope.nir'
         result = run('emit-ir', library, '-o', module, cwd=self.directory)
         self.assertEqual(result.returncode, 0, result.stderr)
-        # 1.13 (records), or 1.15 when the library links a string chain (concat text), as the
-        # standard library's error messages are since the 0.3.0 modernization.
-        chained = 'concat_text' in run('emit-ir', module, cwd=self.directory).stdout
-        self.assertEqual(module.read_bytes()[6:8], bytes([15 if chained else 13, 0]))
+        # The module links library code that names class types, so it is written as 1.22, above
+        # the 1.13 of records (docs/NirFormat.md, Revision 1.21).
+        self.assertEqual(module.read_bytes()[6:8], bytes([22, 0]))
         app = self.directory / 'wrapper-app.nra'
         app.write_text("""import "envelope.nir".Envelope as wrap;
 import Std.Io.Console as console;
@@ -437,9 +436,10 @@ class StaticRequirementTests(unittest.TestCase):
             (directory / 'numbers.nra').write_text(STATIC)
             result = run('emit-ir', 'numbers.nra', '-o', 'numbers.nir', cwd=directory)
             self.assertEqual(result.returncode, 0, result.stderr)
-            # This library records nil contracts in addition to its static conformance.
+            # The library names class types, so it is written as 1.22, above the 1.13 of static
+            # conformance (docs/NirFormat.md, Revision 1.21).
             data = (directory / 'numbers.nir').read_bytes()
-            self.assertEqual(data[4:8], bytes([1, 0, 16, 0]))
+            self.assertEqual(data[4:8], bytes([1, 0, 22, 0]))
             self.assertIn(b'NILS', data)
             images = []
             for source, files in (('"numbers.nir".Numbers', []), ('Numbers', ['numbers.nra'])):

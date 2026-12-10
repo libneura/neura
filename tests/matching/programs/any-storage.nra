@@ -10,7 +10,7 @@ let Box = class (
 );
 const Choice = enum (Empty, Saved(any));
 let original: string = "";
-let erased: any? = nil;
+let erased: any = "";
 const first = func(xs: ...any) -> any => xs[0];
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

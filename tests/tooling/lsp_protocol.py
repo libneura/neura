@@ -1784,7 +1784,7 @@ class LanguageServerTests(unittest.TestCase):
         # the hover of a local inferred from one, or from a char method,
         # names `char`.
         path = self.root / 'characters.nra'
-        source = ("let f = func(c: char) -> bool {\n"
+        source = ("const f = func(c: char) -> bool {\n"
                   "    let q = 'x';\n"
                   "    let up = c.to_upper();\n"
                   "    return up == q && b'y' == 121u8;\n"

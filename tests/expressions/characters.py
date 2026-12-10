@@ -49,16 +49,16 @@ if os.name != 'nt':
 HEADER = """import * from Std.Core.Arithmetic;
 import * from Std.Core.Optional;
 import * from Std.Core.Ordering;
-import Std.Collections.HashMap as hash_map;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
 import Std.Core.Character as character;
 import Std.Core.Optional as optional;
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let identity = func<T>(value: T) -> T => value;
-let largest = func<T: Ordered<T>>(a: T, b: T) -> T => if (T.compare(a, b) == Ordering.Less) b else a;
-let kind = func(value: any) -> string => match.is (value) {
+const identity = func<T>(value: T) -> T => value;
+const largest = func<T: Ordered<T>>(a: T, b: T) -> T => if (T.compare(a, b) == Ordering.Less) b else a;
+const kind = func(value: any) -> string => match.is (value) {
     c: char => "char " + c.to_string(),
     u: uint32 => "uint32 " + u.to_string(),
     _ => "other",
@@ -159,7 +159,7 @@ Char char
         map.put('x', 1);
         map.put('\\u{10FFFF}', 2);
         console.print_line($"{optional.value_or(map.get('\\u{10FFFF}'), 0)} {optional.value_or(map.get('y'), 0)}");
-        let list: char[list] = new char[list](['c', 'a', 'b']);
+        let list: List<char> = new(['c', 'a', 'b']);
         list.append('d');
         console.print_line($"{list[0]}{list[3]} {list.length}");
 """, "true É Less Greater\nLowercaseLetter 7 2 4\nZ q A char q uint32 113\ntrue true true\n"
@@ -275,7 +275,9 @@ class CharacterTests(unittest.TestCase):
         self.neura('build', plain, '-o', 'plain.nvr')
         self.assertLess(minor('plain.nvr'), CHAR_NVR_MINOR)
         data = (self.root / 'marked.nvr').read_bytes()
-        (self.root / 'older.nvr').write_bytes(data[:6] + (CHAR_NVR_MINOR - 1).to_bytes(2, 'little') + data[8:])
+        # 1.17 is reserved by another step of the revision and refused by the
+        # loader, so the older version is the one before it.
+        (self.root / 'older.nvr').write_bytes(data[:6] + (CHAR_NVR_MINOR - 2).to_bytes(2, 'little') + data[8:])
         for image in ('marked.nvr', 'unmarked.nvr', 'older.nvr'):
             self.assertEqual(self.neura('run', image).stdout.replace('\r\n', '\n'), 'A\n', image)
 
@@ -335,7 +337,7 @@ class CharacterTests(unittest.TestCase):
         }
         values = {55296: '00d80000', 1114112: '00001100', 4294967295: 'ffffffff'}
         imports = 'import Std.Core.StringBuilder as string_builder;\n'
-        header = HEADER.replace('\nlet identity', "\nlet forged: char = '\\u{10FFFD}';\nlet identity", 1)
+        header = HEADER.replace('\nconst identity', "\nlet forged: char = '\\u{10FFFD}';\nconst identity", 1)
         for name, (statement, expected) in groups.items():
             source = self.root / f'forged-{name}.nra'
             source.write_text(imports + header + '        console.print_line("before");\n        ' + statement + '\n' +

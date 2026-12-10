@@ -132,8 +132,8 @@ let Box = class (
     export let init = func {};
 );
 let initial: char = 'Y';
-let Mark = record (symbol: char, count: int32);
-let check = func(param: char, xs: char[], items: char[list], grid: char[][]) -> int32 {
+const Mark = record (symbol: char, count: int32);
+const check = func(param: char, xs: char[], items: List<char>, grid: char[][]) -> int32 {
     let mark = '\\u{202E}';
     let line = '\\n';
     let accent = '\\u{301}';
@@ -147,7 +147,7 @@ let App = module:program.Entry (
         let pair: (char, int32) = ('q', 7);
         let box = new Box();
         let xs: char[] = ['a', '\\u{1F600}'];
-        let items: char[list] = new(['a', 'b']);
+        let items: List<char> = new(['a', 'b']);
         let grid: char[][] = [['a'], ['c', 'd']];
         let marks: Mark[] = [new Mark('m', 1)];
         let pairs: (char, int32)[] = [('p', 2)];
@@ -246,8 +246,10 @@ let App = module:program.Entry (
         subprocess.run([str(NEURA), 'build', '--no-optimize', str(path), '-o', str(image)], check=True,
                        capture_output=True)
         data = image.read_bytes()
-        self.assertEqual(int.from_bytes(data[6:8], 'little'), 15)
-        image.write_bytes(data[:6] + (14).to_bytes(2, 'little') + data[8:])
+        # NVR 1.18 marks char words in NAME; 1.17 is reserved for another
+        # step of the revision and refused, so the older image declares 1.16.
+        self.assertEqual(int.from_bytes(data[6:8], 'little'), 18)
+        image.write_bytes(data[:6] + (16).to_bytes(2, 'little') + data[8:])
         self.launch(image)
         line = source.splitlines().index('        let code = letter as uint32;') + 1
         points = self.client.request('setBreakpoints', {'source': {'path': str(path)},
@@ -299,7 +301,9 @@ let App = module:program.Entry (
         self.assertEqual((character['result'], character['type']), ("'A' U+0041", 'char'))
         character = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'\\u{1F600}'"})
         self.assertEqual(character['result'], "'\U0001F600' U+1F600")
-        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\u{2}'"})['result'], 'true')
+        # A watch compares a char only with a char, as the language does.
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'\\u{1}' < '\\u{2}'"})['result'], 'true')
+        self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\u{2}'"}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'ab'"}, success=False)
         # So is a byte literal (docs/lang/CoreLanguage.md, Byte literals).
         byte = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'A'"})
@@ -652,7 +656,7 @@ let App = module:program.Entry (
             'nan': 'any<float64> 0x7ff80000000000ab',
             'letter': "any<char> '\u00e9' U+00E9",
             'smile': "any<char> '\U0001F600' U+1F600",
-            'newline': 'any<char> U+000A',
+            'newline': "any<char> '\\n' U+000A",
             'empty': 'any<nil> nil',
         }
         for name, value in expected.items():

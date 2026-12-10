@@ -84,7 +84,7 @@ Requires G2. The module `Optional` exports the enum and these functions; the las
 | `filter<T>(o, keep: (T) → bool) → Optional<T>` | | G1 |
 | `value_or_else<T>(o, make: () → T) → T` | Calls `make` only for `None`. | G1 |
 | `or_else<T>(o, other: () → Optional<T>) → Optional<T>` | `o` when it is `Some`, otherwise the result of `other`. | G1 |
-| `equals<T>(a, b) → bool`, `hash<T>(o) → uint32`, `to_string<T>(o) → string` | Both `None`, or both `Some` with equal values. Hash 0 for `None`, otherwise `Hash.combine(1, value hash)`. Text `None` or `Some(` value `)`. | G3a |
+| `equals<T>(a, b) → bool`, `hash<T>(o) → uint32`, `to_string<T>(o) → string` | Both `None`, or both `Some` with equal values. Hash 0 for `None`, otherwise the value's `hash_code()`, as every optional hashes. Text `None` or `Some(` value `)`. | G3a |
 
 The mapping functions are conveniences. A `match` is useful when the cases require different control flow or the caller wants to avoid a callback.
 

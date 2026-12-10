@@ -302,7 +302,7 @@ BOUNDARIES = {
     "interpolation": (4089, (5, 4126)),
     "test-module": (4090, (5, 4108)),
     "deep-types": (3, (6, 162)),
-    "wide-match": (6141, (4, 102207)),
+    "wide-match": (6139, (4, 102190)),
     "optional-chain": (3069, "E0810", (6, 44)),
     "for-loops": (3069, "E0810", (5, 140974)),
     "for-each-loops": (3070, "E0810", (5, 72634)),

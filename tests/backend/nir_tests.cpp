@@ -543,8 +543,6 @@ int expected_minor(const IrProgram& program, int feature_minor) {
     });
     for (const auto& item : program.symbols)
         if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
-    if (!program.nil_bindings.empty() || !program.nil_results.empty() || !program.non_nil_uses.empty())
-        minor = std::max(minor, static_cast<int>(nir_narrowing_minor));
     return minor;
 }
 
@@ -1575,6 +1573,7 @@ NEURA_TEST(nir, attribute_registry_matches_its_documentation) {
          "[t p]"},
         {AttributeId::GeneratorResume, 23, "generator.resume", on_function, false, "s"},
         {AttributeId::UiFactory, 32, "ui.factory", on_function, false, "s"},
+        {AttributeId::FieldDefault, 33, "field.default", on_field, false, "b"},
     };
     check_equal(attribute_registry().size(), rows.size(), "registered attributes");
     for (const auto& row : rows) {
@@ -1890,7 +1889,14 @@ NEURA_TEST(nir, linking_remaps_attribute_references) {
     check(find_attribute(merged.symbols[mapping[fixture.set_x]], AttributeId::AccessorOf)->value.items[0].symbol ==
               mapping[fixture.x],
           "accessor.of follows the field");
-    // The same module again coalesces, since its attributes are equal.
+    // The same module again coalesces, since its attributes are equal. Its
+    // library files carry the import lowering generates for a module it
+    // reaches by path (`$concurrent`), which is not paired but must not be
+    // added a second time.
+    check(std::ranges::any_of(fixture.program.symbols, [](const IrSymbol& symbol) {
+              return symbol.kind == SymbolKind::Import && symbol.name == "$concurrent";
+          }),
+          "the fixture has a generated dependency");
     const auto before = write_nir(merged);
     const auto again = link_ir(merged, read_nir(write_nir(fixture.program), "attributes.nir"), site);
     check(again == mapping && write_nir(merged) == before, "linking the module twice adds nothing");
@@ -2199,6 +2205,72 @@ NEURA_TEST(nir, class_hook_attributes_are_refused) {
     expect_nir_error(current, "hook attributes do not exist in NeuraIR format 1." + std::to_string(nir_no_hooks_minor));
 }
 
+// Where the four bytes of `tag` start in `bytes`, searching back from the
+// end, or bytes.size().
+std::size_t last_tag(const std::vector<std::uint8_t>& bytes, std::string_view tag) {
+    const auto found = std::search(bytes.rbegin(), bytes.rend(), tag.rbegin(), tag.rend());
+    return found == bytes.rend() ? bytes.size() : static_cast<std::size_t>(bytes.rend() - found) - tag.size();
+}
+
+// The nil summaries (NILS) and nil-narrowing facts (NNIL) of 1.16 to 1.21
+// were retired in 0.3.1 (docs/NirFormat.md, Revision 1.22). The writer
+// writes neither table. A reader decodes and validates them in a file of
+// 1.16 to 1.21 and discards them; in a file of 1.22 they are malformed.
+NEURA_TEST(nir, nil_tables_are_read_and_discarded_before_1_22) {
+    // A 0.3.1 pre-release library written as 1.16 with both tables.
+    const auto old = read_bytes(environment.source_dir / "tests" / "imports" / "legacy-classes" / "old-node.nir");
+    check_equal(static_cast<int>(old[6]), 16, "old-node.nir is NeuraIR 1.16");
+    const auto summaries = last_tag(old, "NILS");
+    const auto facts = last_tag(old, "NNIL");
+    check(summaries < facts && facts < old.size(), "old-node.nir holds NILS, then NNIL");
+    if (!(summaries < facts && facts < old.size())) return;
+    const std::vector<std::uint8_t> stripped(old.begin(), old.begin() + static_cast<std::ptrdiff_t>(summaries));
+    const auto without = read_nir(stripped, "old-node.nir");
+    for (std::uint8_t minor = 16; minor < nir_no_hooks_minor; ++minor) {
+        auto copy = old;
+        copy[6] = minor;
+        const auto label = "1." + std::to_string(minor) + ": ";
+        const auto read = read_nir(copy, "old-node.nir");
+        check(same_program(without, read), label + mismatch);
+        const auto written = write_nir(read);
+        check(last_tag(written, "NILS") == written.size() && last_tag(written, "NNIL") == written.size(),
+              label + "a file read with nil tables is written without them");
+
+        // Discarded tables are still validated.
+        auto malformed = copy;
+        std::fill(malformed.end() - 4, malformed.end(), std::uint8_t{0xff});
+        expect_nir_error(malformed, "missing symbol reference");
+        auto empty = std::vector<std::uint8_t>(copy.begin(), copy.begin() + static_cast<std::ptrdiff_t>(facts) + 4);
+        empty.insert(empty.end(), {0, 0, 0, 0});
+        expect_nir_error(empty, "empty nil-narrowing table");
+        auto state = copy;
+        const auto bindings = state[summaries + 4] | state[summaries + 5] << 8;
+        // A result record: a symbol reference, then its state.
+        state[summaries + 8 + 41 * static_cast<std::size_t>(bindings) + 4 + 4] = 7;
+        expect_nir_error(state, "nil result");
+    }
+    auto before = old;
+    before[6] = 15;
+    expect_nir_error(before, "nil summaries require NeuraIR format 1.16");
+
+    // In 1.22 either table is malformed.
+    auto current = old;
+    current[6] = static_cast<std::uint8_t>(nir_no_hooks_minor);
+    expect_nir_error(current, "nil summaries are not part of NeuraIR format 1.22");
+    auto facts_only = stripped;
+    facts_only.insert(facts_only.end(), old.begin() + static_cast<std::ptrdiff_t>(facts), old.end());
+    facts_only[6] = static_cast<std::uint8_t>(nir_no_hooks_minor);
+    expect_nir_error(facts_only, "nil-narrowing facts are not part of NeuraIR format 1.22");
+
+    // A class result and a narrowed read, which the retired analysis
+    // recorded, are written as 1.22 with neither table.
+    const auto program = lower_files({backend_dir(environment) / "nir-versions" / "nil-tables.nra"});
+    const auto written = write_nir(program);
+    check_equal(static_cast<int>(written[6]), static_cast<int>(nir_no_hooks_minor), "nil-tables.nra is written as 1.22");
+    check(last_tag(written, "NILS") == written.size(), "the writer writes no nil summaries");
+    check(last_tag(written, "NNIL") == written.size(), "the writer writes no nil-narrowing facts");
+}
+
 // Every type in `program` that NeuraIR 1.21 makes never absent, replaced
 // by int64: a forged file that keeps an older feature and names no class.
 void erase_class_types(IrType& type) {
@@ -2240,9 +2312,6 @@ void erase_class_types(IrProgram& program) {
         constant.value = value.front();
     }
     for (auto& [_, type] : program.pointer_pointees) erase_class_types(type);
-    program.nil_bindings.clear();
-    program.nil_results.clear();
-    program.non_nil_uses.clear();
 }
 
 // A postfix `?` is a return inside a scoped value, and the library file of
@@ -4199,9 +4268,6 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
             judge(name + " without " + kind.name + " (format 1." + std::to_string(written_minor(stripped)) + ")",
                   identity_verdict(file, stripped, library), {&kind});
         }
-        all.non_nil_uses.clear();
-        all.nil_bindings.clear();
-        all.nil_results.clear();
         const auto message = identity_verdict(file, all, library);
         if (removed.empty()) {
             check_equal(message, std::string(), name + " has no metadata to remove");

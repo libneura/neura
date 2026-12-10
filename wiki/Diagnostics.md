@@ -7,7 +7,7 @@ Each error that the compiler reports has a code: `E` and four digits, whose hund
 
 A page states the rule, shows a program that breaks it with the error it gets, and shows the program fixed. The examples are compiled by the `doc-examples` test: a failing example must fail with its code, and a fixed one must compile. A few errors cannot be caused by a single source file; their pages say why, and show only the fix.
 
-E0924 to E0929 are free for later tags, and W0006 to W0009 for later warnings.
+E0924 to E0929 are free for later tags, and W0008 and W0009 for later warnings.
 
 ## E01xx: Lexer
 
@@ -148,7 +148,7 @@ Errors about types, values, calls, and statements.
 | [E0401](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0401.md) | assignment to a constant binding |
 | [E0402](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0402.md) | invalid assignment target |
 | [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md) | mismatched types |
-| [E0404](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0404.md) | local binding without an initializer |
+| [E0404](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0404.md) | binding without an initializer |
 | [E0405](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0405.md) | missing return |
 | [E0406](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0406.md) | return does not match the function's result type |
 | [E0407](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0407.md) | wrong number of arguments |
@@ -490,5 +490,5 @@ Warnings do not stop compilation unless `-Werror` or a `#Deny` tag makes them er
 | [W0003](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0003.md) | `unused-result` | discarded result of a .NoDiscard call |
 | [W0004](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0004.md) | `inline` | .Inline(always: true) function that cannot be inlined |
 | [W0005](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0005.md) | `setter-never-stores` | setter that never stores its field |
-| [W0006](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0006.md) | `nil-access` | access through a reference that may be nil |
-| [W0007](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0007.md) | `nil-argument` | possibly nil value goes into a non-nil binding |
+| [W0006](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0006.md) | `nil-access` | retired access through a reference that may be nil |
+| [W0007](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0007.md) | `nil-argument` | retired maybe-nil value for a non-nil contract |

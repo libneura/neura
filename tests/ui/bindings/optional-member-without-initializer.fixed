@@ -1,0 +1,8 @@
+// A module member without an initializer is E0404 even when its type is
+// optional: only fields and class statics start empty. A 0.3.0 global
+// without a value was nil, so the fix writes that.
+let Settings = module (
+    export let count: int? = nil;
+);
+
+const read = func() -> bool => Settings.count == nil;

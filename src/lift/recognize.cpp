@@ -108,8 +108,11 @@ public:
     std::uint32_t total_lanes() const { return lanes_; }
 
     // Input values that equality neurons spell: a ReLU whose edges, all of
-    // weight +1 or -1, read every lane of one input word, is true only when
-    // the word equals the constant those weights spell.
+    // weight +1 or -1, read the lanes of one input word from its first lane
+    // on, is true only when those lanes equal the constant the weights spell.
+    // It reads fewer lanes than the word has when a checked conversion tests
+    // the higher lanes in a neuron of its own; the constant is then a guess
+    // that the structural proof confirms or rejects.
     std::vector<std::pair<std::size_t, std::uint64_t>> spelled() const {
         std::vector<std::pair<std::size_t, std::uint64_t>> result;
         for (const auto& node : graph_.nodes) {
@@ -123,12 +126,12 @@ public:
             const auto word = static_cast<std::size_t>(
                 std::upper_bound(offsets_.begin(), offsets_.end(), first) - offsets_.begin() - 1);
             const auto width = width_of(block_.inputs[word].type);
-            if (node.edges.size() != width) {
+            if (node.edges.size() > width) {
                 continue;
             }
             std::uint64_t value = 0;
             bool spells = true;
-            for (std::size_t b = 0; b < width; ++b) {
+            for (std::size_t b = 0; b < node.edges.size(); ++b) {
                 const auto& edge = node.edges[b];
                 spells = spells && edge.source == offsets_[word] + b && (edge.weight == 1 || edge.weight == -1);
                 value |= edge.weight == 1 ? std::uint64_t{1} << b : 0;
@@ -454,10 +457,30 @@ public:
     Candidates(const BlockModel& model, const std::vector<std::vector<std::uint64_t>>& probes, bool extended)
         : model_(model), image_(model.image()), probes_(probes), extended_(extended) {}
 
-    // Expressions whose value on every probe equals `expected(probe)`.
+    // The conversion targets an expression uses, which tell candidates apart
+    // that agree on every probe: a conversion's range check shows only as a
+    // trap exit of the block, which the probes leave out.
+    static void conversion_targets(const Expression& e, std::set<std::uint32_t>& targets) {
+        if (e.kind == Expression::Kind::Convert) {
+            targets.insert(e.type);
+        }
+        for (const auto& operand : e.operands) {
+            conversion_targets(*operand, targets);
+        }
+    }
+
+    // Expressions whose value on every probe equals `expected(probe)`: the
+    // first six. With `converting` (the block has a trap exit that a checked
+    // conversion could take), the search goes on past them for up to six more
+    // that use a set of conversions and an operation no earlier candidate
+    // used together, so a candidate whose conversion is the block's check is
+    // not lost behind six that do not convert.
     std::vector<ExpressionPtr> find(std::uint32_t type, const std::set<std::size_t>& support,
-                                    const std::function<std::optional<std::uint64_t>(std::size_t)>& expected) {
+                                    const std::function<std::optional<std::uint64_t>(std::size_t)>& expected,
+                                    bool converting = false) {
         std::vector<ExpressionPtr> result;
+        std::set<std::pair<std::set<std::uint32_t>, std::string>> conversions;
+        converting_ = converting;
         const auto consider = [&](const ExpressionPtr& candidate) {
             if (true) {
                 for (std::size_t p = 0; p < probes_.size(); ++p) {
@@ -483,10 +506,24 @@ public:
             }
             result.push_back(candidate);
         };
+        constexpr std::size_t first_limit = 6;
         for (const auto& candidate : enumerate(type, support)) {
+            const auto before = result.size();
+            if (before >= first_limit) {
+                if (!converting || before >= 2 * first_limit) {
+                    break;
+                }
+                std::set<std::uint32_t> targets;
+                conversion_targets(*candidate, targets);
+                if (targets.empty() || conversions.count({targets, candidate->op}) != 0) {
+                    continue;
+                }
+            }
             consider(candidate);
-            if (result.size() >= 6) {
-                break;
+            if (result.size() > before) {
+                std::set<std::uint32_t> targets;
+                conversion_targets(*candidate, targets);
+                conversions.insert({std::move(targets), candidate->op});
             }
         }
         return result;
@@ -649,7 +686,7 @@ private:
             values = {0, std::uint64_t{1} << (t.width - 1), one, one | (std::uint64_t{1} << (t.width - 1))};
         }
         for (const auto& node : model_.graph().nodes) {
-            if (node.activation != nvr::Activation::Relu || node.edges.size() != t.width) {
+            if (node.activation != nvr::Activation::Relu || node.edges.empty() || node.edges.size() > t.width) {
                 continue;
             }
             std::uint64_t c = 0;
@@ -679,11 +716,22 @@ private:
             return out;
         }
         const auto& t = image_.types.at(type);
+        if (converting_ && words.size() == 1) {
+            bounded_comparisons(type, words[0], out);
+        }
         // Level one: atoms, and one operation on atoms and constants.
         std::vector<std::pair<std::set<std::size_t>, ExpressionPtr>> level;
         std::map<std::pair<std::uint32_t, std::vector<std::uint64_t>>, int> seen;
         const auto signature = [&](const ExpressionPtr& e) {
             std::vector<std::uint64_t> values;
+            if (converting_) {
+                // Expressions that differ in their conversions are different
+                // candidates even where every probe agrees.
+                std::set<std::uint32_t> targets;
+                conversion_targets(*e, targets);
+                values.assign(targets.begin(), targets.end());
+                values.push_back(~std::uint64_t{0});
+            }
             // The first probes and every probe at a spelled constant.
             for (std::size_t p = 0; p < probes_.size(); p = p == 11 ? 40 : p + 1) {
                 values.push_back(semantic(image_, *e, probes_[p], model_).value_or(~std::uint64_t{0}));
@@ -806,6 +854,71 @@ private:
             return {"==", "!="};
         }
         return {"==", "!=", "<", "<=", ">", ">="};
+    }
+
+    // An ordered comparison of a converted word with a constant, for a block
+    // whose graph takes a trap exit above some value of the word: the
+    // conversion's range check. The word is unsigned; the values that do not
+    // trap run from zero to a limit, and the integer types whose largest
+    // value is that limit are the conversion's targets. The constant is the
+    // boundary at which the comparison changes, found by bisection among the
+    // values that do not trap. Like every candidate it is a guess, which the
+    // structural proof confirms or rejects.
+    void bounded_comparisons(std::uint32_t type, std::size_t i, std::vector<ExpressionPtr>& out) {
+        const auto u = model_.input_type(i);
+        const auto& ut = image_.types.at(u);
+        if (image_.types.at(type).kind != nvr::TypeKind::Bool || ut.kind != nvr::TypeKind::Unsigned) {
+            return;
+        }
+        const auto width = model_.width_of(u);
+        const auto probe = [&](std::uint64_t x) -> std::optional<std::uint64_t> {
+            std::vector<std::uint64_t> words(model_.input_count(), 0);
+            words[i] = x & mask(width);
+            const auto outputs = model_.outputs(words);
+            if (!outputs) {
+                return std::nullopt;
+            }
+            return expected_from_outputs_(*outputs);
+        };
+        const auto low = probe(0);
+        if (!low || probe(mask(width))) {
+            return;
+        }
+        std::uint64_t limit = 0;
+        for (std::uint64_t hi = mask(width); hi - limit > 1;) {
+            const auto mid = limit + (hi - limit) / 2;
+            (probe(mid) ? limit : hi) = mid;
+        }
+        const auto high = probe(limit);
+        if (!high || *low == *high) {
+            return;
+        }
+        std::uint64_t lo = 0;
+        std::uint64_t hi = limit;
+        while (hi - lo > 1) {
+            const auto mid = lo + (hi - lo) / 2;
+            (probe(mid) == *low ? lo : hi) = mid;
+        }
+        const auto leaf = input(u, i);
+        for (std::uint32_t target = 0; target < image_.types.size(); ++target) {
+            const auto& tt = image_.types[target];
+            if (target == u || !integer(tt) || tt.width > 63 ||
+                std::any_of(image_.types.begin(), image_.types.begin() + target,
+                            [&](const nvr::Type& earlier) { return earlier == tt; })) {
+                continue;
+            }
+            const auto largest = tt.kind == nvr::TypeKind::Signed ? (std::uint64_t{1} << (tt.width - 1)) - 1
+                                                                  : mask(tt.width);
+            if (largest != limit) {
+                continue;
+            }
+            for (const auto c : {lo, hi}) {
+                for (const auto* op : {"<", "<=", ">", ">="}) {
+                    out.push_back(binary(op, type, convert(target, leaf), immediate(target, c)));
+                    out.push_back(binary(op, type, immediate(target, c), convert(target, leaf)));
+                }
+            }
+        }
     }
 
     // `x op c` and `c op x` with c recovered from the graph's behavior.
@@ -955,6 +1068,7 @@ private:
     const nvr::Image& image_;
     const std::vector<std::vector<std::uint64_t>>& probes_;
     bool extended_ = false;
+    bool converting_ = false;
 };
 // One expression object per structure, so that a shared replay builds a
 // subexpression several values use once, as the converter builds a condition
@@ -1054,6 +1168,7 @@ Recognition recognize(const nvr::Image& image, std::uint32_t function_index, std
     for (const auto& exit : block.exits) {
         normal_exits += exit.kind == nvr::ExitKind::Trap ? 0 : 1;
     }
+    const bool has_trap = normal_exits != block.exits.size();
     if (graph.nodes.empty() && model.targets().empty() && block.exits.size() <= 1) {
         result.status = Recognition::Status::Trivial;
         return result;
@@ -1135,7 +1250,7 @@ Recognition recognize(const nvr::Image& image, std::uint32_t function_index, std
         Candidates candidates(model, probes, options.extended);
         candidates.expected_from_outputs_ = [&, lane = lane, width = width](const std::vector<std::int64_t>& outputs)
             -> std::optional<std::uint64_t> { return BlockModel::word(outputs, lane, width); };
-        auto found = candidates.find(type, support, expected_at(lane, width));
+        auto found = candidates.find(type, support, expected_at(lane, width), has_trap);
         unexplained = unexplained || found.empty();
         options_per_value.emplace_back(lane, std::move(found));
     }
@@ -1169,7 +1284,7 @@ Recognition recognize(const nvr::Image& image, std::uint32_t function_index, std
                 return std::nullopt;
             }
             return model.selected(observed[p]) == 0 ? 1 : 0;
-        });
+        }, has_trap);
         if (conditions.empty()) {
             return unrecognized("no candidate for the exit condition");
         }

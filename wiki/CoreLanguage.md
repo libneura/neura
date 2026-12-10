@@ -492,7 +492,7 @@ A test narrows as [Narrowing](Types#narrowing) states: an optional local or para
 
 ### Nil-access and nil-argument warnings
 
-A class or interface type is never absent, and a reference that may be absent is a `C?` ([Optional types](Types#optional-types)). A member read through a `C?` is [E0592](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0592.md), and `nil` or a `C?` where a type without `?` is expected is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md) or [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md), so the warnings [`nil-access`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0006.md) and [`nil-argument`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0007.md) have no case left in a program that type-checks and are no longer reported. Their `-W` options are still accepted.
+A class or interface type is never absent, and a reference that may be absent is a `C?` ([Optional types](Types#optional-types)). A member read through a `C?` is [E0592](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0592.md), and `nil` or a `C?` where a type without `?` is expected is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md) or [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md), so the warnings [`nil-access`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0006.md) and [`nil-argument`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0007.md), and the nil analysis that reported them, are retired. Their names are still accepted by `-W`, `-Wno-`, `#Allow` and `#Deny`.
 
 ### Function values and closures
 

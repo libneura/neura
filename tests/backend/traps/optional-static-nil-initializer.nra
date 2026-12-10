@@ -1,0 +1,25 @@
+// status: 139
+// stderr: read of an uninitialized global: global [0-9]+ in function [0-9]+ block [0-9]+ at optional-static-nil-initializer\.nra:16:44
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// A static written `= nil` has an initializer, so it keeps the rule of every
+// static with one: it is pending until that initializer has run, and a read
+// through a call before then faults. Only a static of an optional type
+// without an initializer starts absent (Types.md, Static initialization).
+let Marker = class ();
+
+let Defaults = class (
+    export static let seen: bool = inspect();
+    static let reference: Marker? = nil;
+
+    static const inspect = func -> bool => reference == nil;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("start");
+        console.print_line(Defaults.seen.to_string());
+        return program.ExitCode.Ok;
+    };
+);

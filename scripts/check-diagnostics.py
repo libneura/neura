@@ -16,8 +16,9 @@ sources and documents only, so it needs no build:
   * Every code given in src/ is registered, and every registered code is
     given somewhere in src/. An explicitly reserved code has a reference page
     and no emitting site until the release that implements its condition. A
-    retired code (`NEURA_RETIRED_DIAGNOSTIC`), whose form the language no
-    longer has, keeps its entry and its page, and no site may give it.
+    retired code (`NEURA_RETIRED_DIAGNOSTIC`, or `NEURA_RETIRED_WARNING` for a
+    warning, whose name stays accepted), whose form the language no longer
+    has, keeps its entry and its page, and no site may give it.
   * The registry also lists warnings, `NEURA_WARNING(W...., "name", "title")`;
     they follow the same rules as errors below.
   * Every registered code has its explain page, docs/diagnostics/<CODE>.md,
@@ -52,7 +53,8 @@ from pathlib import Path
 
 ENTRY = re.compile(r'^NEURA_(?:DIAGNOSTIC\((E\d{4})|WARNING\((W\d{4}), "[a-z0-9-]+"), "([^"]*)"\)', re.MULTILINE)
 RESERVED = re.compile(r'^NEURA_RESERVED_DIAGNOSTIC\((E\d{4}), "([^"]*)"\)', re.MULTILINE)
-RETIRED = re.compile(r'^NEURA_RETIRED_DIAGNOSTIC\((E\d{4}), "([^"]*)"\)', re.MULTILINE)
+RETIRED = re.compile(r'^NEURA_RETIRED_(?:DIAGNOSTIC\((E\d{4})|WARNING\((W\d{4}), "[a-z0-9-]+"), "([^"]*)"\)',
+                     re.MULTILINE)
 CONSTRUCTION = re.compile(r"(?<![\w:.])(?:Diagnostic|MissingPrimitiveWrapper)\(")
 DECLARATION = re.compile(r"(?<![\w:.])(?:Diagnostic|MissingPrimitiveWrapper)\s+(\w+)\(")
 WITH_CODE = re.compile(r'\s*\.with_code\("(E\d{4})"\)')
@@ -185,7 +187,7 @@ def main() -> int:
     entries = registry.read_text(encoding="utf-8")
     active = {error or warning: title for error, warning, title in ENTRY.findall(entries)}
     reserved = dict(RESERVED.findall(entries))
-    retired = dict(RETIRED.findall(entries))
+    retired = {error or warning: title for error, warning, title in RETIRED.findall(entries)}
     registered = active | reserved | retired
     problems, given = check_sources(root, registered)
     for code in sorted(set(active) - given):

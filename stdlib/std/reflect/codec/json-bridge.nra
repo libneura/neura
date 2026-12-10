@@ -25,16 +25,29 @@ import Std.Reflect.Type.TypeKind as kinds;
 /// of the program's reflection universe to a `Std.Encoding.Json.JsonValue` and back, with no generated code.
 ///
 /// Shapes: `bool`, numbers (integers exactly, floats as their shortest round-trip text), `string`, a class or
-/// record as an object with one member per field in declaration order, a list or tuple as an array, `Optional` as
-/// `null` or the value, any other enum as `{"variant": name, "payload": [...]}` (no `payload` for a fieldless
-/// variant), and nil as `null`. Field tags: `#SerialName("wire")` renames a member, `#Skip` leaves it out, and
+/// record as an object with one member per field in declaration order, a list or tuple as an array, the optional
+/// `T?` as its present value, any other enum as `{"variant": name, "payload": [...]}` (no `payload` for a
+/// fieldless variant). Field tags: `#SerialName("wire")` renames a member, `#Skip` leaves it out, and
 /// `#Sensitive` writes `"<redacted>"`, as does every value of a type tagged `#Sensitive`; a variant's
 /// `#SerialName` renames it; unexported fields and fields a Variant cannot hold (arrays, scope-bound values,
-/// primitive references) are left out. Decoding builds a record or class with the
-/// constructor whose parameters all name fields (a record's generated one), or with a constructor that takes no
-/// arguments and then sets each writable exported field; a `#Sensitive` or `#Skip` field keeps the value that
-/// constructor gave it, and a record with such a component cannot be decoded (`reflect.json.missing`). A reference
-/// cycle traps.
+/// primitive references) are left out.
+///
+/// Absence (docs/lang/Types.md, Deriving a JSON codec): the member of an absent optional field is left out, and the
+/// `Some(nil)` of a `T??` field is `null`. Elsewhere, at the top, in an array or in a payload, an absent value is
+/// `null`, and so is the `Some(nil)` of a `T??`, which reads back as the absent value. Decoding a member
+/// (`Attributes.required`): a member that feeds a parameter of the constructor decoding calls is required when the
+/// parameter is not optional and has no default, and is otherwise the parameter's default or nil; the field's
+/// initializer, which the argument replaces, does not count. Any other member is required when its field is not
+/// optional and has no value at its declaration, and otherwise keeps the declared default or is nil for an optional
+/// field without one. A missing required member is `reflect.json.missing`. `null` is nil in a `T?` member and
+/// `Some(nil)` in a `T??` member, and `reflect.json.type` in a member that is not optional, with or without a
+/// default. Encoding ignores defaults.
+///
+/// Decoding builds a record or class with `Attributes.decoding_constructor`, the first exported constructor whose
+/// parameters all name fields (a record's, a header's or a written `init`'s), or with a constructor that takes no
+/// arguments; then it sets each other writable exported field that has a member. A `#Sensitive` or
+/// `#Skip` field keeps the value that the constructor gave it, and a record with such a component cannot be
+/// decoded (`reflect.json.missing`). A reference cycle traps.
 /// @see [Std.Reflect.Codec.JsonBridge](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Codec-JsonBridge)
 .Since("0.3.0")
 export let JsonBridge = module (
@@ -116,7 +129,7 @@ export let JsonBridge = module (
         if (type.kind == kinds.TypeKind.Enum) {
             last chosen = type.variants[value.variant_index()];
             if (optional_type(type)) {
-                return if (chosen.name == "Some") encode_value(value.element(0), open) else JsonValue.Null;
+                return if (value.variant_index() == 1) encode_value(value.element(0), open) else JsonValue.Null;
             }
             last members: List<(string, JsonValue)> = new;
             members.append(("variant", JsonValue.Text(attributes.variant_serial_name(chosen))));
@@ -144,8 +157,12 @@ export let JsonBridge = module (
                 last wire = attributes.serial_name(field);
                 if (attributes.sensitive(field)) {
                     members.append((wire, JsonValue.Text(Redacted)));
-                } else {
-                    members.append((wire, encode_value(value.field(field.index), open)));
+                    continue;
+                }
+                last item = value.field(field.index);
+                // An absent optional is left out; `Some(nil)` of a `T??` is written as null.
+                if (!item.is_nil() || !optional_field(field)) {
+                    members.append((wire, encode_value(item, open)));
                 }
             }
             open.remove_at(open.length - 1);
@@ -162,6 +179,10 @@ export let JsonBridge = module (
 
     let optional_type = func(type: model.TypeDescriptor) -> bool =>
         model.is_standard_optional(type);
+
+    // Whether a field's declared type is an optional.
+    let optional_field = func(field: model.FieldInfo) -> bool =>
+        field.type_ordinal >= 0 && optional_type(model.descriptor_of(field.type_ordinal));
 
     let failure = func(code: string, path: string, text: string) -> Result<model.Variant> =>
         Result<model.Variant>.Err(errors.custom(code, path + ": " + text));
@@ -380,16 +401,82 @@ export let JsonBridge = module (
     let wire_member = func(members: List<(string, JsonValue)>, field: model.FieldInfo) -> JsonValue? =>
         json.member(members, attributes.serial_name(field));
 
+    // The value of a field whose member is present. In an optional member null is the field's nil, or `Some(nil)`
+    // for a `T??`, whose nil is a missing member; in any other member it is `reflect.json.type`.
+    let decode_member = func(item: JsonValue, at: string, field: model.FieldInfo) -> Result<model.Variant> {
+        if (is_null(item) && optional_field(field)) {
+            last outer = model.descriptor_of(field.type_ordinal);
+            last inner = outer.variants[1].payloads[0].type_ordinal;
+            if (inner >= 0 && optional_type(model.descriptor_of(inner))) {
+                last arguments: List<model.Variant> = new;
+                arguments.append(model.construct(inner, 0, new));
+                return Result<model.Variant>.Ok(model.construct(outer.ordinal, 1, arguments));
+            }
+            return Result<model.Variant>.Ok(model.construct(outer.ordinal, 0, new));
+        }
+        return decode_value(item, at, declared(field.type_ordinal));
+    };
+
     let decode_object = func(members: List<(string, JsonValue)>, type: model.TypeDescriptor, path: string)
         -> Result<model.Variant> {
         if (type.kind != kinds.TypeKind.Class && type.kind != kinds.TypeKind.Record) {
             return failure("reflect.json.type", path, "an object is not a " + type.name);
         }
-        // A constructor whose parameters all name fields builds the value in one call.
-        for (let constructor in type.constructors) {
-            if (!constructor.exported || constructor.parameters.length == 0 || !names_fields(constructor.parameters, type)) {
+        // The fields the constructor took.
+        last taken: List<string> = new;
+        let made: model.Variant? = nil;
+        match (build(members, type, path, taken)) {
+            Result.Ok(built) => {
+                made = built;
+            },
+            Result.Err(problem) => {
+                return Result<model.Variant>.Err(problem);
+            },
+        }
+        if (made == nil) {
+            return failure("reflect.json.type", path, type.name + " has no constructor that decoding can call");
+        }
+        // Every other written field: a member is set when the field is writable and decoding can read it; a missing
+        // member fails when the codec requires it, and sets nil when the field is optional without a default.
+        for (let field in type.fields) {
+            if (!attributes.written(field) || listed(taken, field.name)) {
                 continue;
             }
+            last at = path + "." + attributes.serial_name(field);
+            match (wire_member(members, field)) {
+                Optional.Some(item) => {
+                    if (!field.writable() || !readable(field)) {
+                        continue;
+                    }
+                    match (decode_member(item, at, field)) {
+                        Result.Ok(decoded) => {
+                            made.set_field(field.index, decoded);
+                        },
+                        Result.Err(problem) => {
+                            return Result<model.Variant>.Err(problem);
+                        },
+                    }
+                },
+                Optional.None => {
+                    if (attributes.required(field)) {
+                        return failure("reflect.json.missing", at, "missing");
+                    }
+                    if (!field.has_default && optional_field(field) && field.writable()) {
+                        made.set_field(field.index, model.construct(field.type_ordinal, 0, new));
+                    }
+                },
+            }
+        }
+        return Result<model.Variant>.Ok(made);
+    };
+
+    // A new object of `type` from a constructor: one whose parameters all name fields (a record's or a header's),
+    // given their members, or else one without parameters. `taken` lists the fields the constructor was given. nil
+    // when there is no such constructor.
+    let build = func(members: List<(string, JsonValue)>, type: model.TypeDescriptor, path: string, taken: List<string>)
+        -> Result<model.Variant?> {
+        last constructor = attributes.decoding_constructor(type);
+        if (constructor != nil) {
             last values: List<model.Variant> = new;
             for (let parameter in constructor.parameters) {
                 last field = type.field(parameter.name);
@@ -397,70 +484,56 @@ export let JsonBridge = module (
                     trap_with_message("reflection: no field named '" + parameter.name + "' for a constructor of " +
                         type.name);
                 }
+                taken.append(field.name);
                 last at = path + "." + attributes.serial_name(field);
                 if (!readable(field)) {
                     // Encoding left the value out or wrote a placeholder, so nothing can rebuild it.
-                    return failure("reflect.json.missing", at, "a .Sensitive, .Skip, unexported or any field is not " +
-                        "written as JSON, so " + type.name + " cannot be rebuilt by its constructor");
+                    return Result<model.Variant?>.Err(errors.custom("reflect.json.missing", at + ": a .Sensitive, " +
+                        ".Skip, unexported or any field is not written as JSON, so " + type.name +
+                        " cannot be rebuilt by its constructor"));
                 }
                 match (wire_member(members, field)) {
                     Optional.Some(item) => {
-                        match (decode_value(item, at, declared(field.type_ordinal))) {
+                        match (decode_member(item, at, field)) {
                             Result.Ok(decoded) => {
                                 values.append(decoded);
                             },
                             Result.Err(problem) => {
-                                return Result<model.Variant>.Err(problem);
+                                return Result<model.Variant?>.Err(problem);
                             },
                         }
                     },
                     Optional.None => {
-                        last field_type = model.descriptor_of(field.type_ordinal);
-                        if (!optional_type(field_type)) {
-                            return failure("reflect.json.missing", at, "missing");
+                        if (attributes.required(field)) {
+                            return Result<model.Variant?>.Err(errors.custom("reflect.json.missing", at + ": missing"));
                         }
-                        values.append(model.construct(field_type.ordinal, 0, new));
+                        if (parameter.has_default) {
+                            // The parameter's default: what `new` passes without the argument.
+                            values.append(model.default_argument(type.ordinal, constructor.index, parameter.index));
+                        } else {
+                            // An optional parameter without a default: nil, whatever the field's initializer.
+                            values.append(model.construct(field.type_ordinal, 0, new));
+                        }
                     },
                 }
             }
-            return Result<model.Variant>.Ok(model.construct(type.ordinal, constructor.index, values));
+            return Result<model.Variant?>.Ok(model.construct(type.ordinal, constructor.index, values));
         }
         for (let constructor in type.constructors) {
-            if (!constructor.exported || constructor.parameters.length != 0) {
-                continue;
+            if (constructor.exported && constructor.parameters.length == 0) {
+                return Result<model.Variant?>.Ok(model.construct(type.ordinal, constructor.index, new));
             }
-            last made = model.construct(type.ordinal, constructor.index, new);
-            for (let field in type.fields) {
-                if (!field.writable() || !readable(field)) {
-                    continue;
-                }
-                last at = path + "." + attributes.serial_name(field);
-                match (wire_member(members, field)) {
-                    Optional.Some(item) => {
-                        match (decode_value(item, at, declared(field.type_ordinal))) {
-                            Result.Ok(decoded) => {
-                                made.set_field(field.index, decoded);
-                            },
-                            Result.Err(problem) => {
-                                return Result<model.Variant>.Err(problem);
-                            },
-                        }
-                    },
-                    Optional.None => {},
-                }
-            }
-            return Result<model.Variant>.Ok(made);
         }
-        return failure("reflect.json.type", path, type.name + " has no constructor that decoding can call");
+        return Result<model.Variant?>.Ok(nil);
     };
 
-    let names_fields = func(parameters: List<model.ParamInfo>, type: model.TypeDescriptor) -> bool {
-        for (let parameter in parameters) {
-            last field = type.field(parameter.name);
-            if (field == nil || field.type_ordinal != parameter.type_ordinal) {
-                return false;
+    let listed = func(items: List<string>, entry: string) -> bool {
+        for (let item in items) {
+            if (item == entry) {
+                return true;
             }
         }
-        return true;
+        return false;
     };
+
 );

@@ -178,7 +178,7 @@ std::optional<std::string> place_key(const IrNode& place) {
 // a `const` local. It is not saved in phase (1) or (2) but evaluated at the
 // store, so that a field of the receiver stays a field access on the
 // receiver, which the analyses of shared classes (task_analysis, monitors)
-// and of constructors (law_core, nil_table) look for.
+// and of constructors (law_core) look for.
 bool Lowering::fixed_operand(const IrNode& operand) const {
     switch (operand.op) {
     case IrOp::Receiver:
@@ -288,7 +288,7 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
             require_scope_local(destination, source.type, source.span, context);
             // A value that is the same whenever it is evaluated, such as
             // `instance` in a constructor, is evaluated at its store, where
-            // the analyses see it stored (nil_table's instance-stored).
+            // the analyses see it stored.
             sources[index] = fixed_operand(source) ? std::move(source)
                                                    : save_temporary(std::move(source), result.body, context, "$value");
         }

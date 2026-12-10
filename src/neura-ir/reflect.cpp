@@ -8,6 +8,7 @@
 #include "attributes.hpp"
 #include "optional_layout.hpp"
 #include "dispatch.hpp"
+#include "float.hpp"
 #include "host_binding.hpp"
 #include "reference_storage.hpp"
 #include "value_layout.hpp"
@@ -134,6 +135,7 @@ public:
             if (name == "variant") need_variant_ = true;
             if (name == "construct") need_construct_ = true;
             if (name == "invoke") need_invoke_ = true;
+            if (name == "default_argument") need_default_ = true;
         }
         for (auto* site : sites) {
             if (site->text != "proxy") continue;
@@ -183,9 +185,9 @@ private:
     SymbolId ordinal_function_ = no_symbol;
     SymbolId table_function_ = no_symbol;
     SymbolId get_ = no_symbol, set_ = no_symbol, length_ = no_symbol, element_ = no_symbol, variant_ = no_symbol,
-             construct_ = no_symbol, invoke_ = no_symbol;
+             construct_ = no_symbol, invoke_ = no_symbol, default_ = no_symbol;
     bool need_get_ = false, need_set_ = false, need_length_ = false, need_element_ = false, need_variant_ = false,
-         need_construct_ = false, need_invoke_ = false;
+         need_construct_ = false, need_invoke_ = false, need_default_ = false;
 
     IrSymbol& symbol(SymbolId id) { return program_.symbols[id]; }
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
@@ -926,11 +928,69 @@ private:
         return found == index_.end() ? -1 : found->second;
     }
 
+    // The constant that a call leaving `parameter` out passes (docs/design/
+    // Calls030.md, Constant defaults), as Lowering::default_value makes it, or
+    // nothing when it has none: a nil default is no default, and the default
+    // of an optional parameter other than its `nil` is lifted.
+    std::optional<IrNode> parameter_default(SymbolId parameter) const {
+        const auto& item = symbol(parameter);
+        const IrType type = item.type;
+        const auto payload = type.kind == TypeKind::Enum && valid(type.symbol)
+                                 ? library_optional_payload(program_, type.symbol) : std::nullopt;
+        const auto lift = [&](IrNode value) {
+            const auto some = variants(type.symbol).at(1);
+            auto result = variant_value(type, some);
+            result.op = IrOp::EnumConstruct;
+            result.operands.push_back(std::move(value));
+            return result;
+        };
+        if (const auto* variant = find_attribute(item, AttributeId::ParameterDefaultVariant)) {
+            const auto id = variant->value.symbol;
+            if (!valid(id)) return std::nullopt;
+            const bool lifted = payload && symbol(id).owner != type.symbol;
+            auto result = variant_value(lifted ? *payload : type, id);
+            if (has_enum_payload(program_, symbol(id).owner)) result.op = IrOp::EnumConstruct;
+            return lifted ? lift(std::move(result)) : result;
+        }
+        const auto* recorded = literal_parameter_default(program_, parameter);
+        if (!recorded || has_nil_parameter_default(program_, parameter) || recorded->items.size() != 2 ||
+            recorded->items[0].integer > 4)
+            return std::nullopt;
+        const auto& at = payload ? *payload : type;
+        const auto& literal = recorded->items[1];
+        IrNode result;
+        switch (recorded->items[0].integer) {
+        case 0:
+            result = make(IrOp::Boolean, span_, at);
+            result.text = literal.integer != 0 ? "true" : "false";
+            break;
+        case 1:
+        case 2:
+            result = make(IrOp::Integer, span_, at);
+            result.text = recorded->items[0].integer == 1 ? std::to_string(attribute_signed_value(literal))
+                                                          : std::to_string(literal.integer);
+            break;
+        case 3: {
+            const auto format = float_format(at);
+            if (!format) return std::nullopt;
+            result = make(IrOp::Float, span_, at);
+            result.text = float_literal_text(literal.integer, *format);
+            break;
+        }
+        default:
+            result = make(IrOp::String, span_, at);
+            result.text = literal.text;
+            break;
+        }
+        return payload ? lift(std::move(result)) : result;
+    }
+
     std::string params(SymbolId function) const {
         std::string result;
         for (const auto parameter : symbol(function).parameters) {
+            // Flag d: a call may leave it out, and gets its constant default (default_argument).
             result += "P\t" + escape(symbol(parameter).name) + "\t" + std::to_string(ord_or_any(symbol(parameter).type)) +
-                      "\n" + tags(symbol(parameter));
+                      "\t" + (parameter_default(parameter) ? "d" : "") + "\n" + tags(symbol(parameter));
         }
         return result;
     }
@@ -989,7 +1049,12 @@ private:
             const auto open = symbol(type.symbol).name.find('<');
             if (open != std::string::npos) origin = symbol(type.symbol).name.substr(0, open);
         }
-        result += "\t" + std::to_string(base) + "\t" + escape(origin) + "\n";
+        // Whether the type is `T?`, the standard library's optional: the
+        // compiler's own fact (describe names it `T?` on the same test), so a
+        // program's enum of the same name and shape is never taken for it.
+        const bool optional =
+            type.kind == TypeKind::Enum && valid(type.symbol) && library_optional_payload(program_, type.symbol);
+        result += "\t" + std::to_string(base) + "\t" + escape(origin) + "\t" + (optional ? "o" : "-") + "\n";
         if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum) {
             // A type's own tags are kept under every policy: the codec reads #Sensitive
             // and #SerialName from them.
@@ -1045,6 +1110,8 @@ private:
                     if (field.setter != no_symbol) flags += 's';
                     // The dynamic layer can read and write it (an any, or a type it can hold).
                     if (usable(field.type)) flags += 'd';
+                    // It has a value at its declaration: a field initializer or a header component's default.
+                    if (has_attribute(symbol(field.symbol), AttributeId::FieldDefault)) flags += 'i';
                     result += "F\t" + escape(field.name) + "\t" + std::to_string(ord_or_any(field.type)) + "\t" + flags +
                               "\n" + tags(symbol(field.symbol));
                 }
@@ -1464,6 +1531,7 @@ private:
         if (need_length_ || need_element_ || need_variant_) build_values();
         if (need_construct_) build_construct();
         if (need_invoke_) build_invoke();
+        if (need_default_) build_default();
     }
 
     IrNode read_member(IrNode object, const Member& member) const {
@@ -1831,6 +1899,48 @@ private:
         finish(build);
     }
 
+    // The constant default of parameter `index` of constructor `selector` of
+    // the class `type`, packed: what `new` passes when the call leaves the
+    // parameter out. A parameter without one, and a constructor reflection
+    // cannot call, trap.
+    void build_default() {
+        auto build = function("$reflect_default", any_type,
+                              {{"type", int_type}, {"selector", int_type}, {"index", int_type}});
+        std::vector<std::pair<int, std::vector<IrNode>>> arms;
+        for (const int k : ordinals()) {
+            const auto type = types_[k];
+            if (type.kind != TypeKind::Object || !valid(type.symbol) || symbol(type.symbol).kind != SymbolKind::Class ||
+                type.symbol == root_ || symbol(type.symbol).name.starts_with("$signature"))
+                continue;
+            if (policy_of(type) == Policy::Strip || abstract(type.symbol)) continue;
+            std::vector<IrNode> statements;
+            const auto inits = constructors(type.symbol);
+            for (std::size_t j = 0; j < inits.size(); ++j) {
+                if (!exported(inits[j])) continue;
+                std::vector<IrNode> cases;
+                const auto& parameters = symbol(inits[j]).parameters;
+                for (std::size_t i = 0; i < parameters.size(); ++i) {
+                    const auto parameter = parameters[i];
+                    if (!usable(symbol(parameter).type)) continue;
+                    auto value = parameter_default(parameter);
+                    if (!value) continue;
+                    const IrType parameter_type = symbol(parameter).type;
+                    cases.push_back(branch(binary("==", load(build.parameters[2]), integer(static_cast<std::int64_t>(i))),
+                                           {ret(pack(std::move(*value), parameter_type, build.id))}));
+                }
+                if (!cases.empty())
+                    statements.push_back(branch(binary("==", load(build.parameters[1]),
+                                                       integer(static_cast<std::int64_t>(j))),
+                                                std::move(cases)));
+            }
+            if (!statements.empty()) arms.emplace_back(k, std::move(statements));
+        }
+        for (auto& item : dispatch(build.parameters[0], arms, 0, arms.size())) build.body.push_back(std::move(item));
+        build.body.push_back(trap("reflection: the parameter has no default"));
+        default_ = build.id;
+        finish(build);
+    }
+
     std::vector<IrNode> fill_array(SymbolId filled, SymbolId count, SymbolId arguments, const IrType& element_type,
                                    int element_kind, SymbolId owner, const std::string& name) {
         std::vector<IrNode> result;
@@ -1997,6 +2107,7 @@ private:
             if (name == "variant") target = variant_;
             if (name == "construct") target = construct_;
             if (name == "invoke") target = invoke_;
+            if (name == "default_argument") target = default_;
             if (target == no_symbol)
                 throw Diagnostic(span, "unknown reflection intrinsic '" + name + "'").with_code("E0899");
             for (auto& argument : args) argument = lowered(std::move(argument));

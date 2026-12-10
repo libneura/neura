@@ -1,0 +1,32 @@
+// A field initializer reads an earlier field through 'instance' as it reads
+// it by its bare name: a member named with a reserved word, a field of the
+// base, and a field a constructor reads before the last one is assigned.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Base = class (
+    export let start: int = 5;
+);
+
+let Box = class : Base (
+    export let unless: int = 2;
+    export let twice: int = instance.unless * 2;
+    export let shifted: int = instance.start + instance.twice;
+    export let total: int;
+    export let doubled: int;
+
+    export let init = func(extra: int) {
+        super.init();
+        total = instance.shifted + extra;
+        doubled = instance.total * 2;
+    };
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let box = new Box(10);
+        console.print_line(box.unless.to_string() + " " + box.twice.to_string() + " " + box.shifted.to_string());
+        console.print_line(box.total.to_string() + " " + box.doubled.to_string());
+        return program.ExitCode.Ok;
+    };
+);

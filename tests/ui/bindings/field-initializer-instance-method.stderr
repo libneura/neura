@@ -1,0 +1,9 @@
+error[E0593]: the initializer of 'area' uses method 'measure'
+ --> $DIR/field-initializer-instance-method.nra:4:28
+  |
+4 |     export let area: int = instance.measure();
+  |                            ^^^^^^^^^^^^^^^^ field initializers run in declaration order, before 'init', on a partly constructed 'instance'
+  |
+  = help: an initializer may read an earlier field that has a value; compute this one in 'init'
+
+For more information about this error, try `neura explain E0593`.

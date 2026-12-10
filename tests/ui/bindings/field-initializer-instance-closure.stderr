@@ -1,0 +1,9 @@
+error[E0593]: the initializer of 'area' uses 'instance'
+ --> $DIR/field-initializer-instance-closure.nra:6:51
+  |
+6 |     export let area: int = apply(func() -> int => instance.width * 2);
+  |                                                   ^^^^^^^^ field initializers run in declaration order, before 'init', on a partly constructed 'instance'
+  |
+  = help: an initializer may read an earlier field that has a value; compute this one in 'init'
+
+For more information about this error, try `neura explain E0593`.

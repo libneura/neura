@@ -1,0 +1,14 @@
+error[E0284]: 'unless' is a reserved word
+ --> $DIR/field-initializer-reserved-member.nra:5:29
+  |
+5 |     export let twice: int = unless * 2;
+  |                             ^^^^^^ a member with this name is reached only through a receiver
+  |
+  = note: in its class, write 'instance.unless'
+  = help: give the member a name that is not a reserved word
+help: reach it through 'instance'
+  |
+5 |     export let twice: int = instance.unless * 2;
+  |                             +++++++++
+
+For more information about this error, try `neura explain E0284`.

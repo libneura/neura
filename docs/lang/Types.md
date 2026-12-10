@@ -674,49 +674,14 @@ A field with only `get` is read-only outside its class: assigning it there, or u
 
 ### Class hooks
 
-A class hook clause is a rule about every reference of a class: a `get` clause runs when a reference is read from storage, and a `set` clause when one is admitted to storage, a parameter or a result. It is written after the `(` of a declared class and before its first member; a `|` clause after a member's `;` stays an [accessor](#accessors) of that member.
+A class has no hook clauses. Class hooks (`| get:` and `| set:` written after a class's `(`, before its first member) were removed in 0.3.1: a rule that ran on every read and store of a reference made each such read a call, gave references a second word and forced a policy onto `nil`, while the cases it served have direct forms. A `|` clause at the head of a class, interface, module, enum or anonymous class body is [E0295](../diagnostics/E0295.md). A `|` clause after a member's `;` is still an [accessor](#accessors) of that member.
 
-<!-- example: check -->
-```neura
-import Std.Core.Failure as failure;
+Write instead:
 
-let Sessions = module (
-    export let open: bool = true;
-);
+- for a hook that rejected nil, a reference of a non-optional class type, which is never absent ([Optional types](#optional-types));
+- for a hook that checked or replaced a reference, a call of that code where the value is read or stored, or a field with [accessors](#accessors).
 
-let Session = class (
-    | get: instance;
-    | set: {
-        if (!Sessions.open) {
-            failure.trap("no Session is stored once sessions are closed");
-        }
-        return value;
-    };
-
-    export last user: string;
-    export let init = func(user: string) => set;
-);
-
-let Admin = class:Session (
-    | override set: value;
-
-    export let init = func(user: string) {
-        super.init(user);
-    };
-);
-```
-
-- A class has at most one `get` and one `set` clause, in either order, each ending with `;` (`E0538`, `E0215`). A clause takes no tags and no `export`.
-- Both clauses yield a reference of the class: an expression of the class's type, or a block that returns one on every path or traps (`E0542`). In a getter `instance` is the reference being read; in a setter `value` is the incoming reference and `instance` what the destination held. Both are immutable.
-- A class without a clause of a kind inherits the nearest base class's. Replacing an inherited clause is written `| override get:` or `| override set:` (`E0539`); `override` with nothing to replace is `E0540`.
-- Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
-- A field or static field of an optional class type, `C?`, whose class has a `set` clause needs an initializer (`E0545`), since it would otherwise start absent without the setter seeing it; `= nil` is one, which the setter then admits. Storage of `C` itself has no default to admit: a constructor assigns it ([definite initialization](ObjectLifecycle.md#definite-initialization)) or a static field has an initializer (`E0595`).
-
-A live object's dynamic class selects its hook. In this release the hooks also run on the absent value of storage of an optional class type `C?`, which reaches them as nil although `instance` and `value` have the type `C`: a clause that reads a member of either traps there. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
-
-The setter receives nil as its previous instance on a first initialization, parameter or result admission, or if the previous object is outside the clause's declaring class. Its result must be an object of exactly the selected class; `return nil` is [E0425](../diagnostics/E0425.md), since the clause's type is never absent. A trap preserves the previous destination. The right-hand side and the hook keep any effects they already performed. Each written argument is admitted before the next one is evaluated, and a result is admitted before the function leaves its scopes. A debugger can show `nil (policy Admin)` from raw storage.
-
-The compiler records clauses in NeuraIR 1.11 and derives events after linking. A library can therefore acquire a hooked subclass from its importer. The compiled NVR 1.8 image runs independently of either source file. [Hook event rules](../design/Hooks030.md#events) · [Runnable class hook example](../../examples/types/class-hooks.nra)
+Images built by 0.3.0 that use class hooks still run ([NVR](../runtime/NVR.md#class-hooks-18)).
 
 ### Anonymous classes
 
@@ -1026,7 +991,7 @@ let count_integers = func(values: ...any) -> int {
 let count = count_integers(7 as int64, "seven", 7.0, true);
 ```
 
-An `any` uses a `uint32` tag, a `uint64` for the scalar bits, a text handle and a root class reference. If a linked class can carry a hook policy, the reference also has its nil-policy word. Packing preserves text and object handles and clears the inactive words. Source and NeuraIR 1.12 modules compile to independently executable images. [Class hook representation](../design/Hooks030.md#representation)
+An `any` uses four words: a `uint32` tag, a `uint64` for the scalar bits, a text handle and a root class reference. Packing preserves text and object handles and clears the inactive words. Source and NeuraIR 1.12 modules compile to independently executable images.
 
 ## Scope-bound and transferable types
 

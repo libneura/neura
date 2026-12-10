@@ -6,7 +6,7 @@ Status: *proposed* on 2026-11-17, and *implemented* on the milestone branch the 
 
 Only `any` adds to NeuraIR: one type kind and three operations. Nothing is added to NVR, NVM or the tiers: an `any` uses the runtime’s existing word types. A program that uses no feature of this note builds the image it builds today, byte for byte.
 
-A reference read or admission in these rules runs the event defined by the [class-hook contract](Hooks030.md#events).
+A reference read or admission in these rules runs the event defined by the [class-hook contract](Hooks030.md#events) in 0.3.0; class hooks were removed in 0.3.1, and it runs none.
 
 ## What exists at the baseline
 

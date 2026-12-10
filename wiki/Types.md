@@ -571,14 +571,14 @@ Function arguments can use one visible conversion when their type is otherwise i
 
 ### match.is
 
-`match.is (subject) { arms }` selects an arm by the type of the subject's value ([design](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md), implemented, proposed). An arm's pattern is a type, `name: Type`, `nil`, or `_`, with an optional guard; `name: Type` binds a constant of that type, made by the checked refinement of the subject, never by a source `as`. The subject is evaluated once, and the arms are tried in written order. The subject is a class or interface reference, an optional one (`C?`), `class`, [`any`](#the-type-any), a scalar or a string; a bare type parameter is [E0411](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0411.md), and `as any` states the intent. A class or interface pattern matches a live reference of that type or a type derived from it, and is a passive test that runs no initializer. A scalar or string pattern matches a value of exactly that resolved type: `int32` never matches an `int64`, and no conversion takes part. `nil` matches an absent optional reference, and a type pattern never does; a pattern `name: D?` on a `C?` subject matches an absent subject or a `D`, as `x is D?` does ([Casts and optionals](#casts-and-optionals)). A pattern the subject's type can never have is [E0490](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0490.md), and an arm an earlier unguarded arm covers is [E0491](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0491.md). A class, interface, `class` or `any` subject ends with an unguarded `_`; a scalar or string subject needs an unguarded arm of its type, or `_` ([E0410](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0410.md)). A malformed `match.is` is [E0230](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0230.md).
+`match.is (subject) { arms }` selects an arm by the type of the subject's value ([design](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md), implemented, proposed). An arm's pattern is a type, `name: Type`, `nil`, or `_`, with an optional guard; `name: Type` binds a constant of that type, made by the checked refinement of the subject, never by a source `as`. The subject is evaluated once, and the arms are tried in written order. The subject is a class or interface reference, an optional one (`C?`), `class`, [`any`](#the-type-any) or `any?`, a scalar or a string; a bare type parameter is [E0411](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0411.md), and `as any` states the intent. A class or interface pattern matches a live reference of that type or a type derived from it, and is a passive test that runs no initializer. A scalar or string pattern matches a value of exactly that resolved type: `int32` never matches an `int64`, and no conversion takes part. `nil` matches an absent optional reference, and a type pattern never does; a pattern `name: D?` on a `C?` subject matches an absent subject or a `D`, as `x is D?` does ([Casts and optionals](#casts-and-optionals)). On an `any?` subject, `nil` matches its absence and the other patterns are those of an `any`, tried on a present value; an optional type pattern there is E0490, since `nil` is its own arm. A pattern the subject's type can never have is [E0490](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0490.md), and an arm an earlier unguarded arm covers is [E0491](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0491.md). A class, interface, `class` or `any` subject ends with an unguarded `_`; a scalar or string subject needs an unguarded arm of its type, or `_` ([E0410](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0410.md)). A malformed `match.is` is [E0230](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0230.md).
 
 <!-- example: check -->
 ```neura
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let describe = func(value: class) -> string => match.is (value) {
+let describe = func(value: class?) -> string => match.is (value) {
     Circle => "a circle",
     shape: Shape if shape.sides > 4 => "a large shape",
     Shape => "a shape",
@@ -677,45 +677,14 @@ A field with only `get` is read-only outside its class: assigning it there, or u
 
 ### Class hooks
 
-A class hook clause is a rule about every reference of a class: a `get` clause runs when a reference is read from storage, and a `set` clause when one is admitted to storage, a parameter or a result. It is written after the `(` of a declared class and before its first member; a `|` clause after a member's `;` stays an [accessor](#accessors) of that member.
+A class has no hook clauses. Class hooks (`| get:` and `| set:` written after a class's `(`, before its first member) were removed in 0.3.1: a rule that ran on every read and store of a reference made each such read a call, gave references a second word and forced a policy onto `nil`, while the cases it served have direct forms. A `|` clause at the head of a class, interface, module, enum or anonymous class body is [E0295](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0295.md). A `|` clause after a member's `;` is still an [accessor](#accessors) of that member.
 
-<!-- example: check -->
-```neura
-import Std.Core.Failure as failure;
+Write instead:
 
-let Session = class (
-    | get: instance;
-    | set: {
-        if (value == nil) {
-            failure.trap("a Session reference is never nil");
-        }
-        return value;
-    };
+- for a hook that rejected nil, a reference of a non-optional class type, which is never absent ([Optional types](#optional-types));
+- for a hook that checked or replaced a reference, a call of that code where the value is read or stored, or a field with [accessors](#accessors).
 
-    export last user: string;
-    export let init = func(user: string) => set;
-);
-
-let Admin = class:Session (
-    | override set: value;
-
-    export let init = func(user: string) {
-        super.init(user);
-    };
-);
-```
-
-- A class has at most one `get` and one `set` clause, in either order, each ending with `;` (`E0538`, `E0215`). A clause takes no tags and no `export`.
-- Both clauses yield a reference of the class: an expression of the class's type, or a block that returns one on every path or traps (`E0542`). In a getter `instance` is the reference being read; in a setter `value` is the incoming reference and `instance` what the destination held. Both are immutable.
-- A class without a clause of a kind inherits the nearest base class's. Replacing an inherited clause is written `| override get:` or `| override set:` (`E0539`); `override` with nothing to replace is `E0540`.
-- Interfaces, modules, enums and anonymous classes cannot declare clauses (`E0216`), nor can a class with `synchronized` methods or whose base has one (`E0541`). A clause of a class that is not `#Final` cannot return a `new` object (`E0543`), and a hook cannot use the scheduler (`E0544`).
-- A field or static field of an optional class type, `C?`, whose class has a `set` clause needs an initializer (`E0545`), since it would otherwise start absent without the setter seeing it; `= nil` is one, which the setter then admits. Storage of `C` itself has no default to admit: a constructor assigns it ([definite initialization](ObjectLifecycle#definite-initialization)) or a static field has an initializer (`E0595`).
-
-A live object's dynamic class selects its hook. A nil keeps the class policy of the admission or getter that produced it. If an incoming nil has no policy, a setter uses the previous stored value's policy, then the declared class. A getter of a plain nil also falls back to the declared class. An empty interface or umbrella `class` binding supplies no fallback class of its own. All nils compare equal and fail a type test. A checked cast of a typed nil uses its policy to decide whether that cast is valid.
-
-The setter receives nil as its previous instance on a first initialization, parameter or result admission, or if the previous object is outside the clause's declaring class. Its result must be nil or an object of exactly the selected class. A trap preserves the previous destination. The right-hand side and the hook keep any effects they already performed. Each written argument is admitted before the next one is evaluated, and a result is admitted before the function leaves its scopes. A debugger can show `nil (policy Admin)` from raw storage.
-
-The compiler records clauses in NeuraIR 1.11 and derives events after linking. A library can therefore acquire a hooked subclass from its importer. The compiled NVR 1.8 image runs independently of either source file. [Hook event rules](https://github.com/libneura/neura/blob/main/docs/design/Hooks030.md#events) · [Runnable class hook example](https://github.com/libneura/neura/blob/main/examples/types/class-hooks.nra)
+Images built by 0.3.0 that use class hooks still run ([NVR](NVR#class-hooks-18)).
 
 ### Anonymous classes
 
@@ -1006,9 +975,9 @@ still rejects it ([E0590](https://github.com/libneura/neura/blob/main/docs/diagn
 
 A value is packed where an `any` is expected: a binding, field or parameter of type `any`, an assignment to one, a `return` from a function that returns `any`, an element of a collection of `any`, each argument of a variadic `...any`, and each result of a conditional or `match` whose expected type is `any`. `value as any` packs anywhere. Nothing else produces an `any`: inference never solves a type parameter to `any` unless an argument is one, and packing ranks below every other match in overload selection. Packing an `any` gives the same `any`, and packing keeps a scalar's bits, width and signedness, a string's text and a reference's identity. An optional, `C?`, `V?` or `any?`, is not packed into an `any`, and neither is `nil`: an optional where an `any` is expected is [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md), with the fixes `??`, a test that proves it present, or an expected `any?`, and `nil` is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md). Where `any?` is expected, a value is packed and lifted, an absent `C?` or `V?` becomes the absent `any?` and a present one packs its value, and `nil` is the absent `any?`; a `C??` there is E0403, since its two layers would become one. An argument of an untyped variadic parameter (`args: ...`) that is a class or interface `C?` is packed as `Argument.Object` with its absence, since that payload is a `class?`; any other optional argument there is E0403.
 
-A class type test inspects the saved reference without calling its getter. A binding such as `item: Session` in `match.is` reads the reference and admits it to `item` before the guard runs. If a hook produces nil, the pattern has already matched. Using `item` in the guard or result performs its own ordinary read.
+A class type test inspects the saved reference without calling its getter. A binding such as `item: Session` in `match.is` reads the reference and admits it to `item` before the guard runs. The getter runs only when `item` is read, so the pattern has matched before it runs, whatever it returns. Using `item` in the guard or result performs its own ordinary read.
 
-The only operations on an `any` are to copy, pass, return and store it, `is`, and [`match.is`](#matchis). Arithmetic, `==`, member access, `as`, `equals`, `hash_code`, `to_string` and formatting are [E0493](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0493.md): match first. An `any` is not [transferable](#transferable-types), and it is not the result of a spawned call ([E0498](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0498.md)). A parameter of type `any` takes no default. No type, module, alias or type parameter is named `any` ([E0311](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0311.md)); a function, field, parameter or local named `any` keeps its meaning.
+The only operations on an `any` are to copy, pass, return and store it, `is`, and [`match.is`](#matchis). An `any?` is tested the same way, `is` and `match.is` with a `nil` arm for its absence, and a test for `nil` narrows it to `any` as it narrows any optional ([Narrowing](#narrowing)). Arithmetic, `==`, member access, `as`, `equals`, `hash_code`, `to_string` and formatting are [E0493](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0493.md): match first. An `any` is not [transferable](#transferable-types), and it is not the result of a spawned call ([E0498](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0498.md)). A parameter of type `any` takes no default. No type, module, alias or type parameter is named `any` ([E0311](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0311.md)); a function, field, parameter or local named `any` keeps its meaning.
 
 <!-- example: check -->
 ```neura
@@ -1025,7 +994,7 @@ let count_integers = func(values: ...any) -> int {
 let count = count_integers(7 as int64, "seven", 7.0, true);
 ```
 
-An `any` uses a `uint32` tag, a `uint64` for the scalar bits, a text handle and a root class reference. If a linked class can carry a hook policy, the reference also has its nil-policy word. Packing preserves text and object handles and clears the inactive words. Source and NeuraIR 1.12 modules compile to independently executable images. [Class hook representation](https://github.com/libneura/neura/blob/main/docs/design/Hooks030.md#representation)
+An `any` uses four words: a `uint32` tag, a `uint64` for the scalar bits, a text handle and a root class reference. Packing preserves text and object handles and clears the inactive words. Source and NeuraIR 1.12 modules compile to independently executable images.
 
 ## Scope-bound and transferable types
 

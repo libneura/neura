@@ -118,6 +118,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0292](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0292.md) | retired comparison chain |
 | [E0293](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0293.md) | '&' not bound as a reference |
 | [E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
+| [E0295](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0295.md) | removed class hook clause |
 | [E0301](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |
 | [E0303](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0303.md) | duplicate parameter or field name |
@@ -232,7 +233,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0494](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0494.md) | optional access on a receiver that is never absent |
 | [E0495](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0495.md) | invalid operands of ?? |
 | [E0496](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0496.md) | ? on a value that is not a Result or an optional |
-| [E0497](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0497.md) | ? outside a function that returns a Result |
+| [E0497](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0497.md) | ? outside a function that returns a Result or an optional |
 | [E0498](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0498.md) | any at a boundary that would box it |
 | [E0501](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0501.md) | invalid static member |
 | [E0502](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0502.md) | invalid override |

@@ -973,22 +973,22 @@ order:    3 items, 12.50 paid, {braces}
 
 `$` begins an interpolated string only directly before `"`; anywhere else it is `E0101`.
 
-An interpolated string whose holes have no specification is the text of its pieces joined: each hole is evaluated once, in written order, into a constant, and then each is turned into text in written order, a string as it is, a class or interface reference as `nil` or by its `to_string()`, chosen by the hole's static type, and any other value by its `to_string()`. `$"{name}: {count} of {item}"` is `name + ": " + count.to_string() + " of " + (if (item == nil) "nil" else item.to_string())` with the holes evaluated first, and writes the same text as the formatter. It therefore does what those calls do and nothing more: a [`.Pure`](Tags.md#pure) function or the worker of a [parallel map](Concurrency.md#12-multicore-parallelmap) may interpolate scalars, strings, tuples, records, enums and objects whose class overrides `to_string()` without effects. An object whose class does not override `to_string()` is written with its identity, which a `.Pure` function and a parallel worker cannot use (`E0917`, `E0601`); override `to_string()` or interpolate a value read from the object. In a generic function or class, a hole whose type is a type parameter is turned into text by the `to_string()` of each type argument, and the function is pure or fit for a worker separately for each set of type arguments it is used with, as for any call through a type parameter ([Pure](Tags.md#pure)): `describe<int>` of `.Pure let describe = func<T>(x: T) -> string => $"<{x}>";` is pure, while `describe<Loud>`, for a class whose `to_string()` prints, is `E0917` with a note naming the specialization.
+An interpolated string whose holes have no specification is the text of its pieces joined: each hole is evaluated once, in written order, into a constant, and then each is turned into text in written order, a string as it is, a class or interface reference as `nil` or by its `to_string()`, chosen by the hole's static type, and any other value by its `to_string()`. `$"{name}: {count} of {item}"` is `name + ": " + count.to_string() + " of " + (if (item == nil) "nil" else item.to_string())` with the holes evaluated first, and writes the same text as the formatter. It therefore does what those calls do and nothing more: a [`.Pure`](Tags.md#pure) function or the worker of a [parallel map](Concurrency.md#12-multicore-parallelmap) may interpolate scalars, strings, tuples, records, enums and objects whose class overrides `to_string()` without effects. An object whose class does not override `to_string()` is written with its identity, which a `.Pure` function and a parallel worker cannot use (`E0917`, `E0601`); override `to_string()` or interpolate a value read from the object. In a generic function or class, a hole whose type is a type parameter is turned into text by the `to_string()` of each type argument, and the function is pure or fit for a worker separately for each set of type arguments it is used with, as for any call through a type parameter ([Pure](Tags.md#pure)): `describe<int>` of `.Pure const describe = func<T>(x: T) -> string => $"<{x}>";` is pure, while `describe<Loud>`, for a class whose `to_string()` prints, is `E0917` with a note naming the specialization.
 
 An interpolated string with a specification or a nested hole is a call of `Std.Io.Console.vformat` with a constant pattern that numbers the holes and an array of the packed values. `vformat` formats an object argument with whatever `to_string()` its class has, so such an interpolation can reach any class's `to_string()`, and a `.Pure` function or a parallel worker cannot use it; turn the value into text before the interpolation, or write the hole without a specification.
 
 <!-- example: check -->
 ```neura
-let Size = class (
+const Size = class (
     export last width: int;
-    export let init = func(width: int) {
+    export const init = func(width: int) {
         instance.width = width;
     };
-    export override let to_string = func -> string => "size " + width.to_string();
+    export override const to_string = func -> string => "size " + width.to_string();
 );
 
 .Pure
-let describe = func(name: string, count: int, size: Size) -> string => $"{name}: {count} at {size}";
+const describe = func(name: string, count: int, size: Size) -> string => $"{name}: {count} at {size}";
 ```
 
 ### nameof

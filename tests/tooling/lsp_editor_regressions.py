@@ -33,13 +33,14 @@ class EditorRegressionTests(unittest.TestCase):
         return {item['label'] for item in self.complete(marked)}
 
     def test_declaration_modifiers_are_contextual(self):
-        # After 'let.' only the forms that are not modifiers remain:
-        # 'override' is a word before 'let' (E0273 retires 'let.override').
+        # Nothing follows 'let.': 'override' is a word before 'let' (E0273
+        # retires 'let.override'), and a conversion is a conformance to
+        # Convertible<T> (E0223 retires 'let.as').
         self.assertEqual(self.labels('let.<cursor>'), set())
         self.assertEqual(self.labels('let Base = module ();\nlet App = module:Base (\n let.<cursor>\n);'),
                          set())
         self.assertEqual(self.labels('let Base = class ();\nlet Child = class:Base (\n let.<cursor>\n);'),
-                         {'as'})
+                         set())
         self.assertEqual(self.labels('let Base = class ();\nlet Child = class:Base (\n const.<cursor>\n);'),
                          set())
         self.assertEqual(self.labels('const work = func {\n let.<cursor>\n};'), set())

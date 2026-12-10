@@ -1,0 +1,23 @@
+// An owner copied out of a field in the body of a generic function is E0461 in the instance, labelled
+// at the call that instantiated it.
+import * from Std.Core.Pointer;
+import Std.Program as program;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let Keeper = class (
+    export let owner: UniquePointer<Point> = new(new Point());
+);
+
+const steal = func<T>(keeper: Keeper, tag: T) -> void {
+    let taken = keeper.owner;
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        steal<int>(new Keeper(), 1);
+        return program.ExitCode.Ok;
+    };
+);

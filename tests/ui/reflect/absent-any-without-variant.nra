@@ -1,0 +1,12 @@
+// An absent any? is reflected as itself, never boxed, so the program checks without an import of
+// Std.Reflect.Dynamic.Variant (absent-any-with-variant.nra has it).
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last none: any? = nil;
+        console.print_line(types.of_value(none).ordinal.to_string());
+        return program.ExitCode.Ok;
+    };
+);

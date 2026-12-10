@@ -1,4 +1,5 @@
 #include "reflect.hpp"
+#include "ownership.hpp"
 
 #include "frozen.hpp"
 #include "pointer_safety.hpp"
@@ -82,7 +83,8 @@ std::string escape(const std::string& text) {
 
 class Reflection {
 public:
-    explicit Reflection(IrProgram& program) : program_(program) {}
+    explicit Reflection(IrProgram& program, const InstantiationOrigins* origins = nullptr)
+        : program_(program), origins_(origins) {}
 
     bool prepare() {
         find_intrinsics();
@@ -93,9 +95,26 @@ public:
         return found;
     }
 
+    // An error at a site in a generic's instance is labelled at the
+    // program's call that instantiated it.
     void expand() {
+        try {
+            expand_sites();
+        } catch (Diagnostic& error) {
+            if (origins_ && current_)
+                if (const auto found = site_owners_.find(current_); found != site_owners_.end())
+                    origins_->label(error, program_, found->second);
+            throw;
+        }
+    }
+
+    void expand_sites() {
         std::vector<IrNode*> sites;
-        for (auto& body : program_.bodies) collect_sites(body.instructions, sites);
+        for (auto& body : program_.bodies) {
+            const auto first = sites.size();
+            collect_sites(body.instructions, sites);
+            for (auto i = first; i < sites.size(); ++i) site_owners_.emplace(sites[i], body.owner);
+        }
         for (auto& constant : program_.static_constants) collect_sites_one(constant.value, sites);
         if (sites.empty()) return;
         find_intrinsics();
@@ -107,6 +126,7 @@ public:
         for (const auto& instance : program_.instances) instance_of_.emplace(instance.instance, &instance);
         setup();
         for (auto* site : sites) {
+            current_ = site;
             const bool holds = site->text == "pack" || site->text == "unpack";
             for (const auto& operand : site->operands)
                 if (holds && !optional_any(operand.type)) check_holdable(operand.type, site->span);
@@ -123,6 +143,7 @@ public:
                     ordinal(operand.type);
             }
         }
+        current_ = nullptr;
         close();
         make_boxes();
         // Every expansion refers to the functions by symbol; they are made once.
@@ -139,13 +160,19 @@ public:
         }
         for (auto* site : sites) {
             if (site->text != "proxy") continue;
+            current_ = site;
             const auto& face = site->type_arguments.empty() ? site->type : site->type_arguments.front();
             const auto k = ord_or_any(face);
             if (k < 0) throw Diagnostic(site->span, "this interface cannot be proxied").with_code("E1300");
             make_proxy(k, site->span);
         }
+        current_ = nullptr;
         build_functions();
-        for (auto* site : sites) *site = expand_site(*site);
+        for (auto* site : sites) {
+            current_ = site;
+            *site = expand_site(*site);
+        }
+        current_ = nullptr;
         // The unpack functions are made while sites expand; their bodies hold no
         // Reflect node.
         flush_bodies();
@@ -164,6 +191,10 @@ private:
     };
 
     IrProgram& program_;
+    const InstantiationOrigins* origins_ = nullptr;
+    // The function whose body holds each site, and the site being expanded.
+    std::map<const IrNode*, SymbolId> site_owners_;
+    const IrNode* current_ = nullptr;
     std::optional<LibraryVisibility> visibility_;
     std::optional<ConstructorChains> chains_;
     std::map<SymbolId, const IrInstance*> instance_of_;
@@ -421,10 +452,8 @@ private:
     // A UniquePointer has one owner; a field or method that reflection could
     // read, set, pass or return it through would copy it where the ownership
     // check cannot see (docs/lang/Neura0.3.1.md, UniquePointer).
-    bool holds_owner(const IrType& type) const {
-        if (type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique) return true;
-        return std::ranges::any_of(type.arguments, [&](const IrType& part) { return holds_owner(part); });
-    }
+    // An optional of one is hidden as the owner itself is, at any depth.
+    bool holds_owner(const IrType& type) const { return holds_unique_owner(program_, type); }
 
     std::vector<Member> fields(SymbolId cls) const {
         // Pointer backing references and view coordinates are implementation
@@ -2073,8 +2102,17 @@ private:
         } else if (name == "table") {
             result = call_function(table_function_, {});
         } else if (name == "pack") {
+            // An any? is held as itself, absent when it is: it needs no box
+            // and no place in the universe, which would otherwise depend on
+            // the library aliases the program links. Any other value is
+            // packed, and is present.
             const auto type = args.front().type;
-            result = pack_at_site(std::move(args.front()), type);
+            if (optional_any(type)) {
+                result = optional_any(node.type) ? std::move(args.front()) : lower_any(std::move(args.front()));
+            } else {
+                result = pack_at_site(std::move(args.front()), type);
+                if (optional_any(node.type)) result = enum_value(node.type, present_variant(node.type), {std::move(result)});
+            }
         } else if (name == "unpack") {
             const auto target = node.type_arguments.empty() ? node.type : node.type_arguments.front();
             const auto k = optional_any(target) ? -1 : ord_or_any(target);
@@ -2356,6 +2394,8 @@ std::optional<std::string> reflection_hold_problem(const IrProgram& program, con
     return std::nullopt;
 }
 
-void expand_reflection(IrProgram& program) { Reflection(program).expand(); }
+void expand_reflection(IrProgram& program, const InstantiationOrigins* origins) {
+    Reflection(program, origins).expand();
+}
 
 } // namespace neura

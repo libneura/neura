@@ -262,6 +262,8 @@ std::string signature(const Declaration &d, std::string_view source = {}) {
     if (d.static_member)
         text += "static ";
     if (d.kind == Declaration::Kind::Function) {
+        if (d.mut_word)
+            text += "mut ";
         text += d.name + "(";
         for (std::size_t i = 0; i < d.parameters.size(); ++i) {
             if (i)

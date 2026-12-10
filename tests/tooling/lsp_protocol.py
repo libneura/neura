@@ -1257,8 +1257,8 @@ class LanguageServerTests(unittest.TestCase):
                 ('component read', at(4, 'p.x', 2), component, 'x: int'),
                 ('label of a copy', at(5, 'x: 5'), component, 'x: int'),
                 ('component in a mut method', at(1, 'x +='), component, 'x: int'),
-                ('mut method at its declaration', at(1, 'bump'), {'line': 1, 'character': 21}, 'bump(dx: int'),
-                ('mut method at its call', at(8, 'bump'), {'line': 1, 'character': 21}, 'bump(dx: int')):
+                ('mut method at its declaration', at(1, 'bump'), {'line': 1, 'character': 21}, 'mut bump(dx: int'),
+                ('mut method at its call', at(8, 'bump'), {'line': 1, 'character': 21}, 'mut bump(dx: int')):
             with self.subTest(name):
                 definition = self.client.request('textDocument/definition', params(path, *position))
                 definition = definition[0] if isinstance(definition, list) else definition

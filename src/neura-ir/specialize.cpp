@@ -1024,9 +1024,9 @@ private:
             (*context.symbols)[node.symbol] = copy;
         }
         result.operands = region(node.operands, context);
-        if (default_copies_.contains(context.owner)) check_default_receiver(node, result, context);
         result.body = region(node.body, context);
         result.alternative = region(node.alternative, context);
+        if (default_copies_.contains(context.owner)) check_default_receiver(node, result, context);
         result.type = type(node.type, context, node.span);
         for (const auto& argument : node.type_arguments) {
             result.type_arguments.push_back(type(argument, context, node.span));
@@ -1460,11 +1460,16 @@ private:
     // In a default copied into a record, the receiver is the record, a value:
     // the copy may call members on it, but may not use it as a value of the
     // interface, which no record is converted to (E0596).
+    // Every position is checked, a region's (a selection's arm, a scoped
+    // value's result) as well as an operand.
     void check_default_receiver(const IrNode& node, const IrNode& result, const Context& context) const {
-        for (std::size_t i = 0; i < result.operands.size(); ++i) {
-            const auto& operand = result.operands[i];
+        std::vector<const IrNode*> parts;
+        for (const auto* region : {&result.operands, &result.body, &result.alternative})
+            for (const auto& part : *region) parts.push_back(&part);
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            const auto& operand = *parts[i];
             if (operand.op != IrOp::Receiver || operand.type.kind != TypeKind::Record) continue;
-            if (i == 0 && (node.op == IrOp::Call || node.op == IrOp::VirtualCall) &&
+            if (i == 0 && !result.operands.empty() && (node.op == IrOp::Call || node.op == IrOp::VirtualCall) &&
                 node.symbol < program_.symbols.size()) {
                 const auto& called = program_.symbols[node.symbol];
                 const auto owner = called.owner;

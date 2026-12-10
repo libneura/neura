@@ -1083,6 +1083,12 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
         const auto& span = artifacts.front().span;
         link_ir(linked.program, builtin_reference_ir(name, span), span);
     }
+    // The artifacts before 1.21 are linked first, as they were written, so
+    // that one which embeds another's file links onto it; their class types
+    // are then read as optionals together.
+    std::vector<SymbolId> lifted;
+    std::string legacy_paths;
+    std::optional<Span> legacy_span;
     for (std::size_t index = 0; index < artifacts.size(); ++index) {
         auto& artifact = artifacts[index];
         const auto path = path_name(artifact.path);
@@ -1092,28 +1098,11 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
         const auto sources = legacy[index] ? artifact_sources(artifact.program) : std::vector<bool>{};
         const auto remap = link_ir(linked.program, std::move(artifact.program), artifact.span, proof_fuel);
         if (legacy[index]) {
-            std::vector<bool> lifted(linked.program.symbols.size());
             for (SymbolId id = 0; id < sources.size() && id < remap.size(); ++id) {
-                if (sources[id] && remap[id] != no_symbol) lifted[remap[id]] = true;
+                if (sources[id] && remap[id] != no_symbol) lifted.push_back(remap[id]);
             }
-            SymbolId optional = no_symbol;
-            for (SymbolId id = 0; id < linked.program.symbols.size() && optional == no_symbol; ++id) {
-                if (is_library_optional(linked.program, id)) optional = id;
-            }
-            // What the lift writes must be valid NeuraIR: a file it cannot
-            // read faithfully is refused here, by name, not by a later stage.
-            const auto valid = verify_ir(linked.program).empty();
-            try {
-                lift_nullable_references(linked.program, lifted, optional);
-            } catch (const NirError& error) {
-                throw Diagnostic(artifact.span, path + ": " + error.what()).with_code("E0706");
-            }
-            if (const auto issues = verify_ir(linked.program); valid && !issues.empty())
-                throw Diagnostic(artifact.span, path + ": NeuraIR before 1.21, where a class type may hold nil, "
-                                                       "cannot be read with its class types as optionals (" +
-                                                       issues.front().message +
-                                                       "); rebuild the artifact from source with this compiler")
-                    .with_code("E0706");
+            legacy_paths += (legacy_paths.empty() ? "" : ", ") + path;
+            if (!legacy_span) legacy_span = artifact.span;
         }
         for (const auto mapped : remap) {
             if (mapped == no_symbol) continue;
@@ -1125,6 +1114,30 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
         }
         for (const auto& [selector, id] : selectors)
             linked.modules.emplace(std::pair{path, selector}, remap[id]);
+    }
+    if (legacy_span) {
+        std::vector<bool> marked(linked.program.symbols.size());
+        for (const auto id : lifted) marked[id] = true;
+        SymbolId optional = no_symbol;
+        for (SymbolId id = 0; id < linked.program.symbols.size() && optional == no_symbol; ++id) {
+            if (is_library_optional(linked.program, id)) optional = id;
+        }
+        try {
+            lift_nullable_references(linked.program, marked, optional);
+        } catch (const NirError& error) {
+            throw Diagnostic(*legacy_span, legacy_paths + ": " + error.what()).with_code("E0706");
+        }
+        // What the lift writes must be valid NeuraIR: a file it cannot read
+        // faithfully is refused here, by name, not by a later stage.
+        try {
+            require_valid_lowered_ir(linked.program, "after reading NeuraIR before 1.21");
+        } catch (const Diagnostic& error) {
+            throw Diagnostic(*legacy_span, legacy_paths + ": NeuraIR before 1.21, where a class type may hold nil, "
+                                                          "cannot be read with its class types as optionals (" +
+                                               std::string(error.what()) +
+                                               "); rebuild the artifact from source with this compiler")
+                .with_code("E0706");
+        }
     }
     return linked;
 }

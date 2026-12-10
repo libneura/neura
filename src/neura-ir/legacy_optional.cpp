@@ -82,6 +82,14 @@ public:
         return false;
     }
 
+    bool names_nullable(const IrAttributeValue& value) const {
+        if (names_nullable(value.type)) return true;
+        for (const auto& item : value.items) {
+            if (names_nullable(item)) return true;
+        }
+        return false;
+    }
+
     void run() {
         // A `using` binding and its token keep the class: acquiring nil
         // failed with the nil-reference trap, as the unwrap of the
@@ -108,7 +116,11 @@ public:
             for (const auto& attribute : item.attributes) {
                 if (attribute.id == AttributeId::ParameterDefault && nullable(item.type))
                     refuse("a nil default of the parameter '" + item.name + "'");
+                if (names_nullable(attribute.value))
+                    refuse("an attribute of '" + item.name + "' that names a class type");
             }
+            if (item.host_binding && names_nullable(item.host_binding->success))
+                refuse("the host binding '" + item.name + "'");
             switch (item.kind) {
             case SymbolKind::Field:
             case SymbolKind::Local:
@@ -132,6 +144,15 @@ public:
                 break;
             default:
                 break;
+            }
+        }
+        for (const auto& [symbol, type] : program_.pointer_pointees) {
+            if (lifted(symbol) && names_nullable(type)) refuse("a pointer to a class type");
+        }
+        for (const auto& instance : program_.instances) {
+            if (!lifted(instance.instance) && !lifted(instance.generic)) continue;
+            for (const auto& argument : instance.arguments) {
+                if (names_nullable(argument)) refuse("an instance of a generic with a class type argument");
             }
         }
         for (auto& body : program_.bodies) {

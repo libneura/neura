@@ -3244,6 +3244,15 @@ export let Main = module:program.Entry (
         check(target.kind == TypeKind::Enum && target.arguments.size() == 1, "the target is an optional");
         target.arguments = {int64};
     });
+    // The box class itself, never absent: a `.nir` holds IR as lowered, before
+    // the one-word erasure, so field 0 must be written `C?` there.
+    forged("a never-absent class", [&](IrProgram& m) {
+        auto& target = m.symbols[fields[0]].type;
+        check(target.kind == TypeKind::Enum && target.arguments.size() == 1 &&
+                  target.arguments.front().kind == TypeKind::Object,
+              "the target is an optional of a class");
+        target = IrType(target.arguments.front());
+    });
     forged("four fields", [&](IrProgram& m) {
         auto extra = m.symbols[fields[2]];
         extra.name = "extra";

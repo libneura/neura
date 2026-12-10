@@ -160,8 +160,12 @@ check_both_modes("folding fixture" "${folding}")
 # the NVM: the same stdout, exit status, and trap diagnostic. The diagnostic
 # is compared without the image path and the function and block numbers,
 # which name the blocks the converter built. The optimized run may consume
-# no more steps or peak heap cells than the unoptimized one
-# (docs/IrOptimization.md, "Resources").
+# no more steps than the unoptimized one, and no more heap: it completes in
+# the smallest --max-heap-cells the unoptimized run completes in, the cells
+# reachable at its worst request (docs/IrOptimization.md, "Resources"). The
+# peak heap cells --stats reports also count garbage that no collection has
+# reclaimed yet, which depends on where the collections fall, so they are
+# not compared.
 function(normalized_diagnostic output text)
     string(REGEX REPLACE "(^|\n)[^\n]*: trap: " "\\1trap: " text "${text}")
     string(REGEX REPLACE " in function [0-9]+ block [0-9]+" "" text "${text}")
@@ -187,6 +191,53 @@ function(run_image prefix image)
     set("${prefix}_diagnostic" "${diagnostic}" PARENT_SCOPE)
     set("${prefix}_steps" "${CMAKE_MATCH_1}" PARENT_SCOPE)
     set("${prefix}_heap" "${CMAKE_MATCH_2}" PARENT_SCOPE)
+endfunction()
+
+# Whether `image` run with `arguments` completes within `limit` heap cells:
+# the heap limit is the only trap a smaller limit can add.
+function(fits_heap output image limit)
+    execute_process(
+        COMMAND "${NEURA}" run --max-heap-cells "${limit}" "${image}" -- ${ARGN}
+        WORKING_DIRECTORY "${TEST_DIR}"
+        RESULT_VARIABLE status
+        OUTPUT_QUIET
+        ERROR_VARIABLE stderr
+    )
+    if(stderr MATCHES "heap limit exceeded")
+        set("${output}" FALSE PARENT_SCOPE)
+    else()
+        set("${output}" TRUE PARENT_SCOPE)
+    endif()
+endfunction()
+
+# The smallest --max-heap-cells in which `image` run with ARGN completes, by
+# bisection. The search starts at its peak heap cells `peak`, and doubles
+# while the run does not complete there: the peak --stats reports is no bound
+# on what a run needs (a request is counted with the cells reachable at it).
+function(least_heap output image peak)
+    set(low 0)
+    set(high "${peak}")
+    fits_heap(fits "${image}" "${high}" ${ARGN})
+    while(NOT fits)
+        if(high GREATER 1073741824)
+            message(FATAL_ERROR "${image} ${ARGN}: does not complete in ${high} heap cells")
+        endif()
+        set(low "${high}")
+        math(EXPR high "${high} * 2")
+        fits_heap(fits "${image}" "${high}" ${ARGN})
+    endwhile()
+    math(EXPR gap "${high} - ${low}")
+    while(gap GREATER 1)
+        math(EXPR middle "(${low} + ${high}) / 2")
+        fits_heap(fits "${image}" "${middle}" ${ARGN})
+        if(fits)
+            set(high "${middle}")
+        else()
+            set(low "${middle}")
+        endif()
+        math(EXPR gap "${high} - ${low}")
+    endwhile()
+    set("${output}" "${high}" PARENT_SCOPE)
 endfunction()
 
 # Builds `source` both ways and compares a run per argument list in ARGN;
@@ -215,9 +266,19 @@ function(compare_builds source)
                                     "optimized:\n${optimized_${part}}\nunoptimized:\n${unoptimized_${part}}")
             endif()
         endforeach()
-        if(optimized_steps GREATER unoptimized_steps OR optimized_heap GREATER unoptimized_heap)
-            message(FATAL_ERROR "${label}: optimization raised a resource: steps ${unoptimized_steps} -> "
-                                "${optimized_steps}, peak heap cells ${unoptimized_heap} -> ${optimized_heap}")
+        if(optimized_steps GREATER unoptimized_steps)
+            message(FATAL_ERROR "${label}: optimization raised the steps: ${unoptimized_steps} -> ${optimized_steps}")
+        endif()
+        least_heap(unoptimized_least "${stem}-unoptimized.nvr" "${unoptimized_heap}" ${arguments})
+        fits_heap(fits "${stem}.nvr" "${unoptimized_least}" ${arguments})
+        if(NOT fits)
+            least_heap(optimized_least "${stem}.nvr" "${optimized_heap}" ${arguments})
+            message(FATAL_ERROR "${label}: optimization raised the heap a run needs: it completes in "
+                                "${unoptimized_least} cells unoptimized and in ${optimized_least} optimized")
+        endif()
+        if(optimized_heap GREATER unoptimized_heap)
+            message(STATUS "${label}: peak heap cells ${unoptimized_heap} -> ${optimized_heap}, both complete in "
+                           "${unoptimized_least} cells: the difference is garbage not yet collected")
         endif()
         math(EXPR compared_runs "${compared_runs} + 1")
         if(optimized_steps LESS unoptimized_steps)
@@ -256,7 +317,7 @@ if(trapped_runs LESS 3 OR cheaper_runs EQUAL 0)
     message(FATAL_ERROR "expected traps and cheaper optimized runs: ${trapped_runs} trapped, ${cheaper_runs} cheaper")
 endif()
 message(STATUS "Compared ${compared_runs} runs of optimized and unoptimized images: ${trapped_runs} trapped, "
-               "${cheaper_runs} took fewer steps optimized, none took more steps or peak heap cells")
+               "${cheaper_runs} took fewer steps optimized, none took more steps or needed more heap cells")
 
 run_failure(check-option "--no-optimize applies only to emit-ir" check --no-optimize "${folding}")
 run_failure(unknown-option "unknown option: --optimize-harder" emit-ir --optimize-harder "${folding}")

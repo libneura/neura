@@ -252,8 +252,11 @@ private:
     // NVR 1.13 (docs/runtime/NVR.md, Soft pointer cells): the runtime writes
     // nil to field 0 of a registered soft cell and false to fields 1 and 2, so
     // the cell's class has exactly three instance fields, its own and its
-    // bases': a reference that holds nil (a class or interface, or the one
-    // word of an optional of either, before or after erasure) and two bools.
+    // bases': an optional of a class or interface reference, which holds nil
+    // when absent, and two bools. Before the one-word erasure, which a `.nir`
+    // always is (the file holds IR as lowered), field 0 is written `C?`; after
+    // it, field 0 is a `C` that the erasure recorded as one of its `C?`, never
+    // a `C` declared never absent.
     bool soft_cell_shape(const IrType& type) const {
         if (type.symbol >= program_.symbols.size() || symbol(type.symbol).kind != SymbolKind::Class) return false;
         std::vector<SymbolId> chain;
@@ -267,7 +270,10 @@ private:
                 if (symbol(id).kind == SymbolKind::Field && symbol(id).owner == *scope) fields.push_back(id);
         if (fields.size() != 3) return false;
         const auto reference_word = [&](const IrType& field) {
-            if (field.kind == TypeKind::Object) return one_word_optional_payload(program_, field);
+            if (field.kind == TypeKind::Object)
+                return program_.one_word_optional_seen != no_symbol && fields[0] < program_.one_word_optional_seen &&
+                       std::ranges::binary_search(program_.one_word_optional_symbols, fields[0]) &&
+                       one_word_optional_payload(program_, field);
             if (field.kind != TypeKind::Enum) return false;
             std::optional<IrType> payload;
             if (is_library_optional(program_, field.symbol) && field.arguments.size() == 1)

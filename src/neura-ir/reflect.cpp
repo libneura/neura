@@ -108,15 +108,18 @@ public:
         for (auto* site : sites) {
             const bool holds = site->text == "pack" || site->text == "unpack";
             for (const auto& operand : site->operands)
-                if (holds) check_holdable(operand.type, site->span);
+                if (holds && !optional_any(operand.type)) check_holdable(operand.type, site->span);
             for (const auto& argument : site->type_arguments) {
+                if (optional_any(argument)) continue;
                 if (!concrete(argument))
                     throw Diagnostic(site->span, "a reflection operation needs a concrete type").with_code("E1301");
                 if (holds) check_holdable(argument, site->span);
                 ordinal(argument);
             }
             for (const auto& operand : site->operands) {
-                if (concrete(operand.type) && operand.type.kind != TypeKind::Any) ordinal(operand.type);
+                if (concrete(operand.type) && operand.type.kind != TypeKind::Any && !optional_any(operand.type) &&
+                    !any_list(operand.type))
+                    ordinal(operand.type);
             }
         }
         close();
@@ -604,7 +607,9 @@ private:
             }
             auto receiver = make(IrOp::Receiver, span_, symbol(id).type);
             receiver.symbol = id;
-            auto call = make(IrOp::VirtualCall, span_, any_type);
+            // proxy_dispatch gives an any?, absent for nil.
+            const auto given = symbol(dispatcher_).type;
+            auto call = make(IrOp::VirtualCall, span_, given);
             call.symbol = dispatcher_;
             auto qualifier = make(IrOp::Reference, span_, symbol(dispatcher_module_).type);
             qualifier.symbol = dispatcher_module_;
@@ -617,8 +622,12 @@ private:
                 method.body.push_back(with(make(IrOp::Discard, span_), {std::move(call)}));
                 method.body.push_back(make(IrOp::Return, span_));
             } else if (result.kind == TypeKind::Any) {
+                method.body.push_back(ret(optional_any(given) ? call_function(present_any(given), {std::move(call)})
+                                                              : std::move(call)));
+            } else if (optional_any(result) && optional_any(given)) {
                 method.body.push_back(ret(std::move(call)));
             } else {
+                if (optional_any(given)) call = lower_any(std::move(call));
                 method.body.push_back(ret(call_function(unpacker(ord_or_any(result)), {std::move(call)})));
             }
             finish(method);
@@ -1251,9 +1260,25 @@ private:
             std::vector<IrNode> found;
             auto content = field(class_cast(load(object), symbol(box).type), box_field_.at(k));
             const auto value = local(owner, "$value", type);
+            IrNode admitted = class_is(load(object), symbol(box).type);
+            if (const auto none = absent_variant(type)) {
+                // An optional destination takes nil, an absent any?, as its
+                // absence.
+                auto chosen = make(IrOp::SelectValue, span_, type);
+                chosen.operands.push_back(class_is(load(object), symbol(box).type));
+                chosen.body.push_back(std::move(content));
+                chosen.alternative.push_back(enum_value(type, *none, {}));
+                content = std::move(chosen);
+                auto either = make(IrOp::ShortCircuit, span_, bool_type);
+                either.text = "||";
+                either.operands.push_back(std::move(admitted));
+                either.body.push_back(with(make(IrOp::Unary, span_, bool_type), {class_is(load(object), symbol(root_).type)}));
+                either.body.back().text = "!";
+                admitted = std::move(either);
+            }
             found.push_back(initialize(value, std::move(content)));
             for (auto& item : next(load(value))) found.push_back(std::move(item));
-            inner.push_back(branch(class_is(load(object), symbol(box).type), std::move(found), otherwise));
+            inner.push_back(branch(std::move(admitted), std::move(found), otherwise));
         } else {
             // A class or interface reference; nil is accepted where allowed.
             const auto value = local(owner, "$value", type);
@@ -1853,7 +1878,7 @@ private:
         build.body.push_back(initialize(source, load(build.parameters[0])));
         const std::vector<IrNode> wrong{};
         for (auto& item : unpack_then(source, k, build.id, [&](IrNode value) { return std::vector<IrNode>{ret(std::move(value))}; },
-                                      wrong, true))
+                                      wrong, false))
             build.body.push_back(std::move(item));
         build.body.push_back(trap("reflection: the value is not a " + describe(type).name));
         unpackers_[k] = build.id;
@@ -1874,6 +1899,9 @@ private:
             const auto root_ordinal = ord_or_any(symbol(root_).type);
             if (operand.type.kind == TypeKind::Any) {
                 result = call_function(ordinal_function_, {std::move(args.front()), integer(root_ordinal)});
+            } else if (optional_any(operand.type)) {
+                // nil, an absent any?, is 0.
+                result = call_function(ordinal_function_, {lower_any(std::move(args.front())), integer(root_ordinal)});
             } else if (operand.type.kind == TypeKind::Object) {
                 const auto fallback = k < 0 ? root_ordinal : k;
                 result = call_function(ordinal_function_, {with(make(IrOp::AnyPack, span, any_type), {std::move(args.front())}),
@@ -1898,8 +1926,19 @@ private:
             result = pack_at_site(std::move(args.front()), type);
         } else if (name == "unpack") {
             const auto target = node.type_arguments.empty() ? node.type : node.type_arguments.front();
-            const auto k = ord_or_any(target);
-            if (k == -2) {
+            const auto k = optional_any(target) ? -1 : ord_or_any(target);
+            if (optional_any(args.front().type)) {
+                if (optional_any(target)) {
+                    result = std::move(args.front());
+                } else if (k == -2) {
+                    // An any: a present any? as itself; nil is refused.
+                    result = call_function(present_any(args.front().type), {std::move(args.front())});
+                } else {
+                    if (k < 0 || !readable(target))
+                        throw Diagnostic(span, "this type cannot be held dynamically").with_code("E1301");
+                    result = unpack_optional(std::move(args.front()), k);
+                }
+            } else if (k == -2) {
                 result = std::move(args.front());
             } else {
                 // A function type is never held, so its unpacking traps as a
@@ -1919,10 +1958,176 @@ private:
             if (name == "invoke") target = invoke_;
             if (target == no_symbol)
                 throw Diagnostic(span, "unknown reflection intrinsic '" + name + "'").with_code("E0899");
+            for (auto& argument : args) argument = lowered(std::move(argument));
             result = call_function(target, std::move(args));
+            if (optional_any(node.type)) result = raise_any(std::move(result), node.type);
         }
         result.span = span;
         return result;
+    }
+
+    // ---- any? at the boundary ----------------------------------------------
+    //
+    // The library's Variant holds an `any?` (docs/lang/Types.md, The type
+    // any): absent for nil. The functions above keep the representation they
+    // had, an `any` that holds a nil reference for nil, so a site lowers an
+    // `any?` argument to it and raises an `any` result to an `any?`, and a
+    // nil reaches a destination only where it is optional (unpack_then).
+
+    bool optional_any(const IrType& type) const {
+        if (type.kind != TypeKind::Enum || !valid(type.symbol)) return false;
+        const auto payload = library_optional_payload(program_, type.symbol);
+        return payload && payload->kind == TypeKind::Any;
+    }
+
+    bool any_list(const IrType& type) const {
+        return (type.kind == TypeKind::List || type.kind == TypeKind::Array) && type.arguments.size() == 1 &&
+               optional_any(type.arguments.front());
+    }
+
+    // The absent variant of a library optional type, or nothing.
+    std::optional<SymbolId> absent_variant(const IrType& type) const {
+        if (type.kind != TypeKind::Enum || !valid(type.symbol) || !library_optional_payload(program_, type.symbol))
+            return std::nullopt;
+        for (const auto variant : variants(type.symbol))
+            if (symbol(variant).name == "None") return variant;
+        return std::nullopt;
+    }
+
+    SymbolId present_variant(const IrType& type) const {
+        for (const auto variant : variants(type.symbol))
+            if (symbol(variant).name == "Some") return variant;
+        return no_symbol;
+    }
+
+    IrNode enum_value(const IrType& type, SymbolId variant, std::vector<IrNode> payloads) const {
+        IrNode made = variant_value(type, variant);
+        if (has_enum_payload(program_, type.symbol)) {
+            made.op = IrOp::EnumConstruct;
+            made.operands = std::move(payloads);
+        }
+        return made;
+    }
+
+    IrNode present_test(IrNode value, const IrType& type) const {
+        const auto all = variants(type.symbol);
+        const auto at = static_cast<std::int64_t>(std::ranges::find(all, present_variant(type)) - all.begin());
+        return binary("==", enum_tag(std::move(value), type), integer(at, uint32_type));
+    }
+
+    IrNode project_present(IrNode value, const IrType& type) const {
+        auto result = with(make(IrOp::EnumProject, span_, *library_optional_payload(program_, type.symbol)),
+                           {std::move(value)});
+        result.symbol = present_variant(type);
+        result.text = "0";
+        return result;
+    }
+
+    // `$reflect_lower`: an any? as the any the functions take.
+    std::map<SymbolId, SymbolId> lowerers_;
+    IrNode lower_any(IrNode value) {
+        const auto type = value.type;
+        auto found = lowerers_.find(type.symbol);
+        if (found == lowerers_.end()) {
+            auto build = function("$reflect_lower", any_type, {{"value", type}});
+            build.body.push_back(branch(present_test(load(build.parameters[0]), type),
+                                        {ret(project_present(load(build.parameters[0]), type))}));
+            build.body.push_back(ret(with(make(IrOp::AnyPack, span_, any_type), {root_nil()})));
+            found = lowerers_.emplace(type.symbol, build.id).first;
+            finish(build);
+        }
+        return call_function(found->second, {std::move(value)});
+    }
+
+    // `$reflect_raise`: an any a function gave as the any? `type`.
+    std::map<SymbolId, SymbolId> raisers_;
+    IrNode raise_any(IrNode value, const IrType& type) {
+        auto found = raisers_.find(type.symbol);
+        if (found == raisers_.end()) {
+            auto build = function("$reflect_raise", type, {{"value", any_type}});
+            const auto source = local(build.id, "$source", any_type);
+            build.body.push_back(initialize(source, load(build.parameters[0])));
+            auto object = with(make(IrOp::AnyUnpack, span_, symbol(root_).type), {load(source)});
+            build.body.push_back(branch(any_tag_is(source, 0),
+                                        {branch(with(make(IrOp::Unary, span_, bool_type), {class_is(std::move(object), symbol(root_).type)}),
+                                                {ret(enum_value(type, *absent_variant(type), {}))})}));
+            build.body.back().body.front().operands.front().text = "!";
+            build.body.push_back(ret(enum_value(type, present_variant(type), {load(source)})));
+            found = raisers_.emplace(type.symbol, build.id).first;
+            finish(build);
+        }
+        return call_function(found->second, {std::move(value)});
+    }
+
+    // `$reflect_lower_list`: a list of any? as the list of any the
+    // functions take, each element lowered.
+    std::map<SymbolId, SymbolId> list_lowerers_;
+    IrNode lower_list(IrNode value) {
+        const auto type = value.type;
+        const auto element = type.arguments.front();
+        auto found = list_lowerers_.find(element.symbol);
+        if (found == list_lowerers_.end()) {
+            auto build = function("$reflect_lower_list", any_array_type, {{"values", type}});
+            const auto made = local(build.id, "$made", any_array_type);
+            build.body.push_back(initialize(made, make(IrOp::Collection, span_, any_array_type)));
+            const auto count = local(build.id, "$count", int_type);
+            build.body.push_back(initialize(count, with(make(IrOp::Length, span_, int_type), {load(build.parameters[0])})));
+            const auto index = local(build.id, "$index", int_type);
+            symbol(index).constant = false;
+            build.body.push_back(initialize(index, integer(0)));
+            auto loop = with(make(IrOp::Loop, span_), {binary("<", load(index), load(count))});
+            auto item = with(make(IrOp::Index, span_, element), {load(build.parameters[0]), load(index)});
+            auto append = with(make(IrOp::Append, span_), {load(made), lower_any(std::move(item))});
+            loop.body.push_back(with(make(IrOp::Discard, span_), {std::move(append)}));
+            loop.body.push_back(store(load(index), binary("+", load(index), integer(1), int_type)));
+            build.body.push_back(std::move(loop));
+            build.body.push_back(ret(load(made)));
+            found = list_lowerers_.emplace(element.symbol, build.id).first;
+            finish(build);
+        }
+        return call_function(found->second, {std::move(value)});
+    }
+
+    // An argument of a site: an any? or a list of them lowered.
+    IrNode lowered(IrNode value) {
+        if (optional_any(value.type)) return lower_any(std::move(value));
+        if (any_list(value.type)) return lower_list(std::move(value));
+        return value;
+    }
+
+    // `$reflect_present`: a present any? as its any; nil traps.
+    std::map<SymbolId, SymbolId> presenters_;
+    SymbolId present_any(const IrType& type) {
+        auto found = presenters_.find(type.symbol);
+        if (found == presenters_.end()) {
+            auto build = function("$reflect_present", any_type, {{"value", type}});
+            build.body.push_back(branch(present_test(load(build.parameters[0]), type),
+                                        {ret(project_present(load(build.parameters[0]), type))}));
+            build.body.push_back(trap("reflection: the value is nil, not an any"));
+            found = presenters_.emplace(type.symbol, build.id).first;
+            finish(build);
+        }
+        return found->second;
+    }
+
+    // `unpack<T>` of an any?: absent gives an absent `T` when `T` is
+    // optional; anything else the unpacker refuses.
+    std::map<int, SymbolId> optional_unpackers_;
+    IrNode unpack_optional(IrNode value, int k) {
+        const auto& target = types_[k];
+        const auto none = absent_variant(target);
+        if (!none) return call_function(unpacker(k), {lower_any(std::move(value))});
+        auto found = optional_unpackers_.find(k);
+        if (found == optional_unpackers_.end()) {
+            const auto type = value.type;
+            auto build = function("$reflect_unpack_optional" + std::to_string(k), target, {{"value", type}});
+            build.body.push_back(branch(present_test(load(build.parameters[0]), type),
+                                        {ret(call_function(unpacker(k), {project_present(load(build.parameters[0]), type)}))}));
+            build.body.push_back(ret(enum_value(target, *none, {})));
+            found = optional_unpackers_.emplace(k, build.id).first;
+            finish(build);
+        }
+        return call_function(found->second, {std::move(value)});
     }
 
     // `pack` at a site: the box is filled in a ScopedValue with a hidden local of

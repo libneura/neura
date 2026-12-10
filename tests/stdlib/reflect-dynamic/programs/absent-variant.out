@@ -1,0 +1,9 @@
+unset optional field: nil true, absent true
+void result: nil true, count 1, nil
+as Box?: absent true
+nil equals nil: true
+set a Box: 1
+set nil: absent true
+nil argument: -1
+absent result: nil true, absent true
+present result: nil false, size 1

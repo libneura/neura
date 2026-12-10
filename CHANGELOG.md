@@ -112,6 +112,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- The reflection intrinsics take and give `any?`, which a `Variant` holds, absent for nil: nil reads as absent, reaches an optional field, parameter or result as its absence, and is refused where the type is a class or interface, including by `Variant.get<T>()`. [Reflection design](docs/design/Reflect030.md)
 - `is` and `match.is` accept an `any?` subject: `nil` matches its absence and the other patterns are those of an `any`; an optional type pattern on it is E0490. [Types](docs/lang/Types.md#matchis)
 - The optimized `emit-ir` listing prints a one-word optional class reference with its `?`: a declaration whose type was `C?`, a read of one, a call that returns one and `nil` (`: Box#12?`). [Tooling](docs/lang/Tooling.md)
 - A `for?` law binder, a `C?`, as a side of an equality typed at its class `C` without a test is E1409, as an argument where a `C` is required is; `{ x == x : C? }` compares the optionals. The proof checker refuses such a statement read from a `.nir` artifact too. [Laws](docs/lang/Laws.md#statements-and-proofs)

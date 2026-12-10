@@ -29,7 +29,7 @@ enum class Count : std::size_t {
     AnalysesRun,            // Programs the language server lowered for a file's analysis.
     DocumentsParsed,        // Documents the language server read the syntax of.
     CompletionTokensRead,   // Tokens a completion request read to place the word.
-    RenameMappingSteps,     // Places a rename's check mapped between texts, and the steps to index them.
+    RenameMappingSteps,     // Places a rename's check mapped between texts, and their search steps.
     Size
 };
 

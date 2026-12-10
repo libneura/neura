@@ -9,9 +9,7 @@ Entry`; without the unwrap the read is E0592 at the binding's span.
 Two marks follow rules that are easy to misread. In `captured`, the lambda's
 test of `entry` narrows it, as a captured binding is narrowed by a test inside
 the lambda (docs/lang/Types.md, optional types). In `exhaustive`, a `nil` arm of
-`match.is` does not yet narrow the arms after it, so that read unwraps. The
-fixture has no other comments: the structure tests read every `// ` comment in
-it as a mark.
+`match.is` does not yet narrow the arms after it, so that read unwraps.
 """
 
 import json

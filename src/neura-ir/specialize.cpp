@@ -11,6 +11,7 @@
 #include "type_of.hpp"
 #include "reflect.hpp"
 #include "conversion.hpp"
+#include "instantiation_origin.hpp"
 #include "linker.hpp"
 
 #include "monitors.hpp"
@@ -42,6 +43,10 @@ using Substitution = std::map<SymbolId, IrType>;
 struct Origin {
     Span span;
     std::string name;
+    // The instance of a standard library generic as a diagnostic names it,
+    // with each optional written `T?`; empty for any other origin, whose
+    // call shows the instance as the program wrote it.
+    std::string shown{};
 };
 
 // A body to copy into an instance: a generic function's body into a
@@ -95,6 +100,11 @@ std::string bounded(const std::string& name) {
     auto end = budget - 3;
     while (end > 0 && (static_cast<unsigned char>(name[end]) & 0xC0) == 0x80) --end;
     return name.substr(0, end) + "...";
+}
+
+// An instantiation as a diagnostic names it.
+InstantiationOrigin named_origin(const Origin& origin) {
+    return {origin.span, origin.shown.empty() ? std::string{} : bounded(origin.shown)};
 }
 
 bool concrete(const IrType& type) {
@@ -178,6 +188,15 @@ public:
     Specializer(IrProgram& program, const SpecializationLimits& limits)
         : program_(program), limits_(limits), original_symbols_(program.symbols.size()),
           original_bodies_(program.bodies.size()) {}
+
+    // The instantiations, for the passes after specialization.
+    InstantiationOrigins origins() const {
+        InstantiationOrigins result;
+        for (const auto* items : {&instance_origin_, &function_origin_})
+            for (const auto& [id, origin] : *items)
+                if (!origin.span.file.empty()) result.origins.emplace(id, named_origin(origin));
+        return result;
+    }
 
     void run() {
         for (SymbolId id = 0; id < original_symbols_; ++id) {
@@ -295,21 +314,55 @@ private:
         return result;
     }
 
+    // Whether `generic` is declared in a standard library file.
+    bool library_generic(SymbolId generic) const {
+        for (SymbolId id = generic, steps = 0; id < program_.symbols.size() && steps < 256; ++steps) {
+            const auto& item = program_.symbols[id];
+            if (item.kind == SymbolKind::File) return !item.library_path.empty();
+            if (item.owner == id) break;
+            id = item.owner;
+        }
+        return false;
+    }
+
+    // The instance of a standard library generic as a diagnostic names it,
+    // or nothing for a generic of the program.
+    std::string shown_instance(SymbolId generic, const std::vector<IrType>& arguments) const {
+        return library_generic(generic) ? program_.symbols[generic].name + written(arguments) : std::string{};
+    }
+
+    // A type as the program writes it, an optional as `T?`, for the name of
+    // an instantiation in a diagnostic.
+    std::string written(const IrType& type) const {
+        if (type.kind == TypeKind::Enum && type.symbol < program_.symbols.size()) {
+            if (type.arguments.size() == 1 && is_library_optional(program_, type.symbol))
+                return written(type.arguments.front()) + "?";
+            if (type.arguments.empty())
+                if (const auto payload = library_optional_payload(program_, type.symbol)) return written(*payload) + "?";
+        }
+        if (type.kind == TypeKind::Array && type.arguments.size() == 1) return written(type.arguments.front()) + "[]";
+        if (type.kind == TypeKind::List && type.arguments.size() == 1) return "List" + written(type.arguments);
+        if (type.kind == TypeKind::Tuple) {
+            std::string text = "(";
+            for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + written(type.arguments[i]);
+            return text + (type.arguments.size() == 1 ? ",)" : ")");
+        }
+        if (type.kind == TypeKind::Any) return "any";
+        if (type.kind == TypeKind::Callable || type.arguments.empty()) return display(type);
+        return type.name + written(type.arguments);
+    }
+
+    std::string written(const std::vector<IrType>& arguments) const {
+        std::string text = "<";
+        for (std::size_t i = 0; i < arguments.size(); ++i) text += (i ? ", " : "") + written(arguments[i]);
+        return text + ">";
+    }
+
     // E0466 (docs/lang/Neura0.3.1.md, UniquePointer): a generic can copy what
     // its type parameter stands for, so a UniquePointer is never a type
     // argument, nor part of one: not of Optional, Cell, a collection, a task
     // or a generic function. Checked on each instantiation.
-    bool holds_owner(const IrType& type) const {
-        if (type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique) return true;
-        // A function type that takes or returns an owner holds none.
-        if (type.kind == TypeKind::Callable) return false;
-        // An instance of Optional already made, as UniquePointer<T>? is in
-        // UniquePointer<T>??, names its payload only in its instance record.
-        if (type.kind == TypeKind::Enum && type.arguments.empty())
-            if (const auto payload = library_optional_payload(program_, type.symbol); payload && holds_owner(*payload))
-                return true;
-        return std::ranges::any_of(type.arguments, [&](const IrType& part) { return holds_owner(part); });
-    }
+    bool holds_owner(const IrType& type) const { return holds_unique_owner(program_, type); }
 
     void check_owner_arguments(const std::string& name, const std::vector<IrType>& arguments, const Span& where,
                                const Origin& origin, SymbolId generic = no_symbol) {
@@ -325,8 +378,7 @@ private:
             if (!holds_owner(argument)) continue;
             auto error = Diagnostic(where, "a UniquePointer cannot be a type argument")
                 .with_code("E0466").label("'" + bounded(name) + "' would hold an owner the compiler cannot follow");
-            if (!origin.span.file.empty() && origin.span.offset != where.offset)
-                error.label(origin.span, "instantiated here");
+            label_instantiation(error, named_origin(origin));
             error.note("a generic type or function can copy what its type parameter stands for; a UniquePointer "
                        "is a local, a parameter, a result, a field or a global, and nil stands for no owner");
             error.help("keep the owner in a field of a class, or pass the value its with_read callback returns");
@@ -362,10 +414,7 @@ private:
         default:
             break;
         }
-        const auto label = [&](Diagnostic& error) {
-            if (!origin.span.file.empty() && origin.span.offset != where.offset)
-                error.label(origin.span, "instantiated here");
-        };
+        const auto label = [&](Diagnostic& error) { label_instantiation(error, named_origin(origin)); };
         if (!needs.empty()) {
             auto error = Diagnostic(where, std::string(pointer_kind_name(pointer)) + " needs " + needs + ", not " +
                                                bounded(type_text(target)))
@@ -685,7 +734,8 @@ private:
         }
         IrSymbol copy = program_.symbols[generic];
         const auto display_name = copy.name + display(arguments);
-        const Origin origin = context.copying ? context.origin : Origin{where, display_name};
+        const Origin origin =
+            context.copying ? context.origin : Origin{where, display_name, shown_instance(generic, arguments)};
         check_limits(display_name, 1 + depth(arguments), where, origin);
         check_owner_arguments(display_name, arguments, where, origin, generic);
 
@@ -787,6 +837,7 @@ private:
         copy.type = type(declaration.type, inner, declaration.span);
         const auto parameters = declaration.parameters;
         const auto function = add(std::move(copy));
+        function_origin_[function] = context.origin;
         Work item{0, function, substitution, {}, original, context.instance, context.origin};
         for (const auto parameter : parameters) {
             IrSymbol cloned = program_.symbols[parameter];
@@ -820,7 +871,9 @@ private:
             return found->second;
         }
         const auto display_name = program_.symbols[generic].name + display(arguments);
-        const Origin origin = context.copying ? context.origin : Origin{where, display_name};
+        const Origin origin = context.copying
+                                  ? context.origin
+                                  : Origin{where, display_name, shown_instance(generic, arguments)};
         check_limits(display_name, depth(arguments), where, origin);
         check_owner_arguments(display_name, arguments, where, origin);
         Substitution substitution;
@@ -839,7 +892,6 @@ private:
         inner.instance = instance_of_.contains(owner) ? owner : no_symbol;
         const auto function = clone_function(generic, owner, substitution, display_name, inner);
         record_instantiation(function, generic, context);
-        program_.function_instances.push_back({function, generic, arguments});
         instances_.emplace(name, function);
         return function;
     }
@@ -922,6 +974,22 @@ private:
                class_or_interface(program_.symbols[owner].kind) && !program_.symbols[owner].generics.empty();
     }
 
+    // Whether a specialized type names a managed pointer, as
+    // contains_pointer_type does before specialization: an instance of a
+    // generic class or enum, `Optional<T>` included, keeps its type
+    // arguments in its instance record, not in the type.
+    bool holds_pointer(const IrType& item) const {
+        if (contains_pointer_type(program_, item) || std::ranges::any_of(item.arguments, [&](const IrType& argument) {
+                return holds_pointer(argument);
+            }))
+            return true;
+        if (item.kind != TypeKind::Object && item.kind != TypeKind::Enum) return false;
+        return std::ranges::any_of(program_.instances, [&](const IrInstance& instance) {
+            return instance.instance == item.symbol && instance.generic != no_symbol &&
+                   std::ranges::any_of(instance.arguments, [&](const IrType& argument) { return holds_pointer(argument); });
+        });
+    }
+
     std::vector<IrNode> region(const std::vector<IrNode>& nodes, Context& context) {
         std::vector<IrNode> result;
         result.reserve(nodes.size());
@@ -963,10 +1031,10 @@ private:
         const bool native_text_carrier = node.op == IrOp::ValueText && result.operands.size() == 1;
         if (node.text == native_argument_packing && (native_object_carrier || native_text_carrier)) {
             const auto& argument = (native_object_carrier ? result.body.front() : result.operands.front()).type;
-            if (contains_pointer_type(program_, argument)) {
+            if (holds_pointer(argument)) {
                 auto error = Diagnostic(node.span, "a managed pointer is not a native value in Std.DynamicForeign")
                     .with_code("E0403");
-                if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
+                label_instantiation(error, named_origin(context.origin));
                 throw error;
             }
             if (native_object_carrier) return std::move(result.body.front());
@@ -1007,7 +1075,7 @@ private:
             const auto title = lifted ? "a value of type " + bounded(shown + "?") + " cannot be held in any?"
                                       : "a value of type " + bounded(shown) + " cannot be held in any";
             auto error = Diagnostic(node.span, title).with_code("E0492").label("packed here in a generic body");
-            if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
+            label_instantiation(error, named_origin(context.origin));
             if (lifted) {
                 error.note("an any is never absent: a T? packs into any? only when T is not itself optional, and here "
                            "T is " + bounded(shown));
@@ -1038,9 +1106,7 @@ private:
                             .with_code("E0580")
                             .label("the pointer would expose a mutable " + bounded(type_text(stored)));
                         if (problem->span) error.label(*problem->span, problem->text);
-                        if (context.copying && !context.origin.span.file.empty() &&
-                            context.origin.span.offset != node.span.offset)
-                            error.label(context.origin.span, "instantiated here");
+                        if (context.copying) label_instantiation(error, named_origin(context.origin));
                         throw error;
                     }
                 }
@@ -1320,6 +1386,8 @@ private:
     // chain of instantiations started.
     std::map<SymbolId, std::set<SymbolId>> deferred_;
     std::map<SymbolId, Origin> instance_origin_;
+    // The instantiation each function instance was copied for.
+    std::map<SymbolId, Origin> function_origin_;
     std::map<std::string, SymbolId> callable_types_;
     std::map<SymbolId, SymbolId> callable_methods_;
     std::deque<Work> work_;
@@ -1700,7 +1768,9 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // Std.Reflect (docs/design/Reflect030.md): calls of the trusted
     // intrinsics become Reflect nodes, which specialization makes concrete.
     const bool reflects = prepare_reflection(program);
-    Specializer(program, limits).run();
+    Specializer specializer(program, limits);
+    specializer.run();
+    const auto origins = specializer.origins();
     take_unit_as_void(program);
     // typeof (docs/design/Expressions030.md) needs the concrete types and
     // the program's classes, which exist only now. It and reflection run
@@ -1711,7 +1781,7 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
         if (instance.arguments.size() == 1 && is_library_optional(program, instance.generic))
             program.optional_instances.emplace(instance.instance, instance.arguments.front());
     expand_type_of(program);
-    if (reflects) expand_reflection(program);
+    if (reflects) expand_reflection(program, &origins);
     // C? is one word from here on (optional_layout.hpp), before anything
     // below reads a type's layout.
     if (limits.one_word_optionals) erase_reference_optionals(program);
@@ -1732,7 +1802,7 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // checks see.
     lower_synchronized(program);
     check_task_safety(program);
-    check_ownership(program);
+    check_ownership(program, &origins);
     PointerConstruction(program).check();
 }
 

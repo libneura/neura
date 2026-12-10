@@ -408,7 +408,10 @@ the field, and the field's own initializer then stores over it. A direct
 forward read is [E0306](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0306.md). A static field has an
 initializer unless its type is optional, `T?`, in which case it starts
 absent; any other static field without one is
-[E0595](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0595.md). A trap during initialization ends the
+[E0595](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0595.md). Such a field has no initializer to wait
+for, so it is never pending: it is absent from the start of its type's
+initialization, and a read at any point of it gives `nil`, while one written
+`= nil` has an initializer and faults when read before it has run. A trap during initialization ends the
 execution.
 
 Initialization runs on the root task, the task that runs `main`. A spawned
@@ -624,6 +627,8 @@ const sum = func(first: Node?) -> int {
 | `V?`, any other `V` | `V` | the present value | absent: `absent optional value` |
 | `T?` in a generic body | `T` | one layer, at every instantiation | absent: as the row the instantiation selects |
 | `nil` | `T?` | the absent value | never |
+
+In these rows `C`, `B` and `D` are classes or interfaces, the root `class` included: their optionals are one word. `any` is a `V`.
 
 Any other cast through an optional layer is [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md): `C??` to `C` (write `(e as C?) as C`), `V?` to a numeric `U` (write `(e as V) as U`), a conversion method through an optional, `C` to `C??`, and an optional to `any`, which needs `??`, a test, or an expected `any?`. `nil as C` is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md).
 
@@ -1143,7 +1148,7 @@ let AccountJson = derive json.Codec<Account> {
 };
 ```
 
-Encoding `new Account(7, "Ada")` with this codec produces `{"id":7,"display_name":"Ada"}`. Fields are read once in declaration order. A record is never absent, so it is never JSON null. A field of type `T?` omits the member when it is absent, and a missing member and `null` both decode to `nil`. A field of type `T??` omits the member when the outer layer is absent and writes `null` for `Some(nil)`, and a missing member decodes to `nil` and `null` to `Some(nil)`. A field whose type is not optional fails to decode when its member is missing or `null`, with the `json.codec.missing` error. An optional anywhere else in a schema, or a field with more than two optional layers, is rejected ([E0590](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0590.md)). Tuples use arrays of the declared length. An enum uses an object with a `variant` string and, for a variant with fields, a `payload` array or named object.
+Encoding `new Account(7, "Ada")` with this codec produces `{"id":7,"display_name":"Ada"}`. Fields are read once in declaration order. A record is never absent, so it is never JSON null. A field of type `T?` omits the member when it is absent, and a missing member and `null` both decode to `nil`. A field of type `T??` omits the member when the outer layer is absent and writes `null` for `Some(nil)`, and a missing member decodes to `nil` and `null` to `Some(nil)`. A field whose type is not optional fails to decode when its member is missing or `null`, with the `json.codec.missing` error: a record's components take no default, so every such member is required. `Std.Reflect.Codec.JsonBridge` writes and reads absence the same way, and lets a member be missing where its field has a default ([Stdlib](Stdlib-Design#22-stdreflect)). An optional anywhere else in a schema, or a field with more than two optional layers, is rejected ([E0590](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0590.md)). Tuples use arrays of the declared length. An enum uses an object with a `variant` string and, for a variant with fields, a `payload` array or named object.
 
 The decoder scans for repeated known names before decoding fields in declaration order. Unknown members are ignored. Integers retain their full width and require an integer-form JSON number. A `char` is a JSON string of that one character; decoding refuses a string of any other length in scalar values, and any other JSON value, with `json.codec.type`. Float encoding and decoding return an error for nonfinite values. Syntax errors retain the JSON parser's category and byte offset. A codec error carries a `json.codec.*` code and a message beginning with the affected path. Input text is limited to 16 MiB. [All wire and failure rules](https://github.com/libneura/neura/blob/main/docs/design/Records030.md#the-json-codec)
 

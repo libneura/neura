@@ -54,8 +54,9 @@ bool comparison(std::string_view op) {
 class Initialization {
 public:
     Initialization(IrProgram& program, const std::set<SymbolId>& singletons,
-                   std::size_t linked_symbols, std::size_t linked_bodies)
-        : program_(program), singletons_(singletons), linked_symbols_(linked_symbols), linked_bodies_(linked_bodies),
+                   const std::set<SymbolId>& absent_statics, std::size_t linked_symbols, std::size_t linked_bodies)
+        : program_(program), singletons_(singletons), absent_statics_(absent_statics),
+          linked_symbols_(linked_symbols), linked_bodies_(linked_bodies),
           scopes_(program.symbols.size(), no_symbol),
           guards_(scopes_.size(), no_symbol), pending_(scopes_.size()) {}
 
@@ -64,6 +65,7 @@ public:
 private:
     IrProgram& program_;
     const std::set<SymbolId>& singletons_;
+    const std::set<SymbolId>& absent_statics_;
     std::size_t linked_symbols_;
     std::size_t linked_bodies_;
     std::vector<SymbolId> scopes_;
@@ -202,14 +204,18 @@ void Initialization::prepare_fields() {
         auto& body = program_.bodies[index].instructions;
         std::vector<IrNode> prepared;
         for (auto& entry : body) {
-            if (singletons_.contains(entry.symbol)) {
+            if (singletons_.contains(entry.symbol) || absent_statics_.contains(entry.symbol)) {
+                // An optional static without an initializer has nothing to
+                // wait for: it is absent from the image's load, before its
+                // type's initialization starts (Types.md, Static
+                // initialization).
                 prepared.push_back(std::move(entry));
             } else if (const auto& value = constant(entry.symbol)) {
                 program_.static_constants.push_back({entry.symbol, *value});
             } else {
-                // No default is stored first: a read before the initializer
-                // has run is the uninitialized-global fault (Types.md,
-                // Static initialization).
+                // No default is stored first: a read before the initializer,
+                // `= nil` included, has run is the uninitialized-global fault
+                // (Types.md, Static initialization).
                 pending_[symbol(scope).owner].push_back(std::move(entry));
             }
         }
@@ -412,8 +418,9 @@ void Initialization::run() {
 } // namespace
 
 void lower_static_initializers(IrProgram& program, const std::set<SymbolId>& singletons,
+                               const std::set<SymbolId>& absent_statics,
                                std::size_t linked_symbols, std::size_t linked_bodies) {
-    Initialization(program, singletons, linked_symbols, linked_bodies).run();
+    Initialization(program, singletons, absent_statics, linked_symbols, linked_bodies).run();
 }
 
 } // namespace neura

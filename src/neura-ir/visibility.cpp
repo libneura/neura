@@ -3,6 +3,7 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "host_binding.hpp"
+#include "integer.hpp"
 #include "optional_layout.hpp"
 #include "scheduler_ops.hpp"
 #include "tags.hpp"
@@ -378,10 +379,12 @@ private:
     void check_projection(const IrNode& node) {
         const auto found = internal_in(node.type);
         if (found == no_symbol) return;
-        // The present value of an optional class or interface reference: an
-        // unguarded read gives nil, never another object, and the program
-        // already holds the optional. Narrowing reads it this way where a
-        // test that exits proves it present (Types.md, Narrowing).
+        // The present value of an optional class or interface reference, one
+        // word once specialized: specialization tests every such read that is
+        // not the unwrap's own tested one (optional_layout.hpp), so an
+        // unguarded read traps when absent and otherwise gives the object the
+        // program already holds, never another one. Narrowing reads it this
+        // way where a test that exits proves it present (Types.md, Narrowing).
         if (!node.operands.empty() && present_reference(node.operands.front().type, node.symbol)) return;
         const bool guarded = !node.operands.empty() && node.operands.front().op == IrOp::Load &&
                              constant_local(node.operands.front().symbol) && valid(node.symbol) &&
@@ -396,8 +399,9 @@ private:
         // The rule runs on lowered NeuraIR, before specialization (every
         // caller is require_valid_lowered_ir), where the type is the generic
         // Optional with its argument; an instance of it is not admitted.
+        // Exactly the optionals that specialization makes one word and tests.
         return is_library_optional(program_, type.symbol) && type.arguments.size() == 1 &&
-               type.arguments.front().kind == TypeKind::Object;
+               one_word_optional_payload(program_, type.arguments.front());
     }
 
     // A local that holds one value for as long as it is in scope: constant,
@@ -441,13 +445,11 @@ private:
             const auto subject = tag_of(test.operands[side]);
             const auto& number = test.operands[1 - side];
             if (!subject || number.op != IrOp::Integer) continue;
-            std::size_t ordinal = 0;
-            try {
-                ordinal = static_cast<std::size_t>(std::stoull(number.text));
-            } catch (...) {
-                return std::nullopt;
-            }
-            return std::pair{*subject, ordinal};
+            // By value, as the verifier reads a literal; a negative k is no
+            // variant's ordinal.
+            const auto k = parse_integer_literal(number.text);
+            if (!k || k->negative) return std::nullopt;
+            return std::pair{*subject, static_cast<std::size_t>(k->magnitude)};
         }
         return std::nullopt;
     }

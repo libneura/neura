@@ -22,8 +22,6 @@
 #include "monitors.hpp"
 #include "pointer_safety.hpp"
 #include "frozen.hpp"
-#include "nil_narrowing.hpp"
-#include "nil_table.hpp"
 #include "presence.hpp"
 #include "conversion.hpp"
 #include "nominal.hpp"
@@ -342,7 +340,8 @@ private:
         Resolution resolution = Resolution::Resolved;
         std::optional<IrNode> initializer;
         // The initializer is the implicit absent value of an optional field
-        // without one, stored before every written field initializer runs.
+        // without one, stored before every written field initializer runs,
+        // or of an optional static without one, which the image holds.
         bool starts_absent = false;
         const Statement* destructure = nullptr;
         std::vector<SymbolId> promoted_modules{};
@@ -1496,6 +1495,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     symbol(id).exported = decl.exported || symbol(lexical).kind == SymbolKind::Interface;
     symbol(id).has_body = decl.has_body;
     if (decl.last && decl.kind == DeclKind::Binding) mark_last_member(id, decl, kind);
+    // A field initializer is the field's value at its declaration (reflection's FieldInfo.has_default).
+    if (kind == SymbolKind::Field && decl.kind == DeclKind::Binding && decl.initializer)
+        set_attribute(symbol(id), AttributeId::FieldDefault, attribute_bool(true));
     if (!decl.overloads.empty()) {
         const auto valid_branch = [](const Declaration& branch) {
             return branch.has_body && !branch.host_binding && branch.generics.empty() &&
@@ -1945,9 +1947,6 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
             throw Diagnostic(args[i].span, "a value of type " + describe(actual) +
                                            " cannot leave its scope: it cannot be a type argument").with_code("E0605");
         written_type_arguments_.push_back({params[i], actual, args[i].span});
-        if (!program_.written_types.empty() && program_.written_types.back().span.offset == args[i].span.offset &&
-            program_.written_types.back().span.file == args[i].span.file)
-            program_.written_types.back().parameter = neura::canonical_type(program_, symbol(params[i]).type);
         result.emplace(params[i], std::move(actual));
     }
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -1976,11 +1975,7 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
 }
 
 IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
-    auto result = written_type(syntax, context);
-    // The nullability migrator's table of written types (ir.hpp).
-    if (neura::written_types_recorded() && !syntax.span.file.empty() && syntax.span.length != 0)
-        program_.written_types.push_back({syntax.span, neura::canonical_type(program_, result)});
-    return result;
+    return written_type(syntax, context);
 }
 
 IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) {
@@ -2675,6 +2670,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
                 .help("give it a value here, or declare it with an optional type, '" + describe(declared) +
                       "?', to start absent");
         entries_[id].initializer = absent_value(declared, decl.span);
+        entries_[id].starts_absent = true;
     } else if (symbol(id).kind == SymbolKind::Field && !decl.static_member && !decl.constant && !decl.last &&
                optional_payload(declared)) {
         // A `let` instance field of an optional type starts absent: the
@@ -2686,7 +2682,16 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
         entries_[id].starts_absent = true;
     } else if (symbol(id).kind != SymbolKind::Field ||
                (decl.constant && !decl.last && !is_primitive_reference(declared))) {
-        throw Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");
+        auto error = Diagnostic(decl.span, "binding requires an initializer").with_code("E0404");
+        // Only fields and class statics start empty (Types.md, Optional
+        // types). An optional file global or module member, as a 0.3.0
+        // global without a value was, states its absence.
+        if (symbol(id).kind == SymbolKind::Global && !decl.static_member && optional_payload(declared) &&
+            user_source(decl.type->span.file)) {
+            if (const auto at = source_span(decl.type->span.file, decl.type->span.offset + decl.type->span.length, 0))
+                error.suggest("write '= nil'", *at, " = nil", Applicability::MachineApplicable);
+        }
+        throw error;
     }
 }
 
@@ -3818,6 +3823,8 @@ IrNode Lowering::cast_call(SymbolId target, IrNode source, const IrType& type, c
     return result;
 }
 
+bool has_type_parameter(const IrType& type);
+
 // An optional argument of a variadic parameter (Types.md, Optional types):
 // a class or interface reference `C?` packs into `Argument.Object` when that
 // variant's payload is optional, its absence included; any other optional
@@ -4019,6 +4026,19 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
     if (input.type.kind == TypeKind::Any)
         throw any_operation(expr.span, "formatting")
             .note("an untyped variadic parameter formats its arguments; an any is not formatted");
+    // An argument for native code whose type names a type parameter is
+    // checked for a managed pointer at each instantiation (E0403). The
+    // carrier keeps its origin until specialization knows the type, and it
+    // goes around the value as written: the lift to the optional payload of
+    // `Argument.Object`, or an upcast, would hide the parameter.
+    const bool deferred = native && has_type_parameter(input.type);
+    const auto defer = [&](IrNode value) {
+        auto carrier = node(IrOp::ScopedValue, expr.span, value.type);
+        carrier.text = native_argument_packing;
+        carrier.body.push_back(std::move(value));
+        return carrier;
+    };
+    if (deferred && optional_payload(input.type)) input = defer(std::move(input));
     if (auto object = optional_variadic(input, own_member(argument.symbol, "Object"), expr.span, context)) {
         auto packed = node(IrOp::EnumConstruct, expr.span, argument);
         packed.symbol = own_member(argument.symbol, "Object");
@@ -4040,24 +4060,17 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
     } else if (class_reference(input.type)) {
         reject_erasure(input.type, symbol(root_class()).type, expr.span);
         variant_name = "Object";
+        if (deferred) input = defer(std::move(input));
         const auto payload = symbol(own_member(argument.symbol, "Object")).payload_types;
         if (!payload.empty() && optional_payload(payload.front()))
             input = fit_optional(std::move(input), IrType(payload.front()), expr.span, context);
-        if (native && input.type.kind == TypeKind::TypeParameter) {
-            // Preserve the origin of the object carrier until the actual
-            // argument type is available during specialization.
-            auto deferred = node(IrOp::ScopedValue, expr.span, input.type);
-            deferred.text = native_argument_packing;
-            deferred.body.push_back(std::move(input));
-            input = std::move(deferred);
-        }
     } else if (input.type != string_type) {
         if (!supports_value_members(program_, input.type))
             throw Diagnostic(expr.span, "cannot pack " + describe(input.type) +
                                         " as a variadic argument; pass its text representation explicitly")
                 .with_code("E0403");
         auto text = node(IrOp::ValueText, expr.span, string_type);
-        if (native && input.type.kind == TypeKind::TypeParameter) text.text = native_argument_packing;
+        if (deferred) text.text = native_argument_packing;
         text.operands.push_back(std::move(input));
         input = std::move(text);
     }
@@ -8545,10 +8558,13 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         return spans;
     });
     std::set<SymbolId> singletons;
-    for (const auto& entry : entries_) {
+    std::set<SymbolId> absent_statics;
+    for (SymbolId id = 0; id < entries_.size(); ++id) {
+        const auto& entry = entries_[id];
         if (entry.singleton_instance != no_symbol) singletons.insert(entry.singleton_instance);
+        if (entry.starts_absent && symbol(id).kind == SymbolKind::Global) absent_statics.insert(id);
     }
-    lower_static_initializers(program_, singletons, linked_symbols, linked_bodies);
+    lower_static_initializers(program_, singletons, absent_statics, linked_symbols, linked_bodies);
     // The checked tags (Tags.md): #Synchronized, #Immutable, and monitors on
     // what this compilation declared, then #Pure over the whole program. A
     // function of a prebuilt module is pure only when it is marked #Pure,
@@ -8586,16 +8602,6 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     // No event is emitted under a monitor guard (Lifetime030.md, Events).
     check_event_guards(program_);
     check_render_factories(program_, prebuilt);
-    for (SymbolId id = linked_symbols; id < entries_.size(); ++id) {
-        const auto* decl = entries_[id].declaration;
-        const auto& binding = symbol(id);
-        if (decl && decl->initializer && (binding.kind == SymbolKind::Field || binding.kind == SymbolKind::Global) &&
-            class_reference(binding.type)) {
-            const auto& init = *decl->initializer;
-            program_.nil_bindings.push_back({id, init.kind == ExprKind::Nil, init.span});
-        }
-    }
-    analyze_nil_references(program_, linked_bodies);
     check_reserved_names(linked_symbols);
     // Warnings that #Deny made errors, and the retired forms reported on the
     // way (report_retired_form), end lowering here: a program with either is

@@ -392,6 +392,9 @@ public:
 
     const IrProgram& program() const { return program_; }
     bool proves_non_nil(const IrNode& value) const { return nil_proof_ && nil_proof_->proves_non_nil(value); }
+    bool proves_check_redundant(const IrNode& branch) const {
+        return nil_proof_ && nil_proof_->proves_check_redundant(branch);
+    }
     bool has_managed_backing(const IrNode& array) const { return retained_arrays_.contains(&array); }
     bool uses_region(const IrNode& array) const {
         return array.type.kind == TypeKind::Array && !has_managed_backing(array);
@@ -491,6 +494,10 @@ public:
     std::optional<std::uint64_t> literal(const IrNode& node, std::uint32_t type);
     // True for a global initializer that becomes an image constant.
     bool constant_initializer(const IrNode& node) const;
+    // True for the absent value of a static of an optional type without an
+    // initializer, which the static scope keeps: the image holds it, one
+    // constant for each word, so no read finds the static pending.
+    bool absent_static(SymbolId global, const IrNode& value) const;
     struct Startup {
         const IrNode* node;
         // The module whose members the node refers to through receivers.
@@ -1001,9 +1008,25 @@ std::uint32_t Converter::global(SymbolId id, const Span& where) {
     nvr::Global result;
     result.type = words.front();
     const auto init = global_initializers_.find(id);
+    // The words aggregate_value gives a variant without a payload: its
+    // ordinal, then the zero of each other word.
+    std::vector<std::uint32_t> absent_words;
+    if (init != global_initializers_.end() && absent_static(id, *init->second)) {
+        const auto& absent_value = *init->second;
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            const auto t = image_.types[words[i]];
+            if (i == 0) absent_words.push_back(constant(words[i], immediate_payload(t, ordinal(absent_value.symbol))));
+            else if (t.kind == nvr::TypeKind::Text) absent_words.push_back(text_constant("", absent_value.span));
+            else if (t.kind == nvr::TypeKind::Array || t.kind == nvr::TypeKind::List)
+                absent_words.push_back(constant(words[i], {}));
+            else absent_words.push_back(constant(words[i], immediate_payload(t, 0)));
+        }
+    }
     if (init == global_initializers_.end()) {
         if (item.owner == no_symbol || !is_static_scope(symbol(item.owner)))
             throw Diagnostic(where, "global '" + item.name + "' has no initializer").with_code("E0899");
+    } else if (!absent_words.empty()) {
+        result.initializer = absent_words.front();
     } else if (words.size() == 1) {
         const auto& node = *init->second;
         if (node.op == IrOp::String) {
@@ -1017,7 +1040,8 @@ std::uint32_t Converter::global(SymbolId id, const Span& where) {
     // The IR assigns other globals during startup or through a class guard.
     const auto index = static_cast<std::uint32_t>(image_.globals.size());
     image_.globals.push_back(result);
-    for (std::size_t i = 1; i < words.size(); ++i) image_.globals.push_back({words[i], absent});
+    for (std::size_t i = 1; i < words.size(); ++i)
+        image_.globals.push_back({words[i], absent_words.empty() ? absent : absent_words[i]});
     globals_.emplace(id, index);
     return index;
 }
@@ -1365,6 +1389,12 @@ void Converter::index_program() {
     }
 }
 
+bool Converter::absent_static(SymbolId global, const IrNode& value) const {
+    const auto& target = symbol(global);
+    return target.kind == SymbolKind::Global && target.owner != no_symbol && is_static_scope(symbol(target.owner)) &&
+           value.op == IrOp::EnumConstruct && value.operands.empty();
+}
+
 bool Converter::constant_initializer(const IrNode& node) const {
     return node.op == IrOp::Integer || node.op == IrOp::Boolean || node.op == IrOp::String || node.op == IrOp::Float ||
            (node.op == IrOp::Nil && !inline_value(node.type)) ||
@@ -1401,7 +1431,8 @@ void Converter::order_initialization() {
                 // no image-loaded value, so it is initialized in order.
                 if (instruction.op == IrOp::Initialize && !instruction.operands.empty() &&
                     symbol(instruction.symbol).kind != SymbolKind::Local &&
-                    constant_initializer(instruction.operands.front())) {
+                    (constant_initializer(instruction.operands.front()) ||
+                     absent_static(instruction.symbol, instruction.operands.front()))) {
                     continue;
                 }
                 Startup item{&instruction, kind == SymbolKind::Module ? body.owner : no_symbol};
@@ -2887,6 +2918,9 @@ void FunctionCompiler::store(const IrNode& node) {
 }
 
 void FunctionCompiler::branch_statement(const IrNode& node) {
+    // A trap test `if (L == nil) fail` that the nil proof decides: the
+    // test reads only the slot, and its trap cannot run.
+    if (c_.proves_check_redundant(node)) return;
     const auto condition = expression(node.operands.front());
     const auto then_block = new_block();
     const auto join = new_block();

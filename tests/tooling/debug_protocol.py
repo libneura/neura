@@ -657,13 +657,15 @@ let App = module:program.Entry (
             'letter': "any<char> '\u00e9' U+00E9",
             'smile': "any<char> '\U0001F600' U+1F600",
             'newline': "any<char> '\\n' U+000A",
-            'empty': 'any<nil> nil',
         }
         for name, value in expected.items():
             with self.subTest(name=name):
                 self.assertEqual((locals_[name]['type'], locals_[name]['value']), ('any', value))
                 watched = evaluate(name)
                 self.assertEqual((watched['type'], watched['result']), ('any', value))
+        # An absent `any?` is the optional's `nil`, not an `any` holding nil.
+        self.assertEqual((locals_['empty']['type'], locals_['empty']['value']), ('any?', 'nil'))
+        self.assertEqual((evaluate('empty')['type'], evaluate('empty')['result']), ('any?', 'nil'))
         self.assertFalse(any('.$any.tag' in name for name in locals_))
         self.assertEqual(locals_['materials.0']['type'], 'uint32')
         self.assertEqual(locals_['materials.1']['type'], 'uint64')
@@ -671,14 +673,15 @@ let App = module:program.Entry (
 
         globals_ = {value['name']: value for value in children(scopes[1]['variablesReference'])}
         global_text = r'any<string> "line\n\"quoted\"é"'
-        self.assertEqual((globals_['global']['type'], globals_['global']['value']), ('any', global_text))
+        self.assertEqual((globals_['global']['type'], globals_['global']['value']), ('any?', global_text))
         self.assertEqual(evaluate('global')['result'], global_text)
         self.assertNotIn('Group', globals_)
         group_start = list(globals_).index('Group.tag')
-        self.assertEqual(list(globals_)[group_start:group_start + 4],
-                         ['Group.tag', 'Group.bits', 'Group.text', 'Group.reference'])
+        self.assertEqual(list(globals_)[group_start:group_start + 3], ['Group.tag', 'Group.bits', 'Group.text'])
+        # `class?` is one word, the reference itself; the image's OPTN record
+        # for the global gives it the type `object?`, with no class name for a nil.
         for suffix, kind, value in [('tag', 'uint32', '1'), ('bits', 'uint64', '1'),
-                                    ('text', 'string', '""'), ('reference', 'object', 'nil')]:
+                                    ('text', 'string', '""'), ('reference', 'object?', 'nil')]:
             ordinary = globals_['Group.' + suffix]
             self.assertEqual((ordinary['type'], ordinary['value']), (kind, value))
 
@@ -703,6 +706,311 @@ let App = module:program.Entry (
         frame = self.frame()
         self.assertEqual(frame['line'], line + 1)
         self.assertEqual(int(evaluate('counter')['result']), before + 1)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def stop_at(self, name, source, marker):
+        path = self.source(name, source)
+        self.launch(path)
+        line = source.splitlines().index(marker) + 1
+        points = self.client.request('setBreakpoints', {'source': {'path': str(path)},
+                                     'breakpoints': [{'line': line}]})
+        self.assertTrue(points['breakpoints'][0]['verified'])
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        return frame, scopes
+
+    def variables(self, reference):
+        return self.client.request('variables', {'variablesReference': reference})['variables']
+
+    def walk(self, reference, path=''):
+        """Every variable below `reference`, by its dotted path, expanded."""
+        found = {}
+        for value in self.variables(reference):
+            name = path + value['name']
+            found[name] = value
+            if value['variablesReference']:
+                found.update(self.walk(value['variablesReference'], name + '/'))
+        return found
+
+    def test_an_optional_is_one_variable_of_its_source_type(self):
+        source = r'''import Std.Program as program;
+let Item = class (
+    export let n: int = 1;
+);
+let Pair = class (
+    export let a: int? = 7,
+    export let b: Item? = nil,
+);
+let Holder = class (
+    export let before: int = 1;
+    export let opt_int: int? = 3;
+    export let opt_none: int? = nil;
+    export let opt_item: Item? = nil;
+    export let opt_any: any? = nil;
+    export let item_twice: Item?? = nil;
+    export let int_twice: int?? = 4 as int?;
+    export let plain: Item = new Item();
+    export let after: int = 5;
+);
+const Maybe = enum (
+    Nothing,
+    Some(int),
+);
+const Optional = enum (
+    None,
+    Some(int),
+);
+let Stats = module (
+    export let count: int? = 8;
+    export let owner: Item? = nil;
+    export let wide: any? = nil;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let present: int? = 4;
+        let absent: int? = nil;
+        let some_item: Item? = new Item();
+        let anything: any? = "text";
+        let no_any: any? = nil;
+        let twice: Item?? = new Item() as Item?;
+        let int_twice: int?? = nil;
+        let pair: Pair = new Pair();
+        let holder: Holder = new Holder();
+        let user_maybe: Maybe = Maybe.Some(5);
+        let user_optional: Optional = Optional.Some(6);
+        Stats.owner = new Item();
+        Stats.wide = 9;
+        let captured: int? = 11;
+        let read = func -> int => captured ?? 0;
+        let total = read() + (Stats.count ?? 0);
+        let checkpoint = total;
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        frame, scopes = self.stop_at('optional.nra', source, '        let checkpoint = total;')
+        locals_ = self.walk(scopes[0]['variablesReference'])
+        globals_ = self.walk(scopes[1]['variablesReference'])
+
+        def shown(table, name):
+            return table[name]['type'], table[name]['value']
+
+        # Locals: the present value as it would be shown, or nil.
+        self.assertEqual(shown(locals_, 'present'), ('int32?', '4'))
+        self.assertEqual(shown(locals_, 'absent'), ('int32?', 'nil'))
+        self.assertEqual(shown(locals_, 'anything'), ('any?', 'any<string> "text"'))
+        self.assertEqual(shown(locals_, 'no_any'), ('any?', 'nil'))
+        self.assertEqual(shown(locals_, 'int_twice'), ('int32??', 'nil'))
+        self.assertEqual(locals_['twice']['type'], 'Item??')
+        self.assertTrue(locals_['twice']['value'].startswith('object @'))
+        # A present class object expands to its fields, as a plain `C` does.
+        self.assertEqual(locals_['twice/n']['value'], '1')
+        self.assertEqual(locals_['some_item/n']['value'], '1')
+        # A captured local, a header class's components, a class's fields.
+        self.assertEqual(shown(locals_, 'read/$capture0'), ('int32?', '11'))
+        self.assertEqual(shown(locals_, 'pair/a'), ('int32?', '7'))
+        self.assertEqual(shown(locals_, 'pair/b'), ('object?', 'nil'))
+        self.assertEqual(shown(locals_, 'holder/opt_int'), ('int32?', '3'))
+        self.assertEqual(shown(locals_, 'holder/opt_none'), ('int32?', 'nil'))
+        self.assertEqual(shown(locals_, 'holder/opt_item'), ('object?', 'nil'))
+        self.assertEqual(shown(locals_, 'holder/opt_any'), ('any?', 'nil'))
+        self.assertEqual(shown(locals_, 'holder/item_twice'), ('object??', 'nil'))
+        self.assertEqual(shown(locals_, 'holder/int_twice'), ('int32??', '4'))
+        self.assertEqual(locals_['holder/plain']['type'], 'Item')
+        self.assertEqual([v['name'] for v in self.variables(locals_['holder']['variablesReference'])],
+                         ['before', 'opt_int', 'opt_none', 'opt_item', 'opt_any', 'item_twice', 'int_twice',
+                          'plain', 'after'])
+        # Statics (a module's members), global optionals.
+        self.assertEqual(shown(globals_, 'Stats.count'), ('int32?', '8'))
+        self.assertEqual(shown(globals_, 'Stats.wide'), ('any?', 'any<int32> 9'))
+        self.assertEqual(globals_['Stats.owner']['type'], 'Item?')
+        self.assertTrue(globals_['Stats.owner']['value'].startswith('object @'))
+        self.assertEqual(globals_['Stats.owner/n']['value'], '1')
+        # A user enum is an enum whatever its name or variants: unfolded.
+        for name, payload in (('user_maybe', '5'), ('user_optional', '6')):
+            self.assertEqual(shown(locals_, name + '.tag'), ('uint32', '1'))
+            self.assertEqual(shown(locals_, name + '.Some.0'), ('int32', payload))
+            self.assertNotIn(name, locals_)
+        # No other variable carries an optional's words.
+        for table in (locals_, globals_):
+            for name, value in table.items():
+                with self.subTest(name=name):
+                    if name.startswith('user_'):
+                        continue
+                    self.assertFalse(value['name'].endswith(('.tag', '.Some.0')), name)
+                    self.assertNotIn('$optional', value['name'])
+        # Watch expressions read the same folded values.
+        for expression, expected in (('present', ('int32?', '4')), ('absent', ('int32?', 'nil')),
+                                     ('anything', ('any?', 'any<string> "text"')),
+                                     ('holder.opt_int', ('int32?', '3')), ('holder.opt_any', ('any?', 'nil'))):
+            with self.subTest(expression=expression):
+                result = self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})
+                self.assertEqual((result['type'], result['result']), expected)
+        # Variables are read only, so a folded one cannot be set either.
+        self.assertFalse(self.capabilities.get('supportsSetVariable', False))
+        self.client.request('setVariable', {'variablesReference': scopes[0]['variablesReference'],
+                                            'name': 'present', 'value': '5'}, success=False)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def test_an_optional_before_it_is_assigned_is_uninitialized_not_split(self):
+        source = r'''import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let early = 1;
+        let later: int? = 4;
+        let wide: any? = "x";
+        let total = (later ?? 0) + early + (if (wide == nil) 0 else 1);
+        return if (total == 6) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);
+'''
+        _, scopes = self.stop_at('early.nra', source, '        let early = 1;')
+        locals_ = {v['name']: v for v in self.variables(scopes[0]['variablesReference'])}
+        for name in ('later', 'wide'):
+            with self.subTest(name=name):
+                self.assertEqual(locals_[name]['value'], '<uninitialized>')
+        self.assertFalse(any(name.endswith(('.tag', '.Some.0')) for name in locals_))
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def test_some_nil_is_not_none_for_a_doubly_optional_class(self):
+        source = r'''import Std.Program as program;
+let Item = class (
+    export let n: int = 1;
+);
+let Holder = class (
+    export let held: Item?? = (nil as Item?);
+    export let absent: Item?? = nil;
+    export let any_held: class?? = (nil as class?);
+    export let any_absent: class?? = nil;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let some_nil: Item?? = (nil as Item?);
+        let none: Item?? = nil;
+        let some_item: Item?? = (new Item() as Item?);
+        let root_some_nil: class?? = (nil as class?);
+        let root_none: class?? = nil;
+        let root_item: class?? = (new Item() as class?);
+        let holder: Holder = new Holder();
+        let checkpoint = 1;
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        _, scopes = self.stop_at('somenil.nra', source, '        let checkpoint = 1;')
+        found = self.walk(scopes[0]['variablesReference'])
+        # Present and holding an absent `C?`: shown as present, never as `nil`.
+        self.assertEqual((found['some_nil']['type'], found['some_nil']['value']), ('object??', 'Some(nil)'))
+        self.assertEqual((found['holder/held']['type'], found['holder/held']['value']), ('object??', 'Some(nil)'))
+        # Absent: `nil`, with the type of the reference word the image records.
+        self.assertEqual((found['none']['type'], found['none']['value']), ('object??', 'nil'))
+        self.assertEqual((found['holder/absent']['type'], found['holder/absent']['value']), ('object??', 'nil'))
+        # The umbrella `class` is a compiler-made class, not a function value.
+        for name in ('root_some_nil', 'holder/any_held'):
+            self.assertEqual((found[name]['type'], found[name]['value']), ('object??', 'Some(nil)'))
+        for name in ('root_none', 'holder/any_absent'):
+            self.assertEqual((found[name]['type'], found[name]['value']), ('object??', 'nil'))
+        self.assertTrue(found['root_item']['type'].endswith('??'))
+        self.assertEqual(found['some_item']['type'], 'Item??')
+        self.assertEqual(found['some_item/n']['value'], '1')
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def test_a_nil_optional_function_shows_one_layer(self):
+        source = r'''import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let callback: (func(int) -> int)? = nil;
+        let doubled: (func(int) -> int)? = func(x: int) -> int => x * 2;
+        let checkpoint = 1;
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        _, scopes = self.stop_at('callback.nra', source, '        let checkpoint = 1;')
+        locals_ = {v['name']: v for v in self.variables(scopes[0]['variablesReference'])}
+        self.assertEqual((locals_['callback']['type'], locals_['callback']['value']), ('func?', 'nil'))
+        self.assertTrue(locals_['doubled']['type'].endswith('?'))
+        self.assertFalse(locals_['doubled']['type'].endswith('??'))
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def test_an_optional_in_a_list_or_array_is_an_unnamed_aggregate_today(self):
+        # A limit, pinned so that a later fix shows up as a change here: the
+        # image does not name the element's type, so the element is the raw
+        # aggregate of its tag word and payload word.
+        source = r'''import Std.Program as program;
+const Color = enum (
+    Red,
+    Mix(int, int),
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let items: List<int?> = new([1, nil]);
+        let numbers: int?[] = [2, nil];
+        let pair: (int, int)? = (3, 4);
+        let color: Color? = Color.Mix(1, 2);
+        let checkpoint = 1;
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        _, scopes = self.stop_at('elements.nra', source, '        let checkpoint = 1;')
+        found = self.walk(scopes[0]['variablesReference'])
+        self.assertEqual(found['items']['type'], 'List<tuple>')
+        self.assertEqual([(found['items/' + name]['type'], found['items/' + name]['value'])
+                          for name in ('[0]', '[1]')], [('tuple', '(1, 1)'), ('tuple', '(0, 0)')])
+        self.assertEqual(found['numbers']['type'], 'tuple[]')
+        self.assertEqual([found['numbers/' + name]['value'] for name in ('[0]', '[1]')], ['(1, 2)', '(0, 0)'])
+        # The non-optional forms are `enum` and `tuple`; the optional keeps its mark.
+        self.assertEqual((found['pair']['type'], found['pair']['value']), ('tuple?', '(3, 4)'))
+        self.assertEqual(found['color']['type'], 'enum?')
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def test_file_level_globals_of_every_kind_are_listed(self):
+        source = r'''import Std.Program as program;
+let FileLet: int = 5;
+const FileConst: int = 6;
+last FileLast: int = 7;
+let FileOpt: int? = 8;
+const FileOptConst: int? = nil;
+let Unused: int = 9;
+let Mod = module (
+    export let a: int = 1;
+    export const b: int = 2;
+    export last c: int = 3;
+    export let d: int? = 4;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        FileLet += 1;
+        let total = FileLet + FileConst + FileLast + (FileOpt ?? 0) + (FileOptConst ?? 0) + Mod.a + Mod.b + Mod.c + (Mod.d ?? 0);
+        let checkpoint = total;
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        _, scopes = self.stop_at('globals.nra', source, '        let checkpoint = total;')
+        globals_ = {v['name']: (v['type'], v['value']) for v in self.variables(scopes[1]['variablesReference'])}
+        self.assertEqual(globals_, {
+            'FileLet': ('int32', '6'), 'FileConst': ('int32', '6'), 'FileLast': ('int32', '7'),
+            'FileOpt': ('int32?', '8'), 'FileOptConst': ('int32?', 'nil'),
+            'Mod.a': ('int32', '1'), 'Mod.b': ('int32', '2'), 'Mod.c': ('int32', '3'), 'Mod.d': ('int32?', '4')})
+        # The converter makes a global only where code uses it, so `Unused`
+        # is not in the image, as in the release compiler's.
+        self.assertNotIn('Unused', globals_)
         self.client.request('continue')
         self.assertEqual(self.client.event('exited')['exitCode'], 0)
         self.client.event('terminated')

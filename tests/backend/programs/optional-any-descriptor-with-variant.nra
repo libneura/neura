@@ -1,0 +1,18 @@
+// optional-any-descriptor-without-variant.nra with an unused import of Std.Reflect.Dynamic.Variant,
+// which changes nothing: an absent any? is the nil descriptor, a present one its value's.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last none: any? = nil;
+        last some: any? = 7 as any;
+        last absent = types.of_value(none);
+        last present = types.of_value(some);
+        console.print_line(absent.ordinal.to_string() + " " + absent.name);
+        console.print_line(present.name);
+        return program.ExitCode.Ok;
+    };
+);

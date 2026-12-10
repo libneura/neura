@@ -1,0 +1,18 @@
+// A Variant of an any? holds the any? itself: a present one gives back its value, and an absent one is
+// nil and gives back an absent any?.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last none: any? = nil;
+        last some: any? = 5 as any;
+        last absent = variants.of(none);
+        last present = variants.of(some);
+        console.print_line(absent.is_nil().to_string() + " " + present.is_nil().to_string());
+        console.print_line(present.get<int>().to_string());
+        console.print_line((absent.get<any?>() == nil).to_string() + " " + (present.get<any?>() == nil).to_string());
+        return program.ExitCode.Ok;
+    };
+);

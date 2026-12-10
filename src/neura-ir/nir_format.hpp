@@ -32,6 +32,8 @@ inline constexpr std::uint16_t nir_lifetime_minor = 14;
 inline constexpr std::uint16_t nir_expressions_minor = 15;
 // NeuraIR 1.16 adds proof-only law records and no executable operations.
 inline constexpr std::uint16_t nir_laws_minor = 16;
+// NeuraIR 1.16 to 1.21 may also end with nil summaries and nil-narrowing
+// facts, which the reader validates and discards; 1.22 refuses them.
 inline constexpr std::uint16_t nir_narrowing_minor = 16;
 // NeuraIR 1.17 adds the private Cell-storage operation and view failures.
 inline constexpr std::uint16_t nir_pointer_minor = 17;

@@ -382,48 +382,12 @@ struct IrBundleFile {
     std::string contents;
 };
 
-// The order is the join priority for flow and return summaries.
-enum class NilState : std::uint8_t { ProvedNonNil = 3, ContractNonNil, Unknown, MaybeNil };
-
-struct IrNilBinding {
-    SymbolId binding;
-    bool initialized_nil;
-    Span initializer;
-};
-
-struct IrNilResult {
-    SymbolId function;
-    NilState state;
-    // A return of a maybe-nil value, present only for MaybeNil.
-    Span nil_return;
-};
-
 // A specialized instance of a generic declaration, or a function-value class
 // (generic no_symbol) with its signature's types (IrProgram::instances).
 struct IrInstance {
     SymbolId instance = no_symbol;
     SymbolId generic = no_symbol;
     std::vector<IrType> arguments;
-};
-
-struct IrWrittenType {
-    Span span;
-    std::string type;
-    std::string parameter{};
-};
-
-// A place a derived JSON codec decodes a record from a value that may be
-// `null`, which decodes to nil today: a record field (`slot` is -1), the
-// payload `slot` of an enum variant, or element `slot` of a tuple (`place`
-// is the derivation); one row of kind "codec" marks the derivation's place. `optional` marks an `Optional<R>` field, whose
-// present `null` decodes to `Some(nil)`. Editor information for the
-// nullability migrator; not part of a .nir file.
-struct IrJsonNull {
-    Span place;
-    long slot = -1;
-    bool optional = false;
-    std::string kind;
-    Span derive;
 };
 
 struct IrProgram {
@@ -451,12 +415,6 @@ struct IrProgram {
     std::vector<std::string> stylesheet_links{};
     // Checked in lowering and on artifact input, then removed before execution.
     std::vector<IrLawRecord> laws{};
-    // A load's written span and its binding, proven non-nil on every path
-    // to that use by source lowering. This table is diagnostic metadata.
-    std::vector<std::pair<Span, SymbolId>> non_nil_uses{};
-    // Source contracts and inferred return summaries for nil diagnostics.
-    std::vector<IrNilBinding> nil_bindings{};
-    std::vector<IrNilResult> nil_results{};
     // Each specialized class of the trusted Std.Core.Pointer module and its
     // type argument, the pointee, which the class's own type no longer
     // carries after specialization. Set by specialization; not part of a
@@ -485,17 +443,6 @@ struct IrProgram {
     // a library-internal argument out of its universe. Not part of a .nir
     // file.
     std::vector<IrInstance> instances{};
-    // Each specialized instance of a generic function, with the generic
-    // function and its type arguments. Set by specialization for the
-    // nil graph (nil_table.hpp); not part of a .nir file.
-    std::vector<IrInstance> function_instances{};
-    // Each type written in source that lowering resolved: its span, its
-    // canonical spelling (canonical_type in nil_table.hpp), and, for a type
-    // argument, the canonical spelling of the type parameter it binds.
-    // Editor information for the nullability migrator; not part of a .nir
-    // file.
-    std::vector<IrWrittenType> written_types{};
-    std::vector<IrJsonNull> json_nulls{};
 };
 
 // The source loader can supply this trusted library file and retry lowering.

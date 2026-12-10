@@ -658,6 +658,27 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
                      "<class>", import_site, mapping);
 
     const auto existing = destination.symbols.size();
+    // A generated dependency is not paired, but one equal to it, under the
+    // same file and naming the same module, may already be there: linking
+    // the same artifact again then adds nothing.
+    std::set<SymbolId> reused;
+    for (SymbolId id = 0; id < incoming.symbols.size(); ++id) {
+        const auto& symbol = incoming.symbols[id];
+        if (mapping[id] != no_symbol || !generated_dependency(symbol) || symbol.owner >= incoming.symbols.size() ||
+            symbol.type.symbol >= incoming.symbols.size())
+            continue;
+        const auto owner = mapping[symbol.owner];
+        const auto module = mapping[symbol.type.symbol];
+        if (owner >= existing || module >= existing) continue;
+        for (const auto child : indexed.children[owner]) {
+            const auto& candidate = destination.symbols[child];
+            if (generated_dependency(candidate) && candidate.name == symbol.name &&
+                candidate.type.symbol == module && same_span(candidate.span, symbol.span) && reused.insert(child).second) {
+                mapping[id] = child;
+                break;
+            }
+        }
+    }
     const auto in_library_file = [&](SymbolId id) {
         const auto file = source_file(destination, id);
         return file != no_symbol && !destination.symbols[file].library_path.empty();
@@ -776,43 +797,6 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
         if (entry.field >= existing) destination.static_constants.push_back(std::move(entry));
     for (auto& law : incoming.laws)
         if (law.owner >= existing) destination.laws.push_back(std::move(law));
-    if (!incoming.non_nil_uses.empty()) {
-        // Record paths by value: appending to the destination can move its
-        // spans, including file names held by a short-string buffer.
-        const auto key = [](const std::pair<Span, SymbolId>& entry) {
-            return std::tuple{entry.first.file, entry.first.offset, entry.first.length, entry.second};
-        };
-        std::set<std::tuple<std::string, std::size_t, std::size_t, SymbolId>> seen;
-        for (const auto& use : destination.non_nil_uses) seen.insert(key(use));
-        for (auto& use : incoming.non_nil_uses) {
-            remapping.span(use.first);
-            use.second = remapping.reference(use.second);
-            if (seen.insert(key(use)).second) destination.non_nil_uses.push_back(std::move(use));
-        }
-    }
-    for (auto& written : incoming.written_types) {
-        remapping.span(written.span);
-        destination.written_types.push_back(std::move(written));
-    }
-    for (auto& json : incoming.json_nulls) {
-        remapping.span(json.place);
-        remapping.span(json.derive);
-        destination.json_nulls.push_back(std::move(json));
-    }
-    std::set<SymbolId> nil_records;
-    for (const auto& record : destination.nil_bindings) nil_records.insert(record.binding);
-    for (auto& record : incoming.nil_bindings) {
-        record.binding = remapping.reference(record.binding);
-        remapping.span(record.initializer);
-        if (nil_records.insert(record.binding).second) destination.nil_bindings.push_back(std::move(record));
-    }
-    nil_records.clear();
-    for (const auto& record : destination.nil_results) nil_records.insert(record.function);
-    for (auto& record : incoming.nil_results) {
-        record.function = remapping.reference(record.function);
-        remapping.span(record.nil_return);
-        if (nil_records.insert(record.function).second) destination.nil_results.push_back(std::move(record));
-    }
     apply_lexical_names(destination, renamed);
     return mapping;
 }
@@ -861,12 +845,6 @@ void erase_laws(IrProgram& program) {
         return remapping.reference(use.second) == no_symbol;
     });
     for (auto& use : program.name_uses) use.second = remapping.reference(use.second);
-    std::erase_if(program.non_nil_uses, [&](const auto& use) {
-        return remapping.reference(use.second) == no_symbol;
-    });
-    for (auto& use : program.non_nil_uses) use.second = remapping.reference(use.second);
-    for (auto& record : program.nil_bindings) record.binding = remapping.reference(record.binding);
-    for (auto& record : program.nil_results) record.function = remapping.reference(record.function);
     for (auto& codec : program.derived_codecs) {
         codec.module = remapping.reference(codec.module);
         for (auto& member : codec.members) member.symbol = remapping.reference(member.symbol);

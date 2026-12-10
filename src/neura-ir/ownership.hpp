@@ -1,5 +1,6 @@
 #pragma once
 
+#include "instantiation_origin.hpp"
 #include "ir.hpp"
 
 namespace neura {
@@ -30,6 +31,16 @@ namespace neura {
 //
 // The trusted pointer implementation is not checked. Throws E0460-E0464,
 // E0466 or E0467.
-void check_ownership(const IrProgram& program);
+// Whether a value of `type` is a UniquePointer, which has one owner and is
+// never copied out of a field, a global or a capture (E0461).
+bool unique_owner_type(const IrProgram& program, const IrType& type);
+
+// Whether `type` is or holds a UniquePointer: in itself, through an optional
+// at any depth (an instance of Optional names its payload only in its
+// instance record), or through a type argument. A function type that takes
+// or returns one holds none.
+bool holds_unique_owner(const IrProgram& program, const IrType& type);
+
+void check_ownership(const IrProgram& program, const InstantiationOrigins* origins = nullptr);
 
 } // namespace neura

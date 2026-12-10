@@ -569,8 +569,6 @@ int expected_minor(const IrProgram& program, int feature_minor) {
     });
     for (const auto& item : program.symbols)
         if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
-    if (!program.nil_bindings.empty() || !program.nil_results.empty() || !program.non_nil_uses.empty())
-        minor = std::max(minor, static_cast<int>(nir_narrowing_minor));
     return minor;
 }
 
@@ -1605,6 +1603,7 @@ NEURA_TEST(nir, attribute_registry_matches_its_documentation) {
          "[t p]"},
         {AttributeId::GeneratorResume, 23, "generator.resume", on_function, false, "s"},
         {AttributeId::UiFactory, 32, "ui.factory", on_function, false, "s"},
+        {AttributeId::FieldDefault, 33, "field.default", on_field, false, "b"},
     };
     check_equal(attribute_registry().size(), rows.size(), "registered attributes");
     for (const auto& row : rows) {
@@ -1920,7 +1919,14 @@ NEURA_TEST(nir, linking_remaps_attribute_references) {
     check(find_attribute(merged.symbols[mapping[fixture.set_x]], AttributeId::AccessorOf)->value.items[0].symbol ==
               mapping[fixture.x],
           "accessor.of follows the field");
-    // The same module again coalesces, since its attributes are equal.
+    // The same module again coalesces, since its attributes are equal. Its
+    // library files carry the import lowering generates for a module it
+    // reaches by path (`$concurrent`), which is not paired but must not be
+    // added a second time.
+    check(std::ranges::any_of(fixture.program.symbols, [](const IrSymbol& symbol) {
+              return symbol.kind == SymbolKind::Import && symbol.name == "$concurrent";
+          }),
+          "the fixture has a generated dependency");
     const auto before = write_nir(merged);
     const auto again = link_ir(merged, read_nir(write_nir(fixture.program), "attributes.nir"), site);
     check(again == mapping && write_nir(merged) == before, "linking the module twice adds nothing");
@@ -2229,6 +2235,72 @@ NEURA_TEST(nir, class_hook_attributes_are_refused) {
     expect_nir_error(current, "hook attributes do not exist in NeuraIR format 1." + std::to_string(nir_no_hooks_minor));
 }
 
+// Where the four bytes of `tag` start in `bytes`, searching back from the
+// end, or bytes.size().
+std::size_t last_tag(const std::vector<std::uint8_t>& bytes, std::string_view tag) {
+    const auto found = std::search(bytes.rbegin(), bytes.rend(), tag.rbegin(), tag.rend());
+    return found == bytes.rend() ? bytes.size() : static_cast<std::size_t>(bytes.rend() - found) - tag.size();
+}
+
+// The nil summaries (NILS) and nil-narrowing facts (NNIL) of 1.16 to 1.21
+// were retired in 0.3.1 (docs/NirFormat.md, Revision 1.22). The writer
+// writes neither table. A reader decodes and validates them in a file of
+// 1.16 to 1.21 and discards them; in a file of 1.22 they are malformed.
+NEURA_TEST(nir, nil_tables_are_read_and_discarded_before_1_22) {
+    // A 0.3.1 pre-release library written as 1.16 with both tables.
+    const auto old = read_bytes(environment.source_dir / "tests" / "imports" / "legacy-classes" / "old-node.nir");
+    check_equal(static_cast<int>(old[6]), 16, "old-node.nir is NeuraIR 1.16");
+    const auto summaries = last_tag(old, "NILS");
+    const auto facts = last_tag(old, "NNIL");
+    check(summaries < facts && facts < old.size(), "old-node.nir holds NILS, then NNIL");
+    if (!(summaries < facts && facts < old.size())) return;
+    const std::vector<std::uint8_t> stripped(old.begin(), old.begin() + static_cast<std::ptrdiff_t>(summaries));
+    const auto without = read_nir(stripped, "old-node.nir");
+    for (std::uint8_t minor = 16; minor < nir_no_hooks_minor; ++minor) {
+        auto copy = old;
+        copy[6] = minor;
+        const auto label = "1." + std::to_string(minor) + ": ";
+        const auto read = read_nir(copy, "old-node.nir");
+        check(same_program(without, read), label + mismatch);
+        const auto written = write_nir(read);
+        check(last_tag(written, "NILS") == written.size() && last_tag(written, "NNIL") == written.size(),
+              label + "a file read with nil tables is written without them");
+
+        // Discarded tables are still validated.
+        auto malformed = copy;
+        std::fill(malformed.end() - 4, malformed.end(), std::uint8_t{0xff});
+        expect_nir_error(malformed, "missing symbol reference");
+        auto empty = std::vector<std::uint8_t>(copy.begin(), copy.begin() + static_cast<std::ptrdiff_t>(facts) + 4);
+        empty.insert(empty.end(), {0, 0, 0, 0});
+        expect_nir_error(empty, "empty nil-narrowing table");
+        auto state = copy;
+        const auto bindings = state[summaries + 4] | state[summaries + 5] << 8;
+        // A result record: a symbol reference, then its state.
+        state[summaries + 8 + 41 * static_cast<std::size_t>(bindings) + 4 + 4] = 7;
+        expect_nir_error(state, "nil result");
+    }
+    auto before = old;
+    before[6] = 15;
+    expect_nir_error(before, "nil summaries require NeuraIR format 1.16");
+
+    // In 1.22 either table is malformed.
+    auto current = old;
+    current[6] = static_cast<std::uint8_t>(nir_no_hooks_minor);
+    expect_nir_error(current, "nil summaries are not part of NeuraIR format 1.22");
+    auto facts_only = stripped;
+    facts_only.insert(facts_only.end(), old.begin() + static_cast<std::ptrdiff_t>(facts), old.end());
+    facts_only[6] = static_cast<std::uint8_t>(nir_no_hooks_minor);
+    expect_nir_error(facts_only, "nil-narrowing facts are not part of NeuraIR format 1.22");
+
+    // A class result and a narrowed read, which the retired analysis
+    // recorded, are written as 1.22 with neither table.
+    const auto program = lower_files({backend_dir(environment) / "nir-versions" / "nil-tables.nra"});
+    const auto written = write_nir(program);
+    check_equal(static_cast<int>(written[6]), static_cast<int>(nir_no_hooks_minor), "nil-tables.nra is written as 1.22");
+    check(last_tag(written, "NILS") == written.size(), "the writer writes no nil summaries");
+    check(last_tag(written, "NNIL") == written.size(), "the writer writes no nil-narrowing facts");
+}
+
 // Every type in `program` that NeuraIR 1.21 makes never absent, replaced
 // by int64: a forged file that keeps an older feature and names no class.
 void erase_class_types(IrType& type) {
@@ -2270,9 +2342,6 @@ void erase_class_types(IrProgram& program) {
         constant.value = value.front();
     }
     for (auto& [_, type] : program.pointer_pointees) erase_class_types(type);
-    program.nil_bindings.clear();
-    program.nil_results.clear();
-    program.non_nil_uses.clear();
 }
 
 // A postfix `?` is a return inside a scoped value, and the library file of
@@ -2530,6 +2599,621 @@ export let Main = module : program.Entry (
         check_equal(std::string(error.code()), std::string("E0706"), error.what());
     }
     fs::remove_all(directory);
+}
+
+// The present reference of a one-word optional is never nil (Types.md,
+// Optional types): specialization tests every projection of it that is not
+// the unwrap's own trap test, so an artifact whose projection no test guards
+// traps there with the nil reference's reason, before the nil reaches a
+// never-absent slot. Each forge below moves a guarded projection of the
+// parameter `present` to the parameter `absent`, which holds nil; the
+// program then never dereferences the value, so without the test it would
+// complete with the nil stored.
+namespace {
+
+constexpr std::string_view absent_reference_sinks = R"(import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+import * from Std.Core.Pointer;
+
+let Box = class (
+    export let n: int32 = 7;
+);
+
+let Holder = class (
+    export let b: Box = new Box();
+    export let maybe: Box? = new Box();
+);
+
+let spare: Box? = new Box();
+let spare_holder: Holder = new Holder();
+
+const Slot = enum (Empty, Has(Box));
+
+const keep = func(b: Box) -> int32 => 1;
+
+const sink_result = func(present: Box?, absent: Box?) -> Box {
+    if (present == nil) {
+        return new Box();
+    }
+    return present;
+};
+
+const sink_field = func(present: Box?, absent: Box?) -> int32 {
+    let holder = new Holder();
+    if (present != nil) {
+        holder.b = present;
+    }
+    return 1;
+};
+
+const sink_argument = func(present: Box?, absent: Box?) -> int32 {
+    if (present == nil) {
+        return 0;
+    }
+    return keep(present);
+};
+
+const sink_select = func(present: Box?, absent: Box?, other: Box) -> Box {
+    if (present == nil) {
+        return other;
+    }
+    let chosen = if (other.n > 0) present else other;
+    return chosen;
+};
+
+const sink_element = func(present: Box?, absent: Box?) -> int32 {
+    if (present == nil) {
+        return 0;
+    }
+    let items: Box[] = [present, present];
+    return items.length;
+};
+
+const sink_payload = func(present: Box?, absent: Box?) -> Slot {
+    if (present == nil) {
+        return Slot.Empty;
+    }
+    return Slot.Has(present);
+};
+
+const sink_any = func(present: Box?, absent: Box?) -> any {
+    if (present == nil) {
+        return 0;
+    }
+    let value: any = present;
+    return value;
+};
+
+const sink_capture = func(present: Box?, absent: Box?) -> int32 {
+    if (present == nil) {
+        return 0;
+    }
+    let held: Box = present;
+    let f = func() -> int32 => keep(held);
+    return f();
+};
+
+const take = func(owner: UniquePointer<Box>) -> int32 => 1;
+
+const sink_owner = func(present: UniquePointer<Box>?, absent: UniquePointer<Box>?) -> int32 {
+    if (present == nil) {
+        return 0;
+    }
+    return take(present);
+};
+
+const sink_unwrap = func(present: Box?, absent: Box?) -> int32 {
+    let b = present as Box;
+    return keep(b);
+};
+
+const proof_store = func(present: Box?, absent: Box?) -> int32 {
+    let o: Box? = present;
+    if (o != nil) {
+        return keep(o);
+    }
+    return 0;
+};
+
+const proof_loop = func(present: Box?, absent: Box?) -> int32 {
+    let o: Box? = present;
+    if (o == nil) {
+        return 0;
+    }
+    let total = 0;
+    let i = 0;
+    while (i < 2) {
+        total += keep(o);
+        i += 1;
+    }
+    return total;
+};
+
+const proof_tag = func(present: Box?, absent: Box?) -> int32 {
+    match (present) {
+        Optional.Some(x) => {
+            return keep(x);
+        },
+        Optional.None => {
+            return 0;
+        },
+    }
+};
+
+const proof_spelling = func(present: Box?, absent: Box?) -> int32 {
+    let o: Box? = present;
+    let t = if (o == nil) 0 else 1;
+    if (t == 1) {
+        return keep(o as Box);
+    }
+    return 0;
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let present: Box? = new Box();
+        let absent: Box? = nil;
+        let other = new Box();
+        let r = sink_result(present, absent);
+        console.print_line("after result");
+        console.print_line($"{sink_field(present, absent)} after field");
+        console.print_line($"{sink_argument(present, absent)} after argument");
+        let s = sink_select(present, absent, other);
+        console.print_line("after select");
+        console.print_line($"{sink_element(present, absent)} after element");
+        let p = sink_payload(present, absent);
+        console.print_line("after payload");
+        let a = sink_any(present, absent);
+        console.print_line("after any");
+        console.print_line($"{sink_capture(present, absent)} after capture");
+        let made: UniquePointer<Box> = new(new Box());
+        let owned: UniquePointer<Box>? = made;
+        let unowned: UniquePointer<Box>? = nil;
+        console.print_line($"{sink_owner(owned, unowned)} after owner");
+        console.print_line($"{sink_unwrap(present, absent)} after unwrap");
+        console.print_line($"{proof_store(present, absent)} after proof-store");
+        console.print_line($"{proof_loop(present, absent)} after proof-loop");
+        console.print_line($"{proof_tag(present, absent)} after proof-tag");
+        console.print_line($"{proof_spelling(present, absent)} after proof-spelling");
+        return program.ExitCode.Ok;
+    };
+);
+)";
+
+// The defect's reproducer: `holder.b = some` after `if (!some) trap`, with
+// the projections of `some` moved to `none`.
+constexpr std::string_view absent_reference_stored = R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+let Box = class (
+    export let n: int32 = 7;
+);
+
+let Holder = class (
+    export let b: Box = new Box();
+);
+
+const show = func(b: Box) -> int32 => b.n;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last none: Box? = nil;
+        last some: Box? = new Box();
+        if (!some) {
+            trap_with_message("absent");
+        }
+        let holder = new Holder();
+        holder.b = some;
+        console.print_line("stored");
+        console.print_line($"{show(some)}");
+        return program.ExitCode.Ok;
+    };
+);
+)";
+
+// The same store in an imported artifact's function.
+constexpr std::string_view absent_reference_library = R"(export let Lib = module (
+    export let Box = class (
+        export let n: int32 = 7;
+    );
+    export let Holder = class (
+        export let b: Box = new Box();
+    );
+    export let store = func(holder: Holder, some: Box?, none: Box?) -> int32 {
+        if (some == nil) {
+            return 0;
+        }
+        holder.b = some;
+        return 1;
+    };
+);
+)";
+
+constexpr std::string_view absent_reference_importer = R"(import Std.Io.Console as console;
+import Std.Program as program;
+import "lib.nir".Lib as lib;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let holder = new lib.Holder();
+        let some: lib.Box? = new lib.Box();
+        let none: lib.Box? = nil;
+        console.print_line($"{lib.store(holder, some, none)} stored");
+        return program.ExitCode.Ok;
+    };
+);
+)";
+
+SymbolId program_function(const IrProgram& program, std::string_view name) {
+    for (SymbolId id = 0; id < program.symbols.size(); ++id)
+        if (program.symbols[id].kind == SymbolKind::Function && program.symbols[id].name == name &&
+            !library_declaration(program, id))
+            return id;
+    return no_symbol;
+}
+
+SymbolId named_local(const IrProgram& program, SymbolId function, std::string_view name) {
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        const auto& item = program.symbols[id];
+        if (item.owner == function && item.name == name &&
+            (item.kind == SymbolKind::Parameter || item.kind == SymbolKind::Local))
+            return id;
+    }
+    return no_symbol;
+}
+
+void each_node(IrProgram& program, SymbolId function, const std::function<void(IrNode&)>& visit) {
+    const std::function<void(IrNode&)> walk = [&](IrNode& node) {
+        visit(node);
+        for (auto* region : {&node.operands, &node.body, &node.alternative})
+            for (auto& child : *region) walk(child);
+    };
+    for (auto& body : program.bodies)
+        if (body.owner == function)
+            for (auto& node : body.instructions) walk(node);
+}
+
+// Moves each projection of `from` in `function` to `to`, and returns the
+// first line that holds one, or 0 when there is none.
+std::uint32_t move_projections(IrProgram& program, std::string_view function, std::string_view from,
+                               std::string_view to) {
+    const auto owner = program_function(program, function);
+    const auto source = named_local(program, owner, from);
+    const auto target = named_local(program, owner, to);
+    if (owner == no_symbol || source == no_symbol || target == no_symbol) return 0;
+    std::uint32_t line = 0;
+    each_node(program, owner, [&](IrNode& node) {
+        if (node.op != IrOp::EnumProject || node.operands.size() != 1 || node.operands.front().op != IrOp::Load ||
+            node.operands.front().symbol != source)
+            return;
+        node.operands.front().symbol = target;
+        if (line == 0 || node.span.line < line) line = static_cast<std::uint32_t>(node.span.line);
+    });
+    return line;
+}
+
+struct AbsentReferenceForge {
+    std::string name;
+    IrProgram program;
+    std::string file;
+    // The line of the projection that must trap, and output that must not
+    // follow it.
+    std::uint32_t line = 0;
+    std::string after;
+};
+
+IrNode forged_node(IrOp op, const IrType& type, const Span& span, SymbolId symbol = no_symbol) {
+    IrNode node{};
+    node.op = op;
+    node.type = type;
+    node.span = span;
+    node.symbol = symbol;
+    return node;
+}
+
+// The unwrap `present as Box` of sink_unwrap, with its value taken from
+// `absent`: lowering's own test traps. Each mutation then breaks that test
+// in one way, so that it no longer guards the projection, and the projection's
+// own test must trap instead.
+bool mutate_unwrap(IrProgram& program, std::string_view mutation, std::uint32_t& line) {
+    const auto owner = program_function(program, "sink_unwrap");
+    const auto present = named_local(program, owner, "present");
+    const auto absent = named_local(program, owner, "absent");
+    bool done = false;
+    each_node(program, owner, [&](IrNode& node) {
+        if (done || node.op != IrOp::ScopedValue || node.body.size() != 3 || node.body[0].op != IrOp::Initialize ||
+            node.body[1].op != IrOp::Branch || node.body[2].op != IrOp::EnumProject)
+            return;
+        auto& value = node.body[0].operands.front();
+        if (value.op != IrOp::Load || value.symbol != present) return;
+        value.symbol = absent;
+        line = static_cast<std::uint32_t>(node.body[2].span.line);
+        auto& test = node.body[1];
+        IrNode empty{};
+        empty.op = IrOp::Block;
+        empty.type = test.type;
+        empty.span = test.span;
+        if (mutation == "unwrap-inverted") {
+            test.operands.front().text = test.operands.front().text == "==" ? "!=" : "==";
+        } else if (mutation == "unwrap-other-local") {
+            // The test reads `present`, which is not nil.
+            auto& tag = test.operands.front().operands.front();
+            tag.operands.front().symbol = present;
+            tag.operands.front().type = program.symbols[present].type;
+        } else if (mutation == "unwrap-no-trap") {
+            test.body.front() = empty;
+        } else if (mutation == "unwrap-trap-otherwise") {
+            test.alternative.push_back(std::move(test.body.front()));
+            test.body.front() = empty;
+        } else if (mutation == "unwrap-swapped") {
+            // `k == tag(t)`: still the unwrap's own test, which traps.
+            std::swap(test.operands.front().operands[0], test.operands.front().operands[1]);
+        } else if (mutation == "unwrap-global" || mutation == "unwrap-field") {
+            // The test reads a present Box? that is not a local: a global, or
+            // a field of a global's object.
+            auto& subject = test.operands.front().operands.front().operands.front();
+            const auto global = [&](std::string_view name) {
+                for (SymbolId id = 0; id < program.symbols.size(); ++id)
+                    if (program.symbols[id].kind == SymbolKind::Global && program.symbols[id].name == name) return id;
+                return no_symbol;
+            };
+            if (mutation == "unwrap-global") {
+                const auto spare = global("spare");
+                if (spare == no_symbol) return;
+                subject = forged_node(IrOp::Load, program.symbols[spare].type, subject.span, spare);
+            } else {
+                const auto holder = global("spare_holder");
+                SymbolId maybe = no_symbol;
+                for (SymbolId id = 0; id < program.symbols.size(); ++id)
+                    if (program.symbols[id].kind == SymbolKind::Field && program.symbols[id].name == "maybe") maybe = id;
+                if (holder == no_symbol || maybe == no_symbol) return;
+                auto field = forged_node(IrOp::Field, program.symbols[maybe].type, subject.span, maybe);
+                field.operands.push_back(forged_node(IrOp::Load, program.symbols[holder].type, subject.span, holder));
+                subject = std::move(field);
+            }
+        }
+        done = true;
+    });
+    return done;
+}
+
+bool projects(const IrNode& node, SymbolId local) {
+    if (node.op == IrOp::EnumProject && node.operands.size() == 1 && node.operands.front().op == IrOp::Load &&
+        node.operands.front().symbol == local)
+        return true;
+    for (const auto* region : {&node.operands, &node.body, &node.alternative})
+        for (const auto& child : *region)
+            if (projects(child, local)) return true;
+    return false;
+}
+
+// The nil proof may remove a projection's test only where nothing writes
+// the tested value between the test and the projection. Each forge keeps a
+// written test and then writes nil where the proof must see it:
+// proof-store stores `absent` into the tested local right before the
+// projection, proof-loop does so inside the loop that projects it, and
+// proof-tag stores the present variant's tag into the tag a match tested
+// an absent value by. Returns the projection's line, or 0.
+std::uint32_t forge_proof(IrProgram& program, std::string_view mutation) {
+    const auto owner = program_function(program, "proof_" + std::string(mutation.substr(6)));
+    const auto absent = named_local(program, owner, "absent");
+    if (owner == no_symbol || absent == no_symbol) return 0;
+    if (mutation != "proof-tag") {
+        const auto local = named_local(program, owner, "o");
+        std::uint32_t line = 0;
+        const std::function<bool(std::vector<IrNode>&)> region = [&](std::vector<IrNode>& items) {
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                if (!projects(items[i], local)) continue;
+                // Descend into the statement's regions first: the store goes
+                // right before the statement that projects.
+                for (auto* inner : {&items[i].body, &items[i].alternative})
+                    if (region(*inner)) return true;
+                const auto& span = items[i].span;
+                auto store = forged_node(IrOp::Store, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
+                store.operands.push_back(forged_node(IrOp::Load, program.symbols[local].type, span, local));
+                store.operands.push_back(forged_node(IrOp::Load, program.symbols[absent].type, span, absent));
+                items.insert(items.begin() + static_cast<std::ptrdiff_t>(i), std::move(store));
+                line = static_cast<std::uint32_t>(span.line);
+                return true;
+            }
+            return false;
+        };
+        for (auto& body : program.bodies)
+            if (body.owner == owner && region(body.instructions)) return line;
+        return 0;
+    }
+    // The match reads its subject from a local M and its tag into a local T,
+    // and runs the Some arm when `T == k`.
+    SymbolId subject = no_symbol;
+    SymbolId tag = no_symbol;
+    std::string present_tag;
+    std::uint32_t line = 0;
+    each_node(program, owner, [&](IrNode& node) {
+        if (node.op == IrOp::Initialize && node.operands.size() == 1 && node.operands.front().op == IrOp::Load &&
+            node.operands.front().symbol == named_local(program, owner, "present")) {
+            subject = node.symbol;
+            node.operands.front().symbol = absent;
+        }
+        if (node.op == IrOp::Initialize && node.operands.size() == 1 && node.operands.front().op == IrOp::EnumTag)
+            tag = node.symbol;
+        if (node.op == IrOp::Branch && tag != no_symbol && subject != no_symbol && projects(node, subject) &&
+            node.operands.front().op == IrOp::Binary && node.operands.front().operands.size() == 2 &&
+            node.operands.front().operands[1].op == IrOp::Integer) {
+            present_tag = node.operands.front().operands[1].text;
+            for (const auto& item : node.body) line = static_cast<std::uint32_t>(item.span.line);
+        }
+    });
+    if (subject == no_symbol || tag == no_symbol || present_tag.empty()) return 0;
+    program.symbols[tag].constant = false;
+    bool done = false;
+    const std::function<void(std::vector<IrNode>&)> region = [&](std::vector<IrNode>& items) {
+        for (std::size_t i = 0; i < items.size() && !done; ++i) {
+            if (items[i].op == IrOp::Initialize && items[i].symbol == tag) {
+                const auto& span = items[i].span;
+                auto store = forged_node(IrOp::Store, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
+                store.operands.push_back(forged_node(IrOp::Load, program.symbols[tag].type, span, tag));
+                auto value = forged_node(IrOp::Integer, program.symbols[tag].type, span);
+                value.text = present_tag;
+                store.operands.push_back(std::move(value));
+                items.insert(items.begin() + static_cast<std::ptrdiff_t>(i + 1), std::move(store));
+                done = true;
+                return;
+            }
+            for (auto* inner : {&items[i].body, &items[i].alternative}) region(*inner);
+        }
+    };
+    for (auto& body : program.bodies)
+        if (body.owner == owner) region(body.instructions);
+    return done ? line : 0;
+}
+
+// proof_spelling writes the tag `(o == nil) ? 0 : 1` and unwraps o where
+// the tag is 1. The forge reads o from `absent` and spells the present arm
+// and the test's k `00`: equal by value to the absent arm, so the tag proves
+// nothing and the unwrap's own test traps. Returns the unwrap's line, or 0.
+std::uint32_t forge_spelling(IrProgram& program) {
+    const auto owner = program_function(program, "proof_spelling");
+    const auto present = named_local(program, owner, "present");
+    const auto absent = named_local(program, owner, "absent");
+    if (owner == no_symbol || present == no_symbol || absent == no_symbol) return 0;
+    std::uint32_t line = 0;
+    int spelled = 0;
+    each_node(program, owner, [&](IrNode& node) {
+        if (node.op == IrOp::Load && node.symbol == present) node.symbol = absent;
+        if (node.op == IrOp::SelectValue && node.alternative.size() == 1 && node.alternative.front().op == IrOp::Integer &&
+            node.alternative.front().text == "1") {
+            node.alternative.front().text = "00";
+            ++spelled;
+        }
+        if (node.op == IrOp::Branch && !node.operands.empty() && node.operands.front().op == IrOp::Binary) {
+            for (auto& side : node.operands.front().operands)
+                if (side.op == IrOp::Integer && side.text == "1") {
+                    side.text = "00";
+                    ++spelled;
+                }
+        }
+        if (node.op == IrOp::EnumProject) line = static_cast<std::uint32_t>(node.span.line);
+    });
+    return spelled == 2 ? line : 0;
+}
+
+std::vector<AbsentReferenceForge> absent_reference_forges(const fs::path& directory) {
+    const auto write_source = [&](std::string_view name, std::string_view text) {
+        const auto path = directory / name;
+        std::ofstream(path, std::ios::binary) << text;
+        return fs::canonical(path);
+    };
+    const auto sinks = lower_files({write_source("sinks.nra", absent_reference_sinks)});
+    std::vector<AbsentReferenceForge> forges;
+    for (const auto sink : {"result", "field", "argument", "select", "element", "payload", "any", "capture", "owner"}) {
+        auto program = read_nir(write_nir(sinks), "sinks.nir");
+        const auto line = move_projections(program, "sink_" + std::string(sink), "present", "absent");
+        forges.push_back({sink, std::move(program), "sinks.nra", line, "after " + std::string(sink)});
+    }
+    for (const auto mutation : {"unwrap-inverted", "unwrap-other-local", "unwrap-no-trap", "unwrap-trap-otherwise",
+                                "unwrap-swapped", "unwrap-global", "unwrap-field"}) {
+        auto program = read_nir(write_nir(sinks), "sinks.nir");
+        std::uint32_t line = 0;
+        if (!mutate_unwrap(program, mutation, line)) line = 0;
+        forges.push_back({mutation, std::move(program), "sinks.nra", line, "after unwrap"});
+    }
+    for (const auto mutation : {"proof-store", "proof-loop", "proof-tag"}) {
+        auto program = read_nir(write_nir(sinks), "sinks.nir");
+        const auto line = forge_proof(program, mutation);
+        forges.push_back({mutation, std::move(program), "sinks.nra", line, "after " + std::string(mutation)});
+    }
+    {
+        auto program = read_nir(write_nir(sinks), "sinks.nir");
+        const auto line = forge_spelling(program);
+        forges.push_back({"proof-spelling", std::move(program), "sinks.nra", line, "after proof-spelling"});
+    }
+    auto stored = lower_files({write_source("stored.nra", absent_reference_stored)});
+    const auto line = move_projections(stored, "main", "some", "none");
+    forges.push_back({"stored", std::move(stored), "stored.nra", line, "stored"});
+    return forges;
+}
+
+// The line of `holder.b = some` in absent_reference_library.
+constexpr std::uint32_t absent_reference_library_line = 12;
+
+// Writes lib.nir, the library above with its projection moved to `none`,
+// and main.nra, which imports it.
+bool write_absent_reference_artifact(const fs::path& directory) {
+    std::ofstream(directory / "lib.nra", std::ios::binary) << absent_reference_library;
+    std::ofstream(directory / "main.nra", std::ios::binary) << absent_reference_importer;
+    auto library = lower_files({directory / "lib.nra"});
+    if (move_projections(library, "store", "some", "none") != absent_reference_library_line) return false;
+    const auto bytes = write_nir(library);
+    std::ofstream(directory / "lib.nir", std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return true;
+}
+
+} // namespace
+
+NEURA_TEST(nir, an_unguarded_present_reference_traps_where_it_is_read) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-absent-reference";
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    // The trap is the nil reference's, at the projection: the source map
+    // places it at `where`, the file and line of the projection.
+    const auto run_forge = [&](const std::string& what, const IrProgram& program, const std::string& where,
+                               const std::string& after) {
+        require_valid_lowered_ir(read_nir(write_nir(program), "forged.nir"), "before specialization");
+        for (const bool optimize : {true, false}) {
+            backend::BuildOptions options;
+            options.optimize = optimize;
+            const auto image = nvr::load(nvr::encode(backend::build(program, options).image));
+            const auto label = what + (optimize ? "" : ", unoptimized");
+            at_every_tier(image, {}, [&](const nvm::RunLimits& limits, const std::string& tier) {
+                const auto run = run_captured(image, limits);
+                check(!run.result.completed, label + ", " + tier + ": the nil was not refused: " + run.output);
+                const auto trap = describe_trap(run.result, image);
+                check(trap.starts_with("nil class reference") && trap.find(" at " + where + ":") != std::string::npos,
+                      label + ", " + tier + ": " + trap);
+                check(run.output.find(after) == std::string::npos,
+                      label + ", " + tier + ": ran past the projection: " + run.output);
+            });
+        }
+    };
+    for (const auto& forge : absent_reference_forges(directory)) {
+        check(forge.line != 0, forge.name + ": the forge found its projection");
+        run_forge(forge.name, forge.program, forge.file + ":" + std::to_string(forge.line), forge.after);
+    }
+    // The honest program reads each present reference and completes.
+    for (const bool optimize : {true, false}) {
+        const auto run = run_captured(build_program({directory / "sinks.nra"}, {}, optimize));
+        check(run.result.completed, "the honest program completes");
+        check(run.output.find("1 after unwrap") != std::string::npos, "the honest program reaches its end");
+    }
+    // An imported artifact whose function holds the unguarded projection.
+    check(write_absent_reference_artifact(directory), "the artifact's forge found its projection");
+    run_forge("imported artifact", lower_files({directory / "main.nra"}),
+              "lib.nra:" + std::to_string(absent_reference_library_line), "stored");
+    fs::remove_all(directory);
+}
+
+// The forges the CLI test (tests/tools/absent-reference-forges.py) builds
+// and runs at each tier: with NEURA_ABSENT_REFERENCE_FORGE_DIR set, writes
+// each forge above as <name>.nir, the imported artifact as lib.nir with
+// main.nra, and forges.txt, a line per input: its file, the source file and
+// line where it must trap, and the output that must not follow. Without it,
+// does nothing.
+NEURA_TEST(nir, writes_absent_reference_forges_for_the_cli) {
+    const char* target = std::getenv("NEURA_ABSENT_REFERENCE_FORGE_DIR");
+    if (!target || !*target) return;
+    const fs::path directory(target);
+    fs::create_directories(directory);
+    std::ofstream list(directory / "forges.txt", std::ios::binary);
+    for (const auto& forge : absent_reference_forges(directory)) {
+        const auto bytes = write_nir(forge.program);
+        std::ofstream(directory / (forge.name + ".nir"), std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        list << forge.name << ".nir " << forge.file << ":" << forge.line << " " << forge.after << "\n";
+    }
+    check(write_absent_reference_artifact(directory), "the artifact's forge found its projection");
+    list << "main.nra lib.nra:" << absent_reference_library_line << " stored\n";
 }
 
 // Gap 11 and the check of an artifact's library files (docs/lang/Tooling.md,
@@ -3689,9 +4373,6 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
             judge(name + " without " + kind.name + " (format 1." + std::to_string(written_minor(stripped)) + ")",
                   identity_verdict(file, stripped, library), {&kind});
         }
-        all.non_nil_uses.clear();
-        all.nil_bindings.clear();
-        all.nil_results.clear();
         const auto message = identity_verdict(file, all, library);
         if (removed.empty()) {
             check_equal(message, std::string(), name + " has no metadata to remove");

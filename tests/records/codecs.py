@@ -88,6 +88,12 @@ class Codecs(unittest.TestCase):
              "'Json.Codec' cannot encode Bad.Case.0: Optional is supported only as the type of a record field"),
             ("const W = record (x: int[]); let J = derive json.Codec<W>;", "E0590", "W>",
              "'Json.Codec' cannot encode W.x: int32[] is outside the supported JSON shapes"),
+            # Absence where a member cannot be left out: a list of optionals, and a record that reaches itself
+            # through an optional field.
+            ("const W = record (x: List<int?>); let J = derive json.Codec<W>;", "E0590", "W>",
+             "'Json.Codec' cannot encode W.x: List<int32?> is outside the supported JSON shapes"),
+            ("const Node = record (name: string, next: Node?); let J = derive json.Codec<Node>;", "E0590", "Node>",
+             "'Json.Codec' cannot encode Node.next: Node reaches itself"),
         ]
         for source, code, anchor, message in cases:
             with self.subTest(source=source):
@@ -105,7 +111,7 @@ class Codecs(unittest.TestCase):
         return {data[24 + 24 * i: 28 + 24 * i].decode() for i in range(count)}
 
     def test_wire_and_artifacts(self):
-        for name in ("record", "wire", "bounds", "optional", "characters"):
+        for name in ("record", "wire", "bounds", "optional", "absence", "characters"):
             with self.subTest(name=name):
                 source = FIXTURES / (name + ".nra")
                 expected = (FIXTURES / (name + ".expected")).read_text().splitlines()

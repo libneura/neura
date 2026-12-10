@@ -11503,6 +11503,8 @@ export let Process = module (
 .Since("0.3.0") export let type_serial_name = func(type: model.TypeDescriptor) -> string
 .Since("0.3.0") export let type_sensitive = func(type: model.TypeDescriptor) -> bool
 .Since("0.3.0") export let written = func(field: model.FieldInfo) -> bool
+.Since("0.3.1") export let required = func(field: model.FieldInfo) -> bool
+.Since("0.3.1") export let decoding_constructor = func(type: model.TypeDescriptor) -> model.ConstructorInfo?
 ```
 
 ## `Std.Reflect.Codec.JsonBridge`

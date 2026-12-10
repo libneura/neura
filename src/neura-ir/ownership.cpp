@@ -98,7 +98,7 @@ struct BorrowCall {
 
 class Checker {
 public:
-    explicit Checker(const IrProgram& program) : program_(program) {}
+    Checker(const IrProgram& program, const InstantiationOrigins* origins) : program_(program), origins_(origins) {}
 
     void check() {
         placement();
@@ -109,7 +109,13 @@ public:
             if (!mentions_owner(body.instructions)) continue;
             State state;
             loops_.clear();
-            statements(body.instructions, state);
+            try {
+                statements(body.instructions, state);
+            } catch (Diagnostic& error) {
+                // In a generic's instance: at the program's call too.
+                if (origins_) origins_->label(error, program_, body.owner);
+                throw;
+            }
         }
         lent_targets();
     }
@@ -408,9 +414,7 @@ private:
         for (const auto& body : program_.bodies) scan(body.instructions);
     }
 
-    bool owner_type(const IrType& type) const {
-        return type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique;
-    }
+    bool owner_type(const IrType& type) const { return unique_owner_type(program_, type); }
 
     // E0466: an owner is not an element of an array or a list, a part of a
     // tuple, or an enum payload, where it could be copied with its container.
@@ -859,6 +863,7 @@ private:
     };
 
     const IrProgram& program_;
+    const InstantiationOrigins* origins_ = nullptr;
     std::vector<LoopFrame> loops_;
     // Every with_read and with_mut call outside the pointer implementation.
     std::vector<BorrowCall> borrows_;
@@ -870,6 +875,19 @@ private:
 
 } // namespace
 
-void check_ownership(const IrProgram& program) { Checker(program).check(); }
+bool unique_owner_type(const IrProgram& program, const IrType& type) {
+    return type.kind == TypeKind::Object && pointer_class(program, type.symbol) == PointerKind::Unique;
+}
+
+bool holds_unique_owner(const IrProgram& program, const IrType& type) {
+    if (unique_owner_type(program, type)) return true;
+    if (type.kind == TypeKind::Callable) return false;
+    if (type.kind == TypeKind::Enum && type.arguments.empty())
+        if (const auto payload = library_optional_payload(program, type.symbol); payload && holds_unique_owner(program, *payload))
+            return true;
+    return std::ranges::any_of(type.arguments, [&](const IrType& part) { return holds_unique_owner(program, part); });
+}
+
+void check_ownership(const IrProgram& program, const InstantiationOrigins* origins) { Checker(program, origins).check(); }
 
 } // namespace neura

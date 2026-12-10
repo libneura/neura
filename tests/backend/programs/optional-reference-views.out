@@ -26,6 +26,6 @@ ok
 proxy give bool/Bool/present
 proxy give bool/Bool/present
 proxy result true false
-json {"shape":null,"count":null}
+json {}
 json ok 2
 json error Custom(reflect.json.type: $.shape: null is not a Shape)

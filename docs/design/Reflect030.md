@@ -83,7 +83,7 @@ The trusted file `stdlib/std/reflect/internal/intrinsics.nra` declares the modul
 | `ordinal` | a value | `int32` | the constant ordinal of a value type; for a reference a `ClassIs` chain over the universe classes, most-derived first, nil 0; for an `any` its tag, and for tag 0 the class chain, a box giving its content's ordinal | implemented, proposed |
 | `ordinal_of` | type argument | `int32` | a constant | implemented, proposed |
 | `table` | none | `string[list]` | a list of the descriptor constants, indexed by ordinal | implemented, proposed |
-| `pack` | a value | `any` | `AnyPack`, or a box allocated and filled | implemented, proposed |
+| `pack` | a value | `any?` | an `any?` as itself, absent when it is, with no box and no place in the universe; any other value present: `AnyPack`, or a box allocated and filled | implemented, proposed |
 | `unpack` | type argument, `any?` | the type | a tag test and `AnyUnpack`, or a box test and its field read; otherwise a trap | implemented, proposed |
 | `get`, `set` | `any?`, ordinal, member index (, value) | `any?` / `void` | a chain over the ordinal, then over the member: field read (or getter call) and pack; check, unpack and store (or setter call) | implemented, proposed |
 | `length`, `element`, `variant` | `any?`, ordinal (, index) | `int32` / `any?` / `int32` | `Length`, `Index`, `Project`, `EnumTag`, `EnumProject` on the unboxed value | implemented, proposed |
@@ -96,16 +96,22 @@ The dynamic operations are synthesized functions (`$reflect_get`, `$reflect_set`
 The descriptor line format (one line per entry, fields separated by a tab, text fields escaped with `\\`, `\t` and `\n`):
 
 ```text
-T kind name qualified identity words form plain bits policy base-ordinal generic-origin
+T kind name qualified identity words form plain bits policy base-ordinal generic-origin optional
 G argument-ordinal
 I interface-ordinal
 E element-ordinal                    (array, list, tuple)
-F name type-ordinal flags            (flags: e exported, c const, l last, g getter, s setter)
+F name type-ordinal flags            (flags: e exported, c const, l last, g getter, s setter, d dynamic,
+                                      i a value at its declaration: a field initializer or a header component's default)
 V name                               (then P name type-ordinal for each payload)
-C index                              (then P name type-ordinal for each parameter)
+C index flags                        (flags: e exported; then P name type-ordinal flags for each parameter, flag d:
+                                      a constant default, which the intrinsic default_argument gives)
 M name result-ordinal flags          (flags: v invocable, f final, s static; then P lines)
 @ tag argument...                    (attaches to the entry above it; argument is name=value)
 ```
+
+`optional` is `o` on the descriptor of `T?`, the library's `Std.Core.Optional<T>`, and `-` on every other type. The compiler sets it where it names the type `T?`, from the type's declaration in the installed library, so it is a fact of the compilation and not of any name or path a program can write: a program's own `const Optional = enum<T> (None, Some(T));`, or one declared in a project file at a path ending `std/core/optional.nra`, has `-`. `TypeDescriptor.standard_optional` reads it, and it is how a program tells `T?` from such a lookalike; `generic_origin`, the variant names and `identity` do not. The codecs, the walk and `Variant.is_nil` treat a type as the optional only when the flag is set and the enum has its shape (variant 0 without payloads, variant 1 with one), so an image whose descriptor text sets the flag on another enum of that shape gives that enum the optional's JSON and walk shape and nothing more, and one of any other shape is an ordinary enum.
+
+The `i` and `d` flags decide which JSON members are required (`Attributes.required`, which `JsonBridge` and `SchemaBuilder` share). A member that feeds a parameter of the constructor decoding calls (`Attributes.decoding_constructor`: the first exported constructor whose parameters all name fields of the same types) is required exactly when the parameter is not optional and has no `d`; the field's `i` does not count, because the argument replaces its initializer. Any other written member is required when its field is not optional and has no `i`.
 
 ## Diagnostics
 
@@ -118,7 +124,7 @@ M name result-ordinal flags          (flags: v invocable, f final, s static; the
 ## Edge cases
 
 1. A record, a class with a base, an enum with positional and named payloads, a tuple, an array, a list, `Optional<T>`, a function value, a generic instance such as `Box<int32>` and an interface each have a descriptor of the right kind, names and members.
-2. `of_value` of a `Circle` held as `Shape` describes `Circle`; of an absent or a present `Shape?` it is the descriptor of `Shape?`, kind `Enum`, and `is_nil` tells them apart.
+2. `of_value` of a `Circle` held as `Shape` describes `Circle`; of an absent or a present `Shape?` it is the descriptor of `Shape?`, kind `Enum`, and `is_nil` tells them apart. Of an absent `any?` it is the nil descriptor (ordinal 0, name `nil`, kind `Nil`), and of a present one the descriptor of the value the `any` holds. Neither depends on the `Std.Reflect` modules a program imports.
 3. A class the program never allocates is in the universe only when reached; `of<T>()` reaches it.
 4. Field order is declaration order, base fields first.
 5. A field with a getter is read through the getter: its body runs once per read.

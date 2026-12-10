@@ -16,7 +16,9 @@ Usage: legacy-classes.py <neura>
 """
 import os
 import pathlib
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -110,6 +112,106 @@ class LegacyClassTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('trap: nil class reference', result.stderr)
                 self.assertIn('old-node.nra:57:', result.stderr)
+
+    def forge(self, token_reads_parameter=False):
+        """forged.nra as a file before 1.21 (see its header): the load of each
+        `spare` in `return spare;` becomes a nil of its class, and with
+        `token_reads_parameter` the token of the `using` in `hold` loads the
+        parameter `given` instead of the binding. Gives the images built with
+        and without optimization, or the result of building the second."""
+        source = (PROGRAMS / 'forged.nra').read_text(encoding='utf-8')
+        written = self.scratch / 'forged.nir'
+        result = run('emit-ir', 'forged.nra', '-o', written, cwd=self.scratch)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = bytearray(written.read_bytes())
+        lines = source.split('\n')
+
+        def loads(line, column, length, type_name):
+            # A Node: op u8, its Type (kind u8, name, symbol u32, no
+            # arguments), its Span (file u32, then line, column, offset and
+            # length as u64), then the symbol u32.
+            name = type_name.encode()
+            head = bytes([2, 7]) + struct.pack('<I', len(name)) + name
+            found = []
+            for match in re.finditer(re.escape(struct.pack('<QQ', line, column)), data):
+                start = match.start() - (len(head) + 12)
+                if start >= 0 and data[start:start + len(head)] == head and \
+                        struct.unpack_from('<Q', data, match.start() + 24)[0] == length:
+                    found.append((start, start + len(head) + 4 + 4 + 4 + 32))
+            self.assertTrue(found, f'a load at {line}:{column}')
+            return found
+
+        def load(line, column, length, type_name):
+            found = loads(line, column, length, type_name)
+            self.assertEqual(len(found), 1, f'one load at {line}:{column}')
+            return found[0]
+
+        spares = 0
+        for number, text in enumerate(lines, 1):
+            if text.strip() == 'return spare;':
+                type_name = re.search(r'new (\w+)\(\)', lines[number - 2]).group(1)
+                node, symbol = load(number, text.index('spare') + 1, len('spare'), type_name)
+                data[node] = 51  # nil, which names no symbol
+                data[symbol:symbol + 4] = b'\xff' * 4
+                spares += 1
+        self.assertEqual(spares, 3)
+        if token_reads_parameter:
+            number = next(i for i, text in enumerate(lines, 1) if 'using (const source = given)' in text)
+            # The first load at the acquisition's span reads the parameter;
+            # the later ones read the binding, in its nil test.
+            _, given = loads(number, lines[number - 1].index('given') + 1, len('given'), 'Resource')[0]
+            _, token = load(number, lines[number - 1].index('using') + 1, len('using'), 'Resource')
+            data[token:token + 4] = data[given:given + 4]
+        data[6:8] = (20).to_bytes(2, 'little')
+        forged = self.scratch / 'forged-old.nir'
+        forged.write_bytes(bytes(data))
+        if token_reads_parameter:
+            return run('build', forged, '-o', self.scratch / 'forged.nvr', cwd=self.scratch)
+        images = []
+        for options in ([], ['--no-optimize']):
+            image = self.scratch / ('forged' + ''.join(options) + '.nvr')
+            result = run('build', *options, forged, '-o', image, cwd=self.scratch)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            images.append(image)
+        return images
+
+    def test_a_nil_reaches_no_class_binding_in_a_forged_file(self):
+        # What the release compiler printed for forged.nra with `return nil;`,
+        # and the line of its nil-reference trap.
+        cases = {
+            ('using', 'yes'): ('acquire\nbody r\nclose\nend\n', None),
+            ('using', 'no'): ('acquire\n', 69),
+            ('for', 'yes'): ('walk\n1\n0\nend\n', None),
+            ('for', 'no'): ('walk\n', 87),
+            ('defer', 'yes'): ('later\nafter defer\ndeferred p\nend\n', None),
+            ('defer', 'no'): ('later\nafter defer\n', 94),
+            ('spawn', 'yes'): ('started\n3\nend\n', None),
+            ('spawn', 'no'): ('started\n4\nend\n', None),
+            ('match', 'yes'): ('probe p\nend\n', None),
+            ('match', 'no'): ('other\nend\n', None),
+        }
+        for image in self.forge():
+            for (construct, give), (expected, trap) in cases.items():
+                for tier in TIERS:
+                    with self.subTest(image=image.name, construct=construct, give=give, tier=tier):
+                        result = run('run', *tier, image, '--', construct, give, cwd=self.scratch)
+                        self.assertEqual(result.stdout, expected)
+                        if trap is None:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                        else:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertIn('trap: nil class reference', result.stderr)
+                            self.assertIn(f'forged.nra:{trap}:', result.stderr)
+
+    def test_a_using_token_that_reads_a_parameter_keeps_it_optional(self):
+        # Only a local of the token's function keeps its class. A parameter
+        # that kept it would take the absent value an override's caller
+        # passes; kept optional, the token is no longer a read of a binding,
+        # and the build refuses the resource as one its close may keep.
+        result = self.forge(token_reads_parameter=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('error[E0475]', result.stderr)
+        self.assertIn('forged.nra:79:5', result.stderr)
 
     def test_a_member_of_a_result_needs_a_test(self):
         result = run('check', 'member.nra', cwd=self.scratch)

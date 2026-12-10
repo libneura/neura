@@ -1,0 +1,20 @@
+// status: 139
+// stderr: nil class reference .*unwrap-absent-bound-class[.]nra:9:
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// A type parameter bounded by `class` is a reference at every instantiation,
+// `class` itself included, so `o as T` on an absent `T?` traps as a nil
+// reference does (NVR trap reason 7).
+let take = func<T: class>(o: T?) -> T => o as T;
+let Box = class ( export let size: int = 1; );
+
+let UnwrapAbsentBoundClass = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let present: class? = new Box();
+        let absent: class? = nil;
+        console.print_line((take<class>(present) is Box).to_string());
+        console.print_line(take<class>(absent).to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,17 @@
+// status: 134
+// stderr: absent optional value .*unwrap-absent-any[.]nra:14:
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// `any` is a value with its type, not a reference, so `any?` keeps the enum
+// form and `e as any` on an absent one traps with the absent optional's
+// reason (NVR trap reason 8), as `int?` does.
+let UnwrapAbsentAny = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let present: any? = 3;
+        let absent: any? = nil;
+        console.print_line(((present as any) is int).to_string());
+        console.print_line(((absent as any) is int).to_string());
+        return program.ExitCode.Ok;
+    };
+);

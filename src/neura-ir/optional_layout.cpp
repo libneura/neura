@@ -3,6 +3,7 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "host_binding.hpp"
+#include "monitors.hpp"
 #include "pointer_safety.hpp"
 #include "reference_storage.hpp"
 
@@ -310,11 +311,13 @@ private:
 
 // A class, an interface or `class`: a reference whose absent value is nil.
 // A function value's layout, a primitive reference's cell and other
-// compiler-made classes ('$' names) are not.
+// compiler-made classes ('$' names) are not; the umbrella `class` ($class)
+// is a written type and is one word like any class.
 bool one_word_optional_payload(const IrProgram& program, const IrType& type) {
     if (type.kind != TypeKind::Object || type.symbol >= program.symbols.size()) return false;
     const auto& item = program.symbols[type.symbol];
     if (item.kind != SymbolKind::Class && item.kind != SymbolKind::Interface) return false;
+    if (umbrella_class(program, type.symbol)) return true;
     if (!item.name.empty() && item.name.front() == '$') return false;
     return !is_primitive_reference(type);
 }

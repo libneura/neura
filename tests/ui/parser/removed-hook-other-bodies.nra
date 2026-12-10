@@ -1,0 +1,20 @@
+// A removed class hook clause (E0295) at the head of an interface, a module,
+// an enum or an anonymous class body; the label names the kind.
+let Named = interface (
+    | get: instance;
+    export let name = func -> string;
+);
+
+let Tools = module (
+    | set: value;
+);
+
+let Color = enum (
+    | get: instance;
+    Red,
+);
+
+let thing = new class (
+    | get: instance;
+    export let size: int = 1;
+)();

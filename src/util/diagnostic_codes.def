@@ -45,8 +45,10 @@ NEURA_DIAGNOSTIC(E0211, "malformed scope statement")
 NEURA_DIAGNOSTIC(E0212, "braces that do not enclose a range")
 NEURA_DIAGNOSTIC(E0213, "malformed binding clause")
 NEURA_DIAGNOSTIC(E0214, "parameter without a type")
-NEURA_DIAGNOSTIC(E0215, "malformed class hook clause")
-NEURA_DIAGNOSTIC(E0216, "class hook outside a declared class")
+#define NEURA_RETIRED_DIAGNOSTIC(code, title) NEURA_DIAGNOSTIC(code, title)
+NEURA_RETIRED_DIAGNOSTIC(E0215, "malformed class hook clause")  // class hooks are removed: E0295
+NEURA_RETIRED_DIAGNOSTIC(E0216, "class hook outside a declared class")  // class hooks are removed: E0295
+#undef NEURA_RETIRED_DIAGNOSTIC
 NEURA_DIAGNOSTIC(E0217, "malformed startup block")
 NEURA_DIAGNOSTIC(E0218, "misplaced startup block")
 // defer, using and generators (docs/design/Lifetime030.md)
@@ -118,6 +120,7 @@ NEURA_DIAGNOSTIC(E0291, "retired 'is not'")
 NEURA_DIAGNOSTIC(E0292, "retired comparison chain")
 NEURA_DIAGNOSTIC(E0293, "'&' not bound as a reference")
 NEURA_DIAGNOSTIC(E0294, "retired modifier tag")
+NEURA_DIAGNOSTIC(E0295, "removed class hook clause")
 NEURA_DIAGNOSTIC(E0301, "duplicate local binding")
 NEURA_DIAGNOSTIC(E0302, "duplicate declaration")
 NEURA_DIAGNOSTIC(E0303, "duplicate parameter or field name")
@@ -262,14 +265,18 @@ NEURA_DIAGNOSTIC(E0533, "new without the field initializers of an anonymous clas
 NEURA_DIAGNOSTIC(E0534, "untyped field in a fields-only anonymous class")
 NEURA_DIAGNOSTIC(E0536, "destructuring declared with last")
 NEURA_DIAGNOSTIC(E0537, "constructor shorthand names no instance field")
-NEURA_DIAGNOSTIC(E0538, "duplicate class hook clause")
-NEURA_DIAGNOSTIC(E0539, "class hook replaces an inherited one without `override`")
-NEURA_DIAGNOSTIC(E0540, "`override` on a class hook that overrides nothing")
-NEURA_DIAGNOSTIC(E0541, "class hook on a class with synchronized methods")
-NEURA_DIAGNOSTIC(E0542, "class hook that does not yield its class")
-NEURA_DIAGNOSTIC(E0543, "class hook that returns a new object")
+#define NEURA_RETIRED_DIAGNOSTIC(code, title) NEURA_DIAGNOSTIC(code, title)
+NEURA_RETIRED_DIAGNOSTIC(E0538, "duplicate class hook clause")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0539, "class hook replaces an inherited one without `override`")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0540, "`override` on a class hook that overrides nothing")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0541, "class hook on a class with synchronized methods")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0542, "class hook that does not yield its class")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0543, "class hook that returns a new object")  // class hooks are removed
+#undef NEURA_RETIRED_DIAGNOSTIC
 NEURA_DIAGNOSTIC(E0544, "class hook that may suspend")
-NEURA_DIAGNOSTIC(E0545, "hooked class storage without an initializer")
+#define NEURA_RETIRED_DIAGNOSTIC(code, title) NEURA_DIAGNOSTIC(code, title)
+NEURA_RETIRED_DIAGNOSTIC(E0545, "hooked class storage without an initializer")  // class hooks are removed
+#undef NEURA_RETIRED_DIAGNOSTIC
 NEURA_DIAGNOSTIC(E0546, "hooked class reference at a bodyless function")
 NEURA_DIAGNOSTIC(E0550, "event emitted under a monitor guard")
 NEURA_DIAGNOSTIC(E0560, "parameter names differ from the overridden method")

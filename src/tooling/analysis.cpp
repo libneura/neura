@@ -1178,19 +1178,6 @@ void AnalysisSession::index_syntax(EditorDocument &doc) {
             statement(s, id, d.span);
         for (const auto &s : d.startup_blocks)
             statement(s, id, d.span);
-        for (const auto &hook : d.hooks) {
-            // `value` and `instance` are the clause's immutable parameters;
-            // their selection is the clause's word, so the outline hides them.
-            if (hook.setter)
-                add("value", hook.keyword, hook.span, hook.span, id, 13, 6, modifier("readonly"),
-                    "value: " + d.name, d.name);
-            add("instance", hook.keyword, hook.span, hook.span, id, 13, 6, modifier("readonly"),
-                "instance: " + d.name, d.name);
-            for (const auto &s : hook.body)
-                statement(s, id, hook.span);
-            if (hook.expression)
-                expression(*hook.expression, id, hook.span);
-        }
         for (const auto &accessor : d.accessors) {
             if (accessor.setter)
                 add("value", accessor.keyword, accessor.span, accessor.span, id, 13, 6, 0,
@@ -1691,10 +1678,6 @@ void AnalysisSession::index_compiler() {
                     for (const auto &s : accessor.body) statement(s);
                     if (accessor.expression) expression(*accessor.expression);
                 }
-                for (const auto &hook : d.hooks) {
-                    for (const auto &s : hook.body) statement(s);
-                    if (hook.expression) expression(*hook.expression);
-                }
                 if (d.derive)
                     for (const auto &mapping : d.derive->mappings) {
                         const auto n = mapping.part_spans.size();
@@ -2007,13 +1990,6 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             statement(s);
         for (const auto &s : d.startup_blocks)
             statement(s);
-        for (const auto &hook : d.hooks) {
-            put(hook.keyword, hook.setter ? 23 : 22, modifier("declaration"), 5);
-            for (const auto &s : hook.body)
-                statement(s);
-            if (hook.expression)
-                expression(*hook.expression);
-        }
         if (d.initializer)
             expression(*d.initializer);
     };
@@ -2510,8 +2486,8 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         if (!in_string) return Json{{"isIncomplete", false}, {"items", items}};
         comment = doc.source.find("//", comment + 2);
     }
-    // After a leading '|' of a class hook or accessor clause, offer the
-    // clause words (docs/design/Hooks030.md); `||` is an operator.
+    // After a leading '|' of an accessor clause, offer the clause words;
+    // `||` is an operator.
     if (before != std::string::npos && doc.source[before] == '|' && (before == 0 || doc.source[before - 1] != '|')) {
         // In an interface the clause is a property requirement's bodyless
         // `| get;` or `| set;` (docs/design/Records030.md, edge case 143):
@@ -2536,10 +2512,8 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             add("get;", 14, "property requirement", "`| get;` requires a readable property.");
             add("set;", 14, "property requirement", "`| set;` requires an assignable property.");
         } else {
-            add("get", 14, "class hook or accessor clause", "`| get: instance;` runs when a reference is read.");
-            add("set", 14, "class hook or accessor clause", "`| set: value;` runs when a reference is stored or passed.");
-            // A clause after a member is an accessor clause, which may be
-            // `virtual`; before the first member it is a class hook.
+            // A clause after a member is an accessor clause; before the
+            // first member there is none (class hooks were removed).
             bool accessor = false;
             int nesting = 0;
             for (std::size_t i = doc.tokens.size(); i > 0 && !accessor;) {
@@ -2552,9 +2526,12 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     accessor = true;
                 }
             }
-            if (accessor)
+            if (accessor) {
+                add("get", 14, "accessor clause", "`| get: field;` runs when the field is read.");
+                add("set", 14, "accessor clause", "`| set: field = value;` runs when the field is assigned.");
                 add("virtual", 14, "accessor clause", "`| virtual get:` lets a subclass override the accessor.");
-            add("override", 14, "class hook or accessor clause", "`| override get:` replaces the inherited one.");
+                add("override", 14, "accessor clause", "`| override get:` replaces the inherited one.");
+            }
         }
         return Json{{"isIncomplete", false}, {"items", items}};
     }
@@ -3794,12 +3771,6 @@ Json AnalysisSession::inlay_hints(const EditorDocument &doc, const Json &range, 
                 statement(child);
             for (const auto &child : item.startup_blocks)
                 statement(child);
-            for (const auto &hook : item.hooks) {
-                for (const auto &child : hook.body)
-                    statement(child);
-                if (hook.expression)
-                    expression(*hook.expression);
-            }
             for (const auto &accessor : item.accessors) {
                 for (const auto &child : accessor.body)
                     statement(child);

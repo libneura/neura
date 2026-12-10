@@ -2750,6 +2750,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/cli.cmake"
     )
 
+    add_test(NAME backend-peak-bound COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/peak-bound.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(backend-peak-bound PROPERTIES TIMEOUT 600)
+
     add_test(NAME backend-stdlib COMMAND ${CMAKE_COMMAND}
         "-DNEURA=$<TARGET_FILE:neura>"
         "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/backend-stdlib-tests"

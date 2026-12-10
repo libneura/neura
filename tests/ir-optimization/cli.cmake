@@ -211,21 +211,17 @@ function(fits_heap output image limit)
 endfunction()
 
 # The smallest --max-heap-cells in which `image` run with ARGN completes, by
-# bisection. The search starts at its peak heap cells `peak`, and doubles
-# while the run does not complete there: the peak --stats reports is no bound
-# on what a run needs (a request is counted with the cells reachable at it).
+# bisection below its peak heap cells `peak`. The peak --stats reports is an
+# upper bound on what a run needs (docs/runtime/NVM.md, "Heap"): a run
+# completes with the peak as its limit, so each call checks that bound for
+# its program, and a run that does not complete there fails the test.
 function(least_heap output image peak)
     set(low 0)
     set(high "${peak}")
     fits_heap(fits "${image}" "${high}" ${ARGN})
-    while(NOT fits)
-        if(high GREATER 1073741824)
-            message(FATAL_ERROR "${image} ${ARGN}: does not complete in ${high} heap cells")
-        endif()
-        set(low "${high}")
-        math(EXPR high "${high} * 2")
-        fits_heap(fits "${image}" "${high}" ${ARGN})
-    endwhile()
+    if(NOT fits)
+        message(FATAL_ERROR "${image} ${ARGN}: does not complete in its own reported peak of ${high} heap cells")
+    endif()
     math(EXPR gap "${high} - ${low}")
     while(gap GREATER 1)
         math(EXPR middle "(${low} + ${high}) / 2")

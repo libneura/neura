@@ -132,10 +132,8 @@ struct SourceDependencies {
     // stylesheet files being resolved, to report a cycle.
     std::map<fs::path, std::pair<BundleFileSyntax, std::vector<BundleFileSyntax>>> imported_styles{};
     std::vector<fs::path> active_styles{};
-    // The character literals of the template files read (E0290), added to
+    // The comparison chains of the template files read (E0292), added to
     // those of the file being loaded.
-    std::vector<Span>* character_literals{};
-    // Their comparison chains (E0292), likewise.
     std::vector<Span>* comparison_chains{};
 };
 
@@ -182,11 +180,10 @@ ResolvedTemplate read_template(const Token& path, const fs::path& root) {
     if (!nvr::valid_utf8(source)) template_file_error(path, root, "the template must contain valid UTF-8");
     const auto bom = source.starts_with("\xEF\xBB\xBF") ? 3u : 0u;
     SourceMap::global().add(name, source, SourceKind::User);
-    std::vector<Span> characters;
     std::vector<Span> chains;
     auto body = parse_template_file(std::string_view(source).substr(bom), {name, 1, 1, bom, source.size() - bom},
-                                    characters, chains);
-    return {std::move(body), util::sha256_hex(source), std::move(characters), std::move(chains)};
+                                    chains);
+    return {std::move(body), util::sha256_hex(source), std::move(chains)};
 }
 
 // The bytes of a file the build reads, from an overlay or the disk, or
@@ -497,10 +494,6 @@ void collect_imports(const Expr& expression, SourceDependencies& dependencies) {
                 template_file_error(path, dependencies.root, "this template is already being loaded");
             collect_template_imports(factory.external->body.nodes, dependencies);
             dependencies.active_templates.erase(actual);
-            const auto& characters = factory.external->character_literals;
-            if (dependencies.character_literals)
-                dependencies.character_literals->insert(dependencies.character_literals->end(), characters.begin(),
-                                                        characters.end());
             const auto& chains = factory.external->comparison_chains;
             if (dependencies.comparison_chains)
                 dependencies.comparison_chains->insert(dependencies.comparison_chains->end(), chains.begin(),
@@ -774,11 +767,10 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
     for (const auto& file : files) pending.push_back(source_canonical(file));
     std::set<fs::path> visited;
     std::vector<ParsedFile> parsed;
-    // An error that stops the load before lowering carries the character
-    // literals (E0290) of the files read so far, which lowering would
-    // have reported: those of the file being loaded and of the template
-    // files it reads are in `loading`.
-    std::vector<Span> loading;
+    // An error that stops the load before lowering carries the comparison
+    // chains (E0292) of the files read so far, which lowering would have
+    // reported: those of the file being loaded and of the template files it
+    // reads are in `loading_chains`.
     std::vector<Span> loading_chains;
     try {
         for (std::size_t i = 0; i < pending.size(); ++i) {
@@ -813,21 +805,13 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
             }
             auto syntax = parse(lex(source, name));
             syntax.library_path = library_path(file, trusted);
-            loading = syntax.character_literals;
             loading_chains = syntax.comparison_chains;
             SourceDependencies dependencies{pending.front().parent_path(), {}, {}};
-            dependencies.character_literals = &loading;
             dependencies.comparison_chains = &loading_chains;
             for (const auto& statement : syntax.statements) {
                 collect_imports(statement, dependencies);
             }
-            // A template file read twice notes its literals twice.
-            std::ranges::sort(loading, {}, [](const Span& site) { return std::pair(site.file, site.offset); });
-            const auto repeated = std::ranges::unique(loading, {}, [](const Span& site) {
-                return std::pair(site.file, site.offset);
-            });
-            loading.erase(repeated.begin(), repeated.end());
-            syntax.character_literals = loading;
+            // A template file read twice notes its chains twice.
             std::ranges::sort(loading_chains, {}, [](const Span& site) { return std::pair(site.file, site.offset); });
             const auto repeated_chains = std::ranges::unique(loading_chains, {}, [](const Span& site) {
                 return std::pair(site.file, site.offset);
@@ -958,14 +942,9 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
                 }
             }
             parsed.push_back(std::move(syntax));
-            loading.clear();
             loading_chains.clear();
         }
     } catch (Diagnostic& error) {
-        std::vector<Span> sites = std::move(loading);
-        for (const auto& file : parsed)
-            sites.insert(sites.end(), file.character_literals.begin(), file.character_literals.end());
-        attach_character_literals(error, sites);
         std::vector<Span> chains = std::move(loading_chains);
         for (const auto& file : parsed)
             chains.insert(chains.end(), file.comparison_chains.begin(), file.comparison_chains.end());

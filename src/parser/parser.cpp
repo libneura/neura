@@ -21,22 +21,6 @@
 namespace neura {
 namespace {
 
-// The character literals of the file being parsed (E0290), by offset, with
-// their text; installed by Parser::file. A speculative parse may note a
-// literal again.
-thread_local std::map<std::size_t, std::pair<Span, std::string>>* character_sites = nullptr;
-
-void note_character_tokens(const std::vector<Token>& tokens) {
-    for (const auto& token : tokens) {
-        if (is_character_literal(token)) character_sites->try_emplace(token.span.offset, token.span, token.text);
-        if (!token.parts) continue;
-        for (const auto& part : *token.parts) {
-            note_character_tokens(part.tokens);
-            for (const auto& nested : part.specification) note_character_tokens(nested.tokens);
-        }
-    }
-}
-
 // The comparison chains of the file being parsed (E0292), by offset;
 // installed by Parser::file. A speculative parse may note a chain again.
 thread_local std::map<std::size_t, Span>* chain_sites = nullptr;
@@ -47,15 +31,6 @@ Diagnostic untyped_comparison_chain(const Span& span) {
     return retired_comparison_chain(span, nullptr,
                                     "the fix comes from lowering, which knows whether the subject may be read "
                                     "twice; it did not run on this file")
-        .arg("fix", "typed");
-}
-
-// E0290 without a fix: lowering, which knows the literal's type, did not
-// run. `--syntax-only` names the typed fix it cannot make.
-Diagnostic untyped_character_literal(const Span& span, std::string_view text) {
-    return retired_character_literal(span, text, nullptr,
-                                     "the fix comes from lowering, which knows the literal's type; it did not run "
-                                     "on this file")
         .arg("fix", "typed");
 }
 
@@ -114,19 +89,12 @@ public:
     ParsedFile file(std::vector<Diagnostic>* diagnostics = nullptr) {
         ParsedFile result;
         result.file = current().span.file;
-        std::map<std::size_t, std::pair<Span, std::string>> sites;
-        const auto outer_sites = std::exchange(character_sites, &sites);
-        struct Restore {
-            decltype(character_sites) previous;
-            ~Restore() { character_sites = previous; }
-        } restore{outer_sites};
         std::map<std::size_t, Span> chains;
         const auto outer_chains = std::exchange(chain_sites, &chains);
         struct RestoreChains {
             decltype(chain_sites) previous;
             ~RestoreChains() { chain_sites = previous; }
         } restore_chains{outer_chains};
-        note_character_tokens(tokens_);
         while (!at_end()) {
             const auto start = cursor_;
             try {
@@ -142,20 +110,16 @@ public:
                 break;
             }
         }
-        // Every character literal is E0290 (docs/diagnostics/E0290.md).
-        // Lowering reports it, with the fix its type gives; when the parse
-        // fails, or for a caller that does not lower, it is reported here
-        // without a fix, beside the file's other errors and in source order.
-        // So is every comparison chain (E0292).
-        for (const auto& [offset, site] : sites) result.character_literals.push_back(site.first);
+        // Every comparison chain is E0292 (docs/diagnostics/E0292.md).
+        // Lowering reports it, with the fix it decides; when the parse fails,
+        // or for a caller that does not lower, it is reported here without a
+        // fix, beside the file's other errors and in source order.
         for (const auto& [offset, site] : chains) result.comparison_chains.push_back(site);
         if (!errors_.empty() || diagnostics) {
             std::multimap<std::size_t, Diagnostic> untyped;
-            for (const auto& [offset, site] : sites)
-                untyped.emplace(offset, untyped_character_literal(site.first, site.second));
             for (const auto& [offset, site] : chains) untyped.emplace(offset, untyped_comparison_chain(site));
-            // The file's errors keep their order; each literal or chain goes
-            // before the first of them that lies after it.
+            // The file's errors keep their order; each chain goes before the
+            // first of them that lies after it.
             std::vector<Diagnostic> found;
             auto site = untyped.begin();
             for (const auto& error : errors_) {
@@ -225,6 +189,43 @@ private:
     // Set when a declaration's value reached the end of the file and its
     // error is recorded, so that the declaration is kept without its ';'.
     bool unfinished_at_end_ = false;
+    // The retired conversion declarations, `let.as T = func ...` with its
+    // `or as U = func ...` alternatives (E0223), each with what its class's
+    // fix rewrites. A class body is numbered while it is parsed
+    // (class_body_), so that a body reports the declarations among its own
+    // members and not those of a class nested in one of them.
+    // convertible_import's reading of the file, once per file.
+    struct ImportScan {
+        std::string file;
+        std::optional<std::vector<DiagnosticEdit>> edits;
+        std::string reason;
+    };
+    mutable std::optional<ImportScan> import_scan_;
+    struct RetiredCastBranch {
+        // The text the fix replaces: '.as T' of the first alternative (by
+        // ' convert'), 'as U = ' of each other one (by nothing).
+        Span rewritten;
+        std::string replacement;
+        std::string target;
+        // Why the alternative has no conformance member; empty when it has.
+        std::string unfit;
+    };
+    struct RetiredCast {
+        std::size_t body = 0;
+        Span site;
+        // Token indexes: the member's first (its tags included), its 'func',
+        // and its ';'.
+        std::size_t start = static_cast<std::size_t>(-1);
+        std::size_t function = static_cast<std::size_t>(-1);
+        std::size_t semicolon = static_cast<std::size_t>(-1);
+        bool exported = false;
+        bool tagged = false;
+        bool documented = false;
+        std::vector<RetiredCastBranch> branches;
+    };
+    std::vector<RetiredCast> retired_casts_;
+    std::size_t class_body_ = 0;
+    std::size_t class_bodies_ = 0;
     unsigned block_depth_ = 0;
     // Narrowing (docs/design/Expressions030.md): the cursor where the
     // condition of the `if` being parsed starts, and whether the next cast
@@ -833,18 +834,18 @@ private:
             unsigned saved;
             ~Restore() { depth = saved; }
         } restore{block_depth_, depth};
+        const auto open = cursor_ - 1;
+        const ClassBody class_body(*this);
         removed_hook_clauses("an anonymous class");
+        std::size_t convert_members = 0;
         while (!at_end() && !at(")")) {
             if (startup_member(*body)) continue;
+            const auto member_start = cursor_;
             auto member = tagged_declaration(Declaration::Kind::Class);
-            if (member.cast_target) {
-                auto more_casts = std::exchange(member.overloads, {});
-                body->members.push_back(std::move(member));
-                for (auto& cast : more_casts) body->members.push_back(std::move(cast));
-            } else {
-                body->members.push_back(std::move(member));
-            }
+            if (!took_retired_cast(member, member_start) && member.name == "convert") ++convert_members;
+            body->members.push_back(std::move(member));
         }
+        report_retired_casts(*body, open, convert_members, false);
         expect(")");
         retired_set_shorthands(*body, ShorthandPlace{start, std::nullopt, std::nullopt, std::nullopt});
         expand_constructor_shorthands(*body);
@@ -989,7 +990,7 @@ private:
     // instance `init` is the shorthand.
     static void expand_constructor_shorthand(Declaration& constructor, const Declaration& owner) {
         if (owner.kind != Declaration::Kind::Class || constructor.kind != Declaration::Kind::Function ||
-            constructor.name != "init" || constructor.static_member || constructor.cast_target ||
+            constructor.name != "init" || constructor.static_member ||
             !constructor.expression_body || constructor.body.size() != 1)
             return;
         const auto& only = constructor.body.front();
@@ -1662,9 +1663,12 @@ private:
                     .label("write this tag argument without a suffix");
             result.kind = token.kind == TokenKind::Integer ? TagArgumentSyntax::Kind::Integer
                                                            : TagArgumentSyntax::Kind::Float;
-            result.text = is_character_literal(token) || is_byte_literal(token)
-                              ? std::to_string(decode_character_literal(token.text))
-                              : numeric_literal_text(token);
+            // A character literal is a `char`, its text the code point
+            // (decoded as a scalar value); a byte literal is its byte.
+            result.character = is_character_literal(token);
+            result.text = result.character        ? std::to_string(decode_scalar_literal(token.text))
+                          : is_byte_literal(token) ? std::to_string(decode_character_literal(token.text))
+                                                   : numeric_literal_text(token);
             advance();
             if (negative) result.text = "-" + result.text;
         } else if (!negative && (at("true") || at("false"))) {
@@ -2137,6 +2141,321 @@ private:
                                                  Applicability::MachineApplicable));
     }
 
+    // The source text of `span`, or its tokens' text where the file is not
+    // in the source map.
+    std::string written_text(const Span& span) const {
+        if (const auto file = SourceMap::global().find(span.file);
+            file && span.offset + span.length <= file->text().size())
+            return file->text().substr(span.offset, span.length);
+        std::string text;
+        for (const auto& token : tokens_)
+            if (token.span.file == span.file && token.span.offset >= span.offset &&
+                token.span.offset + token.span.length <= span.offset + span.length)
+                text += token.text;
+        return text;
+    }
+
+    // A retired conversion declaration, `let.as T = func ...` or an
+    // `or as U = func ...` alternative (E0223).
+    static Diagnostic retired_cast(const Span& site, const std::string& reason = {}) {
+        auto error = Diagnostic(site, "the conversion declaration 'let.as' is retired; a class conforms to "
+                                      "'Convertible<T>' and declares 'convert'")
+                         .with_code("E0223")
+                         .label("retired conversion declaration")
+                         .note("'value as T' calls the 'convert' of the class's 'Convertible<T>' conformance "
+                               "(Std.Core.Convertible), and an argument is never converted implicitly");
+        if (!reason.empty()) error.note("no fix: " + reason).arg("no-fix", reason);
+        return error;
+    }
+
+    // Whether the alternative `function` of a retired conversion to
+    // `branch.target` becomes a conformance's `convert`: an instance method
+    // with a body, no parameters, and the target as its written result.
+    void check_retired_cast_branch(RetiredCastBranch& branch, const Declaration& function) const {
+        if (!branch.unfit.empty()) return;
+        if (!function.parameters.empty()) branch.unfit = "the conversion to " + branch.target + " takes parameters";
+        else if (!function.has_body) branch.unfit = "the conversion to " + branch.target + " has no body";
+        else if (!function.generics.empty()) branch.unfit = "the conversion to " + branch.target + " is generic";
+        else if (!function.type || written_text(function.type->span) != branch.target)
+            branch.unfit = "the conversion to " + branch.target + " does not return " + branch.target;
+    }
+
+    // Numbers the class body being parsed (class_body_).
+    struct ClassBody {
+        Parser& parser;
+        std::size_t outer;
+        explicit ClassBody(Parser& owner) : parser(owner), outer(std::exchange(owner.class_body_, ++owner.class_bodies_)) {}
+        ~ClassBody() { parser.class_body_ = outer; }
+        ClassBody(const ClassBody&) = delete;
+        ClassBody& operator=(const ClassBody&) = delete;
+    };
+
+    // Whether `member`, read from the token `start` on, is a retired
+    // conversion of the class body being parsed; it records where the
+    // member starts and what it carries that an alternative cannot.
+    bool took_retired_cast(const Declaration& member, std::size_t start) {
+        // The member's cast, if it has one, is the last recorded: the casts
+        // of the bodies inside it were dropped when they were reported.
+        if (retired_casts_.empty()) return false;
+        auto& cast = retired_casts_.back();
+        if (cast.body != class_body_ || cast.start != static_cast<std::size_t>(-1)) return false;
+        if (cast.function == static_cast<std::size_t>(-1) || cast.function < start) return false;
+        cast.start = start;
+        cast.tagged = !member.tags.empty();
+        cast.documented = member.documentation != nullptr;
+        return true;
+    }
+
+    // The import statement that makes `Convertible` visible in the file of
+    // `site`: no edit when the file has it; nullopt with `reason` set when
+    // the file uses the name otherwise.
+    std::optional<std::vector<DiagnosticEdit>> convertible_import(const Span& site, const std::string& text,
+                                                                 std::string& reason) const {
+        static constexpr std::string_view statement = "import { Convertible } from Std.Core.Convertible;";
+        // The file's tokens are read once, whatever the number of classes.
+        if (import_scan_ && import_scan_->file == site.file) {
+            reason = import_scan_->reason;
+            if (!import_scan_->edits) return std::nullopt;
+            return import_scan_->edits;
+        }
+        import_scan_ = ImportScan{site.file, std::nullopt, {}};
+        auto& scan = *import_scan_;
+        const auto result = convertible_import_scan(site, text, statement, scan.reason);
+        scan.edits = result;
+        reason = scan.reason;
+        return result;
+    }
+
+    std::optional<std::vector<DiagnosticEdit>> convertible_import_scan(const Span& site, const std::string& text,
+                                                                      std::string_view statement,
+                                                                      std::string& reason) const {
+        bool imported = false;
+        // The import statements that lead the file, each with its first
+        // token, its ';' and its module's path.
+        struct Leading {
+            std::size_t first;
+            std::size_t semicolon;
+            std::string path;
+        };
+        std::vector<Leading> leading;
+        std::size_t at = 0;
+        while (at < tokens_.size() && tokens_[at].span.file == site.file && tokens_[at].text == "import") {
+            const auto first = at;
+            std::string path;
+            bool after_from = false;
+            bool braces = false;
+            for (++at; at < tokens_.size() && tokens_[at].text != ";" && tokens_[at].kind != TokenKind::End; ++at) {
+                const auto& word = tokens_[at].text;
+                if (word == "{") braces = true;
+                else if (word == "}") braces = false;
+                else if (word == "from") { after_from = true; path.clear(); }
+                else if (word == "as") after_from = false;
+                else if (!braces && (after_from || (path.empty() && word != "*" && word != "extensions") ||
+                                     (!path.empty() && (path.back() == '.' || word == "."))))
+                    path += word;
+            }
+            if (at >= tokens_.size() || tokens_[at].text != ";") break;
+            if (written_text(span_between(tokens_[first].span, tokens_[at].span)) == statement) imported = true;
+            leading.push_back({first, at, path});
+            ++at;
+        }
+        // With the import, every 'Convertible' names it; without, any use
+        // would be another declaration's.
+        if (imported) return std::vector<DiagnosticEdit>{};
+        for (const auto& token : tokens_) {
+            if (token.kind != TokenKind::Identifier || token.text != "Convertible") continue;
+            reason = "the file already uses the name 'Convertible'";
+            return std::nullopt;
+        }
+        const auto line_start = [&](std::size_t offset) {
+            while (offset > 0 && text[offset - 1] != '\n') --offset;
+            return offset;
+        };
+        const auto insertion = [&](std::size_t offset) {
+            return source_span(site.file, offset, 0).value_or(Span{site.file, 1, 1, offset, 0});
+        };
+        for (const auto& item : leading) {
+            if (item.path > "Std.Core.Convertible")
+                return std::vector<DiagnosticEdit>{
+                    {insertion(line_start(tokens_[item.first].span.offset)), std::string(statement) + "\n"}};
+        }
+        if (!leading.empty()) {
+            const auto& end = tokens_[leading.back().semicolon].span;
+            return std::vector<DiagnosticEdit>{{insertion(end.offset + end.length), "\n" + std::string(statement)}};
+        }
+        if (tokens_.empty() || tokens_.front().span.file != site.file) {
+            reason = "the start of the file is not known here";
+            return std::nullopt;
+        }
+        return std::vector<DiagnosticEdit>{
+            {insertion(line_start(tokens_.front().span.offset)), std::string(statement) + "\n\n"}};
+    }
+
+    // Reports the retired conversions among the members of the class body
+    // `owner` that ends here (E0223), once for the class: its fix lists a
+    // `Convertible<T>` for each target after `implements` (before the '('
+    // at the token `open`), makes the first conversion the class's
+    // `convert`, moves every other one into it as an `or func` alternative,
+    // and imports the interface. Each step keeps the text it does not
+    // rewrite, so a body or a comment inside one moves with it.
+    void report_retired_casts(const Declaration& owner, std::size_t open, std::size_t convert_members, bool failed) {
+        // The body's casts were recorded last, after those of the bodies
+        // around it: they are dropped once reported, so the list holds
+        // only the casts of the bodies still open.
+        const auto first = std::ranges::find(retired_casts_, class_body_, &RetiredCast::body);
+        struct Drop {
+            std::vector<RetiredCast>& casts;
+            std::size_t from;
+            ~Drop() { casts.erase(casts.begin() + static_cast<std::ptrdiff_t>(from), casts.end()); }
+        } drop{retired_casts_, static_cast<std::size_t>(first - retired_casts_.begin())};
+        std::vector<const RetiredCast*> casts;
+        for (auto it = first; it != retired_casts_.end(); ++it)
+            if (it->body == class_body_) casts.push_back(&*it);
+        if (casts.empty()) return;
+        auto error = retired_cast(casts.front()->site);
+        for (const auto* cast : casts) {
+            for (std::size_t i = cast == casts.front() ? 1 : 0; i < cast->branches.size(); ++i)
+                error.label(cast->branches[i].rewritten.length ? cast->branches[i].rewritten : cast->site,
+                            "a conversion to " + cast->branches[i].target + " is retired too");
+        }
+        const auto file = SourceMap::global().find(casts.front()->site.file);
+        std::string reason;
+        std::vector<std::string> targets;
+        for (const auto* cast : casts) {
+            for (const auto& branch : cast->branches) {
+                if (reason.empty() && !branch.unfit.empty()) reason = branch.unfit;
+                if (std::ranges::find(targets, branch.target) != targets.end() && reason.empty())
+                    reason = "the class declares two conversions to " + branch.target;
+                targets.push_back(branch.target);
+            }
+            if (!reason.empty()) continue;
+            if (!cast->exported)
+                reason = "the conversion to " + cast->branches.front().target +
+                         " is not exported, and a conformance's 'convert' is";
+            else if (cast->semicolon == static_cast<std::size_t>(-1) || cast->start == static_cast<std::size_t>(-1))
+                reason = "the conversion to " + cast->branches.front().target + " is not complete";
+            else if (cast != casts.front() && (cast->tagged || cast->documented))
+                reason = "the conversion to " + cast->branches.front().target +
+                         " has tags or documentation, which an 'or func' alternative cannot carry";
+        }
+        if (reason.empty() && failed) reason = "another member of the class has an error";
+        if (reason.empty() && convert_members > 0) reason = "the class already declares a member named 'convert'";
+        if (reason.empty() && !file) reason = "the file's text is not known here";
+        if (reason.empty()) {
+            for (const auto& interface : owner.interfaces)
+                if (interface.name == "Convertible" || interface.name.ends_with(".Convertible"))
+                    reason = "the class already lists a 'Convertible' conformance";
+        }
+        std::vector<DiagnosticEdit> edits;
+        if (reason.empty()) {
+            const auto& text = file->text();
+            const auto place = [&](std::size_t offset, std::size_t length) {
+                return source_span(file->name(), offset, length).value_or(Span{file->name(), 1, 1, offset, length});
+            };
+            if (auto imported = convertible_import(casts.front()->site, text, reason))
+                edits = std::move(*imported);
+            const auto comment = [&](std::size_t from, std::size_t to) {
+                const auto part = std::string_view(text).substr(from, to - from);
+                return part.find("//") != std::string_view::npos || part.find("/*") != std::string_view::npos;
+            };
+            // The conformances, after the listed interfaces or before '('.
+            std::string listed;
+            for (const auto& target : targets) listed += (listed.empty() ? "" : ", ") + ("Convertible<" + target + ">");
+            if (!owner.interfaces.empty()) {
+                const auto& last = owner.interfaces.back().span;
+                edits.push_back({place(last.offset + last.length, 0), ", " + listed});
+            } else {
+                const auto& paren = tokens_[open].span;
+                edits.push_back({place(paren.offset, 0), "implements " + listed + " "});
+            }
+            const auto& head = *casts.front();
+            for (const auto& branch : head.branches) {
+                if (comment(branch.rewritten.offset, branch.rewritten.offset + branch.rewritten.length))
+                    reason = "a comment stands inside the conversion to " + branch.target;
+                edits.push_back({branch.rewritten, branch.replacement});
+            }
+            // Each later declaration becomes alternatives of the first: its
+            // text from 'func' to its ';', with its own 'as U = ' removed,
+            // goes before the first one's ';', and its lines go.
+            const auto& head_start = tokens_[head.start].span;
+            std::string indentation;
+            for (auto at = head_start.offset; at > 0 && (text[at - 1] == ' ' || text[at - 1] == '\t'); --at)
+                indentation.insert(indentation.begin(), text[at - 1]);
+            std::string moved;
+            for (std::size_t i = 1; i < casts.size() && reason.empty(); ++i) {
+                const auto& cast = *casts[i];
+                const auto from = tokens_[cast.function].span.offset;
+                const auto to = tokens_[cast.semicolon].span.offset;
+                const auto start = tokens_[cast.start].span.offset;
+                if (comment(start, from)) reason = "a comment stands inside the conversion to " + cast.branches.front().target;
+                std::string alternative;
+                auto at = from;
+                for (std::size_t b = 1; b < cast.branches.size(); ++b) {
+                    const auto& removed = cast.branches[b].rewritten;
+                    if (comment(removed.offset, removed.offset + removed.length))
+                        reason = "a comment stands inside the conversion to " + cast.branches[b].target;
+                    alternative += text.substr(at, removed.offset - at);
+                    at = removed.offset + removed.length;
+                }
+                alternative += text.substr(at, to - at);
+                while (!alternative.empty() && (alternative.back() == ' ' || alternative.back() == '\t' ||
+                                                alternative.back() == '\n' || alternative.back() == '\r'))
+                    alternative.pop_back();
+                // The declaration's own lines, where nothing else stands on them.
+                auto remove_from = start;
+                while (remove_from > 0 && (text[remove_from - 1] == ' ' || text[remove_from - 1] == '\t')) --remove_from;
+                auto remove_to = to + 1;
+                while (remove_to < text.size() && (text[remove_to] == ' ' || text[remove_to] == '\t')) ++remove_to;
+                std::string comments;
+                if ((remove_from == 0 || text[remove_from - 1] == '\n') && remove_to < text.size() &&
+                    text[remove_to] == '\n') {
+                    ++remove_to;
+                    // The plain '//' lines directly above it move with it.
+                    while (remove_from > 0) {
+                        auto line = remove_from - 1;
+                        while (line > 0 && text[line - 1] != '\n') --line;
+                        auto content = std::string_view(text).substr(line, remove_from - 1 - line);
+                        while (!content.empty() && (content.front() == ' ' || content.front() == '\t'))
+                            content.remove_prefix(1);
+                        while (!content.empty() && (content.back() == ' ' || content.back() == '\t' ||
+                                                    content.back() == '\r'))
+                            content.remove_suffix(1);
+                        if (!content.starts_with("//") || content.starts_with("///")) break;
+                        comments.insert(0, "\n" + indentation + "    " + std::string(content));
+                        remove_from = line;
+                    }
+                    // A blank line above and below, or above the body's
+                    // ')': one of them goes too.
+                    if (remove_from >= 2 && text[remove_from - 2] == '\n') {
+                        auto next = remove_to;
+                        while (next < text.size() && (text[next] == ' ' || text[next] == '\t')) ++next;
+                        if (remove_to < text.size() && text[remove_to] == '\n') ++remove_to;
+                        else if (next < text.size() && text[next] == ')') --remove_from;
+                    }
+                } else {
+                    remove_from = start;
+                    remove_to = to + 1;
+                }
+                edits.push_back({place(remove_from, remove_to - remove_from), ""});
+                moved += comments + "\n" + indentation + "    or " + alternative;
+            }
+            if (!moved.empty() && reason.empty()) {
+                edits.push_back({place(tokens_[head.semicolon].span.offset, 0), moved});
+            }
+        }
+        if (!reason.empty()) {
+            error.note("no fix: " + reason).arg("no-fix", reason)
+                .help("list 'Convertible<T>' after 'implements' for each target T, import it with "
+                      "'import { Convertible } from Std.Core.Convertible;', and declare the conversions as one "
+                      "'export let convert = func() -> T => ...' with an 'or func() -> U => ...' alternative for each "
+                      "further target");
+        } else {
+            error.suggest("conform to Convertible and declare 'convert'", std::move(edits),
+                          Applicability::MachineApplicable);
+        }
+        record(error);
+    }
+
     Declaration declaration(std::optional<Declaration::Kind> owner = std::nullopt) {
         const nesting::Level level(current().span);
         const auto start = cursor_;
@@ -2150,6 +2469,10 @@ private:
         std::optional<Span> proof_word;
         // The '.promote' or '.extensions' of a retired import declaration.
         std::optional<Span> import_dot;
+        // The target of a retired conversion declaration (E0223), and its
+        // entry among retired_casts_ when it is a class member.
+        std::optional<TypeSyntax> cast_target;
+        std::optional<std::size_t> retired_cast_index;
         const auto malformed_extension = [&](const Span& word, const std::string& reason) {
             return Diagnostic(word, "malformed extension declaration").with_code("E0228").label(reason);
         };
@@ -2298,12 +2621,27 @@ private:
                 result.promote_import = true;
                 if (at(".")) throw retired_import_modifier(*import_dot, "let.promote");
             } else if (!result.constant && at("as")) {
-                if (owner != Declaration::Kind::Class)
-                    throw Diagnostic(current().span, "a cast declaration requires a class").with_code("E0512");
+                // The retired conversion declaration (E0223), read as the
+                // `convert` member its fix writes.
+                const auto& dot = tokens_[cursor_ - 1].span;
                 const auto& name = advance();
-                result.name = name.text;
+                cast_target = type();
+                const auto site = span_between(dot, cast_target->span);
+                if (owner != Declaration::Kind::Class)
+                    throw retired_cast(site, "a conversion belongs to a class: declare it as the class's 'convert' "
+                                             "and list 'Convertible<" + written_text(cast_target->span) +
+                                             ">' after 'implements'");
+                result.name = "convert";
                 result.name_span = name.span;
-                result.cast_target = type();
+                RetiredCast cast;
+                cast.body = class_body_;
+                cast.site = site;
+                cast.exported = result.exported;
+                cast.branches.push_back({site, " convert", written_text(cast_target->span), {}});
+                if (result.static_member || result.override_member)
+                    cast.branches.back().unfit = "it is declared 'static' or 'override'";
+                retired_cast_index = retired_casts_.size();
+                retired_casts_.push_back(std::move(cast));
             } else {
                 override_word = current().span;
                 expect("override");
@@ -2314,7 +2652,7 @@ private:
                 result.override_word = override_word;
             }
         }
-        if (!result.cast_target) {
+        if (!cast_target) {
             const auto& name = declared_name();
             result.name = name.text;
             result.name_span = name.span;
@@ -2340,14 +2678,18 @@ private:
             }
         }
 
-        if (result.cast_target) expect("=");
-        if (result.cast_target || match("=")) {
-            if (result.cast_target || (!result.type && block_depth_ == 0 && at("func"))) {
+        if (cast_target) expect("=");
+        if (cast_target || match("=")) {
+            if (cast_target || (!result.type && block_depth_ == 0 && at("func"))) {
                 expect("func");
                 const auto function_start = cursor_ - 1;
-                const std::string_view branch_keyword = result.cast_target ? "as" : "func";
+                const std::string_view branch_keyword = cast_target ? "as" : "func";
                 expression_body = named_function(result, branch_keyword);
                 result.span = span_from(start);
+                if (retired_cast_index) {
+                    retired_casts_[*retired_cast_index].function = function_start;
+                    check_retired_cast_branch(retired_casts_[*retired_cast_index].branches.back(), result);
+                }
                 while (at_branch(branch_keyword)) {
                     const auto& connector = advance(); // or
                     const auto branch_start = cursor_;
@@ -2363,17 +2705,28 @@ private:
                     branch.override_place = result.override_place;
                     branch.extension = result.extension;
                     branch.static_member = result.static_member;
-                    if (result.cast_target) {
+                    if (cast_target) {
+                        const auto& word = current().span;
                         expect("as");
-                        branch.cast_target = type();
+                        const auto target = type();
                         expect("=");
+                        const auto& keyword = current().span;
+                        RetiredCastBranch rewritten{
+                            Span{word.file, word.line, word.column, word.offset, keyword.offset - word.offset}, "",
+                            written_text(target.span), {}};
+                        expect("func");
+                        expression_body = named_function(branch, branch_keyword);
+                        check_retired_cast_branch(rewritten, branch);
+                        if (retired_cast_index)
+                            retired_casts_[*retired_cast_index].branches.push_back(std::move(rewritten));
+                    } else {
+                        expect("func");
+                        expression_body = named_function(branch, branch_keyword);
                     }
-                    expect("func");
-                    expression_body = named_function(branch, branch_keyword);
                     branch.span = span_from(branch_start);
                     result.overloads.push_back(std::move(branch));
                 }
-                if (!result.cast_target && result.overloads.empty() && result.has_body && !expression_body &&
+                if (!cast_target && result.overloads.empty() && result.has_body && !expression_body &&
                     result.generics.empty() && !result.override_member &&
                     (at("(") || at("[") || at(".") || at("as") || precedence() != 0)) {
                     auto lambda = std::make_shared<Declaration>();
@@ -2392,7 +2745,7 @@ private:
                     auto cast = cast_tail(function_start, std::move(postfix));
                     result.initializer = expression_tail(function_start, std::move(cast), 1);
                 }
-            } else if (!result.cast_target && !result.type && block_depth_ == 0 && at_generator()) {
+            } else if (!cast_target && !result.type && block_depth_ == 0 && at_generator()) {
                 named_generator(result);
                 result.span = span_from(start);
             } else if (match("enum")) {
@@ -2499,11 +2852,15 @@ private:
                 if (!header || at("(")) {
                 const auto body_open = cursor_;
                 expect("(");
+                const auto open = cursor_ - 1;
+                const ClassBody class_body(*this);
                 removed_hook_clauses(result.kind == Declaration::Kind::Class       ? "a class"
                                      : result.kind == Declaration::Kind::Interface ? "an interface"
                                                                                    : "a module");
                 // Set when a member's error reached the end of the file.
                 bool member_failed_at_end = false;
+                bool member_failed = false;
+                std::size_t convert_members = 0;
                 while (!at_end() && !at(")")) {
                     const auto member_start = cursor_;
                     if (startup_member(result)) continue;
@@ -2514,16 +2871,13 @@ private:
                         recover(error, member_start);
                         skip_accessor_clauses();
                         member_failed_at_end = at_end();
+                        member_failed = true;
                         continue;
                     }
-                    if (member.cast_target) {
-                        auto more_casts = std::exchange(member.overloads, {});
-                        result.members.push_back(std::move(member));
-                        for (auto& cast : more_casts) result.members.push_back(std::move(cast));
-                    } else {
-                        result.members.push_back(std::move(member));
-                    }
+                    if (!took_retired_cast(member, member_start) && member.name == "convert") ++convert_members;
+                    result.members.push_back(std::move(member));
                 }
+                report_retired_casts(result, open, convert_members, member_failed);
                 // Edge case 143 (docs/design/Records030.md): a member whose
                 // error ran to the end of the file has reported it; the body
                 // keeps its other members, as a record does (edge case 141).
@@ -2597,6 +2951,7 @@ private:
             if (result.initializer && result.initializer->kind == Expr::Kind::Import && block_depth_ == 0 &&
                 (!owner || *owner == Declaration::Kind::Module))
                 fix_retired_import(result, start, cursor_);
+            if (retired_cast_index && at(";")) retired_casts_[*retired_cast_index].semicolon = cursor_;
             expect(";");
         }
         if (result.overloads.empty()) result.span = span_from(start);
@@ -4767,7 +5122,6 @@ private:
             const nesting::Level level(current().span);
             const auto op = advance().text;
             auto operand = unary(branch_keyword);
-            if (operand.character) operand.character_wrapped = true;
             if (const auto* access = optional_access(operand))
                 throw Diagnostic(*access->operator_span, "malformed optional access: '?.' takes no '" + op + "'")
                     .with_code("E0233").label("an optional access gives a value, not a place");
@@ -4783,7 +5137,6 @@ private:
             const auto operator_span = token.span;
             if (word) retired_not(operator_span);
             auto operand = unary(branch_keyword);
-            if (operand.character) operand.character_wrapped = true;
             auto result = make_expression(Expr::Kind::Unary, span_from(start), word ? std::string("!") : token.text);
             if (word) {
                 result.spelled_not = true;
@@ -4877,15 +5230,10 @@ private:
         const nesting::Window window;
         const auto start = cursor_;
         auto operand = primary(branch_keyword);
-        // `b'A' as T` in parentheses nests two levels deeper than the
-        // literal; the margin keeps its text under the limit (E0809).
-        constexpr std::size_t fix_margin = 8;
-        if (operand.character) operand.character_fits = nesting::height() + fix_margin <= limits::syntax_nesting;
-        // `b'A' as T` binds looser than what follows the literal here, and
-        // a `<` after it would open the type's arguments: `b'A' as T < x`.
-        if (operand.character &&
-            (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--") || at("<")))
-            operand.character_wrapped = true;
+        // `(v as char)` or `(c as uint32)` in parentheses nests two levels
+        // deeper than the expression; the margin keeps it under the limit.
+        constexpr std::size_t conversion_margin = 8;
+        operand.conversion_fits = nesting::height() + conversion_margin <= limits::syntax_nesting;
         return propagation(start, postfix_tail(start, std::move(operand)));
     }
 
@@ -5179,8 +5527,6 @@ private:
             // group's replaces (E0288).
             if (result.kind == Expr::Kind::Collection && !result.parenthesized_tuple && !result.grouped)
                 result.brackets = result.span;
-            // A character literal's fix replaces its own token (E0290).
-            if (result.character && !result.grouped) result.chain_span = result.span;
             result.span = span_from(start);
             result.grouped = true;
             return result;
@@ -5255,10 +5601,10 @@ private:
         if (token.kind == TokenKind::Identifier || (template_neura_ && at("module")))
             return token_expression(Expr::Kind::Name);
         if (is_character_literal(token)) {
-            // A character literal is the integer literal of its byte
-            // (docs/design/Expressions030.md, Character literals).
+            // A character literal is a `char`, its text the code point in
+            // decimal (docs/lang/Types.md, Characters).
             auto result = token_expression(Expr::Kind::Integer);
-            result.text = std::to_string(decode_character_literal(result.text));
+            result.text = std::to_string(decode_scalar_literal(result.text));
             result.character = true;
             return result;
         }
@@ -5609,18 +5955,10 @@ Parsing::~Parsing() { --state.parsers; }
 
 } // namespace nesting
 
-void note_character_literals(const std::vector<Token>& tokens) {
-    if (character_sites) note_character_tokens(tokens);
-}
-
-void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files) {
-    std::vector<Span> sites;
+void attach_comparison_chains(Diagnostic& error, const std::vector<ParsedFile>& files) {
     std::vector<Span> chains;
-    for (const auto& file : files) {
-        sites.insert(sites.end(), file.character_literals.begin(), file.character_literals.end());
+    for (const auto& file : files)
         chains.insert(chains.end(), file.comparison_chains.begin(), file.comparison_chains.end());
-    }
-    attach_character_literals(error, sites);
     attach_comparison_chains(error, chains);
 }
 
@@ -5645,24 +5983,7 @@ Diagnostic retired_comparison_chain(const Span& span, const std::vector<Diagnost
     return error;
 }
 
-void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites) {
-    // A template file that two files read is in the literals of both.
-    std::set<std::pair<std::string, std::size_t>> seen;
-    for (const auto& site : sites) {
-        if (!seen.emplace(site.file, site.offset).second) continue;
-        const auto text = source_text(site);
-        error.also(untyped_character_literal(site, text.value_or("'?'")));
-    }
-}
-
-TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vector<Span>& character_literals,
-                                   std::vector<Span>& comparison_chains) {
-    std::map<std::size_t, std::pair<Span, std::string>> sites;
-    const auto outer_sites = std::exchange(character_sites, &sites);
-    struct Restore {
-        decltype(character_sites) previous;
-        ~Restore() { character_sites = previous; }
-    } restore{outer_sites};
+TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vector<Span>& comparison_chains) {
     std::map<std::size_t, Span> chains;
     const auto outer_chains = std::exchange(chain_sites, &chains);
     struct RestoreChains {
@@ -5671,12 +5992,9 @@ TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vect
     } restore_chains{outer_chains};
     try {
         auto result = parse_template(body, std::move(origin));
-        for (const auto& [offset, site] : sites) character_literals.push_back(site.first);
         for (const auto& [offset, site] : chains) comparison_chains.push_back(site);
         return result;
     } catch (Diagnostic& error) {
-        for (const auto& [offset, site] : sites)
-            error.also(untyped_character_literal(site.first, site.second));
         for (const auto& [offset, site] : chains) error.also(untyped_comparison_chain(site));
         throw;
     }

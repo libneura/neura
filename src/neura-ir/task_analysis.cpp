@@ -408,6 +408,7 @@ bool TaskAnalysis::transferable_in(const IrType& type, bool item) const {
     switch (type.kind) {
     case TypeKind::Bool:
     case TypeKind::Integer:
+    case TypeKind::Char:
     case TypeKind::Float:
     case TypeKind::String:
         return true;

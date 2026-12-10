@@ -61,11 +61,6 @@ bool generator_name(const IrSymbol& symbol) {
         index_number(std::string_view(symbol.name).substr(10)) != no_symbol;
 }
 
-bool cast_name(const IrSymbol& symbol) {
-    return symbol.kind == SymbolKind::Function && symbol.name.starts_with("$as$") &&
-        index_number(std::string_view(symbol.name).substr(4)) != no_symbol;
-}
-
 // The hidden locals of a `defer` or `using` statement (lowering_lifetime.inc):
 // "$defer<N>_<k>", "$using<N>" and "$closed<N>", where N counts the defer and
 // using statements the program had lowered before this one, so N depends on
@@ -88,7 +83,6 @@ std::string lifetime_local_name(const IrSymbol& symbol) {
 
 std::string stable_name(const IrSymbol& symbol) {
     if (numbered_closure_name(symbol) || lexical_closure_name(symbol)) return "$closure";
-    if (cast_name(symbol)) return "$as";
     if (ui_descriptor_name(symbol)) return "$ui_descriptor";
     if (generator_name(symbol)) return "$generator";
     if (auto name = lifetime_local_name(symbol); !name.empty()) return name;
@@ -393,7 +387,7 @@ std::string symbol_difference(const IrSymbol& a, const IrSymbol& b) {
     NEURA_FIELD(type); NEURA_FIELD(parameters); NEURA_FIELD(generics); NEURA_FIELD(bound); NEURA_FIELD(exported);
     NEURA_FIELD(constant); NEURA_FIELD(external); NEURA_FIELD(has_body); NEURA_FIELD(payload_types);
     NEURA_FIELD(library_path); NEURA_FIELD(interfaces); NEURA_FIELD(additional_bounds);
-    NEURA_FIELD(overload_group); NEURA_FIELD(variadic); NEURA_FIELD(user_cast); NEURA_FIELD(singleton_instance);
+    NEURA_FIELD(overload_group); NEURA_FIELD(variadic); NEURA_FIELD(singleton_instance);
 #undef NEURA_FIELD
     if (!same_span(a.span, b.span)) return "the symbol's span differs";
     if (!same_host(a.host_binding, b.host_binding)) return "the symbol's host binding differs";
@@ -472,8 +466,8 @@ bool same_symbol(const IrSymbol& a, const IrSymbol& b) {
                  b.exported, b.constant, b.external, b.has_body, b.payload_types, b.library_path,
                  b.interfaces, b.additional_bounds) &&
         same_span(a.span, b.span) && same_host(a.host_binding, b.host_binding) &&
-        std::tie(a.overload_group, a.variadic, a.user_cast, a.singleton_instance, a.attributes) ==
-        std::tie(b.overload_group, b.variadic, b.user_cast, b.singleton_instance, b.attributes);
+        std::tie(a.overload_group, a.variadic, a.singleton_instance, a.attributes) ==
+        std::tie(b.overload_group, b.variadic, b.singleton_instance, b.attributes);
 }
 
 class Remapping {
@@ -513,8 +507,6 @@ Remapping::Remapping(const IrProgram& destination, const IrProgram& incoming,
             name = destination.symbols[mapped].name;
         } else if (numbered_closure_name(symbol)) {
             name = "$closure" + std::to_string(mapped);
-        } else if (cast_name(symbol)) {
-            name = "$as$" + std::to_string(mapped);
         } else if (symbol.kind == SymbolKind::Function) {
             const auto group = legacy_overload_group(symbol.name);
             if (group < mapping.size()) name = branch_name(symbol.name, std::to_string(reference(group)));

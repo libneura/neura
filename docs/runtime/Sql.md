@@ -80,7 +80,7 @@ SQLite transactions begin with `BEGIN IMMEDIATE`, which takes the write lock at 
 
 ## Parameters and values
 
-SQL is a string and values are parameters, written `$1`, `$2`, ... on both databases; text inside quotes is not a placeholder. The statement methods take the parameters as trailing arguments: a string is `Text`, a signed integer `Int`, an unsigned integer `Int` when it is at most 2^63 - 1 and otherwise `InvalidInput`, each float width `Float` (widened exactly), a `bool` `Bool`, and a `Value` object itself. `null_value()` and `bytes_value(list)` make the values a literal cannot write. An integer literal written directly as an argument is an `int32`; give it a type, such as a `last limit: int64 = ...`, when it needs more.
+SQL is a string and values are parameters, written `$1`, `$2`, ... on both databases; text inside quotes is not a placeholder. The statement methods take the parameters as trailing arguments: a string is `Text`, a `char` `Text` of that one character, a signed integer `Int`, an unsigned integer `Int` when it is at most 2^63 - 1 and otherwise `InvalidInput`, each float width `Float` (widened exactly), a `bool` `Bool`, and a `Value` object itself. `null_value()` and `bytes_value(list)` make the values a literal cannot write. An integer literal written directly as an argument is an `int32`; give it a type, such as a `last limit: int64 = ...`, when it needs more.
 
 On SQLite every placeholder must have the form `$n`, every `$n` must have a parameter, and every parameter must be used; `?`, `:name` and `@name` are `InvalidInput`. A call holds one statement: text after it other than white space and comments is `InvalidInput`. A migration may hold several.
 
@@ -96,7 +96,7 @@ On SQLite every placeholder must have the form `$n`, every `$n` must have a para
 | `bytes`, `optional_bytes` | `Bytes`, copied | `InvalidInput` |
 | `value(name)`, `at(index)` | Any | `NotFound` for a missing column |
 
-A missing column is `NotFound`; `NULL` read by a required accessor is `InvalidInput`, and by an `optional_` accessor `None`.
+A `Row` has no `char` accessor: read the column with `text` and take its character with `Character.from_text`. A missing column is `NotFound`; `NULL` read by a required accessor is `InvalidInput`, and by an `optional_` accessor `None`.
 
 | Database type | Value |
 | --- | --- |

@@ -49,7 +49,8 @@ inline const std::vector<std::string> semantic_types{"namespace",
                                                      "neuraStorage",
                                                      "neuraModule",
                                                      "neuraConstructor",
-                                                     "neuraDestructor"};
+                                                     "neuraDestructor",
+                                                     "neuraCharacter"};
 inline const std::vector<std::string> semantic_modifiers{
     "declaration", "definition",   "readonly",      "static",         "deprecated",   "abstract",
     "async",       "modification", "documentation", "defaultLibrary", "exported",     "override",

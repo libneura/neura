@@ -1,0 +1,21 @@
+// E0403: a managed pointer to a char? as a generic's type argument is refused
+// for native code at the call that instantiated it.
+import * from Std.Core.Pointer;
+import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
+
+const native = func -> methods.MethodHandle {
+    return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
+};
+
+let Box = class<T> (export let item: T);
+
+const invoke_generic = func<T>(value: Box<T>) {
+    native().invoke(value);
+};
+
+const reject = func(ptr: Pointer<char?>) {
+    invoke_generic<Pointer<char?>>(new Box<Pointer<char?>>(ptr));
+};

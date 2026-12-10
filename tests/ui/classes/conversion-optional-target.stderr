@@ -1,0 +1,9 @@
+error[E0415]: cannot convert Q to string
+ --> $DIR/conversion-optional-target.nra:9:38
+  |
+9 | const text = func(q: Q) -> string => q as string;
+  |                                      ^^^^^^^^^^^
+  |
+  = help: Q converts to string?: write 'as string?'
+
+For more information about this error, try `neura explain E0415`.

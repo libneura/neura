@@ -1,0 +1,17 @@
+error[E0415]: is requires class reference types
+ --> $DIR/retired-character-no-fix-class-test.nra:3:48
+  |
+3 | const is_character = func(k: class) -> bool => k is character.Character;
+  |                                                ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0587]: the class Character is retired; write 'char'
+ --> $DIR/retired-character-no-fix-class-test.nra:3:53
+  |
+3 | const is_character = func(k: class) -> bool => k is character.Character;
+  |                                                     ^^^^^^^^^^^^^^^^^^^ no fix: the rewrite would not compile
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+  = help: a class reference never holds a char: test an any, or the value before it became a class
+
+Some errors have detailed explanations: E0415, E0587.
+For more information about an error, try `neura explain E0415`.

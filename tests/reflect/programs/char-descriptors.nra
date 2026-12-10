@@ -1,0 +1,30 @@
+// The descriptor of `char?` is the standard optional's layer over `char`: an
+// enum flagged as the standard optional, whose present variant's payload is
+// the `char` descriptor (docs/lang/Types.md, Characters). TypeKind gained Char
+// after the kinds of 0.3.0, so every earlier kind keeps its ordinal.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Type.TypeKind as kinds;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let letter = types.of<char>();
+        let maybe = types.of<char?>();
+        let twice = types.of<char??>();
+        console.print_line(letter.name + " " + letter.kind.to_string() + " " + maybe.name + " " + maybe.kind.to_string()
+                           + " " + maybe.standard_optional.to_string() + " " + letter.standard_optional.to_string());
+        let payload = types.of_ordinal(maybe.variants[1].payloads[0].type_ordinal);
+        console.print_line(maybe.generic_arguments[0] + " " + (payload.ordinal == letter.ordinal).to_string() + " "
+                           + payload.kind.to_string() + " " + maybe.variants[0].payloads.length.to_string());
+        let inner = types.of_ordinal(twice.variants[1].payloads[0].type_ordinal);
+        console.print_line(twice.generic_arguments[0] + " " + (inner.ordinal == maybe.ordinal).to_string() + " "
+                           + inner.standard_optional.to_string());
+        let names = "";
+        for (let ordinal in 0 .. 18) {
+            names = names + ordinal.to_string() + ":" + kinds.of_ordinal(ordinal).to_string() + " ";
+        }
+        console.print_line(names);
+        return program.ExitCode.Ok;
+    };
+);

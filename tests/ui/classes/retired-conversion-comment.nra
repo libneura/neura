@@ -1,0 +1,10 @@
+// The fix that merges later conversions into the first one's 'convert'
+// moves a plain comment above one of them with it.
+let Reading = class (
+    let value: int64 = 0;
+
+    export let.as int64 = func -> int64 => value;
+
+    // The reading as text.
+    export let.as string = func -> string => "reading " + value.to_string();
+);

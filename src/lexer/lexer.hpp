@@ -67,8 +67,9 @@ std::vector<Token> lex_recovering(std::string_view source, const std::string& fi
 bool is_identifier(std::string_view spelling);
 // Decode a string token that has already passed lexical validation.
 std::string decode_string_literal(std::string_view literal);
-// A character literal, `'a'` or `'\n'` (docs/design/Expressions030.md), is an
-// Integer token whose text is the literal as written, beginning with `'`.
+// A character literal, `'a'`, `'é'` or `'\u{1F600}'` (docs/lang/Types.md,
+// Characters), is an Integer token whose text is the literal as written,
+// beginning with `'`.
 inline bool is_character_literal(const Token& token) {
     return token.kind == TokenKind::Integer && token.text.starts_with('\'');
 }
@@ -78,19 +79,11 @@ inline bool is_character_literal(const Token& token) {
 inline bool is_byte_literal(const Token& token) {
     return token.kind == TokenKind::Integer && token.text.starts_with("b'");
 }
-// The byte of a character or byte literal that has already passed lexical
-// validation.
+// The byte of a byte literal that has already passed lexical validation.
 std::uint8_t decode_character_literal(std::string_view literal);
-// The byte literal that writes the byte of the character literal
-// `literal`, which has passed lexical validation: `b` before it, with a
-// Unicode escape (at most \u{FF}) written \xHH and every other escape as
-// written (docs/diagnostics/E0290.md).
-std::string byte_literal_spelling(std::string_view literal);
-// The retired character literal `literal` at `span` (E0290). With `fix`, the
-// text that replaces it, as a machine-applicable suggestion; without one, a
-// help that shows the byte literal, and `reason` as a note when given.
-Diagnostic retired_character_literal(const Span& span, std::string_view literal, const std::string* fix,
-                                     const std::string& reason = {});
+// The Unicode scalar value of a character literal that has already passed
+// lexical validation.
+std::uint32_t decode_scalar_literal(std::string_view literal);
 // Read a validated decimal number without its suffix or digit separators.
 std::string numeric_literal_text(const Token& token);
 

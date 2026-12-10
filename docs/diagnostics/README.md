@@ -48,6 +48,7 @@ Errors about the grammar.
 | [E0220](E0220.md) | malformed using statement |
 | [E0221](E0221.md) | malformed generator or yield |
 | [E0222](E0222.md) | yield outside a generator |
+| [E0223](E0223.md) | retired conversion declaration |
 | [E0224](E0224.md) | retired listed destructuring |
 | [E0225](E0225.md) | positional argument after a named argument |
 | [E0226](E0226.md) | default value on a parameter that takes none |
@@ -82,7 +83,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0232](E0232.md) | postfix ? that needs parentheses |
 | [E0233](E0233.md) | malformed optional access |
 | [E0234](E0234.md) | retired tag .Final |
-| [E0260](E0260.md) | character literal that is not one byte |
+| [E0260](E0260.md) | byte literal that is not one byte |
 | [E0261](E0261.md) | malformed character literal |
 | [E0262](E0262.md) | ..= statement whose destination is not a string |
 | [E0263](E0263.md) | range or chain of the wrong shape |
@@ -298,11 +299,14 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0594](E0594.md) | overridable code run on a constructor's instance |
 | [E0595](E0595.md) | static field without an initializer |
 | [E0598](E0598.md) | a place assigned twice in one multiple assignment |
+| [E0587](E0587.md) | retired class Character |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 | [E0582](E0582.md) | let on a declaration that is closed |
 | [E0583](E0583.md) | const on an interface |
 | [E0589](E0589.md) | declaration takes a built-in type name |
+| [E0584](E0584.md) | argument relies on an implicit conversion |
+| [E0588](E0588.md) | conversion to a type the value already has |
 
 ## E06xx: Concurrency
 

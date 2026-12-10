@@ -1368,7 +1368,49 @@ class LanguageServerTests(unittest.TestCase):
                          ');\n')
         with self.assertRaises(AssertionError) as refused:
             self.client.request('textDocument/rename', {**params(library, 4, 15), 'newName': 'shut'})
-        self.assertIn('Rename would modify a library declaration', str(refused.exception))
+        self.assertIn("'close' implements a requirement of Closeable from the standard library",
+                      str(refused.exception))
+
+    def test_conversion_sites_reach_their_convert(self):
+        # docs/lang/Types.md, Conversions: `value as T` calls the `convert`
+        # alternative of the conformance it uses, so hover, definition and
+        # references treat its `as` as a use of that `convert`; a rename of
+        # `convert` is refused, since Convertible<T> fixes its name.
+        path = self.root / 'converted.nra'
+        source = ('import { Convertible } from Std.Core.Convertible;\n'
+                  'let Meters = class implements Convertible<int64>, Convertible<string> (\n'
+                  '    export let convert = func() -> int64 => 3\n'
+                  '        or func() -> string => "three";\n'
+                  ');\n'
+                  'const number = func(m: Meters) -> int64 => m as int64;\n'
+                  'const text = func(m: Meters) -> string => (m as string) + "!";\n')
+        self.client.open(path, source)
+        self.assertEqual(self.published(path), [])
+        number, text = self.at(source, 5, 'as'), self.at(source, 6, 'as')
+        hover = self.client.request('textDocument/hover', params(path, *number))
+        self.assertIn('convert', hover['contents']['value'])
+        # Each `as` goes to the alternative it calls; the alternatives are
+        # one overload group, whose references hold every `as` site.
+        for site, line in ((number, 2), (text, 3)):
+            definition = self.client.request('textDocument/definition', params(path, *site))
+            self.assertEqual((definition['uri'], definition['range']['start']['line']), (path.as_uri(), line))
+        for site in (number, text, self.at(source, 2, 'convert')):
+            found = self.client.request('textDocument/references', {
+                **params(path, *site), 'context': {'includeDeclaration': False}})
+            self.assertEqual(sorted((item['range']['start']['line'], item['range']['start']['character'])
+                                    for item in found), [number, text])
+        tokens = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        line = column = 0
+        kinds = {}
+        for index in range(0, len(tokens), 5):
+            line += tokens[index]
+            column = tokens[index + 1] if tokens[index] else column + tokens[index + 1]
+            kinds[(line, column)] = tokens[index + 3]
+        self.assertEqual(kinds.get(number), 14)
+        refusal = self.rename_refusal(path, source, 2, 'convert', 'to_value')
+        self.assertIn("'convert' implements a requirement of Convertible from the standard library", refusal)
+        refusal = self.rename_refusal(path, source, 5, 'as', 'to_value')
+        self.assertIn("implements a requirement of Convertible", refusal)
 
     def test_record_completion_paths(self):
         # docs/design/Records030.md, Language server: `override let` offers
@@ -1737,6 +1779,31 @@ class LanguageServerTests(unittest.TestCase):
         self.assertTrue(edits)
         self.assertIn('| get:', edits[0]['newText'])
 
+    def test_character_literal_token_and_inferred_char_hover(self):
+        # A character literal has its own token type, not a number's, and
+        # the hover of a local inferred from one, or from a char method,
+        # names `char`.
+        path = self.root / 'characters.nra'
+        source = ("const f = func(c: char) -> bool {\n"
+                  "    let q = 'x';\n"
+                  "    let up = c.to_upper();\n"
+                  "    return up == q && b'y' == 121u8;\n"
+                  "};\n")
+        self.client.open(path, source)
+        legend = self.client.capabilities['semanticTokensProvider']['legend']['tokenTypes']
+        data = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        line = column = 0
+        kinds = {}
+        for at in range(0, len(data), 5):
+            line += data[at]
+            column = column + data[at + 1] if data[at] == 0 else data[at + 1]
+            kinds[(line, column)] = legend[data[at + 3]]
+        self.assertEqual(kinds[(1, 12)], 'neuraCharacter')
+        self.assertEqual(kinds[(3, 22)], 'number')
+        for line, column in ((1, 8), (2, 8)):
+            hover = self.client.request('textDocument/hover', params(path, line, column))
+            self.assertIn(': char', hover['contents']['value'])
+
     def test_semantic_keywords_of_the_new_forms(self):
         # A copy's `with` and both tokens of `!is` are keywords, as `loop`
         # and `unless` are.
@@ -1788,33 +1855,32 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(tokens.get((3, 4)), (4, 18))    # b'"'
         self.assertNotIn((0, 9), tokens)
 
-    def test_character_literal_is_published_with_its_byte_literal_fix(self):
-        # A retired character literal is E0290; its quick fix writes the byte
-        # literal that lowering's type gives it: b'A' for a byte, and
-        # b'A' as T for another integer type.
+    def test_character_literal_is_a_char(self):
+        # A character literal is a `char` (docs/lang/Types.md, Characters):
+        # no diagnostic, hover names the type, the literal is one token of
+        # its own type, and a `char` value completes the companion's functions.
         path = self.root / 'characters.nra'
-        source = "let letter: byte = 'A';\nlet code: int32 = 'B';\n"
+        source = "import Std.Core.Character as character;\nlet letter: char = '\u00e9';\nlet upper = letter.to_upper();\nlet same = character.is_letter(upper);\n"
         self.client.open(path, source)
         self.client.request('textDocument/documentSymbol', params(path))
         diagnostics = [n['params']['diagnostics'] for n in self.client.notifications
                        if n.get('method') == 'textDocument/publishDiagnostics'
                        and n['params']['uri'] == path.as_uri()][-1]
-        self.assertEqual([(d['code'], d['range']['start']) for d in diagnostics],
-                         [('E0290', {'line': 0, 'character': 19}), ('E0290', {'line': 1, 'character': 18})])
-
-        def fix(line, character):
-            position = {'line': line, 'character': character}
-            actions = self.client.request('textDocument/codeAction', {
-                **params(path), 'range': {'start': position, 'end': position},
-                'context': {'diagnostics': diagnostics}})
-            edits = [edit for action in actions if action['kind'] == 'quickfix' and 'edit' in action
-                     for change in action['edit']['documentChanges'] for edit in change['edits']]
-            self.assertEqual(len(edits), 1, actions)
-            return edits[0]
-
-        self.assertEqual(fix(0, 20), {'range': {'start': {'line': 0, 'character': 19},
-                                                'end': {'line': 0, 'character': 22}}, 'newText': "b'A'"})
-        self.assertEqual(fix(1, 19)['newText'], "b'B' as int32")
+        self.assertEqual(diagnostics, [])
+        hover = self.client.request('textDocument/hover', params(path, 1, 5))
+        self.assertIn('char', hover['contents']['value'])
+        data = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        line = column = 0
+        tokens = {}
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            tokens[(line, column)] = (data[index + 2], data[index + 3])
+        self.assertEqual(tokens.get((1, 19)), (3, 30))
+        completion = self.client.request('textDocument/completion', params(path, 2, 19))
+        labels = [item['label'] for item in completion['items']]
+        self.assertIn('is_letter', labels)
+        self.assertIn('to_upper', labels)
 
     def test_comparison_chain_is_published_with_its_fix(self):
         # A retired comparison chain is E0292, one diagnostic for the chain;
@@ -1981,7 +2047,6 @@ class LanguageServerTests(unittest.TestCase):
                   'const run = func {\n    let count = 1;\n    increment(count);\n};\n'),
         ('E0287', 'const greet = func(name: string) -> string => "Hello, " .. name;\n'),
         ('E0288', 'let p: (int32, string) = [1, "a"];\n'),
-        ('E0290', "let letter: byte = 'A';\n"),
         ('E0291', 'let Shape = class (\n    export let sides: int = 0;\n);\n'
                   'let Circle = class : Shape (\n    export let radius: int = 1;\n);\n'
                   'const plain = func(shape: Shape) -> bool => shape is not Circle;\n'),

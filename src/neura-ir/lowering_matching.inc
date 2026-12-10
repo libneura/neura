@@ -408,7 +408,7 @@ void Lowering::is_subject(const IrNode& subject) const {
         payload && (class_reference(*payload) || payload->kind == TypeKind::Any))
         return;
     if (class_reference(type) || type.kind == TypeKind::Any || type.kind == TypeKind::Bool || type.kind == TypeKind::Integer ||
-        type.kind == TypeKind::Float || type.kind == TypeKind::String)
+        type.kind == TypeKind::Float || type.kind == TypeKind::String || type.kind == TypeKind::Char)
         return;
     auto error = Diagnostic(subject.span, "match.is cannot test a value of type " + describe(type)).with_code("E0411")
         .label("the subject has type " + describe(type));
@@ -423,7 +423,7 @@ void Lowering::is_subject(const IrNode& subject) const {
 
 bool Lowering::scalar_subject(const IrType& type) const {
     return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
-           type.kind == TypeKind::String;
+           type.kind == TypeKind::String || type.kind == TypeKind::Char;
 }
 
 // One `match.is` pattern: the tests and the binding of its arm, and what it
@@ -483,7 +483,11 @@ Lowering::IsCover Lowering::is_pattern(const PatternSyntax& pattern, const IrNod
                 .label("the subject has type " + describe(subject) + ", which is never absent");
         throw never("nil");
     }
+    const auto retired_sites = retired_character_sites_.size();
     auto tested = type(*pattern.type, context);
+    if (const auto site = retired_character_since(retired_sites);
+        site && tested.kind == TypeKind::Char && class_reference(subject))
+        decline_retired_character(*site, class_test_reason);
     if (is_primitive_reference(tested))
         throw Diagnostic(pattern.type->span, "a primitive reference is not a match.is pattern").with_code("E0490");
     if (optional_payload(tested)) {

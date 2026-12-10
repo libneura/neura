@@ -1,0 +1,15 @@
+error[E0502]: inherited conversion to int64 requires 'override'
+  --> $DIR/conversion-override-required.nra:10:5
+   |
+ 6 |     export let convert = func() -> int64 => 1;
+   |                ------- inherited from 'Number' here
+...
+10 |     export let convert = func() -> int64 => 2;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ replaces the inherited conversion to int64
+   |
+help: declare it as an override
+   |
+10 |     export override let convert = func() -> int64 => 2;
+   |            +++++++++
+
+For more information about this error, try `neura explain E0502`.

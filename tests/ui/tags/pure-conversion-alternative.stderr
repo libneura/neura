@@ -1,0 +1,15 @@
+error[E0917]: .Pure function 'number' is not pure: it reaches 'convert', which reads the binding 'counter', whose type counter is mutable
+  --> $DIR/pure-conversion-alternative.nra:20:1
+   |
+14 |         or func() -> int64 => counter.bump();
+   |                               ------- reads the binding 'counter', whose type counter is mutable here
+...
+20 | .Pure
+   | ^^^^^ the function is marked .Pure here
+21 | const number = func(pair: Pair) -> int64 => pair as int64;
+   |                                             ------------- calls 'convert'
+   |
+   = note: a .Pure function may allocate and trap, but it writes only objects it allocates, reads no reassignable state, and calls only pure functions
+   = help: remove .Pure, or move the effect to the caller
+
+For more information about this error, try `neura explain E0917`.

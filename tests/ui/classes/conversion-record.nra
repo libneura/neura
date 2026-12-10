@@ -1,0 +1,5 @@
+// Only a class conforms to Convertible<T>: a record has no methods to
+// declare 'convert' with.
+import { Convertible } from Std.Core.Convertible;
+
+const Point = record implements Convertible<string> (x: int64, y: int64);

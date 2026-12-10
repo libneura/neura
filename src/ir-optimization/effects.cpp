@@ -85,7 +85,8 @@ Effects unknown_effects() {
 }
 
 bool value_type(const IrType& type) {
-    return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float;
+    return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
+           type.kind == TypeKind::Char;
 }
 
 namespace {
@@ -343,7 +344,7 @@ void EffectAnalysis::add(const IrNode& node, Effects& effects) const {
         break;
     case IrOp::Binary: {
         const auto operand = node.operands.empty() ? TypeKind::Void : node.operands.front().type.kind;
-        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer;
+        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer || operand == TypeKind::Char;
         const bool safe = scalar && (comparison(node.text) || (is_bitwise_binary(node.text) && !is_shift(node.text)));
         if (!safe) effects.may_trap = true;
         if (operand == TypeKind::String) effects.allocates = true;

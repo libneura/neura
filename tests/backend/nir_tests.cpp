@@ -100,7 +100,7 @@ bool same_program(const IrProgram& a, const IrProgram& b) {
             x.external != y.external || x.has_body != y.has_body ||
             x.library_path != y.library_path || x.interfaces != y.interfaces ||
             x.additional_bounds != y.additional_bounds || x.overload_group != y.overload_group ||
-            x.variadic != y.variadic || x.user_cast != y.user_cast || x.singleton_instance != y.singleton_instance ||
+            x.variadic != y.variadic || x.singleton_instance != y.singleton_instance ||
             x.attributes != y.attributes ||
             x.host_binding.has_value() != y.host_binding.has_value() ||
             (x.host_binding && (x.host_binding->name != y.host_binding->name ||
@@ -412,6 +412,32 @@ NEURA_TEST(nir, corrupt_files_are_rejected) {
     deeper += std::string(8 * 1100, '\0');
     deeper += file.substr(leaf + leaf_text.size());
     expect_nir_error(std::vector<std::uint8_t>(deeper.begin(), deeper.end()), "nesting exceeds 1024 levels");
+}
+
+NEURA_TEST(nir, refuses_a_retired_object_cast) {
+    // Bit 2 of a symbol's source linkage marked a 'let.as' cast, which
+    // Convertible conformances replace in 0.3.1: no writer sets it, and the
+    // reader refuses a file that does, with the reason to rebuild it. The
+    // bit is set on a function's linkage byte, found as the one byte that
+    // the function's variadic kind changes.
+    const auto program = lower_files({backend_dir(environment) / "nir-versions" / "attributes.nra"});
+    const auto bytes = write_nir(program);
+    check(bytes[6] >= 6, "the fixture's format has source linkage");
+    auto marked = program;
+    const auto function = std::ranges::find_if(marked.symbols, [](const IrSymbol& item) {
+        return item.kind == SymbolKind::Function && item.name == "get_x";
+    });
+    check(function != marked.symbols.end(), "the fixture declares get_x");
+    function->variadic = VariadicKind::Typed;
+    const auto changed = write_nir(marked);
+    check_equal(changed.size(), bytes.size(), "the variadic kind changes no length");
+    const auto [differs, ignored] = std::ranges::mismatch(bytes, changed);
+    check(differs != bytes.end() && (*differs ^ changed[differs - bytes.begin()]) == 1,
+          "one linkage byte differs, in the variadic bits");
+    auto old = bytes;
+    old[differs - bytes.begin()] |= 4;
+    expect_nir_error(old, "a user-defined object cast ('let.as') is no longer supported; rebuild the library");
+    (void)read_nir(bytes, "test.nir");
 }
 
 NEURA_TEST(nir, minor_version_follows_the_features_used) {
@@ -989,14 +1015,19 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
     clean.bodies.front().instructions.front().poll = false;
     check_equal(read_nir(write_nir(clean), "clean").bodies.size(), std::size_t{1}, "a plain node reads");
 
-    // The minor after the newest is newer than this reader.
-    const auto newest_text = "1." + std::to_string(nir_minor_version);
+    // The minor after the newest is newer than this reader, and the
+    // reserved minor (another step's, not landed here) is refused too.
+    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_reserved_minor - 1) + " and 1." +
+                          std::to_string(nir_reserved_minor + 1) + " through 1." + std::to_string(nir_minor_version);
     auto newer = bytes;
     newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
-    expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_minor_version + 1) +
-                                " is not supported; this reader accepts 1.0 through " + newest_text);
+    expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_minor_version + 1) + " is not supported; " +
+                                accepted);
     newer[6] = 200;
-    expect_nir_error(newer, "this reader accepts 1.0 through " + newest_text);
+    expect_nir_error(newer, accepted);
+    newer[6] = static_cast<std::uint8_t>(nir_reserved_minor);
+    expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_reserved_minor) + " is not supported; " +
+                                accepted);
 
     // An operation tag above the newest one. Operations after the 1.9 set
     // are those of 1.12 (docs/design/Matching030.md) and, after them, those
@@ -1178,7 +1209,6 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
         export let Shared = module (
             export let Numeric = class (
                 export static const Width: int = 16;
-                export let.as int = func -> int => 19;
                 export let init = func {}
                     or func(value: int) {};
             );
@@ -1224,7 +1254,7 @@ NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
             check_equal(after.overload_group, right[before.overload_group], "overload group link");
         if (before.singleton_instance != no_symbol)
             check_equal(after.singleton_instance, right[before.singleton_instance], "singleton instance link");
-        check(before.variadic == after.variadic && before.user_cast == after.user_cast,
+        check(before.variadic == after.variadic,
               "linking changes function signature metadata");
     }
     check_equal(merged.static_constants.size(), std::size_t{1}, "the shared constant is stored once");
@@ -4263,7 +4293,6 @@ std::vector<MetadataKind> metadata_kinds(const IrProgram& program) {
     };
     field("overload group", &IrSymbol::overload_group, no_symbol, "the symbol's overload_group differs");
     field("variadic", &IrSymbol::variadic, VariadicKind::None, "the symbol's variadic differs");
-    field("user cast", &IrSymbol::user_cast, false, "the symbol's user_cast differs");
     field("singleton instance", &IrSymbol::singleton_instance, no_symbol, "the symbol's singleton_instance differs");
     kinds.push_back({"host binding", each_symbol([](IrSymbol& symbol) {
                          const bool bound = symbol.host_binding.has_value();
@@ -4442,8 +4471,8 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
         return;
     }
     // Every kind that a library file lowered alone holds (the whole-library
-    // run lists them); user casts, singletons, prepared static constants and
-    // laws are in none, and the next test removes the first three.
+    // run lists them); singletons, prepared static constants and laws are in
+    // none, and the next test removes the first two.
     for (const auto* kind : {"accessor.get", "accessor.of", "accessor.set", "binding.last", "class.record",
                              "class.shareable", "generated", "host binding", "kernel.binding", "overload group",
                              "parameter.default", "parameter.default.variant", "payload names", "static.implements",
@@ -4453,8 +4482,8 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
         check(covered.contains(kind), std::string("the files hold no ") + kind);
 }
 
-// The kinds that no installed library file holds when lowered alone (user
-// casts, singletons, prepared static constants), in a library file of this
+// The kinds that no installed library file holds when lowered alone
+// (singletons, prepared static constants), in a library file of this
 // test's own, linked onto the same file read from source. A law was compared
 // at every version before; no library file declares one.
 NEURA_TEST(nir, a_library_copy_without_metadata_the_installed_library_lacks_is_refused) {
@@ -4462,7 +4491,6 @@ NEURA_TEST(nir, a_library_copy_without_metadata_the_installed_library_lacks_is_r
         export let Sample = module (
             export let Numeric = class (
                 export static const Width: int = 16;
-                export let.as int = func -> int => 19;
             );
             export let echo = func(x: int) -> int => x
                 or func(x: string) -> string => x;
@@ -4503,8 +4531,7 @@ NEURA_TEST(nir, a_library_copy_without_metadata_the_installed_library_lacks_is_r
               "the sample without " + kind.name + " (format 1." + std::to_string(written_minor(stripped)) +
                   "): expected E0707 saying '" + kind.reason + "', got '" + message + "'");
     }
-    for (const auto* kind : {"user cast", "singleton instance", "static constants", "overload group", "variadic",
-                             "payload names"})
+    for (const auto* kind : {"singleton instance", "static constants", "overload group", "variadic", "payload names"})
         check(covered.contains(kind), std::string("the sample holds no ") + kind);
 }
 

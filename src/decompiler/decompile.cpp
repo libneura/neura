@@ -131,9 +131,44 @@ public:
     std::string slot_comment(std::uint32_t function, std::uint32_t slot) const {
         if (names_ && function < names_->slots.size() && slot < names_->slots[function].size() &&
             !names_->slots[function][slot].empty()) {
-            return names_->slots[function][slot];
+            return std::string(nvr::unmarked_name(names_->slots[function][slot]));
         }
         return {};
+    }
+
+    // A slot that holds a `char`: a uint32 word whose name the NAME section
+    // marks (NVR 1.18). Provenance, not the circuit, says so.
+    bool character_slot(std::uint32_t function, std::uint32_t slot) const {
+        if (!names_ || function >= names_->slots.size() || slot >= names_->slots[function].size()) return false;
+        return code_point_type(image_.functions.at(function).frame_types.at(slot)) &&
+               nvr::marks_character(image_, names_->slots[function][slot]);
+    }
+
+    bool character_global(std::uint32_t index) const {
+        return names_ && index < names_->globals.size() && code_point_type(image_.globals.at(index).type) &&
+               nvr::marks_character(image_, names_->globals[index]);
+    }
+
+    bool code_point_type(std::uint32_t type) const {
+        const auto& t = image_.types.at(type);
+        return t.kind == nvr::TypeKind::Unsigned && t.width == 32;
+    }
+
+    // A word's type: `char` where provenance marks it, else the image's.
+    std::string slot_type(std::uint32_t function, std::uint32_t slot) const {
+        return character_slot(function, slot) ? std::string("char")
+                                              : type_name(image_, image_.functions.at(function).frame_types.at(slot));
+    }
+
+    // A constant stored in a char word, as a character literal.
+    std::string character_value(const nvr::Value& value, std::string text) const {
+        if (value.kind != nvr::ValueKind::Constant) return text;
+        const auto& constant = image_.constants.at(value.index);
+        std::uint32_t code = 0;
+        for (std::size_t i = 0; i < constant.payload.size() && i < 4; ++i)
+            code |= std::uint32_t{constant.payload[i]} << (8 * i);
+        const auto literal = nvr::character_literal(code);
+        return literal ? *literal : text;
     }
 
     std::string function_name(std::uint32_t function) const {
@@ -169,8 +204,9 @@ public:
                      const std::vector<std::string>& inputs, const ScopePairs& scopes) const {
         std::string assignments;
         for (const auto& assignment : exit.assignments) {
-            assignments += (assignments.empty() ? "" : ", ") + slot(function, assignment.slot) + " := " +
-                           value(function, assignment.value, lifted, inputs);
+            auto shown = value(function, assignment.value, lifted, inputs);
+            if (character_slot(function, assignment.slot)) shown = character_value(assignment.value, std::move(shown));
+            assignments += (assignments.empty() ? "" : ", ") + slot(function, assignment.slot) + " := " + shown;
         }
         const auto with = [&](std::string text) {
             return assignments.empty() ? text : "{ " + assignments + " } " + text;
@@ -354,7 +390,7 @@ public:
         std::string text = "field" + std::to_string(exit.immediate);
         if (names_ && layout < names_->fields.size() && exit.immediate < names_->fields[layout].size() &&
             !names_->fields[layout][exit.immediate].empty()) {
-            text += " /* " + names_->fields[layout][exit.immediate] + " */";
+            text += " /* " + std::string(nvr::unmarked_name(names_->fields[layout][exit.immediate])) + " */";
         }
         return text;
     }
@@ -362,7 +398,7 @@ public:
     std::string global(std::uint32_t index) const {
         std::string text = "g" + std::to_string(index);
         if (names_ && index < names_->globals.size() && !names_->globals[index].empty()) {
-            text += " /* " + names_->globals[index] + " */";
+            text += " /* " + std::string(nvr::unmarked_name(names_->globals[index])) + " */";
         }
         return text;
     }
@@ -699,10 +735,14 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
     }
     for (std::uint32_t i = 0; i < image.globals.size(); ++i) {
         const auto& global = image.globals[i];
-        out << "global " << printer.global(i) << ": " << declared(global.type, nvr::NullableKind::Global, i, 0) << " = "
-            << (global.initializer == absent ? std::string("<uninitialized until start>")
-                                             : constant_text(image, global.initializer))
-            << "\n";
+        const bool character = printer.character_global(i);
+        auto initial = global.initializer == absent ? std::string("<uninitialized until start>")
+                                                    : constant_text(image, global.initializer);
+        if (character && global.initializer != absent)
+            initial = printer.character_value({nvr::ValueKind::Constant, global.type, global.initializer}, initial);
+        out << "global " << printer.global(i) << ": "
+            << (character ? std::string("char") : declared(global.type, nvr::NullableKind::Global, i, 0)) << " = "
+            << initial << "\n";
     }
 
     for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
@@ -710,7 +750,8 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
         out << "\nfunction " << printer.function_name(f) << "(";
         for (std::uint32_t p = 0; p < function.parameter_count; ++p) {
             out << (p == 0 ? "" : ", ") << printer.slot(f, p) << ": "
-                << declared(function.frame_types[p], nvr::NullableKind::Parameter, f, p);
+                << (printer.character_slot(f, p) ? std::string("char")
+                                                 : declared(function.frame_types[p], nvr::NullableKind::Parameter, f, p));
         }
         if (function.more_results.empty()) {
             out << ") -> " << declared(function.result_type, nvr::NullableKind::Result, f, 0);
@@ -727,7 +768,8 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
         // other reference slot is of unknown nullability. The mark follows
         // the slot's name.
         for (std::uint32_t s = 0; s < function.frame_types.size(); ++s) {
-            auto text = s < function.parameter_count
+            auto text = printer.character_slot(f, s) ? std::string("char")
+                      : s < function.parameter_count
                             ? declared(function.frame_types[s], nvr::NullableKind::Parameter, f, s)
                             : undeclared(function.frame_types[s]);
             std::string comment;

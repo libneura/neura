@@ -1,0 +1,31 @@
+error[E0223]: the conversion declaration 'let.as' is retired; a class conforms to 'Convertible<T>' and declares 'convert'
+  --> $DIR/retired-conversion.nra:15:15
+   |
+15 |     export let.as int16 = func -> int16 => value as int16
+   |               ^^^^^^^^^ retired conversion declaration
+16 |         or as int64 = func -> int64 => value;
+   |            ----------- a conversion to int64 is retired too
+17 |
+18 |     export let.as string = func -> string => "reading " + value.to_string();
+   |               ---------- a conversion to string is retired too
+   |
+   = note: 'value as T' calls the 'convert' of the class's 'Convertible<T>' conformance (Std.Core.Convertible), and an argument is never converted implicitly
+help: conform to Convertible and declare 'convert'
+
+error[E0223]: the conversion declaration 'let.as' is retired; a class conforms to 'Convertible<T>' and declares 'convert'
+  --> $DIR/retired-conversion.nra:27:15
+   |
+27 |     export let.as string = func -> string => label();
+   |               ^^^^^^^^^^ retired conversion declaration
+   |
+   = note: 'value as T' calls the 'convert' of the class's 'Convertible<T>' conformance (Std.Core.Convertible), and an argument is never converted implicitly
+help: conform to Convertible and declare 'convert'
+   |
+ 5 | import { Convertible } from Std.Core.Convertible;
+   | +++++++++++++++++++++++++++++++++++++++++++++++++
+25 | let Tagged = class implements Label, Convertible<string> (
+   |                                    +++++++++++++++++++++
+27 |     export let convert = func -> string => label();
+   |               ~~~~~~~~
+
+For more information about this error, try `neura explain E0223`.

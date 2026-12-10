@@ -179,6 +179,12 @@ const h=func(x:bool)->bool=>!(x)&&!![x][0];"""
                   "            .to_string()}</p>\n    }\n};\n")
         self.assertEqual(self.formatted(source), source)
 
+    def test_character_literal(self):
+        # docs/lang/Types.md, Characters: a character literal is one token,
+        # whatever one scalar it holds, kept as written.
+        self.assertEqual(self.formatted("let a='é';let b=['\\u{1F600}','😀','}'];\nlet c=$\"{'{'}{'€'}\";\n"),
+                         "let a = 'é';\nlet b = ['\\u{1F600}', '😀', '}'];\nlet c = $\"{'{'}{'€'}\";\n")
+
     def test_tuples_in_parentheses(self):
         # docs/lang/Types.md, Tuples: a one-tuple keeps its trailing comma, a
         # wrapped tuple keeps its layout and its comment, brackets stay an
@@ -923,9 +929,9 @@ const g = func(first: int,
         second
     );
 };
-let C = class (
-    export let.as int16 = func -> int16 => value as int16
-        or as int64 = func -> int64 => value;
+let C = class implements Convertible<int16>, Convertible<int64> (
+    export let convert = func -> int16 => value as int16
+        or func -> int64 => value;
 );
 const h = func(values: List<int>) -> int {
     return values.length
@@ -945,9 +951,9 @@ const g = func(first: int,
         second
     );
 };
-let C = class (
-    export let.as int16 = func -> int16 => value as int16
-        or as int64 = func -> int64 => value;
+let C = class implements Convertible<int16>, Convertible<int64> (
+    export let convert = func -> int16 => value as int16
+        or func -> int64 => value;
 );
 const h = func(values: List<int>) -> int {
     return values.length

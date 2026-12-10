@@ -1,0 +1,10 @@
+error[E0424]: 1e10 is outside the range of int32
+ --> $DIR/literal-conversion-exponent.nra:3:13
+  |
+3 | let large = 1e10 as int32;
+  |             ^^^^
+  |
+  = note: the conversion truncates toward zero, to 10000000000
+  = help: int64 holds 10000000000
+
+For more information about this error, try `neura explain E0424`.

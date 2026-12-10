@@ -1,0 +1,12 @@
+// Alternatives that differ by result alone are allowed only for the member
+// that implements a class's Convertible<T> conformances: a function named
+// 'convert' outside such a class is chosen by its arguments, as any other.
+import Std.Io.Console as console;
+
+const convert = func(a: int32, b: int64) -> string => "first"
+    or func(a: int64, b: int32) -> int32 => 2;
+
+const show = func() {
+    let text: string = convert(1, 1);
+    console.print_line(text);
+};

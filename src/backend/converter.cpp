@@ -13,6 +13,7 @@
 #include "neura-ir/aggregate.hpp"
 #include "neura-ir/any.hpp"
 #include "neura-ir/attributes.hpp"
+#include "neura-ir/conversion.hpp"
 #include "neura-ir/dispatch.hpp"
 #include "neura-ir/float.hpp"
 #include "neura-ir/host_binding.hpp"
@@ -331,6 +332,7 @@ private:
     void compile_destructor();
     void compile_concatenate();
     void compile_hash_text();
+    void compile_char_text();
     void compile_value_member(IrOp op);
     void compile_boundary();
     void compile_unbox_collection();
@@ -604,6 +606,9 @@ private:
 
     // Members by owner and name, in symbol order; a name can repeat (member_for).
     std::multimap<std::pair<SymbolId, std::string>, SymbolId> members_;
+    // The functions of each class that implement a Convertible<T>
+    // conformance, one for each T (member_for).
+    std::map<SymbolId, std::vector<SymbolId>> conversions_;
     std::map<SymbolId, std::vector<SymbolId>> constructors_;
     std::map<SymbolId, const std::vector<IrNode>*> bodies_;
     std::map<SymbolId, std::vector<const IrNode*>> field_initializers_;
@@ -684,6 +689,10 @@ std::uint32_t Converter::type_of(const IrType& type, const Span& where) {
         return scalar(nvr::TypeKind::Void);
     case TypeKind::Bool:
         return scalar(nvr::TypeKind::Bool);
+    case TypeKind::Char:
+        // A character is its code point, one uint32 word (docs/lang/Types.md,
+        // Characters): no tier knows the type.
+        return scalar(nvr::TypeKind::Unsigned, 32);
     case TypeKind::Integer: {
         const auto format = specified_integer_format(type);
         if (!format) {
@@ -1157,7 +1166,32 @@ FunctionOrigin Converter::boundary_origin(const FunctionOrigin& origin) {
 
 std::vector<std::string> Converter::word_names(const std::string& name, const IrType& type) {
     std::vector<std::string> names;
-    for (const auto& suffix : value_layout(type, Span{}).suffixes) names.push_back(name + suffix);
+    const auto& layout = value_layout(type, Span{});
+    for (std::size_t i = 0; i < layout.suffixes.size(); ++i) {
+        names.push_back(name + layout.suffixes[i]);
+        // A `char` word is a uint32 in the image; the marker lets the
+        // debugger show it as a character (docs/runtime/NVR.md, Names).
+        if (i >= layout.words.size()) continue;
+        if (layout.characters[i]) names.back() += nvr::char_name_marker;
+        // An array or list of characters, nested or not.
+        // A single word may be stored as its handle: the binding's type says
+        // what it holds.
+        const auto* element = layout.suffixes.size() == 1 ? &type : &layout.words[i];
+        const auto* const word = element;
+        while ((element->kind == TypeKind::Array || element->kind == TypeKind::List) && !element->arguments.empty())
+            element = &element->arguments.front();
+        if (element == word) continue;
+        if (element->kind == TypeKind::Char) {
+            names.back() += nvr::char_elements_marker;
+        } else if (inline_value(*element)) {
+            // A tuple element: the positions of its char words.
+            std::string positions;
+            const auto& characters = value_layout(*element, Span{}).characters;
+            for (std::size_t w = 0; w < characters.size(); ++w)
+                if (characters[w]) positions += (positions.empty() ? "" : ",") + std::to_string(w);
+            if (!positions.empty()) names.back() += std::string(nvr::char_elements_marker) + "@" + positions;
+        }
+    }
     return names;
 }
 
@@ -1185,6 +1219,15 @@ SymbolId Converter::member(SymbolId owner, const std::string& name) const {
 }
 
 SymbolId Converter::member_for(SymbolId scope, SymbolId declared) const {
+    // A conversion (neura-ir/conversion.hpp): the alternative of the
+    // scope's `convert` with the declared result type, or none, so that the
+    // walk goes on to the base class.
+    if (const auto group = conversions_.find(scope);
+        group != conversions_.end() && conversion_member(program_, declared)) {
+        for (const auto id : group->second)
+            if (symbol(id).type == symbol(declared).type) return id;
+        return no_symbol;
+    }
     const auto [first, last] = members_.equal_range({scope, symbol(declared).name});
     // Only the members the call may run (neura-ir/dispatch.hpp): a private
     // declared member runs itself, and no call selects a private namesake.
@@ -1314,6 +1357,9 @@ void Converter::index_program() {
             (item.kind == SymbolKind::Function || item.kind == SymbolKind::Global || item.kind == SymbolKind::Field)) {
             members_.emplace(std::make_pair(item.owner, item.name), id);
         }
+        if (item.kind == SymbolKind::Function && item.owner != no_symbol &&
+            symbol(item.owner).kind == SymbolKind::Class && conversion_member(program_, id))
+            conversions_[item.owner].push_back(id);
         if (item.kind == SymbolKind::Function && item.name == "init" && item.has_body &&
             item.owner != no_symbol && symbol(item.owner).kind == SymbolKind::Class) {
             constructors_[item.owner].push_back(id);
@@ -1956,6 +2002,7 @@ void Converter::names() {
         case Role::Destructor: names.functions.push_back(qualified(origin.symbol) + ".deinit"); break;
         case Role::Concatenate: names.functions.push_back("string +"); break;
         case Role::HashText: names.functions.push_back("string hash_code"); break;
+        case Role::CharText: names.functions.push_back("char to_string"); break;
         case Role::ValueEquals: names.functions.push_back("aggregate equals"); break;
         case Role::ValueHash: names.functions.push_back("aggregate hash_code"); break;
         case Role::ValueText: names.functions.push_back("aggregate to_string"); break;
@@ -2008,6 +2055,15 @@ void Converter::names() {
     for (auto& [function, slots] : slot_names_) {
         names.slots[function] = std::move(slots);
     }
+    // A NAME section that marks a char word declares NVR 1.18, so a tool
+    // from before the marker does not read it as part of the name.
+    const auto marked = [](const std::vector<std::string>& list) {
+        return std::ranges::any_of(list, [](const std::string& name) {
+            return name.ends_with(nvr::char_name_marker) || name.find(nvr::char_elements_marker) != std::string::npos;
+        });
+    };
+    if (marked(names.globals) || std::ranges::any_of(names.fields, marked) || std::ranges::any_of(names.slots, marked))
+        image_.minor_version = std::max(image_.minor_version, nvr::char_names_minor_version);
     image_.other_sections.push_back(nvr::encode_names(names));
     // Whether each declaration of a class, interface or any type may be nil,
     // for tools (the OPTN section); execution never reads it.
@@ -3991,6 +4047,8 @@ Operand FunctionCompiler::scalar_member(IrOp op, const IrType& type, std::vector
     }
     if (op == IrOp::ValueText) {
         const auto text = c_.scalar(nvr::TypeKind::Text);
+        if (type.kind == TypeKind::Char)
+            return invoke({Role::CharText, no_symbol, no_symbol}, std::move(operands), text, span);
         if (type.kind == TypeKind::Enum) {
             for (const auto& variant : c_.program().symbols) {
                 if (variant.kind != SymbolKind::Variant || variant.owner != type.symbol) continue;
@@ -5410,6 +5468,66 @@ void FunctionCompiler::compile_hash_text() {
     finish();
 }
 
+// The UTF-8 text of a character: one to four bytes by its code point, which
+// is a Unicode scalar value (lowering lets no other value be a `char`).
+void FunctionCompiler::compile_char_text() {
+    const auto text = c_.scalar(nvr::TypeKind::Text);
+    const auto u8 = c_.scalar(nvr::TypeKind::Unsigned, 8);
+    const auto u32 = c_.scalar(nvr::TypeKind::Unsigned, 32);
+    const auto bytes = c_.type_index({nvr::TypeKind::Array, 0, u8});
+    const auto boolean = c_.scalar(nvr::TypeKind::Bool);
+    const auto source = new_slot(u32);
+    function_.parameter_count = 1;
+    function_.result_type = text;
+    const Span none;
+    // A byte whose high bits are `prefix`, `prefix_bits` of them, and whose
+    // low bits are the code point's bits from `low` on.
+    const auto byte = [&](unsigned prefix, unsigned prefix_bits, unsigned low) {
+        const auto code = lanes(slot_operand(source));
+        Word word;
+        const auto payload = 8 - prefix_bits;
+        for (unsigned bit = 0; bit < payload; ++bit) word.push_back(code[low + bit]);
+        // Lanes run from the least significant bit, so the prefix's own
+        // low bit comes first.
+        for (unsigned bit = 0; bit < prefix_bits; ++bit) word.push_back(Signal::of((prefix >> bit) & 1U));
+        return bits(u8, std::move(word));
+    };
+    const auto text_of = [&](Values contents) {
+        const auto buffer = state(nvr::StateOp::AllocateCollection, bytes, std::move(contents), bytes, none);
+        ExitSpec exit;
+        exit.kind = nvr::ExitKind::Return;
+        exit.arguments = {state(nvr::StateOp::ConstructText, text, {buffer}, text, none)};
+        close({exit});
+    };
+    const auto below = [&](std::uint32_t bound, std::uint32_t yes, std::uint32_t no) {
+        const auto code = lanes(slot_operand(source));
+        const auto test = less(current().synth.circuit(), code, constant_word(bound, 32), false);
+        branch(described(bits(boolean, {test}), binary_form("<", boolean, slot_operand(source), immediate(u32, bound))),
+               yes, no);
+    };
+    begin(new_block(), none);
+    const auto one = new_block();
+    const auto more = new_block();
+    below(0x80, one, more);
+    begin(one, none);
+    text_of({byte(0, 1, 0)});
+    begin(more, none);
+    const auto two = new_block();
+    const auto wider = new_block();
+    below(0x800, two, wider);
+    begin(two, none);
+    text_of({byte(0b110, 3, 6), byte(0b10, 2, 0)});
+    begin(wider, none);
+    const auto three = new_block();
+    const auto four = new_block();
+    below(0x10000, three, four);
+    begin(three, none);
+    text_of({byte(0b1110, 4, 12), byte(0b10, 2, 6), byte(0b10, 2, 0)});
+    begin(four, none);
+    text_of({byte(0b11110, 5, 18), byte(0b10, 2, 12), byte(0b10, 2, 6), byte(0b10, 2, 0)});
+    finish();
+}
+
 void FunctionCompiler::compile_start() {
     // start(args): the initialization sequence, then `return main(args)`,
     // or for a test, the test's call and `return 0`.
@@ -5505,6 +5623,7 @@ void FunctionCompiler::compile() {
     case Role::Destructor: compile_destructor(); break;
     case Role::Concatenate: compile_concatenate(); break;
     case Role::HashText: compile_hash_text(); break;
+    case Role::CharText: compile_char_text(); break;
     case Role::ValueEquals: compile_value_member(IrOp::ValueEquals); break;
     case Role::ValueHash: compile_value_member(IrOp::ValueHash); break;
     case Role::ValueText: compile_value_member(IrOp::ValueText); break;

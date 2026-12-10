@@ -257,7 +257,7 @@ void Lowering::check_closed_declaration(const Declaration& decl, const Declarati
     const bool definition = decl.kind == DeclKind::Function || decl.kind == DeclKind::Class ||
                             decl.kind == DeclKind::Module || decl.kind == DeclKind::Enum ||
                             decl.kind == DeclKind::Interface;
-    if (decl.last && definition && !decl.cast_target) {
+    if (decl.last && definition) {
         report_retired_form(Diagnostic(decl.introducer, "'last' does not introduce a definition").with_code("E0582")
                                 .label("'last' declares a value assigned once")
                                 .note("a function, method or type is declared 'const' (closed) or 'let' (open)")
@@ -278,7 +278,7 @@ void Lowering::check_closed_declaration(const Declaration& decl, const Declarati
     }
     const bool interface_member = owner && owner->kind == DeclKind::Interface;
     if (interface_member && decl.kind == DeclKind::Function && decl.constant && !decl.has_body &&
-        !decl.static_member && !decl.cast_target) {
+        !decl.static_member) {
         report_retired_form(Diagnostic(decl.introducer, "an interface's requirement must be declared 'let'")
                                 .with_code("E0583")
                                 .label("'const' would close it, so no class could implement it")
@@ -301,7 +301,7 @@ void Lowering::check_closed_declaration(const Declaration& decl, const Declarati
         what = "a record";
     } else if (decl.kind == DeclKind::Class && decl.singleton) {
         what = "a singleton";
-    } else if (decl.kind == DeclKind::Function && !decl.cast_target) {
+    } else if (decl.kind == DeclKind::Function) {
         if (decl.extension) {
             what = "an extension function";
             reason = "it is called by its receiver's type, never overridden";
@@ -347,6 +347,7 @@ std::optional<std::string> Lowering::record_ineligible(const IrType& type, IrTyp
     switch (type.kind) {
     case TypeKind::Bool:
     case TypeKind::Integer:
+    case TypeKind::Char:
     case TypeKind::Float:
     case TypeKind::String:
         return std::nullopt;
@@ -642,7 +643,7 @@ IrNode Lowering::copy(const Expr& expr, Context& context) {
 void Lowering::declare_header_constructor(SymbolId id, const Declaration& decl) {
     const auto& open = *decl.header_open;
     for (const auto& member : decl.members) {
-        if (member.kind != DeclKind::Function || member.name != "init" || member.static_member || member.cast_target)
+        if (member.kind != DeclKind::Function || member.name != "init" || member.static_member)
             continue;
         throw Diagnostic(member.name_span.value_or(member.span), "'init' is declared again").with_code("E0302")
             .label("a second constructor")

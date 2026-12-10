@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace neura::nvr {
@@ -25,8 +26,26 @@ struct Names {
 };
 
 inline constexpr std::array<char, 4> names_tag{'N', 'A', 'M', 'E'};
+// The suffix of the name of a word that holds a `char`, a code point
+// (NVR 1.18, char_names_minor_version).
+inline constexpr std::string_view char_name_marker = ".$char";
+// The suffix of the name of a word that holds an array or list whose
+// elements, through any nesting of arrays and lists, are `char`, or are
+// tuples with `char` words: `.$chars`, or `.$chars@0,2` naming those words
+// of the tuple (NVR 1.18).
+inline constexpr std::string_view char_elements_marker = ".$chars";
 
 RawSection encode_names(const Names& names);
+
+// A code point as a character literal for tools, `'a'`, with the escape
+// of a literal for a control, a bidi or format character, a combining mark
+// and the like, `'\u{202E}'`, so that the text cannot reorder or hide what
+// is around it. A value that is not a scalar value gives nothing.
+std::optional<std::string> character_literal(std::uint32_t code);
+// Whether a name marks a word that holds a `char` (from NVR 1.18).
+bool marks_character(const Image& image, std::string_view name);
+// The name without a char marker of either kind.
+std::string_view unmarked_name(std::string_view name);
 // The names of an image that has a well-formed NAME section.
 std::optional<Names> decode_names(const Image& image);
 

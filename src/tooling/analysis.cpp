@@ -4,6 +4,7 @@
 #include "lexer/modifier_words.hpp"
 #include "cli/module_path.hpp"
 #include "neura-ir/attributes.hpp"
+#include "neura-ir/conversion.hpp"
 #include "neura-ir/float.hpp"
 #include "neura-ir/nominal.hpp"
 #include "neura-ir/tags.hpp"
@@ -1547,6 +1548,20 @@ void AnalysisSession::index_compiler() {
                 }
             }
         }
+        // `value as T` calls the `convert` alternative of the conformance it
+        // uses (Types.md, Conversions) without writing its name: the `as`
+        // of the cast, the last one its span holds, refers to it.
+        if (!hit && (node.op == IrOp::VirtualCall || node.op == IrOp::Call) &&
+            conversion_member(*program, symbol))
+            for (auto it = first; it != tokens.end(); ++it) {
+                if (it->span.offset + it->span.length > node.span.offset + node.span.length)
+                    break;
+                if (it->text == "as") {
+                    selection = it->span;
+                    hit = true;
+                    type = 14; // The `as` stays a keyword.
+                }
+            }
         if (!hit)
             return;
         if (selection.file == s.file && selection.offset == s.selection.offset)
@@ -1812,6 +1827,8 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
         }
         int type = -1;
         if (t.kind == TokenKind::Keyword) type = 14;
+        // A character literal is a `char`, its own token type (30).
+        else if (is_character_literal(t)) type = 30;
         else if (t.kind == TokenKind::Integer || t.kind == TokenKind::Float) type = 18;
         else if (t.kind == TokenKind::String) type = 17;
         if (type >= 0)
@@ -1829,7 +1846,7 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             break;
         case TokenKind::Integer:
         case TokenKind::Float:
-            type = 18;
+            type = is_character_literal(t) ? 30 : 18;
             break;
         case TokenKind::String:
             type = 17;
@@ -1880,7 +1897,9 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             put(s.selection, s.token_type, s.modifiers, 3);
         }
     for (const auto &r : references)
-        if (r.span.file == doc.path)
+        if (r.span.file == doc.path && r.token_type == 14)
+            put(r.span, 14, 0, 4);
+        else if (r.span.file == doc.path)
             put(r.span, r.token_type >= 0 ? r.token_type : symbols[r.symbol].token_type,
                 (symbols[r.symbol].modifiers & ~(modifier("declaration") | modifier("definition"))) |
                     (r.write ? modifier("modification") : 0),
@@ -2957,16 +2976,11 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         return target;
     };
     Target enclosing;
-    bool in_function = false;
     for (const auto &symbol : symbols)
         if (symbol.file == doc.path && symbol.declaration && contains(symbol.span, offset) &&
             (symbol.kind == 2 || symbol.kind == 5 || symbol.kind == 11) &&
             (!enclosing.declaration || symbol.span.length < enclosing.declaration->span.length))
             enclosing = {symbol.declaration, &doc};
-    for (const auto &symbol : symbols)
-        if (symbol.file == doc.path && symbol.declaration && symbol.declaration->kind == Declaration::Kind::Function &&
-            contains(symbol.span, offset) && (!enclosing.declaration || symbol.span.length < enclosing.declaration->span.length))
-            in_function = true;
     // Token context distinguishes declaration modifiers from ordinary members.
     std::vector<const Token *> preceding;
     for (const auto &token : doc.tokens)
@@ -2976,13 +2990,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         return preceding.size() > reverse ? preceding[preceding.size() - 1 - reverse]->text : std::string_view{};
     };
     const bool modifier_context = text_before(0) == "." && (text_before(1) == "let" || text_before(1) == "const");
-    if (modifier_context) {
-        if (text_before(1) == "let" && !in_function) {
-            if (enclosing.declaration && enclosing.declaration->kind == Declaration::Kind::Class)
-                add("as", 14, "Declare a class cast");
-        }
-        return Json{{"isIncomplete", false}, {"items", items}};
-    }
+    if (modifier_context) return Json{{"isIncomplete", false}, {"items", items}};
     std::vector<std::string_view> head;
     for (const auto *token : preceding) head.push_back(token->text);
     const bool overriding = after_override_modifier(head);
@@ -3051,7 +3059,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                 // preserve that identity and remain valid override candidates.
                 if ((candidate.kind != Declaration::Kind::Binding && candidate.kind != Declaration::Kind::Function) ||
                     !exported(target) || candidate.static_member || !candidate.generics.empty() ||
-                    !candidate.overloads.empty() || candidate.cast_target || candidate.name == "init" || candidate.name == "deinit" ||
+                    !candidate.overloads.empty() || candidate.name == "init" || candidate.name == "deinit" ||
                     std::any_of(container.members.begin(), container.members.end(), [&](const Declaration &own) {
                         return own.name == candidate.name;
                     }) || (candidate.kind == Declaration::Kind::Function && candidate.constant && !candidate.last)) continue;
@@ -3284,7 +3292,8 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             {"bool", "Bool"}, {"string", "String"}, {"int8", "Int8"}, {"int16", "Int16"},
             {"int32", "Int32"}, {"int64", "Int64"}, {"uint8", "UInt8"}, {"uint16", "UInt16"},
             {"uint32", "UInt32"}, {"uint64", "UInt64"}, {"float16", "Float16"},
-            {"bfloat16", "BFloat16"}, {"float32", "Float32"}, {"float64", "Float64"}};
+            {"bfloat16", "BFloat16"}, {"float32", "Float32"}, {"float64", "Float64"},
+            {"char", "Character"}};
         struct ValueType { TypeSyntax syntax; bool value{true}; };
         std::function<std::optional<ValueType>(const Expr &, const EditorDocument &, unsigned)> expression_type;
         std::function<std::optional<ValueType>(Target, unsigned)> declared_type;
@@ -3315,7 +3324,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             TypeSyntax type;
             switch (value.kind) {
             case Expr::Kind::Integer:
-                type.name = value.literal_type.empty() ? (value.character ? "byte" : "int32") : value.literal_type;
+                type.name = value.literal_type.empty() ? (value.character ? "char" : "int32") : value.literal_type;
                 break;
             case Expr::Kind::Float:
                 type.name = value.literal_type.empty() ? "float64" : value.literal_type;
@@ -3492,21 +3501,33 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                         add("to_bits", 3, "to_bits() -> uint" + std::string(name == "bfloat16" ? "16" : name.substr(5)));
                     const auto companion = imported("Std.Core." + wrapper->second, doc);
                     for (const auto &candidate : members(companion, 0)) {
-                        const auto &method = *candidate.declaration;
-                        if (!exported(candidate) || method.kind != Declaration::Kind::Function) continue;
+                        if (!exported(candidate) || candidate.declaration->kind != Declaration::Kind::Function) continue;
+                        // A member is the signature of an `or func` group whose first
+                        // parameter is the receiver's type, which need not be the first.
+                        const Declaration *chosen = candidate.declaration;
+                        if (type->value)
+                            for (const auto &overload : candidate.declaration->overloads)
+                                if (!overload.parameters.empty() && overload.parameters.front().type.suffixes.empty() &&
+                                    canonical(overload.parameters.front().type.name) == name &&
+                                    (chosen->parameters.empty() ||
+                                     canonical(chosen->parameters.front().type.name) != name)) chosen = &overload;
+                        const auto &method = *chosen;
+                        const auto &member = candidate.declaration->name;
+                        const auto &documentation = method.documentation ? method.documentation
+                            : candidate.declaration->documentation;
                         if (type->value && (method.parameters.empty() || !method.parameters.front().type.suffixes.empty() ||
                             canonical(method.parameters.front().type.name) != name || method.parameters.front().variadic ||
-                            method.name == "equals" || method.name == "hash_code" || method.name == "to_string" ||
-                            method.name == "to_bits" || method.name == "byte_at" || method.name == "slice")) continue;
+                            member == "equals" || member == "hash_code" || member == "to_string" ||
+                            member == "to_bits" || member == "byte_at" || member == "slice")) continue;
                         Declaration signature_source{};
                         signature_source.kind = Declaration::Kind::Function;
-                        signature_source.name = method.name;
-                        signature_source.exported = method.exported;
+                        signature_source.name = member;
+                        signature_source.exported = candidate.declaration->exported;
                         signature_source.type = method.type;
                         signature_source.parameters = method.parameters;
                         if (type->value) signature_source.parameters.erase(signature_source.parameters.begin());
-                        add(method.name, 3, signature(signature_source), method.documentation
-                            ? documentation_markdown(method.documentation->text) : "");
+                        add(member, 3, signature(signature_source), documentation
+                            ? documentation_markdown(documentation->text) : "");
                     }
                 }
                 add_extensions();

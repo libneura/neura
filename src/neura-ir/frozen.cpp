@@ -191,6 +191,7 @@ std::optional<MutablePart> mutable_part(const IrProgram& program, const IrType& 
         switch (item.kind) {
         case TypeKind::Bool:
         case TypeKind::Integer:
+        case TypeKind::Char:
         case TypeKind::Float:
         case TypeKind::String:
         case TypeKind::TypeParameter:

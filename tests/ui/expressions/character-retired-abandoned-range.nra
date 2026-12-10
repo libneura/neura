@@ -1,3 +1,0 @@
-// The literal is typed int16 before the other operand is out of range
-// (E0424); the statement is left there, so the literal has no fix (E0290).
-let m: int16 = 'A' * 1000000;

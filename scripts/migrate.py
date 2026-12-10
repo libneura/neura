@@ -121,6 +121,17 @@ class Category:
     # holds it, needs a second run after its other errors are fixed, or a
     # hand.
     late: tuple[str, str] | None = None
+    # Where lowering stops at an error of another code in a file that holds
+    # the retired form, the sites after it are not seen, and the rewritten
+    # form may be the cause: such a stop needs a hand, with the reason of
+    # the first (code, word, reason) whose code is the error's and whose word
+    # is in its message (an empty word matches any), or "the sites after it
+    # are not seen". An empty tuple lists a stop only as stopped.
+    stops: tuple[tuple[str, str, str], ...] = ()
+    # Text by which a file reaches what the category retires without
+    # spelling the retired form (an import of its module, a qualified path):
+    # a stop in such a file needs a hand too.
+    reaches: str | None = None
 
 
 HISTORY = ("CHANGELOG.md", "docs/design/*030.md", "docs/design/*031.md")
@@ -352,20 +363,29 @@ CATEGORIES = {
         # parentheses around a `??` operand is listed for a hand.
         spelling=r"(?<![./])\.\.=?(?![./])",
     ),
-    # The retired character literal 'A' (E0290) becomes the byte literal
-    # b'A', or b'A' as T where lowering types it as another integer type T: a
-    # typed fix. Its own tests keep it: the lexer's rejection tests of the
-    # literal, whose rewrite as tests of b'...' is by hand, and the tests of
-    # the byte literal that show a name before a character literal.
-    "char-literal": Category(
-        codes=("E0290",),
-        skip=HISTORY + ("tests/ui/expressions/character-*", "tests/ui/lexer/escape-not-scalar*",
-                        "tests/ui/expressions/byte-literal-*", "docs/diagnostics/E0290.md",
-                        "docs/lang/Neura0.3.1.md"),
-        prose=r"`[^`\n]*(?<![\w'])'(?:\\[^`\n]{1,8}|[^'\\`\n])'[^`\n]*`",
-        # The literal from its quote to its closing quote, which the fix
-        # replaces, not a digit separator (1'000) nor a byte literal.
-        spelling=r"(?<![\w'])'(?:\\u\{[0-9A-Fa-f]+\}|\\x[0-9A-Fa-f]{2}|\\[^\n]|[^'\\\n])'",
+    # The retired class Std.Core.Character.Character (E0587): a character is
+    # a `char`. The class's name becomes `char`, `new Character(v)` becomes
+    # `v as char`, and the field read `c.code_point` becomes `(c as uint32)`:
+    # a typed fix, as lowering finds the sites through aliases. Its own tests
+    # and page keep the class.
+    "character-class": Category(
+        codes=("E0587",),
+        skip=HISTORY + ("tests/ui/types/retired-character-*", "docs/diagnostics/E0587.md",
+                        "docs/lang/Neura0.3.1.md", "tests/diagnostics/fix_scale.py"),
+        prose=r"`[^`\n]*(?:\bCharacter\.Character\b|\bnew Character\b|\.code_point\b)[^`\n]*`",
+        # The class name after a module alias (`Std.Core.Character`, the
+        # module, is not it), a `new` of a name that holds Character, and the
+        # field read, each as the fix replaces it.
+        spelling=r"\b[a-z_]\w*\.Character\b|\bnew\s+(?:\w+\.)?\w*Character\(|\.code_point\b",
+        # A file that reaches the module: `import ... Std.Core.Character`,
+        # `import * from` it, a listed import, or a qualified path; `of`,
+        # `try_of` and `from_text` are reached only so.
+        reaches=r"\bStd\.Core\.Character\b",
+        # A `char` is a value where the class was a reference.
+        stops=(("E0425", "nil", "a char is a value, never nil; write char? or a sentinel character"),
+               ("E0418", "char", "a char is a value, not a class reference"),
+               ("E0493", "any", "a char in an any has no identity; compare the values"),
+               ("E0403", "char", "a char is a value, not a class reference")),
     ),
     # The retired tag '.Final' (E0234) on a class or a method becomes the
     # introducer 'const': the fix removes the tag, or its item of a group,
@@ -434,6 +454,21 @@ CATEGORIES = {
         # lowering reports it, after the file's other errors (E0297.md).
         late=(r"\btypeof\s*\([^;\n]*\[\s*list\s*\]", "a '[list]' inside typeof(...)"),
     ),
+    # The retired conversion declaration `let.as T = func ...` (E0223), with
+    # its `or as U = func ...` alternatives, becomes a Convertible<T>
+    # conformance in the class header and a `convert` overload group, and
+    # `Convertible` is imported: a parser fix. An argument that was
+    # converted implicitly (E0584) gets `as T`: a typed fix. Their own tests
+    # keep the old text. The import the first fix adds is not on the retired
+    # spelling, so a literal that holds one is listed, not edited.
+    "conversions": Category(
+        codes=("E0223", "E0584"),
+        skip=HISTORY + ("tests/ui/*/retired-conversion*", "tests/ui/*/implicit-conversion*",
+                        "docs/diagnostics/E0223.md", "docs/diagnostics/E0584.md", "docs/diagnostics/E0512.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\blet\.as\b[^`\n]*`",
+        spelling=r"\blet\.as\b|\bor\s+as\b[^=;]*=",
+    ),
 }
 
 def combined(names: list[str]) -> Category:
@@ -499,6 +534,26 @@ class Report:
     # Errors of other codes: a stage stops at one, so sites after it are
     # not seen (many tests fail on purpose).
     stopped: list[str] = dataclasses.field(default_factory=list)
+    # The category whose stops need a hand (Category.stops), if any.
+    category: Category | None = None
+
+    def stop_reason(self, rest: str, base: Path | None, edited: set[str]) -> str | None:
+        """Why the stop `rest` (code, place, message) needs a hand, or None."""
+        if self.category is None or not self.category.stops or base is None:
+            return None
+        code, place, message = (rest.split(" ", 2) + ["", ""])[:3]
+        name = place.rsplit(":", 2)[0]
+        source = base / name
+        if name not in edited:
+            try:
+                text = source.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return None
+            if not any(pattern and re.search(pattern, text)
+                       for pattern in (self.category.spelling, self.category.reaches)):
+                return None
+        return next((reason for known, word, reason in self.category.stops if known == code and word in message),
+                    "lowering stops here, so the sites after it are not seen")
 
     def read(self, where: str, output: str, base: Path | None = None) -> None:
         """Takes in one `check --fix --dry-run` report.
@@ -510,6 +565,7 @@ class Report:
         program's report reaches the file and in whichever round.
         """
         edits = []
+        edited = {line.split(" ")[2].rsplit(":", 2)[0] for line in output.splitlines() if line.startswith("edit ")}
         for line in output.splitlines():
             kind, _, rest = line.partition(" ")
             if kind == "edit":
@@ -528,7 +584,11 @@ class Report:
                     file, line_, column = place.rsplit(":", 2)
                     self.sites.add(("nofix", f"{tree_path(base / file)}:{line_}:{column}", f"{code} {reason}"))
             elif kind == "error":
-                self.stopped.append(f"{where}: {rest}")
+                reason = self.stop_reason(rest, base, edited)
+                if reason is None:
+                    self.stopped.append(f"{where}: {rest}")
+                else:
+                    self.hands.append(f"{where}: {rest}: {reason}")
             elif kind == "refused":
                 self.refused.add(f"{where}: {rest}")
         for file, round_, offset, length, text, code in edits:
@@ -573,8 +633,10 @@ def load_script(path: Path):
 
 def neura_command(neura: Path, arguments: list[str], cwd: Path, stdin: str | None = None):
     environment = dict(os.environ, NEURA_GPU="off")
+    # A diagnostic quotes the source, which may hold bytes that are not
+    # UTF-8 (a test of an invalid literal); they are read as U+FFFD.
     return subprocess.run([str(neura), *arguments], cwd=cwd, input=stdin, capture_output=True, text=True,
-                          timeout=TIMEOUT, env=environment)
+                          errors="replace", timeout=TIMEOUT, env=environment)
 
 
 def skipped(category: Category, path: str) -> bool:
@@ -1006,7 +1068,7 @@ def main() -> int:
     codes = ",".join(category.codes)
     neura = options.neura.resolve()
     files = [path for path in tracked(options.paths) if not skipped(category, path)]
-    report = Report()
+    report = Report(category=category)
 
     library = [path for path in files if path.startswith("stdlib/") and path.endswith(".nra")]
     # Each file's last report, for the category's late form.

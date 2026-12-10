@@ -53,7 +53,7 @@ A named call is evaluated in the order it is written, not in parameter order.
 | Step | Event |
 | --- | --- |
 | 1 | The callee is evaluated: the receiver of a method call or of an extension call, the function value, or nothing for a named function. |
-| 2 | Each written argument, left to right: its expression is evaluated, then the value is admitted to its parameter. Admission is the conversion the parameter requires: a selected [object cast](../lang/Types.md#object-casts), the binding of a [primitive reference](../lang/Types.md#primitive-references), and the parameter's linked class admission hook. An argument is admitted before the next written argument is evaluated. |
+| 2 | Each written argument, left to right: its expression is evaluated, then the value is admitted to its parameter. Admission is the conversion the parameter requires: a selected [object cast](../lang/Types.md#conversions), the binding of a [primitive reference](../lang/Types.md#primitive-references), and the parameter's linked class admission hook. An argument is admitted before the next written argument is evaluated. |
 | 3 | Each omitted parameter, in declaration order: its default is materialized and admitted. |
 | 4 | The admitted values are moved to their parameter positions. This is transport: it evaluates nothing and runs no hook. |
 | 5 | The call is made. |

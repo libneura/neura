@@ -1,4 +1,0 @@
-// A template file that this file and the module it imports both read
-// reports its character literal once.
-import Lib;
-let view = html() from "./view.html";

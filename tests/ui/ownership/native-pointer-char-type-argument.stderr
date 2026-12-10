@@ -1,0 +1,10 @@
+error[E0403]: a managed pointer is not a native value in Std.DynamicForeign
+  --> $DIR/native-pointer-char-type-argument.nra:16:21
+   |
+16 |     native().invoke(value);
+   |                     ^^^^^
+...
+20 |     invoke_generic<Pointer<char?>>(new Box<Pointer<char?>>(ptr));
+   |     ------------------------------------------------------------ instantiated here
+
+For more information about this error, try `neura explain E0403`.

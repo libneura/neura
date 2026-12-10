@@ -1,0 +1,11 @@
+// A base's 'convert' that implements no conformance is an ordinary method:
+// a derived class's conversion of that name must match it to override it.
+import { Convertible } from Std.Core.Convertible;
+
+let Number = class (
+    export let convert = func() -> int64 => 1;
+);
+
+let Named = class:Number implements Convertible<string> (
+    export override let convert = func() -> string => "named";
+);

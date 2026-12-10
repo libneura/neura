@@ -254,6 +254,7 @@ The new companion functions are the operators: `add` is `left + right` and `mult
 | Integers of every width | A number written as an integer, exactly. Decoding accepts only a number with no fraction and no exponent that the type holds; it goes through the type's `parse`, never through a float. | implemented, proposed |
 | Floats of every width | The shortest round-trip text. Encoding a NaN or an infinity returns an error; decoding a number that rounds to an infinity does too. | implemented, proposed |
 | `string` | A string | implemented, proposed |
+| `char` (0.3.1) | A string of that one character. Decoding refuses a string of any other length in Unicode scalar values, and any other JSON value, with `json.codec.type`. | implemented |
 | Record | An object with one member per field, in declaration order. From 0.3.1 a record is never absent, so it is never `null`, and a field whose type is not optional fails to decode when its member is missing or `null` (`json.codec.missing`). | implemented, proposed |
 | Tuple | An array of exactly the tuple's length | implemented, proposed |
 | Enum, fieldless or not | An object whose `"variant"` is the variant's wire name. A fieldless variant has no `"payload"`; positional payloads are a `"payload"` array in order; named payloads are a `"payload"` object. | implemented, proposed |

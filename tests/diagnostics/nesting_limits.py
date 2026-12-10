@@ -199,12 +199,12 @@ def cast_chain(n):
 
 def optional_type(n):
     # n optional layers: `int??` is one token of two layers, and each layer is a level.
-    return "import Std.Core.Optional as opt;\nlet f = func(x: int" + "?" * n + ") -> int => 0;\n"
+    return "import Std.Core.Optional as opt;\nconst f = func(x: int" + "?" * n + ") -> int => 0;\n"
 
 
 def optional_cast_type(n):
     # The type of `as`, where a '?' is the type's when no expression follows it.
-    return "import Std.Core.Optional as opt;\nlet f = func(x: int) => x as int" + "?" * n + ";\n"
+    return "import Std.Core.Optional as opt;\nconst f = func(x: int) => x as int" + "?" * n + ";\n"
 
 
 def deferred_blocks(n):
@@ -485,65 +485,77 @@ def check_chain_fix_boundary(neura, directory, problems):
             problems.append(f"chain fix {label}: no size from 4076 was written out")
 
 
-def check_character_fix_boundary(neura, directory, problems):
-    """Near the syntax limit, a character literal (E0290) whose fix 'check --fix' writes as '(b'A' as int64)' checks
-    clean afterwards, under prefix operators and inside nested calls. A literal past the margin keeps E0290 without a
-    fix, and a fix that adds no 'as' is written at any depth that parses. The same holds at lowering's limit (E0810),
-    in nested blocks and in the last arm of the widest match."""
+def check_character_class_fix_boundary(neura, directory, problems):
+    """Near the syntax limit, a use of the retired class Character (E0587) whose fix 'check --fix' writes with 'as'
+    ('new character.Character(65)' as '65 as char', 'c.code_point' as '(c as uint32)') checks clean afterwards,
+    inside nested calls and parentheses. A use past the margin keeps E0587 without a fix. The same holds at
+    lowering's limit (E0810), in nested blocks and in the last arm of the widest match."""
+    module = "import Std.Core.Character as character;\n"
     shapes = {
-        "prefix": lambda count: f"let a: int64 = {'~' * count}'A';\n",
-        "calls": lambda count: ("const f = func(x: int64) -> int64 => x;\n"
-                                f"let a = {'f(' * count}'A'{')' * count};\n"),
-        "byte": lambda count: f"let a = {'(' * count}'A'{')' * count};\n",
+        "calls": lambda count: (module + "const f = func(x: char) -> char => x;\n"
+                                f"let a = {'f(' * count}new character.Character(65){')' * count};\n"),
+        "parens": lambda count: module + f"let a = {'(' * count}new character.Character(65){')' * count};\n",
+        "code-point": lambda count: (module + "const g = func(x: uint32) -> uint32 => x;\nlet c = character.of(65);\n"
+                                     f"let a = {'g(' * count}c.code_point{')' * count};\n"),
     }
-    # Shapes that reach lowering's limit (E0810) first: nested blocks, and a match whose arms lower one inside the
-    # next. A fix at the deepest accepted size is declined; one a margin below it is written.
+
+    def wide(count):
+        return (HEAD + module + "const E = enum (" + ", ".join(f"V{i}" for i in range(count)) + ");\n" +
+                "const pick = func(v: E) -> char => match (v) { " + "".join(f"E.V{i} => 'a', " for i in range(count - 1)) +
+                f"E.V{count - 1} => new character.Character(65), }};\n")
+
+    # Shapes that reach lowering's limit (E0810) first. A fix at the deepest accepted size is declined; one a
+    # margin below it is written.
     lowered = {
-        "blocks": (lambda count: blocks(count).replace("v = 1; ", "v = 'A'; ", 1), 3070),
-        "wide-match": (lambda count: wide_match(count).replace(f"E.V{count - 1} => {count - 1}, ",
-                                                                 f"E.V{count - 1} => 'A', "), 6141),
+        "blocks": (lambda count: entry("let v: char = 'a'; " + "if (true) { " * count + "v = new character.Character(65); " +
+                                       "} " * count + "console.print_line(v.to_string());", module), 3069),
+        "wide-match": (wide, 6136),
     }
+
+    def codes_of(path):
+        status, _, stderr, _ = run([neura, "check", "--color=never", path.name], directory)
+        return status, sorted(set(re.findall(r"error\[(E\d{4})\]", stderr.decode("utf-8", "replace"))))
+
     for label, (shape, deepest) in lowered.items():
         for count, expected in ((deepest, False), (deepest - 20, True)):
-            path = directory / f"character-fix-{label}.nra"
+            path = directory / f"character-class-fix-{label}.nra"
             path.write_text(shape(count))
+            _, before = codes_of(path)
             status, stdout, stderr, _ = run([neura, "check", "--fix", "--color=never", path.name], directory)
             written = b"applied 0 edits" not in stdout + stderr
-            status, _, stderr, _ = run([neura, "check", "--color=never", path.name], directory)
-            codes = sorted(set(re.findall(r"error\[(E\d{4})\]", stderr.decode("utf-8", "replace"))))
-            print(f"character fix {label} at {count}: written {written}, then {codes or 'clean'}")
+            status, codes = codes_of(path)
+            print(f"character class fix {label} at {count}: {before} before, written {written}, then {codes or 'clean'}")
+            if before != ["E0587"]:
+                problems.append(f"character class fix {label} at {count}: expected E0587 alone before, got {before}")
             if written != expected:
-                problems.append(f"character fix {label} at {count}: written {written}, expected {expected}")
+                problems.append(f"character class fix {label} at {count}: written {written}, expected {expected}")
             if written and status != 0:
-                problems.append(f"character fix {label} at {count}: the fixed text reports {codes}")
-            if not written and codes != ["E0290"]:
-                problems.append(f"character fix {label} at {count}: declined, expected E0290 alone, got {codes}")
+                problems.append(f"character class fix {label} at {count}: the fixed text reports {codes}")
+            if not written and codes != ["E0587"]:
+                problems.append(f"character class fix {label} at {count}: declined, expected E0587 alone, got {codes}")
             path.unlink()
     for label, shape in shapes.items():
-        fixed = 0
+        fixed = declined = 0
         for count in range(4076, 4094):
-            path = directory / f"character-fix-{label}.nra"
+            path = directory / f"character-class-fix-{label}.nra"
             path.write_text(shape(count))
-            status, _, stderr, _ = run([neura, "check", "--color=never", path.name], directory)
-            before = sorted(set(re.findall(r"error\[(E\d{4})\]", stderr.decode("utf-8", "replace"))))
-            if before != ["E0290"]:
+            _, before = codes_of(path)
+            if before != ["E0587"]:
                 path.unlink()
                 continue
             status, stdout, stderr, _ = run([neura, "check", "--fix", "--color=never", path.name], directory)
             written = b"applied 0 edits" not in stdout + stderr
-            status, _, stderr, _ = run([neura, "check", "--color=never", path.name], directory)
-            codes = sorted(set(re.findall(r"error\[(E\d{4})\]", stderr.decode("utf-8", "replace"))))
+            status, codes = codes_of(path)
             if written and status != 0:
-                problems.append(f"character fix {label} at {count}: the fixed text reports {codes}")
-            if not written and codes != ["E0290"]:
-                problems.append(f"character fix {label} at {count}: declined, expected E0290 alone, got {codes}")
-            if label == "byte" and not written:
-                problems.append(f"character fix byte at {count}: 'b'A'' adds no level, but it was declined")
+                problems.append(f"character class fix {label} at {count}: the fixed text reports {codes}")
+            if not written and codes != ["E0587"]:
+                problems.append(f"character class fix {label} at {count}: declined, expected E0587 alone, got {codes}")
             fixed += written
+            declined += not written
             path.unlink()
-        print(f"character fix {label}: {fixed} of 18 sizes from 4076 written")
-        if fixed == 0:
-            problems.append(f"character fix {label}: no size from 4076 was written")
+        print(f"character class fix {label}: {fixed} written and {declined} declined of 18 sizes from 4076")
+        if fixed == 0 or declined == 0:
+            problems.append(f"character class fix {label}: {fixed} written and {declined} declined; expected both")
 
 
 def check_rejected(neura, directory, name, source, code, tools, problems, label):
@@ -632,8 +644,8 @@ def main():
         if not only or "comparison-chain" in only:
             check_retired_chain(neura, directory, problems)
             check_chain_fix_boundary(neura, directory, problems)
-        if not only or "character-literal" in only:
-            check_character_fix_boundary(neura, directory, problems)
+        if not only or "character-class" in only:
+            check_character_class_fix_boundary(neura, directory, problems)
         if not only or "nir" in only:
             check_nir_boundary(neura, directory, problems)
         if tools and (not only or "images" in only):

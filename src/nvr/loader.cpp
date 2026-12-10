@@ -2239,9 +2239,11 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
     }
     const auto major = header.u16();
     const auto minor = header.u16();
-    if (major != major_version || minor > minor_version) {
+    if (major != major_version || minor > minor_version || minor == reserved_minor_version) {
         fail(Kind::Unsupported, "header: format version " + std::to_string(major) + "." + std::to_string(minor) +
                                     " is not supported; this loader accepts 1.0 through 1." +
+                                    std::to_string(reserved_minor_version - 1) + " and 1." +
+                                    std::to_string(reserved_minor_version + 1) + " through 1." +
                                     std::to_string(minor_version));
     }
     const auto profile = header.u32();

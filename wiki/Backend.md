@@ -56,6 +56,7 @@ Conversion lowers an operation only where the language defines its result. Where
 | `length` | `ReadLength`, then a checked narrowing of the `uint64` count to `int32`. |
 | `collection_version`, `fail` | `ReadVersion` and a reason-5 `Trap` exit, for for-each loops. |
 | `binary +` on `string` | A call to a generated concatenation function. |
+| `char` values | One `uint32` word: a literal is its code point, comparisons and the hash are those of `uint32`, `convert` to `uint32` reuses the lanes, and `to_string` calls a generated function (provenance `char to_string`) that writes the scalar's one to four UTF-8 bytes. Lowering emits the check of `uint32` to `char` before the `convert`. |
 | `short_circuit` | One graph neuron when the right operand is pure and total. Otherwise the left operand selects a block that evaluates the right operand or a block that skips it. |
 | `comparison_chain` | Initialize the hidden subject slot once, then lower the comparisons and lazy connectors using the ordinary comparison and short-circuit rules. |
 | `branch`, `loop`, `break`, `continue`, `block`, `return` | Blocks connected by `Continue` exits that the graph selects, and `Return` exits. A loop's latch gets its own block, which `continue` reaches. |

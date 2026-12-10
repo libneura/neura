@@ -1,0 +1,10 @@
+error[E0424]: 256.0 is outside the range of uint8
+ --> $DIR/literal-conversion-float.nra:3:17
+  |
+3 | let truncated = 256.0 as uint8;
+  |                 ^^^^^
+  |
+  = note: the conversion truncates toward zero, to 256
+  = help: uint16 holds 256
+
+For more information about this error, try `neura explain E0424`.

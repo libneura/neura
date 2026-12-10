@@ -1,0 +1,7 @@
+é 😀
+{"mark":"é","pair":["😀",7]}
+true 128512
+Custom(reflect.json.type: $.mark: expected a string of one character)
+Custom(reflect.json.type: $.mark: expected a string of one character)
+Custom(reflect.json.type: $.mark: a number is not a char)
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$ref":"#/$defs/Glyph","$defs":{"Glyph":{"type":"object","properties":{"mark":{"type":"string","minLength":1,"maxLength":1},"pair":{"type":"array","prefixItems":[{"type":"string","minLength":1,"maxLength":1},{"type":"integer"}],"minItems":2,"maxItems":2}},"required":["mark","pair"]}}}

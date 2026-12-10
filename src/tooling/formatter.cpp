@@ -446,7 +446,6 @@ private:
         }
         if (value.type) type(*value.type);
         if (value.base) type(*value.base);
-        if (value.cast_target) type(*value.cast_target);
         types(value.interfaces);
         if (value.initializer) expression(*value.initializer);
         // `derive G<T> { ... }`: its mappings hold no '<' or '>', so every

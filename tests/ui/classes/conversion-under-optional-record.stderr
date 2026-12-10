@@ -1,0 +1,9 @@
+error[E0504]: a record cannot conform to Convertible<T>
+ --> $DIR/conversion-under-optional-record.nra:6:1
+  |
+6 | const R = record implements Convertible<S> (x: int64);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ conforms to Convertible<T> for S
+  |
+  = note: a record has no methods to declare 'convert' with; only a class conforms to Convertible<T>
+
+For more information about this error, try `neura explain E0504`.

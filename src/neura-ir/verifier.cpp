@@ -44,6 +44,7 @@ std::string_view kind_name(TypeKind kind) {
     case TypeKind::Callable: return "callable";
     case TypeKind::Tuple: return "tuple";
     case TypeKind::Any: return "any";
+    case TypeKind::Char: return "char";
     }
     return "<invalid>";
 }
@@ -433,12 +434,6 @@ private:
                  symbol(entry.overload_group).overload_group != no_symbol)) {
                 report(entry.span, "invalid overload group reference");
             }
-            if (entry.user_cast &&
-                (entry.kind != SymbolKind::Function || !entry.has_body || entry.external ||
-                 !entry.generics.empty() || !entry.parameters.empty() || entry.type.kind == TypeKind::Void ||
-                 !valid(entry.owner) || symbol(entry.owner).kind != SymbolKind::Class)) {
-                report(entry.span, "invalid user-defined cast");
-            }
             if (entry.singleton_instance != no_symbol &&
                 (entry.kind != SymbolKind::Class || !valid(entry.singleton_instance) ||
                  symbol(entry.singleton_instance).kind != SymbolKind::Global ||
@@ -758,6 +753,9 @@ private:
                 const auto bits = width();
                 fits = bits == 64 || literal.integer < (std::uint64_t{1} << bits);
             }
+            // A character's default is its code point, a scalar value.
+            if (type.kind == TypeKind::Char && literal.kind == AttributeValueKind::Unsigned)
+                fits = literal.integer <= 0x10FFFF && (literal.integer < 0xD800 || literal.integer > 0xDFFF);
             break;
         case 3:
             if (const auto format = float_format(type); format && literal.kind == AttributeValueKind::Unsigned)
@@ -1411,7 +1409,8 @@ private:
                 (place->op != IrOp::Load && place->op != IrOp::Field) || place->symbol != node.symbol ||
                 place->type != referent ||
                 (referent.kind != TypeKind::Bool && referent.kind != TypeKind::Integer &&
-                 referent.kind != TypeKind::Float && referent.kind != TypeKind::String)) {
+                 referent.kind != TypeKind::Float && referent.kind != TypeKind::String &&
+                 referent.kind != TypeKind::Char)) {
                 report(node.span, "a primitive reference must bind to matching mutable storage");
             }
             break;
@@ -1772,9 +1771,14 @@ private:
                 const auto numeric = [](const IrType& t) {
                     return t.kind == TypeKind::Integer || t.kind == TypeKind::Float;
                 };
-                if (!numeric(node.type) || !(numeric(from) || (from.kind == TypeKind::Enum &&
+                // A character and its code point convert both ways; lowering
+                // checks the code point first (lowering_char.inc).
+                const IrType code_point{TypeKind::Integer, "uint32", no_symbol, {}};
+                const bool character = (from.kind == TypeKind::Char && node.type == code_point) ||
+                                       (node.type.kind == TypeKind::Char && from == code_point);
+                if (!character && (!numeric(node.type) || !(numeric(from) || (from.kind == TypeKind::Enum &&
                                                                 !has_enum_payload(program_, from.symbol) &&
-                                                                node.type.kind == TypeKind::Integer))) {
+                                                                node.type.kind == TypeKind::Integer)))) {
                     report(node.span, "cannot convert " + describe(from) + " to " + describe(node.type));
                 }
             }
@@ -2170,8 +2174,15 @@ private:
 
     void check_integer_literal(const IrNode& node) {
         expect_operands(node, 0, "integer literal");
-        expect_type(node, TypeKind::Integer, "integer literal");
         const auto value = parse_integer_literal(node.text);
+        if (node.type.kind == TypeKind::Char) {
+            // A character literal: its code point, a Unicode scalar value.
+            if (!value || value->negative || value->magnitude > 0x10FFFF ||
+                (value->magnitude >= 0xD800 && value->magnitude <= 0xDFFF))
+                report(node.span, "character literal '" + node.text + "' is not a Unicode scalar value");
+            return;
+        }
+        expect_type(node, TypeKind::Integer, "integer literal");
         if (!value) {
             report(node.span, "integer literal '" + node.text + "' is not a decimal integer");
             return;
@@ -2354,7 +2365,7 @@ private:
         } else if (op == "<" || op == "<=" || op == ">" || op == ">=" || op == "==" || op == "!=") {
             const bool equality = op == "==" || op == "!=";
             const bool scalar_enum = left.kind == TypeKind::Enum && !has_enum_payload(program_, left.symbol);
-            if (!numeric && !(equality && (left.kind == TypeKind::Bool || scalar_enum))) {
+            if (!numeric && left.kind != TypeKind::Char && !(equality && (left.kind == TypeKind::Bool || scalar_enum))) {
                 report(node.span, "operator '" + op + "' is not defined for " + describe(left));
             }
             expect_type(node, TypeKind::Bool, "comparison");

@@ -263,7 +263,8 @@ bool default_shape(const Expr& expr) {
     case ExprKind::Nil:
         return true;
     case ExprKind::Unary:
-        return expr.text == "-" && (expr.operands.front().kind == ExprKind::Integer ||
+        return expr.text == "-" && ((expr.operands.front().kind == ExprKind::Integer &&
+                                     !expr.operands.front().character) ||
                                     expr.operands.front().kind == ExprKind::Float);
     case ExprKind::Member: {
         const auto* prefix = &expr.operands.front();
@@ -342,16 +343,6 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         };
         if (!default_shape(written)) throw not_constant();
         auto lowered = value(written, context, &type);
-        // A retired character literal as the default of a parameter that
-        // is not a `byte`: its fix `b'A' as T` is not a constant (E0485),
-        // so it gets none (E0290).
-        const Expr* character = written.character ? &written
-                              : written.kind == ExprKind::Unary && written.operands.front().character
-                                  ? &written.operands.front() : nullptr;
-        const auto* character_payload = optional_payload(type);
-        if (character && (character_payload ? *character_payload : type).name != uint8_type.name)
-            decline_character_fix(*character, "a default is a constant, and 'b'A' as T' is not one; write the "
-                                              "integer that the literal stands for");
         // A literal or a variant where `T?` is expected is lifted (Types.md,
         // Optional types): the default records the payload's constant, and
         // a call lifts it again (default_value). Where `T??` is expected the
@@ -541,7 +532,7 @@ void Lowering::prepare_nil_defaults(SymbolId method) {
     const auto& decl = *entries_[method].declaration;
     const auto owner = symbol(method).owner;
     const auto kind = symbol(owner).kind;
-    if (decl.cast_target || decl.static_member || decl.name == "init" || decl.name == "deinit" ||
+    if (decl.static_member || decl.name == "init" || decl.name == "deinit" ||
         (!class_or_interface(kind) && kind != SymbolKind::Module) ||
         std::ranges::none_of(symbol(method).parameters, [&](SymbolId parameter) {
             return inherits_nil_default(parameter);
@@ -763,9 +754,7 @@ Substitution Lowering::infer_type_arguments(SymbolId target, const Expr& expr, s
         if (untyped_lambda_expr(input)) continue;
         if (contextual_argument(input)) {
             if (const auto* literal = numeric_literal(input); literal && declared.kind == TypeKind::TypeParameter)
-                literals.emplace_back(first + i, literal->kind == ExprKind::Float ? float64_type
-                                                 : input.character               ? uint8_type
-                                                                                 : int32_type);
+                literals.emplace_back(first + i, literal->kind == ExprKind::Float ? float64_type : int32_type);
             continue;
         }
         if (input.kind == ExprKind::Lambda && input.lambda) {
@@ -915,8 +904,11 @@ IrNode Lowering::argument_value(const Expr& expr, std::size_t index, const IrTyp
         // receiver: the conversion to it is checked here (E0466, E0605).
         reject_erasure(lowered.type, expected, expr.operands[index].span);
         if (!assignable(lowered.type, expected)) {
-            if (const auto method = cast_method(lowered.type, expected, context); method != no_symbol)
-                return cast_call(method, std::move(lowered), expected, expr.operands[index].span);
+            if (const auto [method, converted] = argument_conversion(lowered.type, expected); method != no_symbol) {
+                auto argument = implicit_conversion(method, std::move(lowered), expr.operands[index], converted,
+                                                    context, converted == expected && origin ? origin->syntax : nullptr);
+                return fit_optional(std::move(argument), expected, expr.operands[index].span, context);
+            }
         }
         if (expected.kind == TypeKind::Any) return pack_any(std::move(lowered), expr.operands[index].span);
         // Lowered before inference chose `T`: a parameter `T?` lifts it now.

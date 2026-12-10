@@ -6,6 +6,7 @@
 // This pins that interleaving and the default values, not an order of the
 // defaults: without class hooks that order is unobservable, because a default
 // is a literal only (E0485).
+import { Convertible } from Std.Core.Convertible;
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -17,7 +18,7 @@ const record_ = func(line: string) {
     log += line;
 };
 
-let Reading = class (
+let Reading = class implements Convertible<int64> (
     let label: string = "";
 
     export let init = func(text: string) {
@@ -25,7 +26,7 @@ let Reading = class (
         record_("evaluate " + text);
     };
 
-    export let.as int64 = func -> int64 {
+    export let convert = func -> int64 {
         record_("convert " + label);
         return label.byte_length as int64;
     };
@@ -48,15 +49,15 @@ const accept = func(first: int64 = 5, second: int64) -> int64 => first * 10 + se
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        call(third: new Reading("third"), first: mark("first", 1), second: new Reading("second"));
-        defaults(written: new Reading("written"));
-        defaults(last_: "e", written: mark("written", 3), first: new Reading("first"));
+        call(third: new Reading("third") as int64, first: mark("first", 1), second: new Reading("second") as int64);
+        defaults(written: new Reading("written") as int64);
+        defaults(last_: "e", written: mark("written", 3), first: new Reading("first") as int64);
         scope {
-            let handle = spawn accept(second: new Reading("2"), first: new Reading("1"));
+            let handle = spawn accept(second: new Reading("2") as int64, first: new Reading("1") as int64);
             record_("joined " + handle.join().to_string());
         }
         scope {
-            let handle = spawn accept(second: new Reading("22"));
+            let handle = spawn accept(second: new Reading("22") as int64);
             record_("joined " + handle.join().to_string());
         }
         console.print_line(log);

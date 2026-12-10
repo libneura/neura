@@ -18,7 +18,7 @@ namespace {
 // The ordinals of Std.Reflect.Type.TypeKind, in declaration order.
 enum class Kind : int {
     Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any,
-    TypeParameter, Other
+    TypeParameter, Other, Char
 };
 
 struct Parts {
@@ -130,6 +130,7 @@ private:
         switch (type.kind) {
         case TypeKind::Bool: return {Kind::Bool, "bool", "bool"};
         case TypeKind::Integer: return {Kind::Integer, type.name, type.name};
+        case TypeKind::Char: return {Kind::Char, "char", "char"};
         case TypeKind::Float: return {Kind::Float, type.name, type.name};
         case TypeKind::String: return {Kind::String, "string", "string"};
         case TypeKind::Any: return {Kind::Any, "any", "any"};
@@ -258,6 +259,8 @@ private:
         // stays under its tag test.
         IrNode result = parts(14);
         for (std::uint32_t tag = 13; tag >= 1; --tag) result = select(tag_is(tag), parts(tag), std::move(result), span);
+        // Tag 15 is a character, which the scalar names above do not hold.
+        result = select(tag_is(any_char_tag), tuple({Kind::Char, "char", "char"}, span), std::move(result), span);
         if (valid(root_)) {
             auto unpack = make(IrOp::AnyUnpack, span, symbol(root_).type);
             unpack.operands.push_back(load);

@@ -1,7 +1,0 @@
-// A character literal before `<` is written `(b'A' as int32) < x`: without
-// the parentheses the `<` would open the type's arguments.
-let x: int32 = 66;
-let before = (b'A' as int32) < x;
-let after = x < b'C' as int32;
-let grouped = (b'A' as int32) < x;
-let wider = b'A' as int32 > x;

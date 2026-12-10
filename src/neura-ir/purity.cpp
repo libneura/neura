@@ -79,6 +79,7 @@ bool immutable_type(const IrProgram& program, const IrType& type) {
         switch (item.kind) {
         case TypeKind::Bool:
         case TypeKind::Integer:
+        case TypeKind::Char:
         case TypeKind::Float:
         case TypeKind::String:
         case TypeKind::TypeParameter:
@@ -622,7 +623,7 @@ private:
             break;
         case IrOp::Binary: {
             const auto operand = node.operands.empty() ? TypeKind::Void : node.operands.front().type.kind;
-            const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer;
+            const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer || operand == TypeKind::Char;
             const bool safe = scalar && (comparison(node.text) || (is_bitwise_binary(node.text) && !is_shift(node.text)));
             if (!safe) trap(node, "applies '" + node.text + "'");
             if (operand == TypeKind::String) allocate(node, "builds a string");
@@ -1282,7 +1283,7 @@ void PurityAnalysis::finish(SymbolId function, Summary& summary) const {
     const std::size_t slots = function_kind ? item.parameters.size() + 1 : 0;
     const auto scalar = [](const IrType& type) {
         return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
-               type.kind == TypeKind::Void;
+               type.kind == TypeKind::Char || type.kind == TypeKind::Void;
     };
     Roots held = summary.fresh_graph;
     held.join(summary.shared_graph);
@@ -1389,6 +1390,7 @@ bool PurityAnalysis::immutable(const IrType& type) const {
     switch (type.kind) {
     case TypeKind::Bool:
     case TypeKind::Integer:
+    case TypeKind::Char:
     case TypeKind::Float:
     case TypeKind::String:
     case TypeKind::TypeParameter:
@@ -1613,7 +1615,7 @@ bool PurityAnalysis::cannot_trap(const IrNode& node) const {
         return node.text == "!" || node.text == "~";
     case IrOp::Binary: {
         const auto operand = node.operands.empty() ? TypeKind::Void : node.operands.front().type.kind;
-        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer;
+        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer || operand == TypeKind::Char;
         return scalar && (comparison(node.text) || (is_bitwise_binary(node.text) && !is_shift(node.text)));
     }
     default:
@@ -1654,6 +1656,17 @@ bool PurityAnalysis::total(SymbolId function) const {
     total_[function] = result;
     return result;
 }
+
+namespace {
+
+// A function as its source names it: an overload alternative by the name of
+// its group, not the name lowering gives it.
+std::string written_name(const IrProgram& program, SymbolId id) {
+    const auto& item = program.symbols[id];
+    return item.overload_group < program.symbols.size() ? program.symbols[item.overload_group].name : item.name;
+}
+
+} // namespace
 
 void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId)>& opaque, bool specialized) {
     bool any = false;
@@ -1706,11 +1719,11 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
         }
         auto text = ".Pure " + std::string(method ? "method" : "function") + " '" + item.name + "' is not pure: ";
         text += hops.empty() ? "it " + reason->operation
-                             : "it reaches '" + program.symbols[hops.back().first].name + "', which " +
+                             : "it reaches '" + written_name(program, hops.back().first) + "', which " +
                                    reason->operation;
         const auto at = tag_span(item, TagId::Pure).value_or(item.span);
         auto error = Diagnostic(at, std::move(text)).with_code("E0917").label("the function is marked .Pure here");
-        for (const auto& [callee, span] : hops) error.label(span, "calls '" + program.symbols[callee].name + "'");
+        for (const auto& [callee, span] : hops) error.label(span, "calls '" + written_name(program, callee) + "'");
         error.label(reason->span, reason->operation + " here");
         if (const auto name = specialized ? specialization(id) : std::nullopt) {
             error.note("in the specialization '" + *name + "': a generic function is checked with the type "
@@ -1799,13 +1812,13 @@ void check_render_factories(const IrProgram& program, const std::function<bool(S
         const auto at = hops.empty() ? effect->span : hops.front().second;
         auto text = std::string("effect not allowed while rendering: ");
         text += hops.empty() ? "the template " + effect->operation
-                             : "it reaches '" + program.symbols[hops.back().first].name + "', which " +
+                             : "it reaches '" + written_name(program, hops.back().first) + "', which " +
                                    effect->operation;
         auto error = Diagnostic(at, std::move(text)).with_code("E1010");
         for (std::size_t i = 0; i < hops.size(); ++i) {
             const auto& [callee, span] = hops[i];
-            if (i == 0) error.label("calls '" + program.symbols[callee].name + "' while the view is built");
-            else error.label(span, "calls '" + program.symbols[callee].name + "'");
+            if (i == 0) error.label("calls '" + written_name(program, callee) + "' while the view is built");
+            else error.label(span, "calls '" + written_name(program, callee) + "'");
         }
         if (!hops.empty()) error.label(effect->span, effect->operation + " here");
         error.note("a template may allocate and read, but it may not write what it did not create, assign a "

@@ -1,0 +1,19 @@
+error[E0494]: optional access on a receiver that is never absent
+ --> $DIR/retired-character-no-fix-new-optional-access.nra:3:35
+  |
+3 | const shown = func() -> string => new character.Character(65)?.to_string() ?? "none";
+  |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ char is not an optional type
+  |
+  = help: use '.' to read the member
+
+error[E0587]: the class Character is retired; convert with 'as char'
+ --> $DIR/retired-character-no-fix-new-optional-access.nra:3:35
+  |
+3 | const shown = func() -> string => new character.Character(65)?.to_string() ?? "none";
+  |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ no fix: the rewrite would not compile
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+  = help: a char is never absent; read the member with '.'
+
+Some errors have detailed explanations: E0494, E0587.
+For more information about an error, try `neura explain E0494`.

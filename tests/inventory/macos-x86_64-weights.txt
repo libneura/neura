@@ -37,6 +37,7 @@ lift-corpus 339
 stdlib-console 328
 nesting-limits 326
 diagnostics-fix-scale 20
+diagnostics-conversion-scale 10
 stdlib-net-tls 324
 lifecycle-doctor 303
 stdlib-dynamic-foreign 291
@@ -281,6 +282,7 @@ ui-tags 5
 ui-lexer 5
 project-package 5
 expressions-string-joins 4
+expressions-characters 25
 pointer-unused-import 4
 stdlib-frozen 4
 concurrency-schedules 4

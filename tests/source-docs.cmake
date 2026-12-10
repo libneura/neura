@@ -45,14 +45,14 @@ export let Example = module (
         Failed
     );
 );
-/// A class with cast overloads.
-let Wrapped = class (
+/// A class with conversions.
+let Wrapped = class implements Convertible<int16>, Convertible<string> (
     /// The stored value.
     let value: int16 = 0;
     /// Reads the stored value.
-    export let.as int16 = func -> int16 => value
+    export let convert = func -> int16 => value
         /// Formats the stored value.
-        or as string = func -> string => value.to_string();
+        or func -> string => value.to_string();
 );
 /// Increments the caller's integer.
 const increment = func(value: &int) {
@@ -119,8 +119,8 @@ expect_json("Status" files 0 symbols 8 scope 1)
 expect_json("Ready" files 0 symbols 8 name)
 expect_json("Wrapped" files 0 symbols 9 name)
 expect_json("value" files 0 symbols 10 name)
-expect_json("let.as int16 = func() -> int16" files 0 symbols 11 signature)
-expect_json("let.as string = func() -> string" files 0 symbols 12 signature)
+expect_json("convert = func() -> int16" files 0 symbols 11 signature)
+expect_json("convert = func() -> string" files 0 symbols 12 signature)
 expect_json("increment = func(value: &int) -> void" files 0 symbols 13 signature)
 expect_json("First line\n\nThird line" files 1 symbols 0 documentation text)
 expect_json(3 files 1 symbols 0 documentation range offset)
@@ -141,7 +141,7 @@ foreach(pattern IN ITEMS
         "/// First overload[.]\nint32 convert[(]int32 value[)];"
         "/// Second overload[.]\nstring convert[(]string value[)];"
         "/// The operation succeeded[.]\nstatic const Status Ready;"
-        "/// Formats the stored value[.]\noperator string[(][)];"
+        "/// Formats the stored value[.]\nstring convert[(][)];"
         "/// Increments the caller's integer[.]\nvoid increment[(]int& value[)];")
     if(NOT stubs MATCHES "${pattern}")
         message(FATAL_ERROR "Doxygen filter lost a comment, name, or signature\n${stubs}")

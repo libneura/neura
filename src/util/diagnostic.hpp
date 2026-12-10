@@ -214,6 +214,12 @@ public:
     }
     const std::vector<Diagnostic>& entries() const { return entries_; }
     std::size_t size() const { return entries_.size(); }
+    // Calls `change` on every entry: a stage that learns later that a fix
+    // it reported cannot be applied withdraws it.
+    template <typename Change>
+    void amend(Change change) {
+        for (auto& entry : entries_) change(entry);
+    }
     // Pins the entries at or after `from`: what lowering reported while it
     // resolved a declaration that it then keeps (lowering.cpp, resolve).
     // The declaration is not lowered again, so its reports must outlive the
@@ -253,7 +259,7 @@ public:
     }
     // Removes and returns the notes with `code` at or after `from`, in
     // order: what a stage noted for its own end, such as lowering's typing
-    // of a retired character literal (E0290).
+    // of a retired string chain.
     std::vector<Diagnostic> take_notes(std::size_t from, std::string_view code) {
         return take(from, [&](const Diagnostic& entry) {
             return entry.severity() == Severity::Note && entry.code() == code;

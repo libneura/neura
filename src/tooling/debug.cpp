@@ -27,6 +27,7 @@
 #include "util/sha256.hpp"
 #include "util/source_map.hpp"
 
+#include <cstdio>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -97,6 +98,17 @@ std::string read_text(const fs::path& path) {
 // so a file that differs from it only in those is unchanged.
 bool changed_since_compilation(const fs::path& path, const SourceFile& compiled) {
     return util::normalize_crlf(read_text(path)) != compiled.text();
+}
+
+// A character's display: the character in quotes, as a literal writes it,
+// escaped where nvr::character_literal escapes it, `'\u{202E}' U+202E`,
+// and its code point. The value is a Unicode scalar value (lowering lets no
+// other value be a `char`); any other word shows as its code point alone.
+std::string character_text(std::uint32_t code) {
+    char point[16];
+    std::snprintf(point, sizeof point, "U+%04X", static_cast<unsigned>(code));
+    const auto literal = nvr::character_literal(code);
+    return literal ? *literal + " " + point : std::string(point) + " <not a scalar value>";
 }
 
 // The SHA-256 a source reports in DAP Source.checksums. It describes the
@@ -245,6 +257,12 @@ struct InspectedValue {
     // The elements of a tuple written in a debug expression, which an
     // index reads.
     std::vector<InspectedValue> elements{};
+    // A `char`: a uint32 code point whose word the NAME section marks, or a
+    // character literal of an expression. It shows as the character.
+    bool character = false;
+    // An array or list whose elements, nested or not, are `char` ("*"), or
+    // tuples whose words at these positions are ("0,2"); empty otherwise.
+    std::string characters{};
     // The type as the source writes it, when the image's words alone do not
     // give it (an optional: `T?`).
     std::string type{};
@@ -256,10 +274,29 @@ struct InspectedValue {
 using DebugWords = std::span<const nvm::DebugValue>;
 using WordNames = std::span<const std::string>;
 constexpr std::string_view any_marker = ".$any.tag";
+constexpr std::string_view char_marker = nvr::char_name_marker;
+constexpr std::string_view chars_marker = nvr::char_elements_marker;
 // The first word of a value of the library's Optional enum is named
 // `<name>.$optional.tag` and the words of its present value
 // `<name>.Some.0...`: one `T?` is one variable (docs/runtime/NVR.md, Names).
 constexpr std::string_view optional_marker = ".$optional.tag";
+
+// Where a word's name has the marker of a collection of characters, and
+// what it marks: "*" for characters, or the char words of a tuple.
+std::optional<std::pair<std::size_t, std::string>> characters_marked(std::string_view name) {
+    const auto at = name.find(chars_marker);
+    if (at == std::string_view::npos || at == 0) return std::nullopt;
+    const auto rest = name.substr(at + chars_marker.size());
+    if (rest.empty()) return std::pair{at, std::string("*")};
+    if (rest.size() < 2 || rest.front() != '@') return std::nullopt;
+    return std::pair{at, std::string(rest.substr(1))};
+}
+
+// The character a code point names, as an InspectedValue of type char.
+InspectedValue character_value(nvm::DebugValue raw) {
+    raw.text = character_text(static_cast<std::uint32_t>(raw.bits));
+    return {std::move(raw), false, {}, true};
+}
 
 class Adapter {
 public:
@@ -277,6 +314,8 @@ private:
         enum class Kind { Locals, Globals, Children, Members } kind = Kind::Locals;
         FrameRef frame{};
         nvm::DebugValue value;
+        // The value is an array or list of characters (InspectedValue).
+        std::string characters{};
         std::vector<std::pair<std::string, InspectedValue>> members{};
     };
     enum class Step { Continue, Into, Over, Out };
@@ -388,6 +427,60 @@ private:
     template <typename TypeAt, typename Visit>
     void bindings(WordNames names, std::size_t size, TypeAt type_at, Visit visit) const;
     InspectedValue inspect(DebugWords words, WordNames names, std::size_t width = 0) const;
+    // A tuple element of an array or list, which the runtime shows as the
+    // text of its words, `(112, 2)`: the words that NAME marks as `char`
+    // show as characters. Only a tuple of numbers is read back, whose text
+    // splits at its commas.
+    nvm::DebugValue tuple_with_characters(nvm::DebugValue raw, std::string_view positions) const {
+        const auto layout = image_->types[raw.type].reference;
+        if (layout >= image_->layouts.size()) return raw;
+        const auto& fields = image_->layouts[layout].fields;
+        std::vector<bool> marks(fields.size());
+        for (std::string_view rest = positions; !rest.empty();) {
+            const auto comma = rest.find(',');
+            const auto part = rest.substr(0, comma);
+            std::size_t position = 0;
+            const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), position);
+            if (error != std::errc{} || end != part.data() + part.size() || position >= marks.size()) return raw;
+            marks[position] = true;
+            rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+        }
+        const bool numbers = std::ranges::all_of(fields, [&](std::uint32_t field) {
+            if (field >= image_->types.size()) return false;
+            const auto kind = image_->types[field].kind;
+            return kind == nvr::TypeKind::Unsigned || kind == nvr::TypeKind::Signed || kind == nvr::TypeKind::Bool;
+        });
+        std::string_view text = raw.text;
+        if (!numbers || !text.starts_with('(') || !text.ends_with(')')) return raw;
+        text = text.substr(1, text.size() - 2);
+        std::string shown = "(";
+        for (std::size_t c = 0; c < fields.size(); ++c) {
+            const auto comma = text.find(", ");
+            const auto part = text.substr(0, comma);
+            std::uint32_t code = 0;
+            const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), code);
+            const bool marked = marks[c] && error == std::errc{} && end == part.data() + part.size();
+            shown += (c ? ", " : "") + (marked ? character_text(code) : std::string(part));
+            if (comma == std::string_view::npos) {
+                if (c + 1 != fields.size()) return raw;
+                break;
+            }
+            text = text.substr(comma + 2);
+        }
+        raw.text = shown + ")";
+        return raw;
+    }
+    // An element of an array or list: a character when the collection's
+    // elements are, and a nested array or list of characters in turn.
+    InspectedValue element(const nvm::DebugValue& raw, const std::string& characters) const {
+        if (characters.empty() || !raw.initialized || !image_ || raw.type >= image_->types.size()) return {raw};
+        const auto& type = image_->types[raw.type];
+        if (type.kind == nvr::TypeKind::Aggregate) return {characters == "*" ? raw : tuple_with_characters(raw, characters)};
+        if (characters == "*" && type.kind == nvr::TypeKind::Unsigned && type.width == 32) return character_value(raw);
+        InspectedValue result{raw};
+        if (type.kind == nvr::TypeKind::Array || type.kind == nvr::TypeKind::List) result.characters = characters;
+        return result;
+    }
     Json variable(std::string name, const InspectedValue& value);
     Json variables(const Json& arguments);
     Json evaluate(const Json& arguments);
@@ -619,6 +712,8 @@ void Adapter::bindings(WordNames names, std::size_t size, TypeAt type_at, Visit 
         }
         const auto width = group_width(tail, size - i, [&](std::size_t offset) { return type_at(i + offset); });
         if (width) name.remove_suffix(name.ends_with(optional_marker) ? optional_marker.size() : any_marker.size());
+        else if (name.ends_with(char_marker) && name.size() > char_marker.size()) name.remove_suffix(char_marker.size());
+        else if (const auto marked = characters_marked(name)) name = name.substr(0, marked->first);
         visit(i, name, width);
         i += width ? width : 1;
     }
@@ -626,10 +721,17 @@ void Adapter::bindings(WordNames names, std::size_t size, TypeAt type_at, Visit 
 
 InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t width) const {
     if (width == 0) {
-        if (words.size() >= 2 && names.size() >= 2) {
-            return {policy_value(words[0], &words[1], names[0], names[1])};
-        }
-        return {words[0]};
+        // Before NVR 1.18 the marker is not one, and the word is a uint32.
+        if (!words.empty() && !names.empty() && names[0].ends_with(char_marker) && words[0].initialized &&
+            image_ && image_->minor_version >= nvr::char_names_minor_version && words[0].type < image_->types.size() &&
+            image_->types[words[0].type].kind == nvr::TypeKind::Unsigned && image_->types[words[0].type].width == 32)
+            return character_value(words[0]);
+        InspectedValue result{words.size() >= 2 && names.size() >= 2 ? policy_value(words[0], &words[1], names[0], names[1])
+                                                                     : words[0]};
+        if (const auto marked = names.empty() ? std::nullopt : characters_marked(names[0]);
+            marked && image_ && image_->minor_version >= nvr::char_names_minor_version)
+            result.characters = marked->second;
+        return result;
     }
     if (names.size() != 0 && names[0].ends_with(optional_marker)) return inspect_optional(words, names, width);
     if (!std::ranges::all_of(words.first(width), &nvm::DebugValue::initialized)) {
@@ -641,7 +743,7 @@ InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t w
     // conversion through host floating point.
     constexpr std::string_view types[]{"", "bool", "int8", "int16", "int32", "int64",
                                       "uint8", "uint16", "uint32", "uint64",
-                                      "float16", "bfloat16", "float32", "float64", "string"};
+                                      "float16", "bfloat16", "float32", "float64", "string", "char"};
     const auto tag = words[0].bits;
     if (tag == any_reference_tag) {
         auto value = width > any_words ? policy_value(words[3], &words[4], names[3], names[4]) : words[3];
@@ -662,6 +764,8 @@ InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t w
         if (tag < 6 && (raw & (std::uint64_t{1} << (size - 1)))) {
             payload = "-" + std::to_string((std::uint64_t{0} - raw) & mask);
         } else payload = std::to_string(raw);
+    } else if (tag == 15) {
+        payload = character_text(static_cast<std::uint32_t>(bits));
     } else if (tag < 14) {
         const std::size_t digits = tag <= 11 ? 4 : tag == 12 ? 8 : 16;
         constexpr std::string_view hex = "0123456789abcdef";
@@ -675,7 +779,14 @@ InspectedValue Adapter::inspect(DebugWords words, WordNames names, std::size_t w
 
 std::string Adapter::type_text(const InspectedValue& value) const {
     if (!value.type.empty()) return value.type;
-    return value.any ? "any" : type_name(value.raw);
+    if (value.any) return "any";
+    if (value.character) return "char";
+    auto name = type_name(value.raw);
+    // An array or list of characters, nested or not: the image's element
+    // type is the uint32 that a char is stored as.
+    if (value.characters == "*")
+        if (const auto at = name.rfind("uint32"); at != std::string::npos) name.replace(at, 6, "char");
+    return name;
 }
 
 // `T?` as the library's Optional enum is stored: a tag word and the words of
@@ -694,8 +805,12 @@ InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std:
     const auto payload_names = names.subspan(1, width - 1);
     const auto type_at = [&](std::size_t i) { return payload_words[i].type; };
     InspectedValue inner;
-    const bool one_word = payload_names[0] == prefix &&
-        (payload_names.size() == 1 || (payload_names.size() == 2 && payload_names[1] == prefix + ".policy"));
+    // A `char` payload word is named `<name>.Some.0.$char`, and an array or
+    // list of characters `<name>.Some.0.$chars...`: still one word.
+    const auto marked = characters_marked(payload_names[0]);
+    const bool one_word = (payload_names[0] == prefix || payload_names[0] == prefix + std::string(char_marker) ||
+                           (marked && std::string_view(payload_names[0]).substr(0, marked->first) == prefix)) &&
+        (payload_names.size() == 1 || (payload_names.size() == 2 && payload_names[1] == payload_names[0] + ".policy"));
     const auto nested = group_width(payload_names, payload_words.size(), type_at);
     if (one_word) {
         inner = inspect(payload_words, payload_names, 0);
@@ -717,7 +832,7 @@ InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std:
             if (layout_name.starts_with("$closure") || layout_name.starts_with("$signature")) {
                 if (nil) inner.type = "func";
             } else {
-                inner.type = type_name(inner.raw) + "?";
+                inner.type = type_text(inner) + "?";
                 // Present, holding an absent `C?`: not the same as absent.
                 if (nil && words[0].bits != 0) inner.raw.text = "Some(nil)";
             }
@@ -758,8 +873,8 @@ Json Adapter::variable(std::string name, const InspectedValue& inspected) {
     if (value.initialized && value.children != 0) {
         reference = reference_sequence_++;
         if (!inspected.members.empty())
-            variables_.emplace(reference, Variables{Variables::Kind::Members, {}, value, inspected.members});
-        else variables_.emplace(reference, Variables{Variables::Kind::Children, {}, value});
+            variables_.emplace(reference, Variables{Variables::Kind::Members, {}, value, {}, inspected.members});
+        else variables_.emplace(reference, Variables{Variables::Kind::Children, {}, value, inspected.characters});
     }
     Json result{{"name", std::move(name)}, {"value", value.text}, {"type", type_text(inspected)},
                 {"variablesReference", reference},
@@ -1442,6 +1557,8 @@ Json Adapter::variables(const Json& arguments) {
             }
             const auto tail = i < names.size() ? names.subspan(i) : WordNames{};
             auto value = inspect(raw.subspan(i), tail, width);
+            if (reference.kind == Variables::Kind::Children && name.empty())
+                value = element(raw[i], reference.characters);
             if (owner && width == 0 && value.raw.initialized && value.raw.type < image_->types.size() &&
                 image_->types[value.raw.type].kind == nvr::TypeKind::Object &&
                 (owner->first == nvr::NullableKind::Global
@@ -1637,6 +1754,12 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             // A getter runs program code, which the evaluator never does;
             // the storage behind it is not the field's value.
             auto found = std::ranges::find(names, field);
+            if (found == names.end()) found = std::ranges::find(names, field + std::string(char_marker));
+            if (found == names.end())
+                found = std::ranges::find_if(names, [&](const std::string& name) {
+                    const auto marked = characters_marked(name);
+                    return marked && std::string_view(name).substr(0, marked->first) == field;
+                });
             const bool marked = found == names.end();
             if (marked) found = std::ranges::find(names, field + std::string(any_marker));
             if (found == names.end()) found = std::ranges::find(names, field + std::string(optional_marker));
@@ -1876,16 +1999,17 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     }
                     if (tokens.size() != 2 || !(is_character_literal(tokens.front()) || is_byte_literal(tokens.front())))
                         throw std::runtime_error("invalid character literal");
-                    // A character literal is retired (E0290): the
-                    // evaluator has no expected type, so it names the
-                    // byte literal and evaluates nothing.
-                    if (!byte)
-                        throw std::runtime_error("a character literal is retired; write the byte literal " +
-                                                 byte_literal_spelling(literal));
                     position += width;
-                    // A `byte`, which the image stores as uint8.
-                    const auto value = decode_character_literal(literal);
-                    result = {{type(nvr::TypeKind::Unsigned, 8), value, true, std::to_string(value), 0}};
+                    if (!byte) {
+                        // A `char`, which the image stores as its code
+                        // point, one uint32 word.
+                        const auto value = decode_scalar_literal(literal);
+                        result = character_value({type(nvr::TypeKind::Unsigned, 32), value, true, "", 0});
+                    } else {
+                        // A `byte`, which the image stores as uint8.
+                        const auto value = decode_character_literal(literal);
+                        result = {{type(nvr::TypeKind::Unsigned, 8), value, true, std::to_string(value), 0}};
+                    }
                 } else if (position < input.size() && ((input[position] >= '0' && input[position] <= '9') || input[position] == '-')) {
                     const auto start = position;
                     if (input[position] == '-') ++position;
@@ -1938,7 +2062,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     const auto index = integer_index(index_value, result.raw.children);
                     const auto values = adapter.execution_->debug_children(result.raw.type, result.raw.bits, static_cast<std::size_t>(index), 1);
                     if (values.empty() || !values.front().initialized) throw std::runtime_error("element is not initialized");
-                    result = {values.front()};
+                    result = adapter.element(values.front(), result.characters);
                 } else break;
             }
             --depth;
@@ -2005,6 +2129,17 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             // this remains precise for uint64 even on hosts with 64-bit
             // long double. Boolean equality is handled separately.
             bool equal = false, less = false;
+            // A char compares only with a char, as in the language: no
+            // integer stands for a character (docs/lang/Types.md, Characters).
+            if (left.character != right.character) {
+                const auto named = [&](const InspectedValue& value) {
+                    return value.character ? std::string("char") : adapter.type_name(value.raw);
+                };
+                throw std::runtime_error("'" + std::string(op) + "' compares a char only with a char, not " +
+                                         named(left) + " with " + named(right) +
+                                         "; write a character literal, or read the code point with 'as uint32' in "
+                                         "the program");
+            }
             if ((left.raw.text == "true" || left.raw.text == "false") && (right.raw.text == "true" || right.raw.text == "false")) {
                 equal = truth(left) == truth(right); less = !truth(left) && truth(right);
             } else {
@@ -2016,7 +2151,11 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                         throw std::runtime_error("debug comparisons currently require integer or Boolean operands");
                     return std::pair{negative && magnitude != 0, magnitude};
                 };
-                const auto a = parse_integer(left.raw.text), b = parse_integer(right.raw.text);
+                // A character compares by its code point.
+                const auto number = [](const InspectedValue& value) {
+                    return value.character ? std::to_string(value.raw.bits) : value.raw.text;
+                };
+                const auto a = parse_integer(number(left)), b = parse_integer(number(right));
                 equal = a == b;
                 less = a.first != b.first ? a.first : a.first ? a.second > b.second : a.second < b.second;
             }

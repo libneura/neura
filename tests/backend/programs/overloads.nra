@@ -1,3 +1,4 @@
+import { Convertible } from Std.Core.Convertible;
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -16,7 +17,7 @@ const small = func(value: int16) -> bool => (value == 1 || value == 2 || value =
 const first = func(values: int16[]) -> string => values[0].to_string()
     or func(values: string[]) -> string => values[0];
 
-let MultiInt = class (
+let MultiInt = class implements Convertible<int16>, Convertible<int64>, Convertible<string> (
     let narrow: int16 = 0;
     let wide: int64 = 0;
     export let casts: int = 0;
@@ -30,14 +31,13 @@ let MultiInt = class (
         narrow = 11;
     };
 
-    export let.as int16 = func -> int16 => narrow
-        or as int64 = func -> int64 {
+    export let convert = func -> int16 => narrow
+        or func -> int64 {
             console.print_line("cast");
             casts += 1;
             return wide;
-        };
-
-    export let.as string = func -> string => instance.wide.to_string();
+        }
+        or func -> string => instance.wide.to_string();
 
     export let format = func -> string => wide.to_string()
         or func(prefix: string) -> string => prefix + format();
@@ -89,12 +89,12 @@ let App = module:program.Entry (
         write(derived as string);
         write((inherited_default as int16).to_string());
         write(select_(narrow));
-        write(as_text(narrow));
-        write(narrow);
-        write(if (false) narrow else wide);
+        write(as_text(narrow as int16));
+        write(narrow as string);
+        write(if (false) narrow as string else wide as string);
         write((wide as string) + " explicit");
         write((source(narrow) as int64).to_string());
-        write(sum(source(narrow), next_argument()).to_string());
+        write(sum(source(narrow) as int64, next_argument()).to_string());
         write(narrow.casts.to_string() + " / " + wide.casts.to_string());
 
         let number: int16 = -7;

@@ -319,9 +319,9 @@ The compiler first keeps the alternatives a call applies to: those whose paramet
 3. Binding a primitive reference to an ordinary mutable place with the same primitive type.
 4. A contextual literal match. Numeric and nested collection literals must fit the candidate's types. For `nil`, which fits only an optional parameter, a more specific type wins.
 5. A [lift](Types#optional-types) of a `T` into a parameter `T?`, a literal included. Two alternatives that both lift one argument are ambiguous, so `f(x: int) or func(x: int?)` called with `5` takes the first, and `g(x: Base?) or func(x: Derived?)` called with a `Derived` is ambiguous.
-6. One visible [object cast](Types#object-casts) to the parameter type.
+6. A [conversion](Types#conversions) to the parameter type. It ranks the candidate, so that the error names the alternative the argument meant, but an argument is never converted where it is passed: the call is [E0584](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0584.md) until the argument is written `value as T`.
 
-One candidate beats another if it ranks at least as high on every argument and higher on at least one. The compiler selects the unique candidate that no other candidate beats. A tie or conflicting preferences produce an ambiguity error. Declaration order and expected result type play no part. The receiver and arguments are evaluated in the usual order, with any selected cast run at its argument's position.
+One candidate beats another if it ranks at least as high on every argument and higher on at least one. The compiler selects the unique candidate that no other candidate beats. A tie or conflicting preferences produce an ambiguity error. Declaration order plays no part, and neither does the expected result type, except among the alternatives of a class's `convert`, which differ by result alone ([Conversions](Types#conversions)). The receiver and arguments are evaluated in the usual order.
 
 Distinct alternatives must have distinct resolved parameter types or counts. For example, `func(value: int)` and `func(other: int32)` in one group are duplicates because `int` aliases `int32`. Alternatives require bodies and fixed arity and take no function type parameters. They may use the type parameters of an enclosing class. Call a group directly or use a lambda to select an alternative for a function value. [Constructor overloads](ObjectLifecycle#construction) use the same selection rules.
 
@@ -404,7 +404,7 @@ restore 0 true
 | Some calls are positional only (`E0484`). | A call through a function value, whose type carries neither names nor defaults; a call of an intrinsic member such as `append` or `slice`; an enum constructor, whose named payload is written `Variant { name: value }`; a call of a function with a variadic parameter; and a call that would pass a [primitive reference](Types#primitive-references) argument out of parameter order. A named function read as a value loses its labels and defaults. |
 | An override keeps its base's parameter names. | The parameter names of an override equal those of the method it overrides, position by position, and the names of an implementation equal those of the interface method (`E0560`). A call therefore means the same whatever the static type of its receiver. |
 
-A named call is evaluated in the order it is written, not in parameter order. The receiver of a method call is evaluated first. Then each written argument is evaluated, left to right, and admitted to its parameter: a selected [object cast](Types#object-casts) runs, or a primitive reference is bound, before the next argument is evaluated. Then each omitted parameter receives its default, in declaration order, and the call is made. For a spawned call the parent admits the arguments before starting the task. A trap in an argument ends the run there, so no later argument is evaluated. A call whose written order is the parameter order compiles to the positional call, and builds the same image apart from its source map.
+A named call is evaluated in the order it is written, not in parameter order. The receiver of a method call is evaluated first. Then each written argument is evaluated, left to right, and admitted to its parameter: a primitive reference is bound, before the next argument is evaluated. Then each omitted parameter receives its default, in declaration order, and the call is made. For a spawned call the parent admits the arguments before starting the task. A trap in an argument ends the run there, so no later argument is evaluated. A call whose written order is the parameter order compiles to the positional call, and builds the same image apart from its source map.
 
 ### Default values
 
@@ -925,9 +925,9 @@ A byte literal is one character between single quotes after a `b`, `b'A'`, and n
 | `b'\\'`, `b'\''`, `b'\"'` | 92, 39, 34 |
 | `b'\xHH'`, with exactly two hexadecimal digits | any byte, 0x00 to 0xFF |
 
-A character outside ASCII, such as `b'é'`, is `E0260`: use a string literal for text. A `\u{...}` escape, an empty literal, more than one character, a line or file end before the closing quote, a raw tab or control byte, and any other escape are `E0261`. A typographic quote `‘` or `’` is `E0101`.
+A character outside ASCII, such as `b'é'`, is `E0260`: use a character literal, `'é'`, for one Unicode character, or a string literal for text. A `\u{...}` escape, an empty literal, more than one character, a line or file end before the closing quote, a raw tab or control byte, and any other escape are `E0261`. A typographic quote `‘` or `’` is `E0101`.
 
-The character literal without the `b`, `'A'`, is retired in 0.3.1: every one is [E0290](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0290.md), and `neura check --fix` writes the byte literal with the type the literal had, `b'A'` for a `byte` and `b'A' as T` for another integer type `T`. Its `\u{H}` escapes become `\xHH`.
+The literal without the `b`, `'A'`, is a character literal: a [`char`](Types#characters), one Unicode scalar value, which is no integer. `b'A' as uint32` and `'A' as uint32` are both 65, but a `byte` and a `char` do not compare with each other.
 
 <!-- example: run -->
 ```neura

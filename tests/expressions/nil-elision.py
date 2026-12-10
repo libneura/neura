@@ -374,6 +374,11 @@ def qualify(neura, native, work):
                       [trap(receiver, "(reference as class).to_string()")])
     count += exercise(neura, native, work, "existing-using-nil", acquire,
                       [Case(stdout="body\nclosed\nfirst done\nabsent\nsecond done\n")])
+    lift = FIXTURES / "conversion-lift.nra"
+    count += exercise(neura, native, work, "conversion-lift", lift,
+                      [trap(lift, "// trap: unwrap", stdout="294\n295\nA 65\nz\n", status=134,
+                            message=r"absent optional value \(trap reason 8\)"),
+                       Case(("x",), "294\n295\nA 65\nA\nA\n")])
     return count
 
 

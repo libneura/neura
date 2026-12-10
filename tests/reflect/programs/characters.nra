@@ -1,0 +1,34 @@
+// A char through reflection: a Variant's text, field reads and writes, the
+// JSON bridge (a string of one character, as a derived codec writes it) and
+// its JSON Schema (docs/lang/Types.md, Characters).
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Codec.SchemaBuilder as schemas;
+
+const Glyph = record (mark: char, pair: (char, int32));
+
+const outcome = func(decoded: result.Result<variants.Variant>) -> string => match (decoded) {
+    result.Result.Ok(value) => "ok " + value.to_string(),
+    result.Result.Err(problem) => problem.to_string(),
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let glyph = new Glyph('\u{E9}', ('\u{1F600}', 7));
+        let value = variants.of(glyph);
+        console.print_line(value.field(0).to_string() + " " + value.field(1).element(0).to_string());
+        let text = bridge.encode(value);
+        console.print_line(text);
+        let back: Glyph = bridge.decode_as<Glyph>(text);
+        console.print_line((back === glyph).to_string() + " " + (back.pair[0] as uint32).to_string());
+        console.print_line(outcome(bridge.decode("{\"mark\":\"ab\",\"pair\":[\"x\",1]}", types.of<Glyph>())));
+        console.print_line(outcome(bridge.decode("{\"mark\":\"\",\"pair\":[\"x\",1]}", types.of<Glyph>())));
+        console.print_line(outcome(bridge.decode("{\"mark\":65,\"pair\":[\"x\",1]}", types.of<Glyph>())));
+        console.print_line(schemas.json_schema_text(types.of<Glyph>()));
+        return program.ExitCode.Ok;
+    };
+);

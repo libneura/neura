@@ -526,6 +526,7 @@ export let Model = module (
             v: uint16 => v.to_string(),
             v: uint32 => v.to_string(),
             v: uint64 => v.to_string(),
+            v: char => v.to_string(),
             v: float16 => v.to_string(),
             v: bfloat16 => v.to_string(),
             v: float32 => v.to_string(),

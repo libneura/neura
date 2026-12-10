@@ -71,67 +71,71 @@ The following public declarations are taken from the module source; each links t
   Counts Unicode scalars in a half-open UTF-8 byte range. Tagged `.Pure`, `.ThreadSafe`.
 - **String** · [`export let code_points = func(s: string) -> List<uint32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L172)
   Copies all Unicode scalars into a list in order. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let get_bytes = func(s: string) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L175)
+- **String** · [`export let characters = func(s: string) -> List<char>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L177)
+  Copies the characters, one `char` per Unicode scalar, into a list in order (`chars` gives UTF-16 units, as Java's does). Tagged `.Pure`, `.ThreadSafe`. Since 0.3.1.
+- **String** · [`export let character_at = func(s: string, offset: int) -> char`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L190)
+  Returns the character beginning at a UTF-8 byte offset, as `code_point_at(s, offset) as char`. Traps with `invalid argument: offset is not a character boundary` for an offset inside a multi-byte sequence, and with the byte read's bounds trap for a negative offset or one at or past the end, as every offset of the empty string is. Tagged `.Pure`, `.ThreadSafe`. Since 0.3.1.
+- **String** · [`export let get_bytes = func(s: string) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L193)
   Copies the UTF-8 bytes into a new list.
-- **String** · [`export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L185)
+- **String** · [`export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L203)
   Encodes strictly and reports the byte offset of an unrepresentable scalar. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let decode_bytes = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L195)
+- **String** · [`export let decode_bytes = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L213)
   Decodes UTF-8, substituting U+FFFD for each maximal malformed subpart.
-- **String** · [`export let try_decode_bytes = func(bytes: List<uint8>) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L204)
+- **String** · [`export let try_decode_bytes = func(bytes: List<uint8>) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L222)
   Decodes UTF-8 strictly, returning an error at the first invalid sequence. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let utf16_length = func(s: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L218)
+- **String** · [`export let utf16_length = func(s: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L236)
   Explicit UTF-16 adapters. Other positional operations use UTF-8. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let char_at = func(s: string, index: int) -> uint16`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L233)
+- **String** · [`export let char_at = func(s: string, index: int) -> uint16`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L251)
   Returns a UTF-16 code unit by index, including either half of a surrogate pair. Invalid indexes trap. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let to_char_array = func(s: string) -> List<uint16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L253)
+- **String** · [`export let to_char_array = func(s: string) -> List<uint16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L271)
   Copies the text into UTF-16 code units in a new list. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let chars = func(s: string) -> List<uint16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L257)
+- **String** · [`export let chars = func(s: string) -> List<uint16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L275)
   Returns the UTF-16 code units as a list. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let get_chars = func(s: string, start: int, end: int, destination: uint16[], destination_start: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L260)
+- **String** · [`export let get_chars = func(s: string, start: int, end: int, destination: uint16[], destination_start: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L278)
   Copies a half-open UTF-16 code-unit range into an existing array or list. Invalid ranges trap.
-- **String** · [`export let from_char_array = func(units: List<uint16>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L275)
+- **String** · [`export let from_char_array = func(units: List<uint16>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L293)
   Decodes UTF-16 code units. Unpaired surrogates trap. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let offset_by_code_points = func(s: string, offset: int, count: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L300)
+- **String** · [`export let offset_by_code_points = func(s: string, offset: int, count: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L318)
   Moves a byte offset by a signed number of Unicode scalars. Invalid offsets or positions trap. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export override let trim = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L323)
+- **String** · [`export override let trim = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L341)
   Removes leading and trailing code points through U+0020. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let is_blank = func(s: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L334)
+- **String** · [`export let is_blank = func(s: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L352)
   Tests whether the entire string consists of whitespace, including the empty string. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let strip = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L338)
+- **String** · [`export let strip = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L356)
   Removes whitespace from both ends using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let strip_leading = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L342)
+- **String** · [`export let strip_leading = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L360)
   Removes leading whitespace using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let strip_trailing = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L347)
+- **String** · [`export let strip_trailing = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L365)
   Removes trailing whitespace using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export override let lines = func(s: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L361)
+- **String** · [`export override let lines = func(s: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L379)
   CR, LF, and CRLF each end a line. An empty string has no lines. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let indent = func(s: string, count: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L386)
+- **String** · [`export let indent = func(s: string, count: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L404)
   Positive counts add spaces. Negative counts remove up to that many leading whitespace code points. Each resulting line ends with LF. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let strip_indent = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L405)
+- **String** · [`export let strip_indent = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L423)
   Removes incidental indentation and trailing whitespace per line. A terminal line separator fixes the removable indentation at zero. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let matches = func(s: string, pattern: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L439)
+- **String** · [`export let matches = func(s: string, pattern: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L457)
   Tests whether a regex matches the whole string. An invalid pattern traps.
-- **String** · [`export let replace_code_point = func(s: string, target: uint32, replacement: uint32) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L444)
+- **String** · [`export let replace_code_point = func(s: string, target: uint32, replacement: uint32) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L462)
   Replaces every occurrence of a Unicode scalar with another scalar. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let replace_all = func(s: string, pattern: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L449)
+- **String** · [`export let replace_all = func(s: string, pattern: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L467)
   Replaces all regex matches. An invalid pattern or replacement traps. Tagged `.NoDiscard`.
-- **String** · [`export let replace_first_regex = func(s: string, pattern: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L454)
+- **String** · [`export let replace_first_regex = func(s: string, pattern: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L472)
   Replaces the first regex match. An invalid pattern or replacement traps. Tagged `.NoDiscard`.
-- **String** · [`export let split_regex = func(s: string, pattern: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L458)
+- **String** · [`export let split_regex = func(s: string, pattern: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L476)
   Splits at regex matches and keeps empty pieces.
-- **String** · [`export let split_regex_limit = func(s: string, pattern: string, limit: int) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L462)
+- **String** · [`export let split_regex_limit = func(s: string, pattern: string, limit: int) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L480)
   Splits into at most the positive limit of pieces, leaving the remainder in the last one.
-- **String** · [`export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L466)
+- **String** · [`export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L484)
   Splits into at most the positive limit of pieces and interleaves the matched delimiters.
-- **String** · [`export let formatted = func(s: string, args: ...) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L470)
+- **String** · [`export let formatted = func(s: string, args: ...) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L488)
   Formats the arguments into text with the console format grammar. Invalid formats trap.
-- **String** · [`export let vformatted = func(s: string, args: variadic.Argument[]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L474)
+- **String** · [`export let vformatted = func(s: string, args: variadic.Argument[]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L492)
   Formats a prebuilt variadic argument array into text. Invalid formats trap.
-- **String** · [`export let value_of = func<T>(value: T) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L478)
+- **String** · [`export let value_of = func<T>(value: T) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L496)
   Returns the value's to_string representation.
-- **String** · [`export let transform = func<T>(s: string, operation: func(string) -> T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L481)
+- **String** · [`export let transform = func<T>(s: string, operation: func(string) -> T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L499)
   Applies the supplied callback to the text and returns its result.
-- **String** · [`export let translate_escapes = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L486)
+- **String** · [`export let translate_escapes = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L504)
   Decodes supported backslash and octal escapes and removes escaped line endings. Malformed escapes trap. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

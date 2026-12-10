@@ -66,9 +66,9 @@ The following public declarations are taken from the module source; each links t
   One EDNS option: a code and its bytes (RFC 6891 section 6.1.2).
 - **Message.EdnsOption** · [`export last code: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L75)
   The option code.
-- **Message.EdnsOption** · [`export last data: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L77)
+- **Message.EdnsOption** · [`export last data: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L77)
   The option data.
-- **Message.EdnsOption** · [`export const init = func(option_code: int, option_data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L80)
+- **Message.EdnsOption** · [`export const init = func(option_code: int, option_data: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L80)
   An option; a code outside 0-65535 traps with "invalid argument: option code".
 - **Message.EdnsOption** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L89)
   Equal when code and bytes are.
@@ -86,9 +86,9 @@ The following public declarations are taken from the module source; each links t
   The EDNS version (0).
 - **Message.Edns** · [`export last dnssec_ok: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L113)
   The DO bit (RFC 3225).
-- **Message.Edns** · [`export last options: EdnsOption[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L115)
+- **Message.Edns** · [`export last options: List<EdnsOption>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L115)
   The options.
-- **Message.Edns** · [`export const init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool, edns_options: EdnsOption[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L118)
+- **Message.Edns** · [`export const init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool, edns_options: List<EdnsOption>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L118)
   EDNS parameters. Fields out of range trap with "invalid argument: edns".
 - **Message.Edns** · [`export const ttl_field = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L133)
   The TTL field of the OPT record. Tagged `.NoDiscard`.
@@ -100,7 +100,7 @@ The following public declarations are taken from the module source; each links t
   Text such as "Edns(udp 1232, version 0, do false, 0 options)".
 - **Message** · [`export let edns_of = func(payload_size: int) -> Edns`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L168)
   EDNS(0) with a UDP payload size, version 0, no DO bit and no options. Tagged `.NoDiscard`.
-- **Message** · [`export const RecordData = enum ( A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cname(names.DnsName), Ptr(names.DnsName), Mx { preference: int, exchange: names.DnsName }, Txt(uint8[list][list]), Soa { mname: names.DnsName, rname: names.DnsName, serial: int64, refresh: int64, retry: int64, expire: int64, minimum: int64 },  Srv { priority: int, weight: int, port: int, target: names.DnsName }, Naptr { order: int, preference: int, flags: string, services: string, regexp: string, replacement: names.DnsName },  Opt(EdnsOption[list]), Unknown(uint8[list]) )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L171)
+- **Message** · [`export const RecordData = enum ( A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cname(names.DnsName), Ptr(names.DnsName), Mx { preference: int, exchange: names.DnsName }, Txt(List<List<uint8>>), Soa { mname: names.DnsName, rname: names.DnsName, serial: int64, refresh: int64, retry: int64, expire: int64, minimum: int64 },  Srv { priority: int, weight: int, port: int, target: names.DnsName }, Naptr { order: int, preference: int, flags: string, services: string, regexp: string, replacement: names.DnsName },  Opt(List<EdnsOption>), Unknown(List<uint8>) )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L171)
   The data of one resource record.
 - **Message** · [`export const Question = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L191)
   One question: a name, a QTYPE and a raw QCLASS (16 bits; mDNS uses the top bit).
@@ -184,13 +184,13 @@ The following public declarations are taken from the module source; each links t
   A whole DNS message. Tagged `.NotThreadSafe`.
 - **Message.Message** · [`export last header: Header = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L355)
   The header.
-- **Message.Message** · [`export last questions: Question[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L357)
+- **Message.Message** · [`export last questions: List<Question> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L357)
   The question section.
-- **Message.Message** · [`export last answers: ResourceRecord[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L359)
+- **Message.Message** · [`export last answers: List<ResourceRecord> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L359)
   The answer section.
-- **Message.Message** · [`export last authorities: ResourceRecord[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L361)
+- **Message.Message** · [`export last authorities: List<ResourceRecord> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L361)
   The authority section.
-- **Message.Message** · [`export last additionals: ResourceRecord[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L363)
+- **Message.Message** · [`export last additionals: List<ResourceRecord> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L363)
   The additional section without the OPT record.
 - **Message.Message** · [`export let edns: Edns? = Optional<Edns>.None`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L365)
   The EDNS(0) parameters, from or for the OPT record.
@@ -206,15 +206,15 @@ The following public declarations are taken from the module source; each links t
   A recursive query for `name` and `qtype` in class IN with `id`. Tagged `.NoDiscard`.
 - **Message** · [`export let response_to = func(request: Message, rcode: int) -> Message`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L405)
   A response to `request`: same ID, opcode, RD and questions, QR set, the given RCODE. Tagged `.NoDiscard`.
-- **Message** · [`export let encode = func(message: Message) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L421)
+- **Message** · [`export let encode = func(message: Message) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L421)
   Encodes a message. Err (Custom `dns.too_large`) when it would exceed 65,535 bytes or a section exceeds 65,535 entries. Tagged `.NoDiscard`.
-- **Message** · [`export let decode = func(bytes: uint8[list]) -> Result<Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L468)
+- **Message** · [`export let decode = func(bytes: List<uint8>) -> Result<Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L468)
   Decodes a message. Err (Parse) for a truncated or malformed message, a bad name, rdata that does not use exactly RDLENGTH, more than one OPT record or trailing bytes. Tagged `.NoDiscard`.
-- **Message** · [`export let rdata_bytes = func(data: RecordData) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L513)
+- **Message** · [`export let rdata_bytes = func(data: RecordData) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L513)
   The record data as raw bytes, as RFC 3597 section 5 writes it for an unknown type (uncompressed). Tagged `.NoDiscard`.
-- **Message** · [`export let txt_strings = func(data: RecordData) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L521)
+- **Message** · [`export let txt_strings = func(data: RecordData) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L521)
   The character-strings of TXT data as text (invalid UTF-8 replaced); empty for other data. Tagged `.NoDiscard`.
-- **Message** · [`export let txt_of = func(texts: string[list]) -> RecordData`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L537)
+- **Message** · [`export let txt_of = func(texts: List<string>) -> RecordData`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L537)
   TXT data of text strings; a string above 255 bytes traps with "invalid argument: character-string". Tagged `.NoDiscard`.
 - **Message** · [`export let type_name = func(rtype: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/message.nra#L551)
   The mnemonic of a type ("A", "AAAA", ...), or "TYPEn" (RFC 3597 section 5). Tagged `.NoDiscard`.

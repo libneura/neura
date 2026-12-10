@@ -22,13 +22,13 @@ The following public declarations are taken from the module source; each links t
   One TLS stream. Made by `TlsConnector.connect`, `TlsAcceptor.accept` and `adopt` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "a stream must be closed")`, `.NotThreadSafe`.
 - **TlsStream.TlsStream** · [`export last alpn: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L64)
   The ALPN protocol the handshake selected; empty when none.
-- **TlsStream.TlsStream** · [`export const read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L103)
+- **TlsStream.TlsStream** · [`export const read = func(max: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L103)
   Up to `max` decrypted bytes; an empty list once the peer has closed the stream. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **TlsStream.TlsStream** · [`export const write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L119)
+- **TlsStream.TlsStream** · [`export const write = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L119)
   Encrypts and writes every byte, repeating partial host writes. Tagged `.NoDiscard`.
-- **TlsStream.TlsStream** · [`export const receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L146)
+- **TlsStream.TlsStream** · [`export const receive = func -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L146)
   The next decrypted bytes (at most `ReceiveChunk`), or `None` at the end of the peer's data. Tagged `.NoDiscard`.
-- **TlsStream.TlsStream** · [`export const send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L154)
+- **TlsStream.TlsStream** · [`export const send = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L154)
   Sends every byte; the `Std.Net.Transport` form of `write`. Tagged `.NoDiscard`.
 - **TlsStream.TlsStream** · [`export const read_timeout = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L157)
   The longest a read waits; zero uses the thirty-second provider default.
@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
   Sets a positive timeout for each host write or write shutdown; zero or negative traps. Since 0.3.1.
 - **TlsStream.TlsStream** · [`export const write_timeout = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L176)
   The timeout of each host write or write shutdown (30 seconds unless `set_write_timeout` changed it). Tagged `.NoDiscard`. Since 0.3.1.
-- **TlsStream.TlsStream** · [`export const peer_certificate_chain = func -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L181)
+- **TlsStream.TlsStream** · [`export const peer_certificate_chain = func -> Result<List<List<uint8>>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L181)
   The verified peer chain as DER certificates, leaf first, including the trust anchor. A server stream without client certificate verification returns PermissionDenied. Tagged `.NoDiscard`. Since 0.3.1.
 - **TlsStream.TlsStream** · [`export const peer_address = func -> SocketAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L192)
   The dialed peer; for a stream adopted from `TlsAcceptor.accept_handle`, the peer its accept reported; `None` for a stream from `TlsAcceptor.accept`, whose host service reports no peer.

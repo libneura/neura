@@ -49,7 +49,7 @@ export let QuicConnection = module (
     /// @brief One QUIC connection.
     /// Made by `connect` of this module and `QuicEndpoint.accept`; its constructor is internal.
     .[Immutable]
-    export const QuicConnection = class implements MultiplexedTransport<int64, uint8[list]> (
+    export const QuicConnection = class implements MultiplexedTransport<int64, List<uint8>> (
         /// @brief The provider's connection ID.
         last id: int64;
         /// @brief The address text used in error messages.
@@ -148,15 +148,15 @@ export let QuicConnection = module (
         /// @brief Sends `frame` on `stream`. A stream this side cannot send on (the peer's unidirectional
         /// stream) is a `quic.stream_state` error.
         .NoDiscard
-        export const send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit> {
+        export const send_on = func(stream: int64, frame: List<uint8>) -> Result<Unit> {
             return unless (stream_ids.may_send(stream, client)) Result<Unit>.Err(state_error(stream, "is receive-only for this side"));
             return handle(stream).write(frame);
         };
 
         /// @brief The next bytes of `stream`, or `None` once the peer finished it.
         .NoDiscard
-        export const receive_on = func(stream: int64) -> Result<uint8[list]?> {
-            return unless (stream_ids.may_receive(stream, client)) Result<uint8[list]?>.Err(state_error(stream, "is send-only for this side"));
+        export const receive_on = func(stream: int64) -> Result<List<uint8>?> {
+            return unless (stream_ids.may_receive(stream, client)) Result<List<uint8>?>.Err(state_error(stream, "is send-only for this side"));
             return handle(stream).read(65536);
         };
 
@@ -176,13 +176,13 @@ export let QuicConnection = module (
         /// @brief Unsupported: the pinned QUIC stack has no RFC 9221 datagrams.
         /// @stub the pinned QUIC stack (OpenSSL 4.1) has no RFC 9221 datagrams
         .NoDiscard
-        export const send = func(data: uint8[list]) -> Result<Unit> => Result<Unit>.Err(limited("RFC 9221 datagrams"));
+        export const send = func(data: List<uint8>) -> Result<Unit> => Result<Unit>.Err(limited("RFC 9221 datagrams"));
 
         /// @brief Unsupported: the pinned QUIC stack has no RFC 9221 datagrams.
         /// @stub the pinned QUIC stack (OpenSSL 4.1) has no RFC 9221 datagrams
         .NoDiscard
-        export const receive = func -> Result<uint8[list]?> =>
-            Result<uint8[list]?>.Err(limited("RFC 9221 datagrams"));
+        export const receive = func -> Result<List<uint8>?> =>
+            Result<List<uint8>?>.Err(limited("RFC 9221 datagrams"));
 
         /// @brief Unsupported: the pinned QUIC stack has no application-directed migration.
         /// @stub the pinned QUIC stack (OpenSSL 4.1) has no application-directed connection migration
@@ -264,7 +264,7 @@ export let QuicConnection = module (
             return new QuicStream(host.Seal.Library, id, stream, false, timeout_nanos, label);
         };
 
-        const ticket_of = func(held: (bool, uint8[list], int64, int64, string)) -> Result<SessionTicket?> {
+        const ticket_of = func(held: (bool, List<uint8>, int64, int64, string)) -> Result<SessionTicket?> {
             let (present, serialized, lifetime, issued, protocol) = held;
             if (!present) {
                 return Result<SessionTicket?>.Ok(Optional<SessionTicket>.None);
@@ -319,10 +319,10 @@ export let QuicConnection = module (
     /// connection needs a client configuration".
     .NoDiscard
     export let connect = func(address: SocketAddr, config: QuicConfig, ticket: SessionTicket?,
-        early_bytes: uint8[list]) -> Result<QuicConnection> {
+        early_bytes: List<uint8>) -> Result<QuicConnection> {
         return open_to(address, config, config.tls_config.server_name, ticket, early_bytes);
     } or func(host_name: string, port: int, config: QuicConfig, ticket: SessionTicket?,
-        early_bytes: uint8[list]) -> Result<QuicConnection> {
+        early_bytes: List<uint8>) -> Result<QuicConnection> {
         last server_name = if (config.tls_config.server_name.byte_length > 0) config.tls_config.server_name else host_name;
         match (ips.parse(host_name)) {
             Result.Ok(ip) => {
@@ -386,15 +386,15 @@ export let QuicConnection = module (
 
     /// @brief A connection to one numeric address, verifying `server_name`, within the handshake timeout.
     let open_to = func(address: SocketAddr, config: QuicConfig, server_name: string, ticket: SessionTicket?,
-        early_bytes: uint8[list]) -> Result<QuicConnection> =>
+        early_bytes: List<uint8>) -> Result<QuicConnection> =>
             open_within(address, config, server_name, ticket, early_bytes,
                 support.timeout_nanos(config.tls_config.handshake_timeout));
 
     /// @brief As `open_to`, with the handshake bounded by `nanos` (zero: no limit).
     let open_within = func(address: SocketAddr, config: QuicConfig, server_name: string,
-        ticket: SessionTicket?, early_bytes: uint8[list], nanos: int64) -> Result<QuicConnection> {
+        ticket: SessionTicket?, early_bytes: List<uint8>, nanos: int64) -> Result<QuicConnection> {
         check_before_host(config, server_name, ticket, early_bytes)?;
-        let resume: uint8[list] = new;
+        let resume: List<uint8> = new;
         match (ticket) {
             Optional.Some(held) => {
                 resume = held.ticket_bytes();
@@ -418,7 +418,7 @@ export let QuicConnection = module (
     /// @brief What a connect checks before any host call: the limits, no 0-RTT bytes, and a ticket issued for
     /// the server name that will be verified.
     let check_before_host = func(config: QuicConfig, server_name: string, ticket: SessionTicket?,
-        early_bytes: uint8[list]) -> Result<Unit> {
+        early_bytes: List<uint8>) -> Result<Unit> {
         // A server configuration's client-CA file would be ignored by a client: refused, as `bind` refuses a client
         // configuration.
         if (config.tls_config.role != tls.TlsRole.Client) {

@@ -1,0 +1,4 @@
+// 0.3.1 renamed the hash collections and the read-only interfaces of
+// Std.Collections: an import of a module path that no longer exists names
+// the module it became.
+import Std.Collections.HashMap as hash_map;

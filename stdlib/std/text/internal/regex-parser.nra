@@ -19,9 +19,9 @@ export let RegexParser = module (
         Empty,
         Literal(uint32),
         Any,
-        Class { ranges: uint32[list], negated: bool },
-        Concat(Node[list]),
-        Alternate(Node[list]),
+        Class { ranges: List<uint32>, negated: bool },
+        Concat(List<Node>),
+        Alternate(List<Node>),
         Repeat { item: NodeLink, min: int, max: int, greedy: bool },
         Group { item: NodeLink, index: int },
         Assert(Anchor)
@@ -80,7 +80,7 @@ export let RegexParser = module (
         /// @brief The number of capturing groups, excluding group zero.
         export let groups: int = 0;
         /// @brief The names of capturing groups in order, with empty names for unnamed groups.
-        export let names: string[list] = new;
+        export let names: List<string> = new;
         /// @brief The current group nesting depth.
         let depth: int = 0;
         /// @brief The pattern's UTF-8 byte length.
@@ -151,7 +151,7 @@ export let RegexParser = module (
             if (at_end() || peek() != 124) {
                 return (first, first_size);
             }
-            last branches: Node[list] = new([first]);
+            last branches: List<Node> = new([first]);
             let total = first_size;
             while (!at_end() && peek() == 124) {
                 position += 1;
@@ -171,7 +171,7 @@ export let RegexParser = module (
 
         /// @brief Parses successive atoms and quantifiers up to an alternative, closing group, or end.
         const parse_concat = func -> (Node, int) {
-            last items: Node[list] = new;
+            last items: List<Node> = new;
             let total = 0;
             while (!at_end()) {
                 last b = peek();
@@ -478,7 +478,7 @@ export let RegexParser = module (
                 negated = true;
                 position += 1;
             }
-            last ranges: uint32[list] = new;
+            last ranges: List<uint32> = new;
             let first = true;
             loop {
                 if (at_end()) {
@@ -521,7 +521,7 @@ export let RegexParser = module (
 
         /// @brief One class member: a scalar value, returned, or a shorthand class, whose ranges are appended
         /// and which returns -1.
-        const parse_class_atom = func(ranges: uint32[list]) -> int {
+        const parse_class_atom = func(ranges: List<uint32>) -> int {
             if (peek() != 92) {
                 last value = strings.scalar_at(pattern, position);
                 position = position + scalar_values.utf8_length(value);
@@ -659,7 +659,7 @@ export let RegexParser = module (
     /// @brief The ranges of \d, \w, and \s (by their lowercase letter) or of their negations (by the uppercase
     /// letter, as complements); empty otherwise.
     .Pure
-    export let shorthand_ranges = func(letter: uint8) -> uint32[list] {
+    export let shorthand_ranges = func(letter: uint8) -> List<uint32> {
         if (letter == 100) {
             return new([48, 57]);
         }
@@ -678,7 +678,7 @@ export let RegexParser = module (
         if (letter == 83) {
             return new([0, 8, 14, 31, 33, MaxScalar]);
         }
-        last none: uint32[list] = new;
+        last none: List<uint32> = new;
         return none;
     };
 
@@ -724,7 +724,7 @@ export let RegexParser = module (
     };
 
     /// @brief Tests whether every node in a sequence can match without consuming input.
-    let all_nullable = func(items: Node[list]) -> bool {
+    let all_nullable = func(items: List<Node>) -> bool {
         for (let item in items) {
             return unless (nullable(item)) false;
         }
@@ -732,7 +732,7 @@ export let RegexParser = module (
     };
 
     /// @brief Tests whether any node in a sequence can match without consuming input.
-    let any_nullable = func(items: Node[list]) -> bool {
+    let any_nullable = func(items: List<Node>) -> bool {
         for (let item in items) {
             if (nullable(item)) {
                 return true;

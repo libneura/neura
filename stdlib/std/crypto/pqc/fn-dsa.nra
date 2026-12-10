@@ -25,20 +25,20 @@ export let FnDsa = module (
     /// @stub NIST had no final or initial public draft of FIPS 206 and no FN-DSA reference vectors on 2026-11-18
     /// @see [Std.Crypto.Pqc.FnDsa](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-FnDsa)
     .[NoDiscard, Since("0.3.0")]
-    export let generate_key_pair = func(set: ParameterSet) -> Result<uint8[list]> =>
-        Result<uint8[list]>.Err(unsupported());
+    export let generate_key_pair = func(set: ParameterSet) -> Result<List<uint8>> =>
+        Result<List<uint8>>.Err(unsupported());
 
     /// @brief The FN-DSA signature of the message under the encoded private key.
     /// @stub NIST had no final or initial public draft of FIPS 206 and no FN-DSA reference vectors on 2026-11-18
     /// @see [Std.Crypto.Pqc.FnDsa](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-FnDsa)
     .[NoDiscard, Since("0.3.0")]
-    export let sign = func(set: ParameterSet, private_key: uint8[list], message: uint8[list]) -> Result<uint8[list]> =>
-        Result<uint8[list]>.Err(unsupported());
+    export let sign = func(set: ParameterSet, private_key: List<uint8>, message: List<uint8>) -> Result<List<uint8>> =>
+        Result<List<uint8>>.Err(unsupported());
 
     /// @brief Whether the signature is valid for the message under the encoded public key.
     /// @stub NIST had no final or initial public draft of FIPS 206 and no FN-DSA reference vectors on 2026-11-18
     /// @see [Std.Crypto.Pqc.FnDsa](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pqc-FnDsa)
     .[NoDiscard, Since("0.3.0")]
-    export let verify = func(set: ParameterSet, public_key: uint8[list], message: uint8[list], signature: uint8[list])
+    export let verify = func(set: ParameterSet, public_key: List<uint8>, message: List<uint8>, signature: List<uint8>)
         -> Result<bool> => Result<bool>.Err(unsupported());
 );

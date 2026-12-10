@@ -26,7 +26,7 @@ export let RateLimitFilter = module (
         /// @brief The key of a request.
         last key_of: func(Req) -> string;
         /// @brief The decision for the latest request, if any.
-        let latest: limiters.RateDecision[list] = new;
+        let latest: List<limiters.RateDecision> = new;
 
         /// @brief A filter that asks `rates` for one permit under `key(request)`.
         export const init = func(rates: limiters.RateLimiter, key: func(Req) -> string) {

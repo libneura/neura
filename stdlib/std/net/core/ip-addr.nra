@@ -52,7 +52,7 @@ export let IpAddr = module (
 
     /// @brief The address bytes in network order: 4 for IPv4, 16 for IPv6 (the zone is not included).
     .[NoDiscard, Pure, ThreadSafe]
-    export let octets = func(ip: IpAddr) -> uint8[list] => match (ip) {
+    export let octets = func(ip: IpAddr) -> List<uint8> => match (ip) {
         IpAddr.V4(a) => a.octets(),
         IpAddr.V6(a) => a.octets(),
     };

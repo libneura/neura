@@ -126,10 +126,10 @@ export let Uri = module (
         /// @brief The path's segments, each percent-decoded; the empty segment before a leading `/` is left
         /// out, so `/a/b/` gives `a`, `b`, and the empty text. Errors as in PercentEncoding.decode.
         .NoDiscard
-        export const path_segments = func -> Result<string[list]> {
-            last segments: string[list] = new;
+        export const path_segments = func -> Result<List<string>> {
+            last segments: List<string> = new;
             if (path.byte_length == 0) {
-                return Result<string[list]>.Ok(segments);
+                return Result<List<string>>.Ok(segments);
             }
             last parts = strings.split(path, "/");
             for (let i = 0; i < parts.length; i++) {
@@ -137,7 +137,7 @@ export let Uri = module (
                     segments.append(percent.decode(parts[i])?);
                 }
             }
-            return Result<string[list]>.Ok(segments);
+            return Result<List<string>>.Ok(segments);
         };
 
         /// @brief The query parsed into key/value pairs (an empty list when absent). Errors as in Query.parse.
@@ -860,7 +860,7 @@ export let Uri = module (
 
     /// @brief Lowercases ASCII letters except the two hex digits after a `%`.
     let lower_outside_triplets = func(text: string) -> string {
-        last output: uint8[list] = new;
+        last output: List<uint8> = new;
         last length = text.byte_length;
         let i = 0;
         while (i < length) {

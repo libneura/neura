@@ -41,7 +41,7 @@ export let ModelHost = module (
     /// @brief The steps posted by one `wait`.
     .[NotThreadSafe]
     const Batch = class (
-        export last steps: Step[list] = new;
+        export last steps: List<Step> = new;
         /// A barrier: the root waits here for a command to complete instead of taking events.
         export let barrier: bool = false;
 
@@ -66,9 +66,9 @@ export let ModelHost = module (
     /// @brief A host whose document is memory and whose events are scripted.
     .[NotThreadSafe]
     export const Host = class implements ui.Host, ui.TaskHost, ui.HistoryHost, ui.FocusHost (
-        let targets: string[list] = new;
-        let open_roots: bool[list] = new;
-        let batches: Batch[list] = new;
+        let targets: List<string> = new;
+        let open_roots: List<bool> = new;
+        let batches: List<Batch> = new;
         let scripting: Batch = new;
         let resync: Batch = new;
         let fail_next: bool = false;
@@ -76,14 +76,14 @@ export let ModelHost = module (
         let invalid_kind: ui.DiagnosticKind = ui.DiagnosticKind.ViewReused;
         let root_limit: int = 16;
         let reconciling: bool = false;
-        let reconcilers: reconcile.Reconciler[list] = new;
-        let entries: string[list] = new;
+        let reconcilers: List<reconcile.Reconciler> = new;
+        let entries: List<string> = new;
         let position: int = 0;
         let hash_routing: bool = true;
         /// @brief The `id` of the element last focused through `focus`, or empty.
         export let focused: string = "";
         /// @brief One line per host request, in order.
-        export last log: string[list] = new;
+        export last log: List<string> = new;
         // False after `stop_logging()`: opens, plain commits and closes write no line.
         let logging: bool = true;
         /// @brief How many events `post` refused.

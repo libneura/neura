@@ -18,11 +18,11 @@ export let PrefixTrie = module (
     .[Since("0.3.0")]
     export const PrefixTrie = class<V> (
         /// @brief The child for a 0 bit of each node, or -1.
-        last zero: int[list];
+        last zero: List<int>;
         /// @brief The child for a 1 bit of each node, or -1.
-        last one: int[list];
+        last one: List<int>;
         /// @brief The value stored at each node, if any.
-        last values: Optional<V>[list];
+        last values: List<Optional<V>>;
         /// @brief The number of stored values.
         let count: int = 0;
 

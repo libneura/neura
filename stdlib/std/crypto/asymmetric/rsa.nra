@@ -45,7 +45,7 @@ export let Rsa = module (
     };
 
     /// @brief Whether the current policy allows a modulus of this size (below 2048 bits needs `Rsa1024`).
-    let size_allowed = func(modulus: uint8[list]) -> bool {
+    let size_allowed = func(modulus: List<uint8>) -> bool {
         last n = rsa_core.strip(modulus);
         return mp.bit_length(mp.from_bytes_be(n, (n.length + 3) / 4)) >= 2048 || crypto_policy.allows(Algorithm.Rsa1024);
     };
@@ -55,7 +55,7 @@ export let Rsa = module (
         + " policy denies";
 
     /// @brief Why public numbers are unusable, or an empty text.
-    let public_problem = func(modulus: uint8[list], exponent: uint8[list]) -> string {
+    let public_problem = func(modulus: List<uint8>, exponent: List<uint8>) -> string {
         last n = rsa_core.strip(modulus);
         last e = rsa_core.strip(exponent);
         last n_limbs = mp.from_bytes_be(n, (n.length + 3) / 4);
@@ -87,7 +87,7 @@ export let Rsa = module (
         /// @brief The key of the big-endian n and e. A modulus outside 1024 to 16384 bits, an even modulus, or
         /// an exponent that is even, below 3, not below n or longer than 33 bits traps (use `parse_public_key`
         /// for outside input).
-        export const init = func(modulus: uint8[list], exponent: uint8[list]) {
+        export const init = func(modulus: List<uint8>, exponent: List<uint8>) {
             last problem = public_problem(modulus, exponent);
             if (problem != "") {
                 trap_with_message("invalid argument: " + problem);
@@ -101,11 +101,11 @@ export let Rsa = module (
 
         /// @brief n as big-endian bytes without leading zeros.
         .NoDiscard
-        export const modulus = func -> uint8[list] => words.copy(core.n_bytes);
+        export const modulus = func -> List<uint8> => words.copy(core.n_bytes);
 
         /// @brief e as big-endian bytes without leading zeros.
         .NoDiscard
-        export const exponent = func -> uint8[list] => rsa_core.strip(mp.to_bytes_be(core.e, core.e.length * 4));
+        export const exponent = func -> List<uint8> => rsa_core.strip(mp.to_bytes_be(core.e, core.e.length * 4));
 
         export override const equals = func(other: class) -> bool {
             if (other !is key: RsaPublicKey) {
@@ -139,8 +139,8 @@ export let Rsa = module (
 
         /// @brief The key of n, e, d, p and q (big-endian); dP, dQ and qInv are computed. Numbers that are not
         /// a consistent key trap (use `parse_private_key` for outside input).
-        export const init = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list],
-            prime_p: uint8[list], prime_q: uint8[list]) {
+        export const init = func(modulus: List<uint8>, exponent: List<uint8>, private_exponent: List<uint8>,
+            prime_p: List<uint8>, prime_q: List<uint8>) {
             public_key = new(modulus, exponent);
             last parts = complete(public_key, private_exponent, prime_p, prime_q);
             if (parts.length == 0) {
@@ -151,9 +151,9 @@ export let Rsa = module (
             if (!self_check(core)) {
                 trap_with_message("invalid argument: inconsistent RSA private key");
             }
-        } or func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list],
-            prime_p: uint8[list], prime_q: uint8[list], exponent_p: uint8[list], exponent_q: uint8[list],
-            coefficient: uint8[list]) {
+        } or func(modulus: List<uint8>, exponent: List<uint8>, private_exponent: List<uint8>,
+            prime_p: List<uint8>, prime_q: List<uint8>, exponent_p: List<uint8>, exponent_q: List<uint8>,
+            coefficient: List<uint8>) {
             public_key = new(modulus, exponent);
             last parts = given(public_key, private_exponent, prime_p, prime_q, exponent_p, exponent_q, coefficient);
             if (parts.length == 0) {
@@ -166,7 +166,7 @@ export let Rsa = module (
             }
         };
 
-        export const expose = func -> uint8[list] => material.expose();
+        export const expose = func -> List<uint8> => material.expose();
         /// @brief Disables private operations and zeros the serialized secret and the directly held CRT buffers.
         /// Already-created signers and decryptors share this state. The runtime does not guarantee memory erasure.
         export const wipe = func {
@@ -185,7 +185,7 @@ export let Rsa = module (
         };
 
         /// @brief n || e as big-endian bytes, n padded to its byte length (the public numbers are not secret).
-        export const public_key_bytes = func -> uint8[list] {
+        export const public_key_bytes = func -> List<uint8> {
             let out = public_key.modulus();
             words.append_all(out, public_key.exponent());
             return out;
@@ -199,7 +199,7 @@ export let Rsa = module (
     );
 
     /// @brief d || p || q || dP || dQ || qInv, d at k bytes and the others at ceil(k / 2) bytes.
-    let serialize = func(key: rsa_core.PublicCore, parts: uint32[list][list], private_exponent: uint8[list]) -> uint8[list] {
+    let serialize = func(key: rsa_core.PublicCore, parts: List<List<uint32>>, private_exponent: List<uint8>) -> List<uint8> {
         last half = (key.k + 1) / 2;
         let out = mp.to_bytes_be(mp.from_bytes_be(rsa_core.strip(private_exponent), key.n.length), key.k);
         for (let part in parts) {
@@ -209,7 +209,7 @@ export let Rsa = module (
     };
 
     /// @brief d as limbs of n's length when 0 < d < n, or an empty list.
-    let private_exponent_of = func(key: rsa_core.PublicCore, private_exponent: uint8[list]) -> uint32[list] {
+    let private_exponent_of = func(key: rsa_core.PublicCore, private_exponent: List<uint8>) -> List<uint32> {
         last bytes = rsa_core.strip(private_exponent);
         if (bytes.length > key.k) {
             return new;
@@ -223,8 +223,8 @@ export let Rsa = module (
 
     /// @brief [p, q] as limbs of `half_limbs` when they are distinct odd factors of n above 1, each of at most
     /// ceil(k / 2) bytes, or an empty list.
-    let primes_of = func(key: rsa_core.PublicCore, prime_p: uint8[list], prime_q: uint8[list], half_limbs: int)
-        -> uint32[list][list] {
+    let primes_of = func(key: rsa_core.PublicCore, prime_p: List<uint8>, prime_q: List<uint8>, half_limbs: int)
+        -> List<List<uint32>> {
         last half = (key.k + 1) / 2;
         last p_bytes = rsa_core.strip(prime_p);
         last q_bytes = rsa_core.strip(prime_q);
@@ -240,8 +240,8 @@ export let Rsa = module (
     };
 
     /// @brief [p, q, dP, dQ, qInv] from d, p and q when p q = n, or an empty list.
-    let complete = func(key: RsaPublicKey, private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list])
-        -> uint32[list][list] {
+    let complete = func(key: RsaPublicKey, private_exponent: List<uint8>, prime_p: List<uint8>, prime_q: List<uint8>)
+        -> List<List<uint32>> {
         last n = key.core.n;
         last half_limbs = (n.length + 1) / 2 + 1;
         last primes = primes_of(key.core, prime_p, prime_q, half_limbs);
@@ -260,8 +260,8 @@ export let Rsa = module (
 
     /// @brief [p, q, dP, dQ, qInv] as given when p q = n, dP = d mod (p - 1), dQ = d mod (q - 1) and qInv < p,
     /// or an empty list.
-    let given = func(key: RsaPublicKey, private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list],
-        exponent_p: uint8[list], exponent_q: uint8[list], coefficient: uint8[list]) -> uint32[list][list] {
+    let given = func(key: RsaPublicKey, private_exponent: List<uint8>, prime_p: List<uint8>, prime_q: List<uint8>,
+        exponent_p: List<uint8>, exponent_q: List<uint8>, coefficient: List<uint8>) -> List<List<uint32>> {
         last n = key.core.n;
         last half_limbs = (n.length + 1) / 2 + 1;
         last primes = primes_of(key.core, prime_p, prime_q, half_limbs);
@@ -287,7 +287,7 @@ export let Rsa = module (
     };
 
     /// @brief Whether p q = n (p and q are trimmed to their nonzero limbs first).
-    let product_is = func(p: uint32[list], q: uint32[list], n: uint32[list]) -> bool {
+    let product_is = func(p: List<uint32>, q: List<uint32>, n: List<uint32>) -> bool {
         if (mp.bit_length(p) < 2 || mp.bit_length(q) < 2) {
             return false;
         }
@@ -304,18 +304,18 @@ export let Rsa = module (
     };
 
     /// @brief a^-1 mod p for a prime p, as an ordinary value of p's limb count (Fermat).
-    let inverse_mod_prime = func(a: uint32[list], p: uint32[list]) -> uint32[list] {
+    let inverse_mod_prime = func(a: List<uint32>, p: List<uint32>) -> List<uint32> {
         last field = new mp.Modulus(trim(p));
         return mp.resize(field.from_mont(field.inv(field.to_mont(field.reduce(a)))), p.length);
     };
 
     /// @brief The number without zero limbs at the top (at least one limb).
-    let trim = func(a: uint32[list]) -> uint32[list] {
+    let trim = func(a: List<uint32>) -> List<uint32> {
         let length = a.length;
         while (length > 1 && a[length - 1] == 0) {
             length--;
         }
-        let out: uint32[list] = new;
+        let out: List<uint32> = new;
         for (let i = 0; i < length; i++) {
             out.append(a[i]);
         }
@@ -329,7 +329,7 @@ export let Rsa = module (
     /// @brief A public key from outside the program. Unusable numbers are `Custom` code `crypto.invalid_key`; a
     /// modulus below 2048 bits under a policy that denies `Rsa1024` is `Custom` code `crypto.policy`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_public_key = func(modulus: uint8[list], exponent: uint8[list]) -> Result<RsaPublicKey> {
+    export let parse_public_key = func(modulus: List<uint8>, exponent: List<uint8>) -> Result<RsaPublicKey> {
         if (modulus.length == 0 || exponent.length == 0) {
             return Result<RsaPublicKey>.Err(error.custom("crypto.invalid_key", "empty RSA number"));
         }
@@ -350,9 +350,9 @@ export let Rsa = module (
     /// dQ = d mod (q - 1) and qInv < p. Leading zero bytes are ignored. A modulus below 2048 bits under a policy
     /// that denies `Rsa1024` is `Custom` code `crypto.policy`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_private_key = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list],
-        prime_p: uint8[list], prime_q: uint8[list], exponent_p: uint8[list], exponent_q: uint8[list],
-        coefficient: uint8[list]) -> Result<RsaPrivateKey> {
+    export let parse_private_key = func(modulus: List<uint8>, exponent: List<uint8>, private_exponent: List<uint8>,
+        prime_p: List<uint8>, prime_q: List<uint8>, exponent_p: List<uint8>, exponent_q: List<uint8>,
+        coefficient: List<uint8>) -> Result<RsaPrivateKey> {
         if (modulus.length == 0 || exponent.length == 0 || private_exponent.length == 0 || prime_p.length == 0
             || prime_q.length == 0) {
             return Result<RsaPrivateKey>.Err(error.custom("crypto.invalid_key", "empty RSA number"));
@@ -384,12 +384,12 @@ export let Rsa = module (
     let rounds = func(bits: int) -> int => if (bits <= 2048) 5 else 4;
 
     /// @brief The odd primes below 2000, by a sieve.
-    let small_primes = func -> uint32[list] {
-        let composite: bool[list] = new;
+    let small_primes = func -> List<uint32> {
+        let composite: List<bool> = new;
         for (let i = 0; i < 2000; i++) {
             composite.append(false);
         }
-        let out: uint32[list] = new;
+        let out: List<uint32> = new;
         for (let i = 3; i < 2000; i += 2) {
             if (!composite[i]) {
                 out.append(i as uint32);
@@ -412,9 +412,9 @@ export let Rsa = module (
             has_generator = true;
         };
 
-        export const take = func(count: int) -> Result<uint8[list]> {
+        export const take = func(count: int) -> Result<List<uint8>> {
             if (has_generator) {
-                return Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(count));
+                return Result<List<uint8>>.Ok((generator as drbg.ChaCha20Drbg).fill(count));
             }
             return entropy.os_bytes(count);
         };
@@ -423,7 +423,7 @@ export let Rsa = module (
     );
 
     /// @brief Miller-Rabin (FIPS 186-5, appendix B.3.1) on odd w with `iterations` random bases.
-    let probably_prime = func(w: uint32[list], iterations: int, source: ByteSource) -> Result<bool> {
+    let probably_prime = func(w: List<uint32>, iterations: int, source: ByteSource) -> Result<bool> {
         last field = new mp.Modulus(w);
         last w_minus_1 = mp.plain_sub(w, mp.small(1, w.length));
         let a = 0;
@@ -471,8 +471,8 @@ export let Rsa = module (
     /// @brief A probable prime of `half` bits per FIPS 186-5, appendix A.1.3, step 4 or 5: top two bits set,
     /// = 3 mod 4, gcd(w - 1, e) = 1, trial division, Miller-Rabin; and |p - q| > 2^(half - 100) against
     /// `other` when it is not empty.
-    let generate_prime = func(half: int, nlen: int, other: uint32[list], source: ByteSource)
-        -> Result<uint32[list]> {
+    let generate_prime = func(half: int, nlen: int, other: List<uint32>, source: ByteSource)
+        -> Result<List<uint32>> {
         last limbs = (half + 31) / 32;
         last primes = small_primes();
         for (let attempt = 0; attempt < 10 * nlen; attempt++) {
@@ -483,7 +483,7 @@ export let Rsa = module (
                     words.wipe(bytes);
                 },
                 Result.Err(e) => {
-                    return Result<uint32[list]>.Err(e);
+                    return Result<List<uint32>>.Err(e);
                 },
             }
             w = mp.shift_right(w, ((half + 7) / 8) * 8 - half);
@@ -514,20 +514,20 @@ export let Rsa = module (
             match (probably_prime(w, rounds(nlen), source)) {
                 Result.Ok(prime) => {
                     if (prime) {
-                        return Result<uint32[list]>.Ok(w);
+                        return Result<List<uint32>>.Ok(w);
                     }
                 },
                 Result.Err(e) => {
-                    return Result<uint32[list]>.Err(e);
+                    return Result<List<uint32>>.Err(e);
                 },
             }
         }
-        return Result<uint32[list]>.Err(error.custom("crypto.key_generation", "no RSA prime found"));
+        return Result<List<uint32>>.Err(error.custom("crypto.key_generation", "no RSA prime found"));
     };
 
     /// @brief gcd(a, b) for odd b, by a binary method with a fixed count of steps and masks (2 * 32 * limbs
     /// steps), so its steps do not depend on the values.
-    let odd_gcd = func(first: uint32[list], second: uint32[list]) -> uint32[list] {
+    let odd_gcd = func(first: List<uint32>, second: List<uint32>) -> List<uint32> {
         let a = mp.copy(first);
         let b = mp.copy(second);
         let difference = mp.zeros(a.length);
@@ -543,7 +543,7 @@ export let Rsa = module (
 
     /// @brief The key of n = p q with e = 65537 and d = e^-1 mod lcm(p - 1, q - 1) (FIPS 186-5, appendix
     /// A.1.1), or an empty list when d is not above 2^(nlen/2).
-    let assemble = func(p: uint32[list], q: uint32[list], nlen: int) -> RsaPrivateKey[list] {
+    let assemble = func(p: List<uint32>, q: List<uint32>, nlen: int) -> List<RsaPrivateKey> {
         last limbs = p.length;
         last one = mp.small(1, limbs);
         last p1 = mp.plain_sub(p, one);

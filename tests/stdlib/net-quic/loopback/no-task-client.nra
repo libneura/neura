@@ -35,7 +35,7 @@ export let Main = module:program.Entry (
         let connection = result.expect<connections.QuicConnection>(connections.connect(target, quic,
             optional.Optional<tickets.SessionTicket>.None, new), "connect");
         let stream = result.expect<streams.QuicStream>(connection.open(true), "open");
-        let data: uint8[list] = new;
+        let data: List<uint8> = new;
         let i = 0;
         while (i < size) {
             data.append((i % 251) as uint8);

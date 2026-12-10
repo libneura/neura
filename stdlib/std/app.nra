@@ -54,9 +54,9 @@ export let App = module (
         /// @brief The target after its first `?`, without it; empty when there is none.
         export last query: string;
         /// @brief Header fields in arrival order, with lowercase names.
-        export last headers: (string, string)[list];
+        export last headers: List<(string, string)>;
         /// @brief The body bytes; empty when the request has no body.
-        export last body: uint8[list];
+        export last body: List<uint8>;
         /// @brief The numeric address of the client, from the connection.
         export last client: string;
         /// @brief "http" or "https", from the listener that accepted the connection.
@@ -65,8 +65,8 @@ export let App = module (
         export last request_id: string;
 
         /// @brief Builds a request; the server host's values arrive through `Context.serve`.
-        export const init = func(method_value: string, target_value: string, header_list: (string, string)[list],
-            body_bytes: uint8[list], client_value: string, scheme_value: string,
+        export const init = func(method_value: string, target_value: string, header_list: List<(string, string)>,
+            body_bytes: List<uint8>, client_value: string, scheme_value: string,
             id: string) {
             method = method_value;
             target = target_value;
@@ -119,44 +119,44 @@ export let App = module (
         /// end of the body. Fails when the body cannot be read to its end: the client left, the request
         /// deadline (S-8) passed, or the body went past S-6.
         .NoDiscard
-        export const read = func(max: int) -> Result<uint8[list]> {
+        export const read = func(max: int) -> Result<List<uint8>> {
             if (ended) {
-                last none: uint8[list] = new;
-                return Result<uint8[list]>.Ok(none);
+                last none: List<uint8> = new;
+                return Result<List<uint8>>.Ok(none);
             }
             match (server.read_body(if (max < 1) 1 else max)) {
                 server.BytesOutcome.Error(code) => {
-                    return Result<uint8[list]>.Err(host_error.io(code, "request body read failed", ""));
+                    return Result<List<uint8>>.Err(host_error.io(code, "request body read failed", ""));
                 },
                 server.BytesOutcome.Ok(chunk) => {
                     if (chunk.length == 0) {
                         ended = true;
                     }
-                    return Result<uint8[list]>.Ok(chunk);
+                    return Result<List<uint8>>.Ok(chunk);
                 },
             }
-            last none: uint8[list] = new;
-            return Result<uint8[list]>.Ok(none);
+            last none: List<uint8> = new;
+            return Result<List<uint8>>.Ok(none);
         };
 
         /// @brief The rest of the body.
         .NoDiscard
-        export const read_all = func -> Result<uint8[list]> {
-            last collected: uint8[list] = new;
+        export const read_all = func -> Result<List<uint8>> {
+            last collected: List<uint8> = new;
             while (true) {
                 match (read(65536)) {
                     Result.Err(problem) => {
-                        return Result<uint8[list]>.Err(problem);
+                        return Result<List<uint8>>.Err(problem);
                     },
                     Result.Ok(chunk) => {
                         if (chunk.length == 0) {
-                            return Result<uint8[list]>.Ok(collected);
+                            return Result<List<uint8>>.Ok(collected);
                         }
                         bytes.append_range(collected, chunk, 0, chunk.length);
                     },
                 }
             }
-            return Result<uint8[list]>.Ok(collected);
+            return Result<List<uint8>>.Ok(collected);
         };
 
         /// @brief A fixed description.
@@ -173,7 +173,7 @@ export let App = module (
         /// @brief Sends `content` to the client now, as one chunk; waits while the client reads slowly
         /// (backpressure). Fails when the client left or the request deadline (S-8) passed.
         .NoDiscard
-        export const write = func(content: uint8[list]) -> Result<Unit> {
+        export const write = func(content: List<uint8>) -> Result<Unit> {
             if (content.length == 0) {
                 return bytes.ok();
             }
@@ -198,16 +198,16 @@ export let App = module (
         /// @brief The status code.
         export last status: int;
         /// @brief Header fields in the order they are sent.
-        export last headers: (string, string)[list];
+        export last headers: List<(string, string)>;
         /// @brief The body bytes, within the host's response limit (S-7); empty for a streamed response.
-        export last body: uint8[list];
+        export last body: List<uint8>;
         /// @brief Whether the body is written by `producer` instead of `body`.
         let streamed: bool = false;
         /// @brief The function that writes a streamed body.
         let producer: func(BodyWriter) -> Result<Unit> = no_stream;
 
         /// @brief Builds a response from its parts.
-        export const init = func(code: int, fields: (string, string)[list], content: uint8[list]) {
+        export const init = func(code: int, fields: List<(string, string)>, content: List<uint8>) {
             status = code;
             headers = fields;
             body = content;
@@ -216,7 +216,7 @@ export let App = module (
         /// @brief A copy with one more header field.
         .NoDiscard
         export const with_header = func(name: string, value: string) -> Response {
-            last fields: (string, string)[list] = new;
+            last fields: List<(string, string)> = new;
             for (let field in headers) {
                 fields.append(field);
             }
@@ -229,7 +229,7 @@ export let App = module (
         /// `stream` builds one directly.
         .NoDiscard
         export const with_stream = func(function: func(BodyWriter) -> Result<Unit>) -> Response {
-            last content: uint8[list] = new;
+            last content: List<uint8> = new;
             last copy = new Response(status, headers, content);
             copy.streamed = true;
             copy.producer = function;
@@ -259,9 +259,9 @@ export let App = module (
     /// When `producer` fails, the connection is closed without the end of the body, so the client sees it
     /// truncated.
     .NoDiscard
-    export let stream = func(status: int, fields: (string, string)[list], producer: func(BodyWriter) -> Result<Unit>)
+    export let stream = func(status: int, fields: List<(string, string)>, producer: func(BodyWriter) -> Result<Unit>)
         -> Response {
-        last content: uint8[list] = new;
+        last content: List<uint8> = new;
         return new Response(status, fields, content).with_stream(producer);
     };
 
@@ -340,14 +340,14 @@ export let App = module (
     /// @brief A response with no body, such as 204 or a redirect with a Location field added.
     .NoDiscard
     export let empty = func(status: int) -> Response {
-        last fields: (string, string)[list] = new;
-        last content: uint8[list] = new;
+        last fields: List<(string, string)> = new;
+        last content: List<uint8> = new;
         return new Response(status, fields, content);
     };
 
     /// @brief A response with the given content type and text body.
     let typed = func(status: int, content_type: string, content: string) -> Response {
-        last fields: (string, string)[list] = new;
+        last fields: List<(string, string)> = new;
         fields.append(("Content-Type", content_type));
         return new Response(status, fields, strings.to_bytes(content));
     };
@@ -380,7 +380,7 @@ export let App = module (
         /// @brief Writes a JSON log record through the host, with this request's identifier. Without a host
         /// the record is dropped.
         export const log = func(level: LogLevel, message: string) {
-            last fields: string[list] = new;
+            last fields: List<string> = new;
             match (server.log(level_code(level), message, fields)) {
                 server.DoneOutcome.Ok => {},
                 server.DoneOutcome.Error(_) => {},
@@ -423,7 +423,7 @@ export let App = module (
                     if (assigned[0] == 2 as uint32) {
                         return send(empty(204));
                     }
-                    last none: uint8[list] = new;
+                    last none: List<uint8> = new;
                     last request = new Request(assigned[2], assigned[3], pairs_of(assigned[4]), none, assigned[6],
                         assigned[7], assigned[1]);
                     return answer(handler.handle(request, new BodyReader()));
@@ -453,7 +453,7 @@ export let App = module (
 
         /// @brief Answers a startup check or reads the body, calls the handler and responds.
         const dispatch = func(handler: Handler,
-            assigned: (uint32, string, string, string, string[list], int64, string, string, int64))
+            assigned: (uint32, string, string, string, List<string>, int64, string, string, int64))
             -> Result<Unit> {
             if (assigned[0] == 2 as uint32) {
                 return send(empty(204));
@@ -487,8 +487,8 @@ export let App = module (
         };
 
         /// @brief The whole request body.
-        const read_all = func(length: int64) -> Result<uint8[list]> {
-            last collected: uint8[list] = new;
+        const read_all = func(length: int64) -> Result<List<uint8>> {
+            last collected: List<uint8> = new;
             let wanted = 65536;
             if (length > 0 && length <= 1048576) {
                 wanted = length as int;
@@ -496,20 +496,20 @@ export let App = module (
             while (true) {
                 match (server.read_body(wanted)) {
                     server.BytesOutcome.Error(code) => {
-                        return Result<uint8[list]>.Err(host_error.io(code, "request body read failed", ""));
+                        return Result<List<uint8>>.Err(host_error.io(code, "request body read failed", ""));
                     },
                     server.BytesOutcome.Ok(chunk) => {
                         if (chunk.length == 0) {
-                            return Result<uint8[list]>.Ok(collected);
+                            return Result<List<uint8>>.Ok(collected);
                         }
                         if (collected.length == 0 && chunk.length as int64 == length) {
-                            return Result<uint8[list]>.Ok(chunk);
+                            return Result<List<uint8>>.Ok(chunk);
                         }
                         bytes.append_range(collected, chunk, 0, chunk.length);
                     },
                 }
             }
-            return Result<uint8[list]>.Ok(collected);
+            return Result<List<uint8>>.Ok(collected);
         };
 
         /// @brief Sends a complete response, or the head of a streamed one and then its body as the producer
@@ -548,8 +548,8 @@ export let App = module (
     );
 
     /// @brief Pairs of a flat list of alternating names and values.
-    let pairs_of = func(flat: string[list]) -> (string, string)[list] {
-        last pairs: (string, string)[list] = new;
+    let pairs_of = func(flat: List<string>) -> List<(string, string)> {
+        last pairs: List<(string, string)> = new;
         for (let i = 0; i + 1 < flat.length; i += 2) {
             pairs.append((flat[i], flat[i + 1]));
         }
@@ -557,8 +557,8 @@ export let App = module (
     };
 
     /// @brief The flat list of alternating names and values of `pairs`.
-    let flatten = func(pairs: (string, string)[list]) -> string[list] {
-        last flat: string[list] = new;
+    let flatten = func(pairs: List<(string, string)>) -> List<string> {
+        last flat: List<string> = new;
         for (let pair in pairs) {
             flat.append(pair[0]);
             flat.append(pair[1]);
@@ -594,7 +594,7 @@ export let App = module (
 
     /// @brief Logs a failure of serve through the host, or writes it to standard error without one.
     let report = func(message: string) {
-        last fields: string[list] = new;
+        last fields: List<string> = new;
         match (server.log(4 as uint32, "serve failed: " + message, fields)) {
             server.DoneOutcome.Ok => {},
             server.DoneOutcome.Error(_) => {

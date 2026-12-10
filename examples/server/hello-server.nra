@@ -30,7 +30,7 @@ let HelloServer = module:program.Entry (
         }
         if (request.path == "/echo" && request.method == "POST") {
             last kind = optional.value_or<string>(request.header("Content-Type"), "application/octet-stream");
-            last fields: (string, string)[list] = new;
+            last fields: List<(string, string)> = new;
             fields.append(("Content-Type", kind));
             fields.append(("X-Request-Id", request.request_id));
             return Result<app.Response>.Ok(new app.Response(200, fields, request.body));

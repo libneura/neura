@@ -32,10 +32,10 @@ export let Ed25519 = module (
     /// checked when a signature is verified.
     .[Since("0.3.0")]
     export const Ed25519PublicKey = class (
-        last encoded: uint8[list];
+        last encoded: List<uint8>;
 
         /// @brief Copies the 32 bytes; another length traps (use `parse_public_key` for outside input).
-        export const init = func(bytes: uint8[list]) {
+        export const init = func(bytes: List<uint8>) {
             crypto_policy.require(Algorithm.Ed25519);
             if (bytes.length != 32) {
                 trap_with_message("invalid argument: Ed25519 public key must be 32 bytes");
@@ -45,7 +45,7 @@ export let Ed25519 = module (
 
         /// @brief A copy of the 32 bytes.
         .NoDiscard
-        export const to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> List<uint8> => words.copy(encoded);
 
         export override const equals = func(other: class) -> bool {
             if (other !is that: Ed25519PublicKey) {
@@ -70,10 +70,10 @@ export let Ed25519 = module (
     .[Since("0.3.0")]
     export const Ed25519PrivateKey = class implements PrivateKey<Ed25519Signer> (
         last material: SecretBytes;
-        last public_encoded: uint8[list];
+        last public_encoded: List<uint8>;
 
         /// @brief Copies the 32-byte seed and computes the public key; another length traps.
-        export const init = func(seed: uint8[list]) {
+        export const init = func(seed: List<uint8>) {
             crypto_policy.require(Algorithm.Ed25519);
             if (seed.length != 32) {
                 trap_with_message("invalid argument: Ed25519 private key must be 32 bytes");
@@ -85,11 +85,11 @@ export let Ed25519 = module (
             words.wipe(expanded);
         };
 
-        export const expose = func -> uint8[list] => material.expose();
+        export const expose = func -> List<uint8> => material.expose();
         export const wipe = func => material.wipe();
         export const is_wiped = func -> bool => material.is_wiped();
         export const lock = func => material.lock();
-        export const public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
+        export const public_key_bytes = func -> List<uint8> => words.copy(public_encoded);
 
         /// @brief The matching public key.
         .NoDiscard
@@ -101,8 +101,8 @@ export let Ed25519 = module (
 
     /// @brief Signs with an Ed25519 private key; it also verifies against the matching public key.
     .[Since("0.3.0")]
-    export const Ed25519Signer = class implements Signer<Ed25519PrivateKey, uint8[list]>,
-        Verifier<Ed25519PublicKey, uint8[list]> (
+    export const Ed25519Signer = class implements Signer<Ed25519PrivateKey, List<uint8>>,
+        Verifier<Ed25519PublicKey, List<uint8>> (
         last key: Ed25519PrivateKey;
 
         /// @brief A signer over the key.
@@ -118,11 +118,11 @@ export let Ed25519 = module (
         export const public_key = func -> Ed25519PublicKey => key.public_key();
 
         /// @brief The 64-byte Ed25519 signature R || S of the message (RFC 8032, section 5.1.6).
-        export const sign = func(message: uint8[list]) -> uint8[list] => sign_core(key, new, message);
+        export const sign = func(message: List<uint8>) -> List<uint8> => sign_core(key, new, message);
 
         /// @brief The Ed25519ctx signature under a context of 1 to 255 bytes; another length traps.
         .NoDiscard
-        export const sign_with_context = func(message: uint8[list], context: uint8[list]) -> uint8[list] {
+        export const sign_with_context = func(message: List<uint8>, context: List<uint8>) -> List<uint8> {
             check_context(context, false);
             return sign_core(key, dom2(0, context), message);
         };
@@ -130,16 +130,16 @@ export let Ed25519 = module (
         /// @brief The Ed25519ph signature: the message is hashed with SHA-512 first. The context has at most 255
         /// bytes; another length traps.
         .NoDiscard
-        export const sign_prehashed = func(message: uint8[list], context: uint8[list]) -> uint8[list] {
+        export const sign_prehashed = func(message: List<uint8>, context: List<uint8>) -> List<uint8> {
             check_context(context, true);
             return sign_core(key, dom2(1, context), sha2.sha512(message));
         };
 
         /// @brief Strict Ed25519 verification against the matching public key (see the module).
-        export const verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool =>
             verify_core(public_key_bytes(), new, message, signature);
 
-        const public_key_bytes = func -> uint8[list] => key.public_key_bytes();
+        const public_key_bytes = func -> List<uint8> => key.public_key_bytes();
 
         export override const to_string = func -> string => "Ed25519Signer(<redacted>)";
     );
@@ -147,7 +147,7 @@ export let Ed25519 = module (
     /// @brief Verifies Ed25519, Ed25519ctx and Ed25519ph signatures under a public key, strictly (see the
     /// module).
     .[Since("0.3.0")]
-    export const Ed25519Verifier = class implements Verifier<Ed25519PublicKey, uint8[list]> (
+    export const Ed25519Verifier = class implements Verifier<Ed25519PublicKey, List<uint8>> (
         last key: Ed25519PublicKey;
 
         /// @brief A verifier for the key.
@@ -164,13 +164,13 @@ export let Ed25519 = module (
 
         /// @brief Whether the 64-byte signature is a valid Ed25519 signature of the message. Any other length is
         /// false.
-        export const verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool =>
             verify_core(key.to_bytes(), new, message, signature);
 
         /// @brief Whether the signature is a valid Ed25519ctx signature under the context (1 to 255 bytes;
         /// another length traps).
         .NoDiscard
-        export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list])
+        export const verify_with_context = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>)
             -> bool {
             check_context(context, false);
             return verify_core(key.to_bytes(), dom2(0, context), message, signature);
@@ -178,7 +178,7 @@ export let Ed25519 = module (
 
         /// @brief Whether the signature is a valid Ed25519ph signature (context of at most 255 bytes).
         .NoDiscard
-        export const verify_prehashed = func(message: uint8[list], signature: uint8[list], context: uint8[list])
+        export const verify_prehashed = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>)
             -> bool {
             check_context(context, true);
             return verify_core(key.to_bytes(), dom2(1, context), sha2.sha512(message), signature);
@@ -188,14 +188,14 @@ export let Ed25519 = module (
     );
 
     /// @brief Traps unless the context fits: 1 to 255 bytes for Ed25519ctx, 0 to 255 for Ed25519ph.
-    let check_context = func(context: uint8[list], prehashed: bool) {
+    let check_context = func(context: List<uint8>, prehashed: bool) {
         if (context.length > 255 || (!prehashed && context.length == 0)) {
             trap_with_message("invalid argument: Ed25519 context must be " + (if (prehashed) "0" else "1") + " to 255 bytes");
         }
     };
 
     /// @brief dom2(phflag, context) of RFC 8032, section 5.1.
-    let dom2 = func(phflag: uint8, context: uint8[list]) -> uint8[list] {
+    let dom2 = func(phflag: uint8, context: List<uint8>) -> List<uint8> {
         let out = words.utf8("SigEd25519 no Ed25519 collisions");
         out.append(phflag);
         out.append(context.length as uint8);
@@ -204,7 +204,7 @@ export let Ed25519 = module (
     };
 
     /// @brief The clamped secret scalar s of the first half of SHA-512(seed), as 8 limbs.
-    let clamp = func(expanded: uint8[list]) -> uint32[list] {
+    let clamp = func(expanded: List<uint8>) -> List<uint32> {
         let half = words.slice(expanded, 0, 32);
         half[0] = half[0] & 248;
         half[31] = (half[31] & 127) | 64;
@@ -214,7 +214,7 @@ export let Ed25519 = module (
     };
 
     /// @brief SHA-512 of the concatenated parts.
-    let hash = func(parts: uint8[list][list]) -> uint8[list] {
+    let hash = func(parts: List<List<uint8>>) -> List<uint8> {
         let digest = new sha2.Sha512();
         for (let part in parts) {
             digest.update(part);
@@ -223,7 +223,7 @@ export let Ed25519 = module (
     };
 
     /// @brief RFC 8032, section 5.1.6 with the given dom2 prefix (empty for pure Ed25519).
-    let sign_core = func(key: Ed25519PrivateKey, dom: uint8[list], message: uint8[list]) -> uint8[list] {
+    let sign_core = func(key: Ed25519PrivateKey, dom: List<uint8>, message: List<uint8>) -> List<uint8> {
         last group = new edwards.Group();
         let expanded = sha2.sha512(key.expose());
         let s = clamp(expanded);
@@ -244,7 +244,7 @@ export let Ed25519 = module (
     };
 
     /// @brief Strict verification (see the module) with the given dom2 prefix.
-    let verify_core = func(public_bytes: uint8[list], dom: uint8[list], message: uint8[list], signature: uint8[list])
+    let verify_core = func(public_bytes: List<uint8>, dom: List<uint8>, message: List<uint8>, signature: List<uint8>)
         -> bool {
         if (signature.length != 64) {
             return false;
@@ -307,7 +307,7 @@ export let Ed25519 = module (
     /// @brief A public key from outside the program. A wrong length, or bytes that are not the canonical
     /// encoding of a point, is `Custom` code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_public_key = func(bytes: uint8[list]) -> Result<Ed25519PublicKey> {
+    export let parse_public_key = func(bytes: List<uint8>) -> Result<Ed25519PublicKey> {
         if (bytes.length != 32) {
             return Result<Ed25519PublicKey>.Err(error.custom("crypto.invalid_key", "Ed25519 public key must be 32 bytes"));
         }

@@ -11,7 +11,7 @@ const Resource = class implements closeable.Closeable (
     export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-const work = func(slots: Resource[list]) -> Result<int> {
+const work = func(slots: List<Resource>) -> Result<int> {
     using (const source = new Resource(1)) {
         slots[0] = source;
     }

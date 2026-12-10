@@ -1,0 +1,16 @@
+// An `if` initializer may be declared `const`, with one name or several,
+// as a `let` one may (CoreLanguage.md, If initializers).
+const lookup = func(key: int) -> (bool, int) {
+    return (key > 0, key * 2);
+};
+
+const describe = func(key: int) -> int {
+    if (const found = key > 0; found) {
+        return key;
+    } else if (const low, high = key - 1, key + 1; low < high) {
+        return low + high;
+    } else if (const (present, value) = lookup(key); present) {
+        return value;
+    }
+    return -1;
+};

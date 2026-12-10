@@ -80,7 +80,8 @@ std::string describe_shape(const IrProgram& program, const IrType& type) {
     case TypeKind::Array:
     case TypeKind::List:
         if (type.arguments.size() == 1)
-            return describe_shape(program, type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+            return type.kind == TypeKind::Array ? describe_shape(program, type.arguments.front()) + "[]"
+                                                : "List<" + describe_shape(program, type.arguments.front()) + ">";
         break;
     case TypeKind::Object:
     case TypeKind::Enum:

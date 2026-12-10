@@ -49,14 +49,14 @@ export let Sql = module (
     const NumberOutcome = enum (Ok(int64), Error(uint32));
     /// @brief A page: column names, the four value lists, and whether more rows exist.
     const PageOutcome = enum (
-        Ok((string[list], uint8[list], uint64[list], string[list], uint8[list][list], bool)),
+        Ok((List<string>, List<uint8>, List<uint64>, List<string>, List<List<uint8>>, bool)),
         Error(uint32)
     );
 
     /// @brief An open cursor's handle and column names.
-    const CursorOutcome = enum (Ok((int64, string[list])), Error(uint32));
+    const CursorOutcome = enum (Ok((int64, List<string>)), Error(uint32));
     /// @brief Fetched rows as the four value lists, and whether more rows exist.
-    const RowsOutcome = enum (Ok((uint8[list], uint64[list], string[list], uint8[list][list], bool)), Error(uint32));
+    const RowsOutcome = enum (Ok((List<uint8>, List<uint64>, List<string>, List<List<uint8>>, bool)), Error(uint32));
     /// @brief The detail text of the last failed SQL call.
     const TextOutcome = enum (Ok(string), Error(uint32));
 
@@ -73,18 +73,18 @@ export let Sql = module (
     /// @brief Rolls back the connection's transaction.
     let host_rollback = func(connection: int64) -> DoneOutcome host("neura.sql.rollback", 1);
     /// @brief Runs one statement and answers the affected row count.
-    let host_execute = func(connection: int64, text: string, kinds: uint8[list], bits: uint64[list],
-        texts: string[list], blobs: uint8[list][list]) -> NumberOutcome
+    let host_execute = func(connection: int64, text: string, kinds: List<uint8>, bits: List<uint64>,
+        texts: List<string>, blobs: List<List<uint8>>) -> NumberOutcome
         host("neura.sql.execute", 1);
 
     /// @brief Runs one statement and answers at most `limit` rows.
-    let host_query = func(connection: int64, text: string, kinds: uint8[list], bits: uint64[list],
-        texts: string[list], blobs: uint8[list][list], limit: int) -> PageOutcome
+    let host_query = func(connection: int64, text: string, kinds: List<uint8>, bits: List<uint64>,
+        texts: List<string>, blobs: List<List<uint8>>, limit: int) -> PageOutcome
         host("neura.sql.query", 1);
 
     /// @brief Runs one statement whose rows are fetched in pages.
-    let host_open_cursor = func(connection: int64, text: string, kinds: uint8[list], bits: uint64[list],
-        texts: string[list], blobs: uint8[list][list]) -> CursorOutcome
+    let host_open_cursor = func(connection: int64, text: string, kinds: List<uint8>, bits: List<uint64>,
+        texts: List<string>, blobs: List<List<uint8>>) -> CursorOutcome
         host("neura.sql.open_cursor", 1);
 
     /// @brief Up to `max` further rows of a cursor.
@@ -277,16 +277,16 @@ export let Sql = module (
         /// @brief The Text payload.
         last characters: string;
         /// @brief The Bytes payload; a private copy.
-        last octets: uint8[list];
+        last octets: List<uint8>;
 
         /// @brief Builds a value from its parts; use the constructor functions of Std.Data.Sql.
         export const init = func(value_kind: ValueKind, integer_value: int64, real_value: float64,
-            text: string, data: uint8[list]) {
+            text: string, data: List<uint8>) {
             kind = value_kind;
             integer = integer_value;
             real = real_value;
             characters = text;
-            last copy: uint8[list] = new;
+            last copy: List<uint8> = new;
             for (let b in data) {
                 copy.append(b);
             }
@@ -319,15 +319,15 @@ export let Sql = module (
 
         /// @brief A copy of the Bytes payload, or None for another kind.
         .NoDiscard
-        export const as_bytes = func -> uint8[list]? {
+        export const as_bytes = func -> List<uint8>? {
             if (kind != ValueKind.Bytes) {
-                return Optional<uint8[list]>.None;
+                return Optional<List<uint8>>.None;
             }
-            last copy: uint8[list] = new;
+            last copy: List<uint8> = new;
             for (let b in octets) {
                 copy.append(b);
             }
-            return Optional<uint8[list]>.Some(copy);
+            return Optional<List<uint8>>.Some(copy);
         };
 
         /// @brief The number of payload bytes of Bytes; 0 otherwise.
@@ -346,7 +346,7 @@ export let Sql = module (
         /// @brief The raw Bytes payload, not copied: the library passes it to the host. Use `as_bytes` for a
         /// copy.
         .Internal
-        export const wire_bytes = func -> uint8[list] => octets;
+        export const wire_bytes = func -> List<uint8> => octets;
 
         /// @brief Equal kinds and payloads; Floats compare by their bits, so NaN equals NaN.
         .Pure
@@ -415,7 +415,7 @@ export let Sql = module (
 
     /// @brief Bytes, copied.
     .NoDiscard
-    export let bytes_value = func(value: uint8[list]) -> Value => new Value(ValueKind.Bytes, 0, 0.0, "", value);
+    export let bytes_value = func(value: List<uint8>) -> Value => new Value(ValueKind.Bytes, 0, 0.0, "", value);
 
     /// @brief `text` with each single quote doubled.
     let doubled_quotes = func(text: string) -> string {
@@ -431,7 +431,7 @@ export let Sql = module (
     };
 
     /// @brief The bytes as upper-case hexadecimal digits.
-    let hexadecimal = func(data: uint8[list]) -> string {
+    let hexadecimal = func(data: List<uint8>) -> string {
         last digits = "0123456789ABCDEF";
         let out = "";
         for (let b in data) {
@@ -464,34 +464,34 @@ export let Sql = module (
     };
 
     /// @brief The values of variadic arguments.
-    let values_of = func(arguments: variadic.Argument[]) -> Result<Value[list]> {
-        last values: Value[list] = new;
+    let values_of = func(arguments: variadic.Argument[]) -> Result<List<Value>> {
+        last values: List<Value> = new;
         for (let i in 0 .. arguments.length) {
             match (value_of(arguments[i], i + 1)) {
                 Result.Ok(value) => {
                     values.append(value);
                 },
                 Result.Err(problem) => {
-                    return Result<Value[list]>.Err(problem);
+                    return Result<List<Value>>.Err(problem);
                 },
             }
         }
-        return Result<Value[list]>.Ok(values);
+        return Result<List<Value>>.Ok(values);
     };
 
     /// @brief The four wire lists of a parameter list.
     const Wire = class (
         /// @brief One kind per value.
-        export last kinds: uint8[list] = new;
+        export last kinds: List<uint8> = new;
         /// @brief One word per value.
-        export last bits: uint64[list] = new;
+        export last bits: List<uint64> = new;
         /// @brief The Text values.
-        export last texts: string[list] = new;
+        export last texts: List<string> = new;
         /// @brief The Bytes values.
-        export last blobs: uint8[list][list] = new;
+        export last blobs: List<List<uint8>> = new;
 
         /// @brief Encodes `values`.
-        export const init = func(values: Value[list]) {
+        export const init = func(values: List<Value>) {
             for (let value in values) {
                 add(value);
             }
@@ -534,9 +534,9 @@ export let Sql = module (
     );
 
     /// @brief The values the host sent, in order.
-    let decode = func(kinds: uint8[list], bits: uint64[list], texts: string[list], blobs: uint8[list][list])
-        -> Value[list] {
-        last values: Value[list] = new;
+    let decode = func(kinds: List<uint8>, bits: List<uint64>, texts: List<string>, blobs: List<List<uint8>>)
+        -> List<Value> {
+        last values: List<Value> = new;
         for (let i in 0 .. kinds.length) {
             last kind = kinds[i];
             last word = bits[i];
@@ -558,14 +558,14 @@ export let Sql = module (
     };
 
     /// @brief Rows of `columns` from a flat value list.
-    let rows_of = func(names: Columns, values: Value[list]) -> Row[list] {
-        last rows: Row[list] = new;
+    let rows_of = func(names: Columns, values: List<Value>) -> List<Row> {
+        last rows: List<Row> = new;
         last width = names.names.length;
         if (width == 0) {
             return rows;
         }
         for (let start = 0; start + width <= values.length; start += width) {
-            last cells: Value[list] = new;
+            last cells: List<Value> = new;
             for (let i in start .. start + width) {
                 cells.append(values[i]);
             }
@@ -581,10 +581,10 @@ export let Sql = module (
     .[Since("0.3.0")]
     export const Columns = class (
         /// @brief The names in result order.
-        export last names: string[list];
+        export last names: List<string>;
 
         /// @brief Wraps the host's list.
-        export const init = func(list: string[list]) {
+        export const init = func(list: List<string>) {
             names = list;
         };
 
@@ -666,10 +666,10 @@ export let Sql = module (
         /// @brief The column names.
         last header: Columns;
         /// @brief The values in column order.
-        last cells: Value[list];
+        last cells: List<Value>;
 
         /// @brief Builds a row; results make these.
-        export const init = func(names: Columns, values: Value[list]) {
+        export const init = func(names: Columns, values: List<Value>) {
             header = names;
             cells = values;
         };
@@ -792,18 +792,18 @@ export let Sql = module (
 
         /// @brief The named column as bytes: a Bytes, copied.
         .NoDiscard
-        export const bytes = func(name: string) -> Result<uint8[list]> =>
-            required<uint8[list]>(name, optional_bytes(name));
+        export const bytes = func(name: string) -> Result<List<uint8>> =>
+            required<List<uint8>>(name, optional_bytes(name));
 
         /// @brief The named column as bytes, None for NULL.
         .NoDiscard
-        export const optional_bytes = func(name: string) -> Result<uint8[list]?> {
+        export const optional_bytes = func(name: string) -> Result<List<uint8>?> {
             return match (value(name)) {
-                Result.Err(problem) => Result<uint8[list]?>.Err(problem),
+                Result.Err(problem) => Result<List<uint8>?>.Err(problem),
                 Result.Ok(cell) => match (cell.kind) {
-                    ValueKind.Null => Result<uint8[list]?>.Ok(Optional<uint8[list]>.None),
-                    ValueKind.Bytes => Result<uint8[list]?>.Ok(cell.as_bytes()),
-                    _ => Result<uint8[list]?>.Err(mismatch(name, cell, "bytes")),
+                    ValueKind.Null => Result<List<uint8>?>.Ok(Optional<List<uint8>>.None),
+                    ValueKind.Bytes => Result<List<uint8>?>.Ok(cell.as_bytes()),
+                    _ => Result<List<uint8>?>.Err(mismatch(name, cell, "bytes")),
                 },
             };
         };
@@ -864,7 +864,7 @@ export let Sql = module (
     // Statements, shared by connections and transactions
 
     /// @brief Runs one statement on a leased connection: the affected row count.
-    let run_execute = func(handle: int64, text: string, parameters: Value[list]) -> Result<int64> {
+    let run_execute = func(handle: int64, text: string, parameters: List<Value>) -> Result<int64> {
         last wire = new Wire(parameters);
         return match (host_execute(handle, text, wire.kinds, wire.bits, wire.texts, wire.blobs)) {
             NumberOutcome.Ok(count) => Result<int64>.Ok(count),
@@ -873,18 +873,18 @@ export let Sql = module (
     };
 
     /// @brief Runs one statement and reads at most `limit` rows.
-    let run_query = func(handle: int64, text: string, parameters: Value[list], limit: int, action: string)
-        -> Result<Row[list]> {
+    let run_query = func(handle: int64, text: string, parameters: List<Value>, limit: int, action: string)
+        -> Result<List<Row>> {
         last wire = new Wire(parameters);
         return match (host_query(handle, text, wire.kinds, wire.bits, wire.texts, wire.blobs, limit)) {
-            PageOutcome.Ok(page) => Result<Row[list]>.Ok(
+            PageOutcome.Ok(page) => Result<List<Row>>.Ok(
                 rows_of(new Columns(page[0]), decode(page[1], page[2], page[3], page[4]))),
-            PageOutcome.Error(code) => Result<Row[list]>.Err(host_failure(code, action)),
+            PageOutcome.Error(code) => Result<List<Row>>.Err(host_failure(code, action)),
         };
     };
 
     /// @brief The first row, or NotFound.
-    let first_row = func(rows: Result<Row[list]>) -> Result<Row> => match (rows) {
+    let first_row = func(rows: Result<List<Row>>) -> Result<Row> => match (rows) {
         Result.Err(problem) => Result<Row>.Err(problem),
         Result.Ok(list) => if (list.length == 0)
             Result<Row>.Err(failure(ErrorKind.NotFound, "query_one", "the query returned no row"))
@@ -892,13 +892,13 @@ export let Sql = module (
     };
 
     /// @brief The page as an immutable list.
-    let page_of = func(rows: Result<Row[list]>) -> Result<immutable.ImmutableList<Row>> => match (rows) {
+    let page_of = func(rows: Result<List<Row>>) -> Result<immutable.ImmutableList<Row>> => match (rows) {
         Result.Err(problem) => Result<immutable.ImmutableList<Row>>.Err(problem),
         Result.Ok(list) => Result<immutable.ImmutableList<Row>>.Ok(new immutable.ImmutableList<Row>(list)),
     };
 
     /// @brief Opens a cursor on a leased connection.
-    let run_open_cursor = func(lease: int64, text: string, parameters: Value[list]) -> Result<Cursor> {
+    let run_open_cursor = func(lease: int64, text: string, parameters: List<Value>) -> Result<Cursor> {
         last wire = new Wire(parameters);
         return match (host_open_cursor(lease, text, wire.kinds, wire.bits, wire.texts, wire.blobs)) {
             CursorOutcome.Ok(opened) => Result<Cursor>.Ok(new Cursor(opened[0], new Columns(opened[1]))),
@@ -1084,7 +1084,7 @@ export let Sql = module (
 
         /// @brief Runs one statement with a list of parameter values.
         .NoDiscard
-        export const execute_values = func(text: string, values: Value[list]) -> Result<int64> {
+        export const execute_values = func(text: string, values: List<Value>) -> Result<int64> {
             return unless (open_now) Result<int64>.Err(closed("connection", "execute"));
             return run_execute(lease, text, values);
         };
@@ -1113,7 +1113,7 @@ export let Sql = module (
 
         /// @brief At most `limit` rows of a query with a list of parameter values.
         .NoDiscard
-        export const query_page_values = func(text: string, limit: int, values: Value[list])
+        export const query_page_values = func(text: string, limit: int, values: List<Value>)
             -> Result<immutable.ImmutableList<Row>> {
             return unless (open_now) Result<immutable.ImmutableList<Row>>.Err(closed("connection", "query_page"));
             return page_of(run_query(lease, text, values, limit, "query_page"));
@@ -1349,7 +1349,7 @@ export let Sql = module (
         export const fetch = func(max: int) -> Result<immutable.ImmutableList<Row>> {
             return unless (open_now) Result<immutable.ImmutableList<Row>>.Err(closed("cursor", "fetch"));
             if (!remaining) {
-                last none: Row[list] = new;
+                last none: List<Row> = new;
                 return Result<immutable.ImmutableList<Row>>.Ok(new immutable.ImmutableList<Row>(none));
             }
             match (host_fetch(handle, max)) {

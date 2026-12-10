@@ -3,8 +3,8 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const fill = func -> int[list] {
-    last table: int[list] = new;
+const fill = func -> List<int> {
+    last table: List<int> = new;
     let i = 0;
     while (i < 2000000) {
         table.append((i * 7) % 1000);

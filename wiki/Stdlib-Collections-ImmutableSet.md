@@ -17,9 +17,9 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **ImmutableSet** · [`export const ImmutableSet = class<T> implements Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L15)
+- **ImmutableSet** · [`export const ImmutableSet = class<T> implements SetView<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L15)
   A read-only hash set with elements in first-occurrence order. Tagged `.NoDiscard`.
-- **ImmutableSet.ImmutableSet** · [`export const init = func(seal: Seal, values: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L20)
+- **ImmutableSet.ImmutableSet** · [`export const init = func(seal: Seal, values: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L20)
   Copies the supplied elements into a private hash set, dropping later duplicates.
 - **ImmutableSet.ImmutableSet** · [`export const size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L26)
   Returns the number of distinct elements.
@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   Returns true when there are no distinct elements.
 - **ImmutableSet.ImmutableSet** · [`export const contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L32)
   Tests membership using the element's hash and equality.
-- **ImmutableSet.ImmutableSet** · [`export const to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L35)
+- **ImmutableSet.ImmutableSet** · [`export const to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L35)
   A new built-in list in iteration order.
 - **ImmutableSet.ImmutableSet** · [`export const iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L38)
   Returns an iterator in first-occurrence order.
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
   The wrapping sum of the element hashes.
 - **ImmutableSet.ImmutableSet** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L69)
   `{a, b, c}` in iteration order. The elements exist before the set, so it can never contain itself.
-- **ImmutableSet** · [`export let of = func<T>(items: T[list]) -> ImmutableSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L73)
+- **ImmutableSet** · [`export let of = func<T>(items: List<T>) -> ImmutableSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-set.nra#L73)
   Creates a set from a shallow copy of `items`, dropping later duplicates.
 <!-- END SOURCE API -->
 
@@ -51,16 +51,18 @@ The following sections are taken from the [standard library specification](Stdli
 
 All of this needs G4. The interfaces are declared in `Std.Collections` and the concrete classes are marked as implementing them; no member changes.
 
+The read-only interfaces are `ListView<T>`, `SetView<T>` and `MapView<K, V>`; before 0.3.1 they were `List`, `Set` and `Map`, names that now belong to the built-in list `List<T>` and the hash classes `Map` and `Set` ([Map and Set](Collections#map-and-set)).
+
 ```text
 Iterable<T>
 └── Collection<T>            size, is_empty, contains, to_list, iterator
     ├── MutableCollection<T> add, remove, clear, ...
-    ├── List<T> ──────────── MutableList<T>
-    ├── Set<T> ───────────── MutableSet<T>
+    ├── ListView<T> ──────── MutableList<T>
+    ├── SetView<T> ───────── MutableSet<T>
     │   └── SortedSet<T>
     └── Queue<T> ─────────── Deque<T>
 
-Map<K, V> ── MutableMap<K, V>
+MapView<K, V> ── MutableMap<K, V>
 └── SortedMap<K, V>
 ```
 

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cctype>
 #include <functional>
 #include <map>
 #include <set>
@@ -550,6 +551,59 @@ private:
         record(error);
     }
 
+    // The retired `T[list]` (Collections.md, Lists), with `element` the
+    // token that begins the element type and `suffixes` the `[` and `]` of
+    // each `[list]`. A `>` written before `=` with nothing between would
+    // join them into `>=`, so the fix writes a space there, and a space
+    // before a `[list]` goes with it.
+    void retired_list_suffix(std::size_t element, const std::vector<std::pair<std::size_t, std::size_t>>& suffixes) {
+        const auto& first = tokens_[suffixes.front().first].span;
+        const auto& last = tokens_[suffixes.back().second].span;
+        auto span = first;
+        span.length = last.offset + last.length - first.offset;
+        auto error = Diagnostic(span, "the list suffix '[list]' is retired; write 'List<T>'").with_code("E0297")
+            .label("a list type is written 'List<T>'");
+        auto opening = tokens_[element].span;
+        opening.length = 0;
+        std::string prefix;
+        for (std::size_t i = 0; i < suffixes.size(); ++i) prefix += "List<";
+        std::vector<DiagnosticEdit> edits{{opening, prefix}};
+        for (const auto& [open, close] : suffixes) {
+            auto suffix = tokens_[open].span;
+            // The fix also removes the whitespace between the token before
+            // `[` and the `[`: `class [list]` becomes `List<class>`, and
+            // `int` with `[list]` on the next line `List<int>`. A gap that
+            // holds a comment is kept. Without the source text, a gap of
+            // one or two bytes on one line is taken, since no comment is
+            // that short.
+            const auto& before = tokens_[open - 1].span;
+            const auto gap = suffix.offset - (before.offset + before.length);
+            bool blank = false;
+            if (gap > 0) {
+                const auto between = source_span(suffix.file, before.offset + before.length, gap);
+                const auto text = between ? source_text(*between) : std::nullopt;
+                blank = text ? text->find_first_not_of(" \t\r\n") == std::string::npos
+                             : gap <= 2 && before.line == suffix.line;
+            }
+            if (blank) {
+                suffix.offset -= gap;
+                suffix.line = before.line;
+                suffix.column = before.column + before.length;
+            }
+            suffix.length = tokens_[close].span.offset + tokens_[close].span.length - suffix.offset;
+            std::string text = ">";
+            if (close == suffixes.back().second && close + 1 < tokens_.size()) {
+                const auto& next = tokens_[close + 1];
+                const bool adjacent = next.span.offset == suffix.offset + suffix.length;
+                if (adjacent && !next.text.empty() && next.text.front() == '=')
+                    text = "> ";
+            }
+            edits.push_back({suffix, text});
+        }
+        error.suggest("write 'List<T>'", std::move(edits), Applicability::MachineApplicable);
+        record(error);
+    }
+
     // `()` at the token `open`: neither a type nor a value (Types.md,
     // Tuples), with the parser's current token its ')'.
     Diagnostic empty_parentheses(std::size_t open, std::string_view what) const {
@@ -633,10 +687,30 @@ private:
             if (!at_shift() && match("<")) {
                 result.arguments = type_arguments();
             }
+            // `List<T>` names the built-in growable list (Collections.md),
+            // as `string` names the built-in string: it is the element type
+            // with a list suffix. A qualified `List` is an ordinary name,
+            // and `List` with another number of arguments or with a
+            // reference argument stays a name, which lowering refuses.
+            if (result.name == "List" && result.arguments.size() == 1 && !result.arguments.front().reference) {
+                auto element = std::move(result.arguments.front());
+                result = std::move(element);
+                result.suffixes.push_back(TypeSuffix::List);
+                result.suffix_spans.push_back(through_previous(tokens_[start + (reference ? 1 : 0)].span));
+            }
         }
+        // The retired list suffix `T[list]` (E0297) is still read as
+        // `List<T>`, so the rest of the file is checked. One error covers
+        // every `[list]` of the type: the fix writes `List<` once for each
+        // before the element and `>` for each suffix, so `T[list][]` becomes
+        // `List<T>[]`, `T[][list]` becomes `List<T[]>` and `T[list]?[list]`
+        // becomes `List<List<T>?>`.
+        const auto element = start + (reference ? 1 : 0);
+        std::vector<std::pair<std::size_t, std::size_t>> retired_lists;
         while (true) {
             if (at("[")) {
                 const auto open = current().span;
+                const auto open_token = cursor_;
                 advance();
                 const bool list = current().kind == TokenKind::Identifier && current().text == "list";
                 if (list) {
@@ -645,6 +719,7 @@ private:
                 expect("]");
                 result.suffixes.push_back(list ? TypeSuffix::List : TypeSuffix::Array);
                 result.suffix_spans.push_back(through_previous(open));
+                if (list) retired_lists.emplace_back(open_token, cursor_ - 1);
             } else if ((at("?") || at("??")) && optional_suffix(operand)) {
                 // Each layer is a node of the type: `T????...` nests as
                 // deeply as it is written (E0809).
@@ -659,6 +734,7 @@ private:
                 break;
             }
         }
+        if (!retired_lists.empty()) retired_list_suffix(element, retired_lists);
         result.span = span_from(start);
         if (reference && result.reference)
             throw Diagnostic(result.span, "a type can have only one reference prefix").with_code("E0206");
@@ -1355,6 +1431,110 @@ private:
                tokens_[cursor_ + offset + 1].kind == TokenKind::Identifier;
     }
 
+    // A declaration of several names (CoreLanguage.md, Multiple
+    // declarations): `let`, `const` or `last`, a name, then ',' or ':' and a
+    // type that a ',' follows. The type is skipped by its brackets, without
+    // being parsed: no type holds a ',' , '=' or ';' outside a bracket, and
+    // angle brackets are single tokens, so the scan ends at the first of
+    // them at depth 0. It reads each token of the type once.
+    bool at_multiple_declaration() const {
+        if (!next_keyword(0, "let") && !next_keyword(0, "const") && !at_last_declaration(0)) return false;
+        if (cursor_ + 2 >= tokens_.size() || tokens_[cursor_ + 1].kind != TokenKind::Identifier) return false;
+        if (next_is(2, ",")) return true;
+        if (!next_is(2, ":")) return false;
+        std::size_t depth = 0;
+        for (auto i = cursor_ + 3; i < tokens_.size(); ++i) {
+            const auto& token = tokens_[i];
+            if (token.kind == TokenKind::End) return false;
+            if (token.kind != TokenKind::Symbol) continue;
+            const auto& text = token.text;
+            if (text == "(" || text == "[" || text == "{" || text == "<") {
+                ++depth;
+            } else if (text == ")" || text == "]" || text == "}" || text == ">") {
+                if (depth == 0) return false;
+                --depth;
+            } else if (depth == 0 && (text == "=" || text == ";")) {
+                return false;
+            } else if (depth == 0 && text == ",") {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // `let a, b = x, y;`, `const a, b: int = f();` and the deferred
+    // `last a, b: T;` (CoreLanguage.md, Multiple declarations). The names
+    // form groups as parameters do: a type written after a name belongs to
+    // the names read since the previous type, and the names after the last
+    // type have none. The values follow '=', one per name or a single
+    // tuple; lowering checks the count.
+    void multiple_declaration(Statement& result) {
+        result.kind = Statement::Kind::Destructure;
+        result.listed_names = true;
+        result.documentation = current().documentation;
+        if (match("const")) {
+            result.constant_bindings = true;
+        } else if (at_last_declaration()) {
+            advance();
+            result.constant_bindings = result.last_bindings = true;
+        } else {
+            expect("let");
+        }
+        std::size_t group = 0;
+        do {
+            result.bindings.push_back(declared_name());
+            result.binding_types.emplace_back();
+            if (match(":")) {
+                const auto annotation = type();
+                for (auto i = group; i < result.bindings.size(); ++i) result.binding_types[i] = annotation;
+                group = result.bindings.size();
+            }
+        } while (match(","));
+        if (match("=")) {
+            // A value may be marked '&', so that binding it to a name of a
+            // '&T' type is reported by lowering (E0428).
+            do {
+                multiple_declaration_value(result, result.expressions.size());
+                result.expressions.push_back(marked_expression());
+            } while (match(","));
+        } else if (result.last_bindings && !result.binding_types.back()) {
+            const auto& name = result.bindings[group];
+            throw Diagnostic(name.span, "a deferred 'last' binding needs a type").with_code("E0444")
+                .label("'" + name.text + "' has neither a type nor a value")
+                .help("write the type after the names it belongs to, as in 'last a, b: int;', or give the names "
+                      "their values now");
+        }
+        expect(";");
+    }
+
+    // A multiple declaration declares values, never definitions
+    // (CoreLanguage.md, Multiple declarations): a value that its name's
+    // single declaration would make a definition is E0204, whatever the
+    // declaring word. A type form (class, enum, interface, module,
+    // singleton, record, derive, law, stylesheet) is one anywhere, and is no
+    // expression; a function literal is one at file level for a name without
+    // a written type, as `const f = func ...;` declares a function there. In
+    // a block, and with a written function type, a function literal is a
+    // value, as for one name; so is a call that returns functions.
+    void multiple_declaration_value(const Statement& result, std::size_t index) {
+        const bool type_form = at("class") || at("enum") || at("interface") || at("module") ||
+                               at("singleton") || at_contextual("record") ||
+                               (next_is_word(0, "derive") && kind_at(1, TokenKind::Identifier)) ||
+                               at_law_initializer();
+        const bool typed = index < result.binding_types.size() && result.binding_types[index];
+        const bool function = block_depth_ == 0 && !typed && at("func");
+        if (!type_form && !function) return;
+        auto error = Diagnostic(current().span, "a multiple declaration declares values, not definitions")
+                         .with_code("E0204")
+                         .label(function ? "a function literal here would declare a function"
+                                         : "this declares a type");
+        if (index < result.bindings.size())
+            error.label(result.bindings[index].span, "'" + result.bindings[index].text + "' is given it");
+        error.help("declare each definition in its own declaration");
+        if (type_form) throw error;
+        record(error);
+    }
+
     // A tag begins with '.'. The retired sigil '#' is still recognised
     // here, so that tag_list can report it (E0272) and go on.
     bool at_tag_sigil(std::size_t offset = 0) const {
@@ -1538,20 +1718,24 @@ private:
             throw Diagnostic(tags_span, "a startup block takes no tags (no 'export')").with_code("E0217")
                 .label("a startup block takes no tags")
                 .help("remove the tags; a startup block is 'static scope { ... }'");
-        if (!at_declaration() || ((at("let") || at("const")) && (next_is(1, "[") || next_is(1, "(")))) {
+        if (!at_declaration() || ((at("let") || at("const")) && (next_is(1, "[") || next_is(1, "("))) ||
+            at_multiple_declaration()) {
             const bool destructure = at_declaration();
+            const bool several = at_multiple_declaration();
             auto error = Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
-                                    destructure ? "tags cannot apply to a destructuring declaration"
-                                                : "expected a declaration after tags")
+                                    several ? "tags cannot apply to a declaration of several names"
+                                    : destructure ? "tags cannot apply to a destructuring declaration"
+                                                  : "expected a declaration after tags")
                 .with_code("E0909")
-                .label(destructure ? "a destructuring declaration takes no tags"
+                .label(several ? "a declaration of several names takes no tags"
+                       : destructure ? "a destructuring declaration takes no tags"
                        : current().kind == TokenKind::End ? "expected 'let' or 'const' before the end of the file"
                                                           : "expected 'let' or 'const', " + found_text(current()))
                 .label(tags_span, "these tags need a declaration to apply to");
             if (!destructure) error.note("tags apply to declarations only, not to statements or expressions");
             throw error;
         }
-        if (let_initializer && !at("let")) expected("'let' in an 'if' initializer");
+        if (let_initializer && !at("let") && !at("const")) expected("'let' or 'const' in an 'if' initializer");
         auto result = declaration(owner);
         if (result.name == "_") {
             throw Diagnostic(tags_span, "tags cannot apply to '_'").with_code("E0909")
@@ -2138,6 +2322,22 @@ private:
                 result.type = type();
                 check_record_type(result);
             }
+            // A declaration of several names is a statement of a block, a
+            // file, a `for` initializer or an `if` initializer, without
+            // modifiers or tags (CoreLanguage.md, Multiple declarations);
+            // those reach multiple_declaration before this. A member and a
+            // modified declaration declare one name.
+            if (at(",")) {
+                const auto why = owner ? std::string("a member declares one name")
+                                 : !modifiers.empty() ? "a declaration with '" + modifiers.front().word +
+                                                            "' declares one name"
+                                                      : std::string("this declaration declares one name");
+                throw Diagnostic(current().span, "a declaration of several names is not allowed here")
+                    .with_code("E0202").label(why)
+                    .help(owner ? "declare each member in a declaration of its own"
+                                : "declare each name on its own, or write 'let a, b = x, y;' without "
+                                  "modifiers");
+            }
         }
 
         if (result.cast_target) expect("=");
@@ -2471,14 +2671,79 @@ private:
         const auto& end = tokens_[close].span;
         Span names = word;
         names.length = end.offset + end.length - word.offset;
-        return Diagnostic(word, "a destructuring declaration cannot use 'last'").with_code("E0536")
-            .label("'last' declares a single name")
+        auto error = Diagnostic(word, "a destructuring declaration cannot use 'last'").with_code("E0536")
+            .label("'last' does not take a tuple apart")
             .label(names, "these names are destructured")
             .note(std::string(closing) == ")"
                       ? "'last' is a contextual word: followed by '(' it is a call of a binding named 'last'"
-                      : "'last' is a contextual word: followed by '[' it is a binding named 'last' being indexed")
-            .suggest("declare the names with 'const', which binds each of them once", word, "const",
-                     Applicability::MachineApplicable);
+                      : "'last' is a contextual word: followed by '[' it is a binding named 'last' being indexed");
+        // With one value per name, `const (a, b) = x, y;` would be the
+        // retired listed form (E0224): the names are written as a multiple
+        // declaration instead, as last_listed_destructuring does.
+        if (listed_values(close + 1)) return error;
+        return error.suggest("declare the names with 'const', which binds each of them once", word, "const",
+                             Applicability::MachineApplicable);
+    }
+
+    // The token after the type arguments that open with the '<' at `open`,
+    // when they read as type arguments as postfix_type_arguments reads them
+    // (a '(', '.' or ';' follows the closing '>'), or else `open` itself.
+    std::size_t after_type_arguments(std::size_t open) const {
+        if (open == 0 || tokens_[open - 1].kind != TokenKind::Identifier) return open;
+        std::size_t angles = 0;
+        for (auto i = open; i < tokens_.size() && tokens_[i].kind != TokenKind::End; ++i) {
+            const auto& token = tokens_[i];
+            if (token.kind != TokenKind::Symbol) continue;
+            const auto& text = token.text;
+            if (text == "<") {
+                ++angles;
+            } else if (text == ">" || text == ">>") {
+                const std::size_t closed = text == ">" ? 1 : 2;
+                if (closed > angles) return open;
+                angles -= closed;
+                if (angles > 0) continue;
+                const auto next = i + 1;
+                const bool call = next < tokens_.size() && tokens_[next].kind == TokenKind::Symbol &&
+                                  (tokens_[next].text == "(" || tokens_[next].text == "." ||
+                                   tokens_[next].text == ";");
+                return call ? next : open;
+            } else if (text == ";" || text == "=" || text == "{" || text == "}") {
+                return open;
+            }
+        }
+        return open;
+    }
+
+    // Whether the declaration whose names end at the token `from` has more
+    // than one value: a ',' at depth 0 after its '=' and before its ';'. A
+    // ',' between a call's type arguments is at a greater depth.
+    bool listed_values(std::size_t from) const {
+        std::size_t depth = 0;
+        bool value = false;
+        for (auto i = from; i < tokens_.size() && tokens_[i].kind != TokenKind::End; ++i) {
+            const auto& token = tokens_[i];
+            if (token.kind != TokenKind::Symbol) continue;
+            const auto& text = token.text;
+            if (text == "<" && value) {
+                if (const auto next = after_type_arguments(i); next != i) {
+                    i = next - 1;
+                    continue;
+                }
+            }
+            if (text == "(" || text == "[" || text == "{") {
+                ++depth;
+            } else if (text == ")" || text == "]" || text == "}") {
+                if (depth == 0) return false;
+                --depth;
+            } else if (depth == 0 && text == ";") {
+                return false;
+            } else if (depth == 0 && text == "=") {
+                value = true;
+            } else if (depth == 0 && value && text == ",") {
+                return true;
+            }
+        }
+        return false;
     }
 
     // `static scope { ... }` (Modules.md, Startup blocks). `scope` after
@@ -2768,7 +3033,15 @@ private:
     // (docs/design/Expressions030.md, Narrowing).
     Expr if_condition(Statement& result_statement) {
         expect("(");
-        if (at("let") || at_tag_sigil()) {
+        // An initializer is declared 'let' or 'const', as a 'for' loop's is
+        // (CoreLanguage.md, Control flow); a 'last' name would be assigned
+        // later, which an initializer has no room for.
+        const bool last = at_last_declaration() || at_last_destructuring();
+        if (last)
+            record(Diagnostic(current().span, "an 'if' initializer cannot be declared 'last'").with_code("E0202")
+                       .label("'last' declares a name that is assigned later")
+                       .help("declare it 'let', or 'const' if it is not assigned again"));
+        if (last || at("let") || at("const") || at_tag_sigil()) {
             struct RestoreDepth {
                 unsigned& depth;
                 ~RestoreDepth() { --depth; }
@@ -2888,7 +3161,9 @@ private:
             return result;
         }
 
-        if ((at("let") || at("const")) && (next_is(1, "[") || next_is(1, "("))) {
+        if (at_multiple_declaration()) {
+            multiple_declaration(result);
+        } else if ((at("let") || at("const")) && (next_is(1, "[") || next_is(1, "("))) {
             result.kind = Statement::Kind::Destructure;
             result.documentation = current().documentation;
             result.constant_bindings = match("const");
@@ -2902,12 +3177,15 @@ private:
                 result.bindings.push_back(declared_name());
             } while (match(",") && !at(close));
             expect(close);
-            if (std::string_view(close) == "]")
+            const auto names_end = cursor_;
+            const bool brackets = std::string_view(close) == "]";
+            if (brackets)
                 retired_brackets(open, result.bindings.size(), "a destructuring",
                                  result.constant_bindings ? "'const (a, b)'" : "'let (a, b)'");
             destructure_tail(result);
+            if (result.expressions.size() > 1) retired_listed_destructuring(result, open, names_end, brackets);
         } else if (at_last_destructuring()) {
-            throw last_destructuring();
+            last_listed_destructuring(result);
         } else if (at_declaration()) {
             result.kind = Statement::Kind::Binding;
             result.declaration = std::make_unique<Declaration>(declaration());
@@ -2996,9 +3274,8 @@ private:
     // After the names of a destructuring declaration (Types.md, Tuples):
     //   let (a, b) = tuple;
     //   let (a, b): (A, B) = tuple;
+    // and the retired listed form, one value per name (E0224):
     //   let (a, b) = x, y;            let (a, b): (A, B) = x, y;
-    // A comma after the first initializer makes a list with one
-    // initializer per name. Lowering checks the counts.
     void destructure_tail(Statement& result) {
         if (match(":")) {
             result.binding_type = type();
@@ -3017,6 +3294,146 @@ private:
             result.expressions.push_back(expression());
         } while (match(","));
         expect(";");
+    }
+
+    // The retired listed destructuring `let (a, b) = x, y;` (E0224), whose
+    // names in parentheses run from the token `open` to the one before
+    // `names_end`. It recovers to the multiple declaration `let a, b = x,
+    // y;`, the node that form builds, with the annotation's elements as the
+    // names' types. The fix removes the parentheses and writes each element
+    // after its name, one type for a run of names whose elements are written
+    // alike (`let (a, b): (int, int)` is `let a, b: int`; never an anonymous
+    // class, each of which is a type of its own). It declines where
+    // that would drop a comment, where the annotation's count differs from
+    // the names' (E0436), and after square brackets, whose own fix (E0276)
+    // writes those same tokens.
+    void retired_listed_destructuring(Statement& result, std::size_t open, std::size_t names_end, bool brackets) {
+        const auto& close = tokens_[names_end - 1].span;
+        const auto introducer = result.constant_bindings ? std::string("const") : std::string("let");
+        auto error = Diagnostic(span_between(tokens_[open].span, close),
+                                "a destructuring with one value per name is retired; write '" + introducer +
+                                    " a, b = x, y;'")
+            .with_code("E0224")
+            .label("names in parentheses take a single tuple")
+            .note("a multiple declaration lists its names without parentheses and gives them one value each");
+        std::vector<DiagnosticEdit> edits;
+        if (const auto declined = listed_fix(result, open, names_end, brackets, edits)) {
+            error.help("write the names without parentheses, as in '" + introducer + " a, b = x, y;' (" + *declined +
+                       ")");
+        } else {
+            error.suggest("write the names without parentheses", std::move(edits), Applicability::MachineApplicable);
+        }
+        record(error);
+        listed_recovery(result);
+    }
+
+    // `last (a, b) = x, y;` (E0536): with one value per name, the fix
+    // writes the multiple declaration `last a, b = x, y;`, as E0224's does
+    // for `let`, and the statement recovers to it. With a single value
+    // there is nothing to recover to.
+    void last_listed_destructuring(Statement& result) {
+        auto error = last_destructuring();
+        const auto open = cursor_ + 1;
+        const bool brackets = tokens_[open].text == "[";
+        const auto closing = brackets ? "]" : ")";
+        auto close = open;
+        while (close + 1 < tokens_.size() && tokens_[close].text != closing) ++close;
+        if (!listed_values(close + 1)) throw error;
+        result.kind = Statement::Kind::Destructure;
+        result.documentation = current().documentation;
+        result.constant_bindings = result.last_bindings = true;
+        advance();
+        advance();
+        do {
+            result.bindings.push_back(declared_name());
+        } while (match(",") && !at(closing));
+        expect(closing);
+        const auto names_end = cursor_;
+        destructure_tail(result);
+        std::vector<DiagnosticEdit> edits;
+        if (const auto declined = listed_fix(result, open, names_end, brackets, edits)) {
+            error.help("declare the names without parentheses, as in 'last a, b = x, y;' (" + *declined + ")");
+        } else {
+            error.suggest("declare the names without parentheses", std::move(edits), Applicability::MachineApplicable);
+        }
+        record(error);
+        listed_recovery(result);
+    }
+
+    // The edits that write the names of a destructuring with one value per
+    // name, whose names in parentheses run from the token `open` to the one
+    // before `names_end`, as a multiple declaration; or why there are none.
+    std::optional<std::string> listed_fix(const Statement& result, std::size_t open, std::size_t names_end,
+                                          bool brackets, std::vector<DiagnosticEdit>& edits) const {
+        const auto& names = result.bindings;
+        const auto& close = tokens_[names_end - 1].span;
+        const auto* annotation = result.binding_type ? &*result.binding_type : nullptr;
+        const bool counted = !annotation || annotation->arguments.size() == names.size();
+        const auto end = [](const Span& span) { return span.offset + span.length; };
+        const auto between = [&](const Span& from, std::size_t to) {
+            return Span{from.file, from.line, from.column + from.length, end(from), to - end(from)};
+        };
+        const auto commented = [](const std::string& text) { return text.find("//") != std::string::npos; };
+        // Blanks and the tokens `allowed` only: no comment is lost.
+        const auto plain = [&](const std::optional<std::string>& text, std::string_view allowed) {
+            return text && !commented(*text) &&
+                   text->find_first_not_of(" \t\r\n" + std::string(allowed)) == std::string::npos;
+        };
+        // Each anonymous class written is a type of its own, so a run of
+        // elements that hold one is not written as one type.
+        const auto anonymous = [](const std::string& text) {
+            for (auto at = text.find("class"); at != std::string::npos; at = text.find("class", at + 1)) {
+                const auto word = [&](std::size_t i) {
+                    return std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_';
+                };
+                if ((at == 0 || !word(at - 1)) && (at + 5 == text.size() || !word(at + 5))) return true;
+            }
+            return false;
+        };
+        if (brackets) return "the square brackets are E0276; apply its fix first";
+        if (!counted) return "the annotation's count differs from the names'";
+        // With another number of values the declaration would still be
+        // wrong, with another error (E0201 or E0436).
+        if (result.expressions.size() != names.size()) return "the number of values differs from the number of names";
+        const auto& first = names.front().span;
+        const Span opening{tokens_[open].span.file, tokens_[open].span.line, tokens_[open].span.column,
+                           tokens_[open].span.offset, first.offset - tokens_[open].span.offset};
+        const auto& last = names.back().span;
+        const auto tail_end = annotation ? end(annotation->span) : end(close);
+        const auto tail = between(last, tail_end);
+        std::vector<std::string> written;
+        if (annotation)
+            for (const auto& element : annotation->arguments) {
+                auto text = source_text(element.span);
+                if (!text || commented(*text)) break;
+                written.push_back(std::move(*text));
+            }
+        const auto tail_text = source_text(tail);
+        const bool tail_plain = annotation ? tail_text && !commented(*tail_text) : plain(tail_text, ",)");
+        if (!plain(source_text(opening), "(") || !tail_plain || (annotation && written.size() != names.size()))
+            return "a comment stands where the fix would write";
+        edits.push_back({opening, ""});
+        for (std::size_t i = 0; i + 1 < names.size(); ++i)
+            if (annotation && (written[i] != written[i + 1] || anonymous(written[i])))
+                edits.push_back({Span{names[i].span.file, names[i].span.line,
+                                      names[i].span.column + names[i].span.length, end(names[i].span), 0},
+                                 ": " + written[i]});
+        edits.push_back({tail, annotation ? ": " + written.back() : ""});
+        return std::nullopt;
+    }
+
+    // A destructuring with one value per name recovers to the multiple
+    // declaration its fix writes, with the annotation's elements as the
+    // names' types.
+    static void listed_recovery(Statement& result) {
+        result.listed_names = true;
+        const auto* annotation = result.binding_type ? &*result.binding_type : nullptr;
+        if (annotation && annotation->arguments.size() != result.bindings.size()) return;
+        if (annotation)
+            for (const auto& element : annotation->arguments) result.binding_types.emplace_back(element);
+        else
+            result.binding_types.resize(result.bindings.size());
+        result.binding_type.reset();
     }
 
     // The contextual words of Concurrency.md section 4.4 stay identifiers.
@@ -3446,7 +3863,13 @@ private:
             cursor_ = start;
         }
         result.kind = Statement::Kind::For;
-        if (at_declaration()) {
+        if (at_multiple_declaration()) {
+            const auto start = cursor_;
+            Statement binding{};
+            multiple_declaration(binding);
+            binding.span = span_from(start);
+            result.initializer.push_back(std::move(binding));
+        } else if (at_declaration()) {
             const auto start = cursor_;
             Statement binding{};
             binding.kind = Statement::Kind::Binding;
@@ -3900,6 +4323,10 @@ private:
             result.expressions.push_back(expression());
             retired_conditional_statement(result.expressions.front());
             if (concatenation_statement(result)) return result;
+            if (at(",")) {
+                multiple_assignment(result);
+                return result;
+            }
             if (at("=") || at("+=") || at("-=") || at("*=") || at("/=") || at("%=") ||
                 at("&=") || at("^=") || at("|=") || at("<<=") || at(">>=")) {
                 if (const auto* access = optional_access(result.expressions.front()))
@@ -3914,6 +4341,37 @@ private:
             }
         }
         return result;
+    }
+
+    // After the first place of `a, b = x, y;` (CoreLanguage.md, Multiple
+    // assignment): the other places, '=', and the values, one per place or a
+    // single tuple, which lowering counts. Only '=' assigns several places.
+    void multiple_assignment(Statement& result) {
+        result.kind = Statement::Kind::MultipleAssignment;
+        while (match(",")) result.expressions.push_back(expression());
+        result.targets = result.expressions.size();
+        for (const auto& target : result.expressions)
+            if (const auto* access = optional_access(target))
+                throw Diagnostic(*access->operator_span, "malformed optional access: '?.' is not an assignment target")
+                    .with_code("E0233").label("an optional access gives a value, not a place")
+                    .help("test the receiver for nil and assign through '.'");
+        if (!at("=")) {
+            const bool compound = at("+=") || at("-=") || at("*=") || at("/=") || at("%=") || at("&=") ||
+                                  at("^=") || at("|=") || at("<<=") || at(">>=") || at("..=");
+            auto error = Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
+                                    compound ? "a multiple assignment takes '=' only"
+                                             : "expected '=' after the places of a multiple assignment")
+                .with_code("E0202")
+                .label(compound ? "'" + current().text + "' updates one place" : "expected '=', " + found_text(current()))
+                .label(span_between(result.expressions.front().span, result.expressions.back().span),
+                       "these " + std::to_string(result.targets) + " places are assigned together");
+            if (compound) error.help("update each place in a statement of its own");
+            throw error;
+        }
+        advance();
+        do {
+            result.expressions.push_back(marked_expression());
+        } while (match(","));
     }
 
     // Angle brackets remain individual tokens for nested type arguments.

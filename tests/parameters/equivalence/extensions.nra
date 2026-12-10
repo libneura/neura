@@ -30,7 +30,7 @@ export let Main = module : program.Entry (
         let count = 1;
         count.bump(4);
         console.print_line(count.to_string());
-        let items: string[list] = new(["x", "y"]);
+        let items: List<string> = new(["x", "y"]);
         console.print_line(items.count().to_string());
         let light = texts.Light.Red;
         console.print_line(light.next().to_string() + " " + false.flipped().to_string());

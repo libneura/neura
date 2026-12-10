@@ -36,7 +36,7 @@ let AppHandlerTests = module (
     };
 
     let host_request = func(method: string, target: string, body: string) -> app.Request {
-        last fields: (string, string)[list] = new;
+        last fields: List<(string, string)> = new;
         fields.append(("host", "shop.example"));
         fields.append(("x-user", "alice"));
         return new app.Request(method, target, fields, strings.to_bytes(body), "192.0.2.7", "https", "r-9");
@@ -97,7 +97,7 @@ let AppHandlerTests = module (
 
     export let test_failed_stream_gets_the_router_envelope = func {
         last r = new http.Router();
-        let reported: string[list] = new;
+        let reported: List<string> = new;
         r.on_error(new func(line: string) {
             reported.append(line);
         });

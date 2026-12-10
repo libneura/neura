@@ -32,15 +32,15 @@ export let Csr = module (
     .[Since("0.3.0")]
     export const Attribute = class (
         export last type: Oid;
-        export last values: uint8[list][list];
+        export last values: List<List<uint8>>;
 
-        export const init = func(attribute: Oid, value_ders: uint8[list][list]) {
+        export const init = func(attribute: Oid, value_ders: List<List<uint8>>) {
             type = attribute;
             values = value_ders;
         };
 
         /// @brief The DER of SEQUENCE { type, SET OF values }.
-        export const encode = func -> uint8[list] => writer.sequence(new([writer.oid(type), writer.set(values)]));
+        export const encode = func -> List<uint8> => writer.sequence(new([writer.oid(type), writer.set(values)]));
 
         export override const equals = func(other: class) -> bool {
             if (other !is Attribute) {
@@ -63,23 +63,23 @@ export let Csr = module (
     /// @brief A parsed certification request. Equal requests have equal DER.
     .[Since("0.3.0")]
     export const CertificationRequest = class (
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
         /// @brief The DER of CertificationRequestInfo, which the signature covers.
-        export last info_bytes: uint8[list];
+        export last info_bytes: List<uint8>;
         export last subject: Name;
         export last public_key: SubjectPublicKeyInfo;
-        export last attributes: Attribute[list];
+        export last attributes: List<Attribute>;
         /// @brief The extensions of the extensionRequest attribute (empty without one).
-        export last extensions: Extension[list];
+        export last extensions: List<Extension>;
         export last challenge_password: string?;
         export last signature_algorithm: AlgorithmIdentifier;
-        export last signature: uint8[list];
+        export last signature: List<uint8>;
 
         /// @brief Takes the parts a successful `parse` read.
         .Internal
-        export const init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo,
-            attrs: Attribute[list], requested: Extension[list], password: string?,
-            algorithm: AlgorithmIdentifier, signature_bytes: uint8[list]) {
+        export const init = func(encoded: List<uint8>, info: List<uint8>, name: Name, key: SubjectPublicKeyInfo,
+            attrs: List<Attribute>, requested: List<Extension>, password: string?,
+            algorithm: AlgorithmIdentifier, signature_bytes: List<uint8>) {
             der_bytes = encoded;
             info_bytes = info;
             subject = name;
@@ -108,14 +108,14 @@ export let Csr = module (
 
         /// @brief The requested subjectAltName entries, if the extensionRequest has them.
         .NoDiscard
-        export const subject_alt_names = func -> Result<GeneralName[list]?> {
+        export const subject_alt_names = func -> Result<List<GeneralName>?> {
             for (let e in extensions) {
                 if (e.oid.matches(oids.SubjectAltName)) {
-                    return Result<GeneralName[list]?>.Ok(Optional<GeneralName[list]>.Some(
+                    return Result<List<GeneralName>?>.Ok(Optional<List<GeneralName>>.Some(
                         extensions_module_names(e.value)?));
                 }
             }
-            return Result<GeneralName[list]?>.Ok(Optional<GeneralName[list]>.None);
+            return Result<List<GeneralName>?>.Ok(Optional<List<GeneralName>>.None);
         };
 
         export override const equals = func(other: class) -> bool => other is CertificationRequest
@@ -127,10 +127,10 @@ export let Csr = module (
         export override const to_string = func -> string => "CertificationRequest(<redacted>)";
     );
 
-    let extensions_module_names = func(value: uint8[list]) -> Result<GeneralName[list]> =>
+    let extensions_module_names = func(value: List<uint8>) -> Result<List<GeneralName>> =>
         extensions.parse_general_names(value);
 
-    let same = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -147,7 +147,7 @@ export let Csr = module (
 
     /// @brief Parses a DER certification request (version v1 only).
     .[NoDiscard, Since("0.3.0")]
-    export let parse = func(bytes: uint8[list]) -> Result<CertificationRequest> {
+    export let parse = func(bytes: List<uint8>) -> Result<CertificationRequest> {
         last top = der.parse(bytes)?;
         if (!top.is_universal(der.TagSequence)) {
             return fail<CertificationRequest>(0, "CertificationRequest must be a SEQUENCE");
@@ -172,8 +172,8 @@ export let Csr = module (
             return fail<CertificationRequest>(attrs_element.offset, "attributes must be [0] IMPLICIT SET");
         }
         ir.finish()?;
-        let attributes: Attribute[list] = new;
-        let requested: Extension[list] = new;
+        let attributes: List<Attribute> = new;
+        let requested: List<Extension> = new;
         let password = Optional<string>.None;
         for (let a in attrs_element.children()?) {
             if (!a.is_universal(der.TagSequence)) {
@@ -183,7 +183,7 @@ export let Csr = module (
             last type = (ar.next_universal(der.TagOid, "attribute type")?).oid()?;
             last set = ar.next_universal(der.TagSet, "attribute values")?;
             ar.finish()?;
-            let values: uint8[list][list] = new;
+            let values: List<List<uint8>> = new;
             for (let v in set.children()?) {
                 values.append(v.encoded());
                 if (type.matches(oids.ExtensionRequest)) {
@@ -222,8 +222,8 @@ export let Csr = module (
 
     /// @brief The extensionRequest attribute carrying the extensions.
     .[NoDiscard, Since("0.3.0")]
-    export let extension_request = func(items: Extension[list]) -> Attribute {
-        let encoded: uint8[list][list] = new;
+    export let extension_request = func(items: List<Extension>) -> Attribute {
+        let encoded: List<List<uint8>> = new;
         for (let e in items) {
             encoded.append(e.encode());
         }
@@ -252,9 +252,9 @@ export let Csr = module (
     /// signature bytes for `algorithm`. The function is the caller's signer (a private key never enters this
     /// module).
     .[NoDiscard, Since("0.3.0")]
-    export let build = func(subject: Name, public_key: SubjectPublicKeyInfo, attributes: Attribute[list],
-        algorithm: AlgorithmIdentifier, sign: func(uint8[list]) -> uint8[list]) -> uint8[list] {
-        let encoded: uint8[list][list] = new;
+    export let build = func(subject: Name, public_key: SubjectPublicKeyInfo, attributes: List<Attribute>,
+        algorithm: AlgorithmIdentifier, sign: func(List<uint8>) -> List<uint8>) -> List<uint8> {
+        let encoded: List<List<uint8>> = new;
         for (let a in attributes) {
             encoded.append(a.encode());
         }
@@ -267,7 +267,7 @@ export let Csr = module (
     };
 
     /// @brief The content length of an encoded SET (its header is 2 to 6 bytes).
-    let set_content_length = func(encoded: uint8[list]) -> int {
+    let set_content_length = func(encoded: List<uint8>) -> int {
         match (der.parse(encoded)) {
             Result.Ok(e) => {
                 return e.length;

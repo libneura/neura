@@ -38,8 +38,8 @@ let DatagramUnixTests = module (
         return socket;
     };
 
-    let bytes_of = func(text: string) -> uint8[list] {
-        let out: uint8[list] = new;
+    let bytes_of = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             out.append(text.byte_at(i));
@@ -48,7 +48,7 @@ let DatagramUnixTests = module (
         return out;
     };
 
-    let text_of = func(data: uint8[list]) -> string {
+    let text_of = func(data: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(data);
         test.assert(valid);
         return text;
@@ -117,17 +117,17 @@ let DatagramUnixTests = module (
                 receiver.set_read_timeout(duration.of_seconds(5));
                 last sender = test.assert_ok<udp.UdpSocket>(udp.bind(address("[::1]:0")));
                 last target = test.assert_ok<socket_addr.SocketAddr>(receiver.local_address());
-                last payload: uint8[list] = new;
+                last payload: List<uint8> = new;
                 for (let i = 0; i < 65527; i++) {
                     payload.append((i % 251) as uint8);
                 }
                 for (let size in [65508, 65527]) {
-                    last part: uint8[list] = new;
+                    last part: List<uint8> = new;
                     for (let i = 0; i < size; i++) {
                         part.append(payload[i]);
                     }
                     test.assert_equal<int>(size, test.assert_ok<int>(sender.send_to(part, target)));
-                    last received = test.assert_ok<uint8[list][list]>(receiver.receive_coalesced(65527));
+                    last received = test.assert_ok<List<List<uint8>>>(receiver.receive_coalesced(65527));
                     test.assert_equal<int>(1, received.length);
                     test.assert_equal<int>(size, received[0].length);
                     test.assert_equal<uint8>(part[size - 1], received[0][size - 1]);
@@ -186,12 +186,12 @@ let DatagramUnixTests = module (
         test.assert(test.assert_some<unix_addr.UnixAddr>(client.peer_address()).equals(name));
         test.assert(test.assert_ok<unix_addr.UnixAddr>(served.local_address()).equals(name));
         test.assert_ok<unit.Unit>(client.write(bytes_of("question")));
-        test.assert_equal_string("question", text_of(test.assert_ok<uint8[list]>(served.read(64))));
+        test.assert_equal_string("question", text_of(test.assert_ok<List<uint8>>(served.read(64))));
         test.assert_ok<unit.Unit>(served.write(bytes_of("answer")));
-        test.assert_equal_string("answer", text_of(test.assert_ok<uint8[list]>(client.read(64))));
+        test.assert_equal_string("answer", text_of(test.assert_ok<List<uint8>>(client.read(64))));
         test.assert_ok<unit.Unit>(served.close());
         // The peer closed: the stream ends.
-        test.assert_none<uint8[list]>(test.assert_ok<uint8[list]?>(client.receive()));
+        test.assert_none<List<uint8>>(test.assert_ok<List<uint8>?>(client.receive()));
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(listener.close());
     };

@@ -6,7 +6,7 @@ import Std.Collections.Sorting as sorting;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let items: int[list] = new([1, 2, 3]);
+        let items: List<int> = new([1, 2, 3]);
         let found = sorting.binary_search<int>(items, 2, func(a: int, b: int) -> ordering.Ordering {
             items.remove_at(0);
             return ordering.Ordering.Less;

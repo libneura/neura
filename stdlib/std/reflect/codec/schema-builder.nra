@@ -14,9 +14,9 @@ export let SchemaBuilder = module (
     /// @brief The JSON Schema of `type` as a JSON tree.
     .Since("0.3.0")
     export let json_schema = func(type: model.TypeDescriptor) -> JsonValue {
-        last definitions: (string, JsonValue)[list] = new;
+        last definitions: List<(string, JsonValue)> = new;
         last root = schema_of(type, definitions);
-        last members: (string, JsonValue)[list] = new;
+        last members: List<(string, JsonValue)> = new;
         members.append(("$schema", JsonValue.Text("https://json-schema.org/draft/2020-12/schema")));
         match (root) {
             JsonValue.Object(items) => {
@@ -43,8 +43,8 @@ export let SchemaBuilder = module (
     /// fieldless enum is a proto enum; an enum with payloads, a tuple or a function value traps.
     .Since("0.3.0")
     export let protobuf_schema = func(type: model.TypeDescriptor) -> string {
-        last done: string[list] = new;
-        last parts: string[list] = new;
+        last done: List<string> = new;
+        last parts: List<string> = new;
         proto_message(type, done, parts);
         let text = "syntax = \"proto3\";\n";
         for (let part in parts) {
@@ -132,7 +132,7 @@ export let SchemaBuilder = module (
         return text;
     };
 
-    let proto_type = func(type: model.TypeDescriptor, done: string[list], parts: string[list], field: string) -> string {
+    let proto_type = func(type: model.TypeDescriptor, done: List<string>, parts: List<string>, field: string) -> string {
         last scalar = proto_scalar(type);
         if (scalar != "") {
             return scalar;
@@ -163,7 +163,7 @@ export let SchemaBuilder = module (
         return "";
     };
 
-    let proto_message = func(type: model.TypeDescriptor, done: string[list], parts: string[list]) {
+    let proto_message = func(type: model.TypeDescriptor, done: List<string>, parts: List<string>) {
         if (type.kind != kinds.TypeKind.Class && type.kind != kinds.TypeKind.Record) {
             trap_with_message("invalid argument: a proto3 message describes a class or record, not " + type.name);
         }
@@ -200,7 +200,7 @@ export let SchemaBuilder = module (
         parts.append(text + "}\n");
     };
 
-    let contains = func(items: string[list], wanted: string) -> bool {
+    let contains = func(items: List<string>, wanted: string) -> bool {
         for (let item in items) {
             if (item == wanted) {
                 return true;
@@ -210,18 +210,18 @@ export let SchemaBuilder = module (
     };
 
     let simple = func(name: string) -> JsonValue {
-        last members: (string, JsonValue)[list] = new;
+        last members: List<(string, JsonValue)> = new;
         members.append(("type", JsonValue.Text(name)));
         return JsonValue.Object(members);
     };
 
     let reference = func(name: string) -> JsonValue {
-        last members: (string, JsonValue)[list] = new;
+        last members: List<(string, JsonValue)> = new;
         members.append(("$ref", JsonValue.Text("#/$defs/" + name)));
         return JsonValue.Object(members);
     };
 
-    let defined = func(definitions: (string, JsonValue)[list], name: string) -> bool {
+    let defined = func(definitions: List<(string, JsonValue)>, name: string) -> bool {
         for (let item in definitions) {
             if (item[0] == name) {
                 return true;
@@ -231,10 +231,10 @@ export let SchemaBuilder = module (
     };
 
     // The schema of the type at an ordinal; an `any` takes any JSON value.
-    let schema_at = func(ordinal: int, definitions: (string, JsonValue)[list]) -> JsonValue =>
+    let schema_at = func(ordinal: int, definitions: List<(string, JsonValue)>) -> JsonValue =>
         if (ordinal < 0) JsonValue.Object(new) else schema_of(model.descriptor_of(ordinal), definitions);
 
-    let schema_of = func(type: model.TypeDescriptor, definitions: (string, JsonValue)[list]) -> JsonValue {
+    let schema_of = func(type: model.TypeDescriptor, definitions: List<(string, JsonValue)>) -> JsonValue {
         if (attributes.type_sensitive(type)) {
             return simple("string");
         }
@@ -254,17 +254,17 @@ export let SchemaBuilder = module (
             return simple("string");
         }
         if (type.kind == kinds.TypeKind.List || type.kind == kinds.TypeKind.Array) {
-            last members: (string, JsonValue)[list] = new;
+            last members: List<(string, JsonValue)> = new;
             members.append(("type", JsonValue.Text("array")));
             members.append(("items", schema_at(type.elements[0], definitions)));
             return JsonValue.Object(members);
         }
         if (type.kind == kinds.TypeKind.Tuple) {
-            last items: JsonValue[list] = new;
+            last items: List<JsonValue> = new;
             for (let element in type.elements) {
                 items.append(schema_at(element, definitions));
             }
-            last members: (string, JsonValue)[list] = new;
+            last members: List<(string, JsonValue)> = new;
             members.append(("type", JsonValue.Text("array")));
             members.append(("prefixItems", JsonValue.Array(items)));
             members.append(("minItems", json.number_of_int64(type.elements.length as int64)));
@@ -272,10 +272,10 @@ export let SchemaBuilder = module (
             return JsonValue.Object(members);
         }
         if (model.is_standard_optional(type)) {
-            last choices: JsonValue[list] = new;
+            last choices: List<JsonValue> = new;
             choices.append(simple("null"));
             choices.append(schema_at(type.variants[1].payloads[0].type_ordinal, definitions));
-            last members: (string, JsonValue)[list] = new;
+            last members: List<(string, JsonValue)> = new;
             members.append(("anyOf", JsonValue.Array(choices)));
             return JsonValue.Object(members);
         }
@@ -296,9 +296,9 @@ export let SchemaBuilder = module (
         return JsonValue.Object(new);
     };
 
-    let object_schema = func(type: model.TypeDescriptor, definitions: (string, JsonValue)[list]) -> JsonValue {
-        last properties: (string, JsonValue)[list] = new;
-        last required: JsonValue[list] = new;
+    let object_schema = func(type: model.TypeDescriptor, definitions: List<(string, JsonValue)>) -> JsonValue {
+        last properties: List<(string, JsonValue)> = new;
+        last required: List<JsonValue> = new;
         for (let field in type.fields) {
             if (!attributes.written(field)) {
                 continue;
@@ -316,40 +316,40 @@ export let SchemaBuilder = module (
                 required.append(JsonValue.Text(wire));
             }
         }
-        last members: (string, JsonValue)[list] = new;
+        last members: List<(string, JsonValue)> = new;
         members.append(("type", JsonValue.Text("object")));
         members.append(("properties", JsonValue.Object(properties)));
         members.append(("required", JsonValue.Array(required)));
         return JsonValue.Object(members);
     };
 
-    let enum_schema = func(type: model.TypeDescriptor, definitions: (string, JsonValue)[list]) -> JsonValue {
-        last choices: JsonValue[list] = new;
+    let enum_schema = func(type: model.TypeDescriptor, definitions: List<(string, JsonValue)>) -> JsonValue {
+        last choices: List<JsonValue> = new;
         for (let variant in type.variants) {
-            last properties: (string, JsonValue)[list] = new;
-            last constant: (string, JsonValue)[list] = new;
+            last properties: List<(string, JsonValue)> = new;
+            last constant: List<(string, JsonValue)> = new;
             constant.append(("const", JsonValue.Text(attributes.variant_serial_name(variant))));
             properties.append(("variant", JsonValue.Object(constant)));
-            last required: JsonValue[list] = new;
+            last required: List<JsonValue> = new;
             required.append(JsonValue.Text("variant"));
             if (variant.payloads.length > 0) {
-                last items: JsonValue[list] = new;
+                last items: List<JsonValue> = new;
                 for (let payload in variant.payloads) {
                     items.append(schema_at(payload.type_ordinal, definitions));
                 }
-                last payload_schema: (string, JsonValue)[list] = new;
+                last payload_schema: List<(string, JsonValue)> = new;
                 payload_schema.append(("type", JsonValue.Text("array")));
                 payload_schema.append(("prefixItems", JsonValue.Array(items)));
                 properties.append(("payload", JsonValue.Object(payload_schema)));
                 required.append(JsonValue.Text("payload"));
             }
-            last choice: (string, JsonValue)[list] = new;
+            last choice: List<(string, JsonValue)> = new;
             choice.append(("type", JsonValue.Text("object")));
             choice.append(("properties", JsonValue.Object(properties)));
             choice.append(("required", JsonValue.Array(required)));
             choices.append(JsonValue.Object(choice));
         }
-        last members: (string, JsonValue)[list] = new;
+        last members: List<(string, JsonValue)> = new;
         members.append(("oneOf", JsonValue.Array(choices)));
         return JsonValue.Object(members);
     };

@@ -62,7 +62,7 @@ export let Health = module (
 
     /// @brief A `HealthCheckRequest` (field 1 omitted for the empty name, as proto3 does).
     .NoDiscard
-    export let encode_request = func(service: string) -> uint8[list] {
+    export let encode_request = func(service: string) -> List<uint8> {
         last w = proto.writer();
         if (service.byte_length > 0) {
             w.write_string(1, service);
@@ -72,7 +72,7 @@ export let Health = module (
 
     /// @brief The service name of a `HealthCheckRequest`; unknown fields are skipped.
     .NoDiscard
-    export let decode_request = func(bytes: uint8[list]) -> Result<string> {
+    export let decode_request = func(bytes: List<uint8>) -> Result<string> {
         last r = proto.reader(bytes);
         let service = "";
         while (r.has_next()) {
@@ -88,7 +88,7 @@ export let Health = module (
 
     /// @brief A `HealthCheckResponse` (field 1 omitted for UNKNOWN).
     .NoDiscard
-    export let encode_response = func(value: ServingStatus) -> uint8[list] {
+    export let encode_response = func(value: ServingStatus) -> List<uint8> {
         last w = proto.writer();
         if (number(value) != 0) {
             w.write_enum(1, number(value) as int32);
@@ -98,7 +98,7 @@ export let Health = module (
 
     /// @brief The status of a `HealthCheckResponse`; unknown fields are skipped.
     .NoDiscard
-    export let decode_response = func(bytes: uint8[list]) -> Result<ServingStatus> {
+    export let decode_response = func(bytes: List<uint8>) -> Result<ServingStatus> {
         last r = proto.reader(bytes);
         let value = ServingStatus.Unknown;
         while (r.has_next()) {
@@ -139,11 +139,11 @@ export let Health = module (
     .[NotThreadSafe]
     export const HealthService = class (
         /// @brief Registered names, parallel to `values`.
-        let names: string[list] = new;
+        let names: List<string> = new;
         /// @brief The status of each name.
-        let values: ServingStatus[list] = new;
+        let values: List<ServingStatus> = new;
         /// @brief Live watchers.
-        let watchers: Watcher[list] = new;
+        let watchers: List<Watcher> = new;
         /// @brief The next watcher id.
         let next_id: int = 1;
 
@@ -171,8 +171,8 @@ export let Health = module (
 
         /// @brief Unregisters `service`; its watchers see SERVICE_UNKNOWN.
         export const clear_status = func(service: string) {
-            last kept_names: string[list] = new;
-            last kept_values: ServingStatus[list] = new;
+            last kept_names: List<string> = new;
+            last kept_values: List<ServingStatus> = new;
             for (let i = 0; i < names.length; i++) {
                 if (names[i] != service) {
                     kept_names.append(names[i]);
@@ -222,7 +222,7 @@ export let Health = module (
 
         /// @brief Removes a watcher; returns whether it existed.
         export const cancel_watch = func(id: int) -> bool {
-            last kept: Watcher[list] = new;
+            last kept: List<Watcher> = new;
             for (let w in watchers) {
                 if (w.id != id) {
                     kept.append(w);
@@ -242,13 +242,13 @@ export let Health = module (
         export override const to_string = func -> string => "HealthService(" + names.length.to_string() + " services)";
 
         /// @brief Answers one encoded request.
-        const answer = func(request: uint8[list]) -> Result<uint8[list]> {
+        const answer = func(request: List<uint8>) -> Result<List<uint8>> {
             return match (decode_request(request)) {
                 Result.Ok(service) => match (check(service)) {
-                    Result.Ok(value) => Result<uint8[list]>.Ok(encode_response(value)),
-                    Result.Err(e) => Result<uint8[list]>.Err(e),
+                    Result.Ok(value) => Result<List<uint8>>.Ok(encode_response(value)),
+                    Result.Err(e) => Result<List<uint8>>.Err(e),
                 },
-                Result.Err(e) => Result<uint8[list]>.Err(statuses.error(statuses.Code.Internal,
+                Result.Err(e) => Result<List<uint8>>.Err(statuses.error(statuses.Code.Internal,
                     "error parsing request proto")),
             };
         };

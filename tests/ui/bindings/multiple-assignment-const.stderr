@@ -1,0 +1,14 @@
+error[E0401]: cannot assign to const 'b'
+ --> $DIR/multiple-assignment-const.nra:5:8
+  |
+4 |     const b = 0;
+  |           - declared constant here
+5 |     a, b = 1, 2;
+  |        ^ cannot assign to a constant binding
+  |
+help: consider declaring it with 'let'
+  |
+4 |     let b = 0;
+  |     ~~~
+
+For more information about this error, try `neura explain E0401`.

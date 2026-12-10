@@ -23,7 +23,7 @@ import * from Std.Core.Unit;
 /// `Std.Net.FramedTransport<Message>`.
 ///
 /// `connect` runs the client opening handshake and `accept` the server's over a
-/// `Std.Net.Transport<uint8[list], uint8[list]>`; `over_upgraded` wraps a transport whose handshake already
+/// `Std.Net.Transport<List<uint8>, List<uint8>>`; `over_upgraded` wraps a transport whose handshake already
 /// happened elsewhere (an HTTP/2 or HTTP/3 extended CONNECT stream, RFC 8441 and RFC 9220). `StreamTransport`
 /// adapts read and write functions, such as those of a `Std.Net.TcpStream`, to a byte transport.
 ///
@@ -112,18 +112,18 @@ export let WebSocket = module (
     /// @brief A byte transport over read, write and close functions, such as the bound methods of a
     /// `Std.Net.TcpStream`. `receive` reads at most `chunk` bytes; an empty read is the end of the stream.
     .[NotThreadSafe]
-    export const StreamTransport = class implements Transport<uint8[list], uint8[list]> (
+    export const StreamTransport = class implements Transport<List<uint8>, List<uint8>> (
         /// @brief Reads up to the given number of bytes; an empty list at the end.
-        last read_fn: func(int) -> Result<uint8[list]>;
+        last read_fn: func(int) -> Result<List<uint8>>;
         /// @brief Writes every byte.
-        last write_fn: func(uint8[list]) -> Result<Unit>;
+        last write_fn: func(List<uint8>) -> Result<Unit>;
         /// @brief Releases the stream.
         last close_fn: func() -> Result<Unit>;
         /// @brief The read size.
         last chunk: int;
 
         /// @brief Stores the functions. A chunk below 1 traps with "invalid argument: chunk".
-        export const init = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>,
+        export const init = func(read: func(int) -> Result<List<uint8>>, write: func(List<uint8>) -> Result<Unit>,
             release: func() -> Result<Unit>, size: int) {
             if (size < 1) {
                 trap_with_message("invalid argument: chunk");
@@ -135,14 +135,14 @@ export let WebSocket = module (
         };
 
         /// @brief The next bytes, or `None` at the end of the stream.
-        export const receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<List<uint8>?> {
             last bytes = read_fn(chunk)?;
-            return if (bytes.length == 0) Result<uint8[list]?>.Ok(Optional<uint8[list]>.None)
-                else Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(bytes));
+            return if (bytes.length == 0) Result<List<uint8>?>.Ok(Optional<List<uint8>>.None)
+                else Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(bytes));
         };
 
         /// @brief Writes the bytes.
-        export const send = func(data: uint8[list]) -> Result<Unit> => write_fn(data);
+        export const send = func(data: List<uint8>) -> Result<Unit> => write_fn(data);
 
         /// @brief Releases the stream.
         export const close = func -> Result<Unit> => close_fn();
@@ -160,7 +160,7 @@ export let WebSocket = module (
     .[NotThreadSafe]
     export const WebSocket = class implements FramedTransport<Message> (
         /// @brief The byte transport underneath.
-        last transport: Transport<uint8[list], uint8[list]>;
+        last transport: Transport<List<uint8>, List<uint8>>;
         /// @brief Which end this is.
         export last role: frames.Role;
         /// @brief The source of masking keys.
@@ -200,8 +200,8 @@ export let WebSocket = module (
 
         /// @brief A connection whose handshake is done; `leftover` holds bytes read past the handshake, and
         /// `extension` the agreed permessage-deflate parameters, if any (none in the form without it).
-        export const init = func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: RandomSource,
-            limits: WebSocketOptions, agreed: string?, leftover: uint8[list]) {
+        export const init = func(bytes: Transport<List<uint8>, List<uint8>>, endpoint: frames.Role, masks: RandomSource,
+            limits: WebSocketOptions, agreed: string?, leftover: List<uint8>) {
             transport = bytes;
             role = endpoint;
             random = masks;
@@ -212,8 +212,8 @@ export let WebSocket = module (
             assembler = new MessageAssembler(limits.max_message_size);
             decoder = new frames.FrameDecoder(endpoint, limits.max_frame_size, 0);
             decoder.push(leftover);
-        } or func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: RandomSource,
-            limits: WebSocketOptions, agreed: string?, leftover: uint8[list],
+        } or func(bytes: Transport<List<uint8>, List<uint8>>, endpoint: frames.Role, masks: RandomSource,
+            limits: WebSocketOptions, agreed: string?, leftover: List<uint8>,
             deflate_params: permessage.DeflateParams?) {
             transport = bytes;
             role = endpoint;
@@ -247,7 +247,7 @@ export let WebSocket = module (
                 match (next) {
                     Optional.None => {
                         last read = transport.receive();
-                        let chunk = Optional<uint8[list]>.None;
+                        let chunk = Optional<List<uint8>>.None;
                         match (read) {
                             Result.Err(problem) => {
                                 // A read timeout leaves the connection open, so a caller can run the heartbeat
@@ -326,7 +326,7 @@ export let WebSocket = module (
 
         /// @brief Sends a ping with the payload (at most 125 bytes, or it fails with status 1002).
         .NoDiscard
-        export const ping = func(payload: uint8[list]) -> Result<Unit> {
+        export const ping = func(payload: List<uint8>) -> Result<Unit> {
             if (state != ReadyState.Open || sent_close) {
                 return Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.Closed,
                     message: "the WebSocket is closing", path: "" });
@@ -491,7 +491,7 @@ export let WebSocket = module (
                     if (!sent_close) {
                         sent_close = true;
                         // Echo the status (section 5.5.1); a frame without a status is answered without one.
-                        last echo: uint8[list] = new;
+                        last echo: List<uint8> = new;
                         if (reason.code != close_status.NoStatusReceived) {
                             echo.append(frame.payload[0]);
                             echo.append(frame.payload[1]);
@@ -578,10 +578,10 @@ export let WebSocket = module (
     /// @brief Wraps a transport whose opening handshake already happened (for instance an HTTP/2 or HTTP/3
     /// stream opened by extended CONNECT), with the permessage-deflate parameters that handshake agreed, if any.
     .NoDiscard
-    export let over_upgraded = func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: RandomSource,
+    export let over_upgraded = func(bytes: Transport<List<uint8>, List<uint8>>, role: frames.Role, random: RandomSource,
         options: WebSocketOptions, protocol: string?) -> WebSocket =>
             new WebSocket(bytes, role, random, options, protocol, new)
-        or func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: RandomSource,
+        or func(bytes: Transport<List<uint8>, List<uint8>>, role: frames.Role, random: RandomSource,
             options: WebSocketOptions, protocol: string?, deflate_params: permessage.DeflateParams?)
         -> WebSocket => new WebSocket(bytes, role, random, options, protocol, new, deflate_params);
 
@@ -592,7 +592,7 @@ export let WebSocket = module (
     /// permessage-deflate when the options do not enable it, fails with status 1010. A request that
     /// `ClientRequest.check` refuses fails before anything is sent. On failure the transport is closed.
     .NoDiscard
-    export let connect = func(bytes: Transport<uint8[list], uint8[list]>, request: handshake.ClientRequest,
+    export let connect = func(bytes: Transport<List<uint8>, List<uint8>>, request: handshake.ClientRequest,
         random: RandomSource, options: WebSocketOptions) -> Result<WebSocket> {
         match (request.check()) {
             Result.Err(problem) => {
@@ -669,7 +669,7 @@ export let WebSocket = module (
     /// 400 (426 and Sec-WebSocket-Version for a wrong version), the transport is closed, and the validation error
     /// is returned.
     .NoDiscard
-    export let accept = func(bytes: Transport<uint8[list], uint8[list]>, supported: string[list], random: RandomSource,
+    export let accept = func(bytes: Transport<List<uint8>, List<uint8>>, supported: List<string>, random: RandomSource,
         options: WebSocketOptions) -> Result<WebSocket> {
         return accept_deciding(bytes, new func(offer: handshake.ClientOffer) -> OfferDecision =>
             OfferDecision.Accept(handshake.choose_protocol(offer.protocols, supported)), random, options);
@@ -680,12 +680,12 @@ export let WebSocket = module (
     /// transport is closed, and the call fails with the Custom error `ws.handshake`. A protocol the client did not
     /// offer is answered with 500 and fails the same way. A refusal status outside 400 through 599 traps with
     /// "invalid argument: refusal status".
-    or func(bytes: Transport<uint8[list], uint8[list]>, decide: func(handshake.ClientOffer) -> OfferDecision,
+    or func(bytes: Transport<List<uint8>, List<uint8>>, decide: func(handshake.ClientOffer) -> OfferDecision,
         random: RandomSource, options: WebSocketOptions) -> Result<WebSocket> {
         return accept_deciding(bytes, decide, random, options);
     };
 
-    let accept_deciding = func(bytes: Transport<uint8[list], uint8[list]>,
+    let accept_deciding = func(bytes: Transport<List<uint8>, List<uint8>>,
         decide: func(handshake.ClientOffer) -> OfferDecision, random: RandomSource, options: WebSocketOptions)
         -> Result<WebSocket> {
         last read = read_head(bytes);
@@ -793,11 +793,11 @@ export let WebSocket = module (
 
     /// @brief Reads until the received bytes hold a whole HTTP head; fails at the end of the stream or past
     /// `MaxHeadBytes`.
-    let read_head = func(bytes: Transport<uint8[list], uint8[list]>) -> Result<uint8[list]> {
-        last received: uint8[list] = new;
+    let read_head = func(bytes: Transport<List<uint8>, List<uint8>>) -> Result<List<uint8>> {
+        last received: List<uint8> = new;
         while (handshake.head_end(received) < 0) {
             if (received.length > MaxHeadBytes) {
-                return Result<uint8[list]>.Err(errors.custom(handshake.ErrorCode, "the HTTP head exceeds "
+                return Result<List<uint8>>.Err(errors.custom(handshake.ErrorCode, "the HTTP head exceeds "
                     + MaxHeadBytes.to_string() + " bytes"));
             }
             last chunk = bytes.receive()?;
@@ -808,12 +808,12 @@ export let WebSocket = module (
                     }
                 },
                 Optional.None => {
-                    return Result<uint8[list]>.Err(errors.custom(handshake.ErrorCode,
+                    return Result<List<uint8>>.Err(errors.custom(handshake.ErrorCode,
                         "the stream ended inside the HTTP head"));
                 },
             }
         }
-        return Result<uint8[list]>.Ok(received);
+        return Result<List<uint8>>.Ok(received);
     };
 
     /// @brief Whether the error is an Io error of kind TimedOut.
@@ -830,14 +830,14 @@ export let WebSocket = module (
         };
 
     /// @brief Answers a refused request, closes the transport, and returns the problem.
-    let refuse = func(bytes: Transport<uint8[list], uint8[list]>, problem: errors.Error, status: int, reason: string,
-        headers: handshake.Header[list]) -> Result<WebSocket> {
+    let refuse = func(bytes: Transport<List<uint8>, List<uint8>>, problem: errors.Error, status: int, reason: string,
+        headers: List<handshake.Header>) -> Result<WebSocket> {
         let _ = bytes.send(strings.to_bytes(handshake.response_text(status, reason, headers)));
         return abandon<WebSocket>(bytes, problem);
     };
 
     /// @brief Closes the transport and returns the problem.
-    let abandon = func<T>(bytes: Transport<uint8[list], uint8[list]>, problem: errors.Error) -> Result<T> {
+    let abandon = func<T>(bytes: Transport<List<uint8>, List<uint8>>, problem: errors.Error) -> Result<T> {
         let _ = bytes.close();
         return Result<T>.Err(problem);
     };
@@ -857,8 +857,8 @@ export let WebSocket = module (
     };
 
     /// @brief The bytes from `start` to `end` as a new list.
-    let range = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let range = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(bytes[i]);
         }

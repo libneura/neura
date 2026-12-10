@@ -1,0 +1,2 @@
+// A type parameter cannot take a built-in type name.
+const same = func<List>(x: List) -> List => x;

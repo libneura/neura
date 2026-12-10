@@ -56,7 +56,7 @@ export let Sss = module (
         /// @brief A share from its x-coordinate and y bytes; x = 0 or no y bytes trap.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
-        export const init = func(share_x: uint8, y: uint8[list]) {
+        export const init = func(share_x: uint8, y: List<uint8>) {
             crypto_policy.require(Algorithm.Shamir);
             if (share_x == 0 || y.length == 0) {
                 trap_with_message("invalid argument: a Shamir share needs x from 1 to 255 and at least one y byte");
@@ -74,13 +74,13 @@ export let Sss = module (
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .NoDiscard
         .Since("0.3.0")
-        export const expose = func -> uint8[list] => value.expose();
+        export const expose = func -> List<uint8> => value.expose();
 
         /// @brief Vault's layout: the y bytes followed by the x byte.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .NoDiscard
         .Since("0.3.0")
-        export const to_bytes = func -> uint8[list] {
+        export const to_bytes = func -> List<uint8> {
             let out = words.copy(value.expose());
             out.append(x);
             return out;
@@ -112,7 +112,7 @@ export let Sss = module (
         /// p trap (use `parse_prime_share` for outside input).
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .Since("0.3.0")
-        export const init = func(share_x: int, y: uint8[list]) {
+        export const init = func(share_x: int, y: List<uint8>) {
             crypto_policy.require(Algorithm.Shamir);
             if (share_x < 1 || y.length != PrimeValueBytes || mp.less(mp.from_bytes_be(y, 17), mp.from_hex(PrimeHex, 17)) == 0) {
                 trap_with_message("invalid argument: a prime-field share needs x >= 1 and a 66-byte value below 2^521 - 1");
@@ -125,14 +125,14 @@ export let Sss = module (
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .NoDiscard
         .Since("0.3.0")
-        export const expose = func -> uint8[list] => value.expose();
+        export const expose = func -> List<uint8> => value.expose();
 
         /// @brief x as 4 big-endian bytes followed by the 66 value bytes.
         /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
         .NoDiscard
         .Since("0.3.0")
-        export const to_bytes = func -> uint8[list] {
-            let out: uint8[list] = new;
+        export const to_bytes = func -> List<uint8> {
+            let out: List<uint8> = new;
             words.append32_be(out, x as uint32);
             words.append_all(out, value.expose());
             return out;
@@ -189,11 +189,11 @@ export let Sss = module (
         return count as int;
     };
 
-    let entropy_in_chunks = func(count: int) -> Result<uint8[list]> {
+    let entropy_in_chunks = func(count: int) -> Result<List<uint8>> {
         if (count <= 1048576) {
             return entropy.os_bytes(count);
         }
-        let output: uint8[list] = new;
+        let output: List<uint8> = new;
         while (output.length < count) {
             last remaining = count - output.length;
             last size = if (remaining > 1048576) 1048576 else remaining;
@@ -204,11 +204,11 @@ export let Sss = module (
                 },
                 Result.Err(cause) => {
                     words.wipe(output);
-                    return Result<uint8[list]>.Err(cause);
+                    return Result<List<uint8>>.Err(cause);
                 },
             }
         }
-        return Result<uint8[list]>.Ok(output);
+        return Result<List<uint8>>.Ok(output);
     };
 
     /// @brief The GF(2^8) shares of the secret for x = 1 to `parts`, with the given coefficients: for each secret
@@ -217,14 +217,14 @@ export let Sss = module (
     /// 2 <= threshold <= parts <= 255 trap.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
     .[NoDiscard, Since("0.3.0")]
-    export let split_with_coefficients = func(secret: uint8[list], parts: int, threshold: int,
-        coefficients: uint8[list]) -> Gf256Share[list] {
+    export let split_with_coefficients = func(secret: List<uint8>, parts: int, threshold: int,
+        coefficients: List<uint8>) -> List<Gf256Share> {
         crypto_policy.require(Algorithm.Shamir);
         check_counts(parts, threshold, 255);
         if (coefficients.length != coefficient_count(secret.length, threshold)) {
             trap_with_message("invalid argument: Shamir split needs a secret and secret length x (threshold - 1) coefficient bytes");
         }
-        let rows: uint8[list][list] = new;
+        let rows: List<List<uint8>> = new;
         for (let i = 0; i < parts; i++) {
             rows.append(new);
         }
@@ -240,7 +240,7 @@ export let Sss = module (
                 rows[i].append(gf_mul(y, x) ^ secret[index]);
             }
         }
-        let shares: Gf256Share[list] = new;
+        let shares: List<Gf256Share> = new;
         for (let i = 0; i < parts; i++) {
             shares.append(new((i + 1) as uint8, rows[i]));
             words.wipe(rows[i]);
@@ -252,20 +252,20 @@ export let Sss = module (
     /// The same traps as `split_with_coefficients`.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
     .[NoDiscard, Since("0.3.0")]
-    export let split = func(secret: uint8[list], parts: int, threshold: int) -> Result<Gf256Share[list]> {
+    export let split = func(secret: List<uint8>, parts: int, threshold: int) -> Result<List<Gf256Share>> {
         check_counts(parts, threshold, 255);
         crypto_policy.require(Algorithm.Shamir);
         match (entropy_in_chunks(coefficient_count(secret.length, threshold))) {
             Result.Ok(random) => {
                 last shares = split_with_coefficients(secret, parts, threshold, random);
                 words.wipe(random);
-                return Result<Gf256Share[list]>.Ok(shares);
+                return Result<List<Gf256Share>>.Ok(shares);
             },
             Result.Err(e) => {
-                return Result<Gf256Share[list]>.Err(e);
+                return Result<List<Gf256Share>>.Err(e);
             },
         }
-    } or func(secret: uint8[list], parts: int, threshold: int, random: drbg.ChaCha20Drbg) -> Gf256Share[list] {
+    } or func(secret: List<uint8>, parts: int, threshold: int, random: drbg.ChaCha20Drbg) -> List<Gf256Share> {
         check_counts(parts, threshold, 255);
         crypto_policy.require(Algorithm.Shamir);
         let coefficients = random.fill(coefficient_count(secret.length, threshold));
@@ -278,7 +278,7 @@ export let Sss = module (
     /// code `crypto.invalid_share`.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
     .[NoDiscard, Since("0.3.0")]
-    export let parse_share = func(bytes: uint8[list]) -> Result<Gf256Share> {
+    export let parse_share = func(bytes: List<uint8>) -> Result<Gf256Share> {
         if (bytes.length < 2 || bytes[bytes.length - 1] == 0) {
             return Result<Gf256Share>.Err(error.custom("crypto.invalid_share", "a Shamir share needs y bytes and a nonzero x byte"));
         }
@@ -291,8 +291,8 @@ export let Sss = module (
     /// a wrong secret.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
     .[NoDiscard, Since("0.3.0")]
-    export let combine = func(shares: Gf256Share[list]) -> Result<SecretBytes> => combine(shares, 2)
-        or func(shares: Gf256Share[list], threshold: int) -> Result<SecretBytes> {
+    export let combine = func(shares: List<Gf256Share>) -> Result<SecretBytes> => combine(shares, 2)
+        or func(shares: List<Gf256Share>, threshold: int) -> Result<SecretBytes> {
             crypto_policy.require(Algorithm.Shamir);
             if (threshold < 2 || threshold > 255) {
                 trap_with_message("invalid argument: GF(2^8) Shamir threshold must be in 2 to 255");
@@ -312,7 +312,7 @@ export let Sss = module (
                 }
             }
             // basis[i] = prod over j != i of x_j / (x_i + x_j) (subtraction is addition in GF(2^8)).
-            let basis: uint8[list] = new;
+            let basis: List<uint8> = new;
             for (let i = 0; i < shares.length; i++) {
                 let numerator: uint8 = 1;
                 let denominator: uint8 = 1;
@@ -324,7 +324,7 @@ export let Sss = module (
                 }
                 basis.append(gf_mul(numerator, gf_inv(denominator)));
             }
-            let secret: uint8[list] = new;
+            let secret: List<uint8> = new;
             for (let index = 0; index < length; index++) {
                 secret.append(0);
             }
@@ -344,8 +344,8 @@ export let Sss = module (
     /// and reduced modulo p. A wrong length or counts outside 2 <= threshold <= parts <= 65535 trap.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
     .[NoDiscard, Since("0.3.0")]
-    export let split_prime_with_coefficients = func(secret: uint8[list], parts: int, threshold: int,
-        random: uint8[list]) -> PrimeShare[list] {
+    export let split_prime_with_coefficients = func(secret: List<uint8>, parts: int, threshold: int,
+        random: List<uint8>) -> List<PrimeShare> {
         crypto_policy.require(Algorithm.Shamir);
         check_counts(parts, threshold, 65535);
         if (secret.length == 0 || secret.length > PrimeMaxSecretBytes
@@ -353,13 +353,13 @@ export let Sss = module (
             trap_with_message("invalid argument: prime-field Shamir split needs a secret of 1 to 65 bytes and 82 x (threshold - 1) random bytes");
         }
         last field = new mp.Modulus(mp.from_hex(PrimeHex, 17));
-        let coefficients: uint32[list][list] = new;
+        let coefficients: List<List<uint32>> = new;
         coefficients.append(field.to_mont(mp.from_bytes_be(secret, 17)));
         for (let k = 0; k < threshold - 1; k++) {
             last bytes = words.slice(random, PrimeCoefficientBytes * k, PrimeCoefficientBytes * (k + 1));
             coefficients.append(field.to_mont(field.reduce_bytes_be(bytes)));
         }
-        let shares: PrimeShare[list] = new;
+        let shares: List<PrimeShare> = new;
         for (let i = 1; i <= parts; i++) {
             last x = field.to_mont(mp.small(i as uint32, 17));
             let y = coefficients[threshold - 1];
@@ -381,7 +381,7 @@ export let Sss = module (
     /// traps as `split_prime_with_coefficients`.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
     .[NoDiscard, Since("0.3.0")]
-    export let split_prime = func(secret: uint8[list], parts: int, threshold: int) -> Result<PrimeShare[list]> {
+    export let split_prime = func(secret: List<uint8>, parts: int, threshold: int) -> Result<List<PrimeShare>> {
         check_counts(parts, threshold, 65535);
         crypto_policy.require(Algorithm.Shamir);
         check_prime_length(secret.length);
@@ -389,13 +389,13 @@ export let Sss = module (
             Result.Ok(random) => {
                 last shares = split_prime_with_coefficients(secret, parts, threshold, random);
                 words.wipe(random);
-                return Result<PrimeShare[list]>.Ok(shares);
+                return Result<List<PrimeShare>>.Ok(shares);
             },
             Result.Err(e) => {
-                return Result<PrimeShare[list]>.Err(e);
+                return Result<List<PrimeShare>>.Err(e);
             },
         }
-    } or func(secret: uint8[list], parts: int, threshold: int, random: drbg.ChaCha20Drbg) -> PrimeShare[list] {
+    } or func(secret: List<uint8>, parts: int, threshold: int, random: drbg.ChaCha20Drbg) -> List<PrimeShare> {
         check_counts(parts, threshold, 65535);
         crypto_policy.require(Algorithm.Shamir);
         check_prime_length(secret.length);
@@ -409,7 +409,7 @@ export let Sss = module (
     /// or a value not below p is `Custom` code `crypto.invalid_share`.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
     .[NoDiscard, Since("0.3.0")]
-    export let parse_prime_share = func(bytes: uint8[list]) -> Result<PrimeShare> {
+    export let parse_prime_share = func(bytes: List<uint8>) -> Result<PrimeShare> {
         if (bytes.length != 4 + PrimeValueBytes) {
             return Result<PrimeShare>.Err(error.custom("crypto.invalid_share", "a prime-field share is 70 bytes"));
         }
@@ -426,9 +426,9 @@ export let Sss = module (
     /// `secret_length` bytes (shares that do not belong together) is `Custom` code `crypto.invalid_share`.
     /// @see [Std.Crypto.Advanced.Sss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Sss)
     .[NoDiscard, Since("0.3.0")]
-    export let combine_prime = func(shares: PrimeShare[list], secret_length: int) -> Result<SecretBytes> =>
+    export let combine_prime = func(shares: List<PrimeShare>, secret_length: int) -> Result<SecretBytes> =>
         combine_prime(shares, secret_length, 2)
-        or func(shares: PrimeShare[list], secret_length: int, threshold: int) -> Result<SecretBytes> {
+        or func(shares: List<PrimeShare>, secret_length: int, threshold: int) -> Result<SecretBytes> {
             crypto_policy.require(Algorithm.Shamir);
             check_prime_length(secret_length);
             if (threshold < 2 || threshold > 65535) {
@@ -445,7 +445,7 @@ export let Sss = module (
                 }
             }
             last field = new mp.Modulus(mp.from_hex(PrimeHex, 17));
-            let xs: uint32[list][list] = new;
+            let xs: List<List<uint32>> = new;
             for (let share in shares) {
                 xs.append(field.to_mont(mp.small(share.x as uint32, 17)));
             }

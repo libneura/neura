@@ -14,7 +14,7 @@ import Std.Core.Result as result;
 let RegionGc = module:program.Entry (
     let Cell = class (
         export let value: int64 = 0;
-        export let payload: int64[list] = new;
+        export let payload: List<int64> = new;
     );
 
     let fill = func(cell: Cell, count: int32) -> void {
@@ -28,7 +28,7 @@ let RegionGc = module:program.Entry (
         if (args.length > 0) {
             rounds = result.value_or<int32>(int32s.parse(args[0]), 40);
         }
-        let cells: Cell[list] = new;
+        let cells: List<Cell> = new;
         for (let i = 0; i < 8; i = i + 1) {
             let cell = new Cell();
             cell.value = i as int64;

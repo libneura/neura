@@ -10,7 +10,7 @@ import FrostVectors as vectors;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last scalars: uint8[list][list] = new([cases.bytes(vectors.group[0]), cases.bytes(vectors.group[1])]);
+        last scalars: List<List<uint8>> = new([cases.bytes(vectors.group[0]), cases.bytes(vectors.group[1])]);
         last pack = test.assert_ok(frost.deal_with_coefficients(scalars, 2));
         let _ = pack.share_at(2);
         return program.ExitCode.Ok;

@@ -1,17 +1,17 @@
 // Every accepted way to construct a list, and an array literal that stays an array.
-const total = func(values: int[list]) -> int {
+const total = func(values: List<int>) -> int {
     return values.length;
 };
 
 let Bag = class (
-    export let items: int[list] = new([1, 2, 3]);
+    export let items: List<int> = new([1, 2, 3]);
 );
 
-const make = func(count: int) -> int[list] {
+const make = func(count: int) -> List<int> {
     return new(0 .. count);
 };
 
-const wrap = func<T>(item: T) -> T[list] {
+const wrap = func<T>(item: T) -> List<T> {
     return new([item]);
 };
 
@@ -25,31 +25,31 @@ let Pair = class (
 // `new(...)` chooses the class or the list from the parameter that it fits.
 const measure = func(pair: Pair) -> int {
     return pair.a;
-} or func(items: int[list]) -> int {
+} or func(items: List<int>) -> int {
     return items.length;
 };
 
-const kind = func(items: int[list]) -> int {
+const kind = func(items: List<int>) -> int {
     return items.length;
-} or func(items: string[list]) -> int {
+} or func(items: List<string>) -> int {
     return items.length + 10;
 };
 
 const main = func() -> int {
     let by_class = measure(new(1, 2));
-    let by_list = measure(new int[list](0 .. 4));
+    let by_list = measure(new List<int>(0 .. 4));
     let by_type = kind(new([1, 2])) + kind(new(["a"]));
-    let literal: int[list] = new([1, 2, 3]);
-    let empty: int[list] = new;
-    let from_range: int[list] = new(0 .. 4);
-    let stepped: int[list] = new(0 .. 8 : 2);
-    let typed = new int[list]([4, 5]);
-    let typed_range = new int[list](0 .. 3);
-    let typed_empty = new int[list]();
-    let rows: int[list][list] = new([new([1, 2]), new([3]), new]);
-    let arrays: int[list][list] = new([new([1, 2]), new([3])]);
+    let literal: List<int> = new([1, 2, 3]);
+    let empty: List<int> = new;
+    let from_range: List<int> = new(0 .. 4);
+    let stepped: List<int> = new(0 .. 8 : 2);
+    let typed = new List<int>([4, 5]);
+    let typed_range = new List<int>(0 .. 3);
+    let typed_empty = new List<int>();
+    let rows: List<List<int>> = new([new([1, 2]), new([3]), new]);
+    let arrays: List<List<int>> = new([new([1, 2]), new([3])]);
     let array: int[] = [1, 2, 3];
-    let picked: int[list] = if (true) new([1]) else new;
+    let picked: List<int> = if (true) new([1]) else new;
     let bag = new Bag();
     return literal.length + empty.length + from_range.length + stepped.length + typed.length +
         typed_range.length + typed_empty.length + rows.length + arrays.length + array.length +

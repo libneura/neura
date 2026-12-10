@@ -62,7 +62,7 @@ let IntegersKernelOracle = module (
     // text parses the same back.
     let agree_value = func(bits: uint64, radix: int) {
         let signed = uint64s.to_signed(bits);
-        let texts: string[list][list] = new([
+        let texts: List<List<string>> = new([
             new([ref_uint64.to_string_radix(bits, radix), uint64s.to_string_radix(bits, radix)]),
             new([ref_int64.to_string_radix(signed, radix), int64s.to_string_radix(signed, radix)]),
             new([ref_uint32.to_string_radix((bits & 4294967295) as uint32, radix),
@@ -96,7 +96,7 @@ let IntegersKernelOracle = module (
     // Values at every type's bounds and one past them, in every radix, and
     // malformed texts.
     export let test_edge_corpus = func {
-        let values: uint64[list] = new([0, 1, 2, 9, 10, 35, 36, 126, 127, 128, 129, 254, 255, 256, 32766, 32767, 32768,
+        let values: List<uint64> = new([0, 1, 2, 9, 10, 35, 36, 126, 127, 128, 129, 254, 255, 256, 32766, 32767, 32768,
             32769, 65534, 65535, 65536, 2147483646, 2147483647, 2147483648, 2147483649, 4294967294, 4294967295,
             4294967296, 9223372036854775806, 9223372036854775807, 9223372036854775808, 9223372036854775809,
             18446744073709551488, 18446744073709551615, 18446744073709551614]);

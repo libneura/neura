@@ -45,7 +45,7 @@ export let Parallel = module (
     /// reports the trap of the lowest index.
     .NoDiscard(reason: "the worker has no effects, so the results are all a map gives")
     export let map = func<T, U>(items: T[], worker: func(T) -> U, limits: ItemLimits) -> U[] {
-        last started: uint64[list] = new;
+        last started: List<uint64> = new;
         for (let item: T in items) {
             started.append(start<U>(new func -> U => worker(item), limits.max_steps, limits.max_heap_cells));
         }
@@ -54,5 +54,5 @@ export let Parallel = module (
 
     let start = func<U>(body: func() -> U, max_steps: int64, max_heap_cells: int64) -> uint64 scheduler("parallel.start");
 
-    let finish = func<U>(started: uint64[list]) -> U[] scheduler("parallel.finish");
+    let finish = func<U>(started: List<uint64>) -> U[] scheduler("parallel.finish");
 );

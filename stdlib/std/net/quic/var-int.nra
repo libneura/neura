@@ -32,24 +32,24 @@ export let VarInt = module (
 
     /// @brief The shortest encoding of `value`.
     .NoDiscard
-    export let encode = func(value: uint64) -> uint8[list] => encode_with_length(value, encoded_length(value));
+    export let encode = func(value: uint64) -> List<uint8> => encode_with_length(value, encoded_length(value));
 
     /// @brief The encoding of `value` in `length` bytes (1, 2, 4 or 8). Another length, or one too short for the
     /// value, traps with "invalid argument: varint length".
     .NoDiscard
-    export let encode_with_length = func(value: uint64, length: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    export let encode_with_length = func(value: uint64, length: int) -> List<uint8> {
+        let out: List<uint8> = new;
         append_with_length(out, value, length);
         return out;
     };
 
     /// @brief Appends the shortest encoding of `value` to `out`.
-    export let append = func(out: uint8[list], value: uint64) {
+    export let append = func(out: List<uint8>, value: uint64) {
         append_with_length(out, value, encoded_length(value));
     };
 
     /// @brief Appends the encoding of `value` in `length` bytes to `out` (see `encode_with_length`).
-    export let append_with_length = func(out: uint8[list], value: uint64, length: int) {
+    export let append_with_length = func(out: List<uint8>, value: uint64, length: int) {
         check(value);
         if (!(length == 1 || length == 2 || length == 4 || length == 8) || length < encoded_length(value)) {
             trap_with_message("invalid argument: varint length");
@@ -66,7 +66,7 @@ export let VarInt = module (
     /// @brief The value encoded at `offset` and the number of bytes it took (RFC 9000 section A.1). A Parse
     /// error of kind UnexpectedEnd, at `offset`, when the bytes end inside it; an offset outside the list traps.
     .NoDiscard
-    export let decode = func(bytes: uint8[list], offset: int) -> Result<(uint64, int)> {
+    export let decode = func(bytes: List<uint8>, offset: int) -> Result<(uint64, int)> {
         if (offset < 0 || offset > bytes.length) {
             trap_with_message("invalid argument: offset");
         }

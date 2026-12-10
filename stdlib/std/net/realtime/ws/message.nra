@@ -23,11 +23,11 @@ import Std.Encoding.Utf8 as utf8;
 .Since("0.3.0")
 export let Message = module (
     /// @brief A whole data message.
-    export const Message = enum (Text(string), Binary(uint8[list]));
+    export const Message = enum (Text(string), Binary(List<uint8>));
 
     /// @brief The payload bytes of a message: the UTF-8 bytes of text.
     .NoDiscard
-    export let bytes_of = func(message: Message) -> uint8[list] => match (message) {
+    export let bytes_of = func(message: Message) -> List<uint8> => match (message) {
         Message.Text(text) => strings.to_bytes(text),
         Message.Binary(data) => data,
     };
@@ -35,7 +35,7 @@ export let Message = module (
     /// @brief The frames of a message with fragments of at most `max_fragment` payload bytes (at least 1). An
     /// empty message is one empty final frame. A maximum below 1 traps with "invalid argument: max_fragment".
     .NoDiscard
-    export let fragment = func(message: Message, max_fragment: int) -> frames.Frame[list] {
+    export let fragment = func(message: Message, max_fragment: int) -> List<frames.Frame> {
         last first_code = match (message) {
             Message.Text(_) => frames.Text,
             Message.Binary(_) => frames.Binary,
@@ -47,16 +47,16 @@ export let Message = module (
     /// RSV1 set on the first frame when `compressed` (RFC 7692 section 6). A maximum below 1 traps with "invalid
     /// argument: max_fragment".
     .NoDiscard
-    export let fragment_payload = func(first_code: int, data: uint8[list], max_fragment: int, compressed: bool)
-        -> frames.Frame[list] {
+    export let fragment_payload = func(first_code: int, data: List<uint8>, max_fragment: int, compressed: bool)
+        -> List<frames.Frame> {
         if (max_fragment < 1) {
             trap_with_message("invalid argument: max_fragment");
         }
-        last list: frames.Frame[list] = new;
+        last list: List<frames.Frame> = new;
         let start = 0;
         do {
             last end = if (data.length - start > max_fragment) start + max_fragment else data.length;
-            last piece: uint8[list] = new;
+            last piece: List<uint8> = new;
             for (let i = start; i < end; i++) {
                 piece.append(data[i]);
             }
@@ -75,7 +75,7 @@ export let Message = module (
         /// @brief The opcode of the open message, or -1 when none is open.
         let open_code: int = -1;
         /// @brief The bytes of the open message.
-        let pending: uint8[list] = new;
+        let pending: List<uint8> = new;
         /// @brief Whether the open message is compressed (RSV1 on its first frame).
         let compressed: bool = false;
         /// @brief The permessage-deflate codec, when the extension was agreed.

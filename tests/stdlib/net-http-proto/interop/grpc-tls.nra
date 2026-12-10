@@ -18,8 +18,8 @@ import Std.Text.Strings as strings;
 
 const echo_path = func -> calls.MethodPath => new calls.MethodPath("test.v1.Echo", "Say");
 
-const shout = func(message: uint8[list]) -> result.Result<uint8[list]> =>
-    result.Result<uint8[list]>.Ok(strings.to_bytes(strings.to_ascii_upper(strings.from_bytes_lossy(message))));
+const shout = func(message: List<uint8>) -> result.Result<List<uint8>> =>
+    result.Result<List<uint8>>.Ok(strings.to_bytes(strings.to_ascii_upper(strings.from_bytes_lossy(message))));
 
 const make_server = func() -> grpc.GrpcServer {
     last server = new grpc.GrpcServer(65536);

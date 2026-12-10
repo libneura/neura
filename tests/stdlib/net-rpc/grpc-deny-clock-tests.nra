@@ -57,7 +57,7 @@ let GrpcDenyClockTests = module (
             last call = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Cancel"),
                 meta.empty(), optional.Optional<duration.Duration>.Some(duration.of_seconds(5))));
             test.assert_ok<unit.Unit>(call.close_send());
-            last ended = test.assert_err<uint8[list]?>(call.receive());
+            last ended = test.assert_err<List<uint8>?>(call.receive());
             test.assert_equal<int>(1, statuses.number(statuses.of_error(ended).code));
             let _ = client.close();
             let _ = server_task.join();
@@ -201,8 +201,8 @@ let GrpcDenyClockTests = module (
 
     // Without the clock idle time cannot be measured, so a connection with no open stream may make at most 64
     // reads (RULINGS-20, the deny-clock idle fix): a client that only pings is closed after them.
-    let frame = func(kind: int, stream: int, payload: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new([((payload.length >> 16) & 255) as uint8, ((payload.length >> 8) & 255) as uint8,
+    let frame = func(kind: int, stream: int, payload: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new([((payload.length >> 16) & 255) as uint8, ((payload.length >> 8) & 255) as uint8,
             (payload.length & 255) as uint8, kind as uint8, 0, ((stream >> 24) & 127) as uint8,
             ((stream >> 16) & 255) as uint8, ((stream >> 8) & 255) as uint8, (stream & 255) as uint8]);
         for (let b in payload) {

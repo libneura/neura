@@ -3,7 +3,7 @@
 .Immutable
 let Path = class (
     export last name: string;
-    export last steps: int32[list];
+    export last steps: List<int32>;
 
     export let init = func(label: string) {
         name = label;

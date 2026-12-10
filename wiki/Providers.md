@@ -54,23 +54,23 @@ All have a `uint32` error. The adapter key is the `host` member of `new NvmExecu
 | Service | Version | Arguments | Result | Overlaps | Key |
 | --- | --- | --- | --- | --- | --- |
 | `neura.console.write_line` | 1 | text | none | no | `console` |
-| `neura.console.write` | 1 | `int32` stream (1 stdout, 2 stderr), `uint8[list]` bytes | `int32` count | no | `consoleWrite` |
+| `neura.console.write` | 1 | `int32` stream (1 stdout, 2 stderr), `List<uint8>` bytes | `int32` count | no | `consoleWrite` |
 | `neura.clock.wall` | 1 | none | `[int64 seconds, int32 nanos]` | no | `clockWall` |
 | `neura.clock.monotonic` | 1 | none | `int64` nanoseconds | no | `clockMonotonic` |
 | `neura.clock.sleep` | 1, 2 | `int64` nanoseconds | none | yes; version 2 can be cancelled | `sleep` |
-| `neura.entropy.fill` | 1 | `int32` count, at most 1 MiB | `uint8[list]` | no | `entropy` |
+| `neura.entropy.fill` | 1 | `int32` count, at most 1 MiB | `List<uint8>` | no | `entropy` |
 | `neura.ui.root.open` | 1 | selector text | `int64` root | no | `ui` |
 | `neura.ui.root.close` | 1 | `int64` root | none | no | `ui` |
 | `neura.ui.template` | 1 | `int64` root, descriptor text | `int64` template | no | `ui` |
-| `neura.ui.commit` | 1 | `int64` root, `uint8[list]` operations | none | no | `ui` |
-| `neura.ui.event.next` | 1 | `int64` root, `int32` maximum | `uint8[list]` events | yes, can be cancelled | `ui` |
+| `neura.ui.commit` | 1 | `int64` root, `List<uint8>` operations | none | no | `ui` |
+| `neura.ui.event.next` | 1 | `int64` root, `int32` maximum | `List<uint8>` events | yes, can be cancelled | `ui` |
 | `neura.ui.stats` | 1 | `int64` root | `[int64 nodes, int64 listeners, int64 templates, int64 queued]` | no | `ui` |
 | `neura.ui.focus` | 1 | `int64` root, element `id` text | none | no | `ui` |
 | `neura.history.current` | 1 | none | path text | no | `history` |
 | `neura.history.push`, `replace` | 1 | path text | the current path | no | `history` |
 | `neura.history.next` | 1 | none | path text | yes, can be cancelled | `history` |
 | `neura.history.link` | 1 | path text | the `href` text | no | `history` |
-| `neura.http.fetch` | 1 | method text, URL text, headers (text list), body (`uint8[list]`), `int64` timeout in nanoseconds, `uint32` credentials | `[uint32 status, text list headers, uint8[list] body]` | yes, can be cancelled | `http` |
+| `neura.http.fetch` | 1 | method text, URL text, headers (text list), body (`List<uint8>`), `int64` timeout in nanoseconds, `uint32` credentials | `[uint32 status, text list headers, List<uint8> body]` | yes, can be cancelled | `http` |
 
 The runtime answers two kinds of service itself, without reporting a request to the adapter:
 

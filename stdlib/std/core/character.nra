@@ -736,11 +736,11 @@ export let Character = module (
     /// itself) and a surrogate pair from U+10000 (Java's toChars). A value above 0x10FFFF traps with
     /// "invalid argument: not a Unicode code point".
     .[NoDiscard, Pure, ThreadSafe]
-    export let to_chars = func(code_point: uint32) -> uint16[list] {
+    export let to_chars = func(code_point: uint32) -> List<uint16> {
         if (code_point > MaxCodePoint) {
             trap_with_message("invalid argument: not a Unicode code point");
         }
-        last units: uint16[list] = new;
+        last units: List<uint16> = new;
         if (code_point < MinSupplementaryCodePoint) {
             units.append(code_point as uint16);
         } else {
@@ -766,13 +766,13 @@ export let Character = module (
 
     /// @brief The UTF-8 bytes of a scalar value. Traps as `of` does.
     .[NoDiscard, Pure, ThreadSafe]
-    export let to_utf8 = func(code_point: uint32) -> uint8[list] => ucd.utf8(code_point);
+    export let to_utf8 = func(code_point: uint32) -> List<uint8> => ucd.utf8(code_point);
 
     /// @brief The code point at a UTF-16 index: a surrogate pair's code point when a high surrogate there is
     /// followed by a low surrogate, otherwise the unit itself (Java's codePointAt). An index outside the list
     /// traps as a list read does.
     .[Pure, ThreadSafe]
-    export let code_point_at = func(units: uint16[list], index: int) -> uint32 {
+    export let code_point_at = func(units: List<uint16>, index: int) -> uint32 {
         last first = units[index] as uint32;
         if (is_high_surrogate(first) && index + 1 < units.length) {
             last second = units[index + 1] as uint32;
@@ -786,7 +786,7 @@ export let Character = module (
     /// @brief The code point that ends before a UTF-16 index (Java's codePointBefore): a surrogate pair's
     /// code point when the units at index - 2 and index - 1 form one, otherwise the unit at index - 1.
     .[Pure, ThreadSafe]
-    export let code_point_before = func(units: uint16[list], index: int) -> uint32 {
+    export let code_point_before = func(units: List<uint16>, index: int) -> uint32 {
         last second = units[index - 1] as uint32;
         if (is_low_surrogate(second) && index >= 2) {
             last first = units[index - 2] as uint32;
@@ -801,7 +801,7 @@ export let Character = module (
     /// unpaired surrogate counting as one code point (Java's codePointCount). Traps with "invalid argument:
     /// range outside the list" unless 0 <= start <= end <= the length.
     .[Pure, ThreadSafe]
-    export let code_point_count = func(units: uint16[list], start: int, end: int) -> int {
+    export let code_point_count = func(units: List<uint16>, start: int, end: int) -> int {
         if (start < 0 || start > end || end > units.length) {
             trap_with_message("invalid argument: range outside the list");
         }
@@ -823,7 +823,7 @@ export let Character = module (
     /// backward for a negative one (Java's offsetByCodePoints). Traps with "invalid argument: offset outside
     /// the list" when the move leaves the list.
     .[Pure, ThreadSafe]
-    export let offset_by_code_points = func(units: uint16[list], index: int, offset: int) -> int {
+    export let offset_by_code_points = func(units: List<uint16>, index: int, offset: int) -> int {
         if (index < 0 || index > units.length) {
             trap_with_message("invalid argument: offset outside the list");
         }

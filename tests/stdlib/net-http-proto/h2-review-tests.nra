@@ -18,31 +18,31 @@ import Std.Net.Realtime.Ws.Message as ws_message;
 // chunks, one per receive, so a test decides which frames a connection has read at each step.
 let H2ReviewTests = module (
     .[NotThreadSafe]
-    const Scripted = class implements Transport<uint8[list], uint8[list]> (
-        let chunks: uint8[list][list] = new;
+    const Scripted = class implements Transport<List<uint8>, List<uint8>> (
+        let chunks: List<List<uint8>> = new;
         let next: int = 0;
         let failing: bool = false;
-        export let sent: uint8[list] = new;
+        export let sent: List<uint8> = new;
         export let closed: bool = false;
 
         // The chunks, then the end; or, when `fail_after`, an I/O error in place of the end.
-        export const init = func(parts: uint8[list][list], fail_after: bool) {
+        export const init = func(parts: List<List<uint8>>, fail_after: bool) {
             chunks = parts;
             failing = fail_after;
         };
 
-        export const receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<List<uint8>?> {
             if (next < chunks.length) {
                 next++;
-                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
+                return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(chunks[next - 1]));
             }
             if (failing) {
-                return Result<uint8[list]?>.Err(errors.custom("test.io", "the transport failed"));
+                return Result<List<uint8>?>.Err(errors.custom("test.io", "the transport failed"));
             }
-            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
         };
 
-        export const send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: List<uint8>) -> Result<Unit> {
             for (let b in data) {
                 sent.append(b);
             }
@@ -58,31 +58,31 @@ let H2ReviewTests = module (
     // A client that went away: it sent `parts`, then its data ends, or with `reset_at_end` the connection is reset;
     // this end's sends from the `fail_from`th on find the connection reset.
     .[NotThreadSafe]
-    const Gone = class implements Transport<uint8[list], uint8[list]> (
-        let chunks: uint8[list][list] = new;
+    const Gone = class implements Transport<List<uint8>, List<uint8>> (
+        let chunks: List<List<uint8>> = new;
         let next: int = 0;
         let reset_at_end: bool = false;
         let fail_from: int = 0;
         let sends: int = 0;
 
-        export const init = func(parts: uint8[list][list], reset: bool, failing_send: int) {
+        export const init = func(parts: List<List<uint8>>, reset: bool, failing_send: int) {
             chunks = parts;
             reset_at_end = reset;
             fail_from = failing_send;
         };
 
-        export const receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<List<uint8>?> {
             if (next < chunks.length) {
                 next++;
-                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
+                return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(chunks[next - 1]));
             }
             if (reset_at_end) {
-                return Result<uint8[list]?>.Err(connection_reset());
+                return Result<List<uint8>?>.Err(connection_reset());
             }
-            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
         };
 
-        export const send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: List<uint8>) -> Result<Unit> {
             sends++;
             if (sends >= fail_from) {
                 return Result<Unit>.Err(connection_reset());
@@ -96,7 +96,7 @@ let H2ReviewTests = module (
     let connection_reset = func -> errors.Error => errors.Error.Io {
         kind: errors.IoErrorKind.ConnectionReset, message: "the connection was reset", path: "" };
 
-    let frame = func(out: uint8[list], kind: int, flags: int, stream: int, payload: uint8[list]) {
+    let frame = func(out: List<uint8>, kind: int, flags: int, stream: int, payload: List<uint8>) {
         last length = payload.length;
         out.append((length >> 16) as uint8);
         out.append(((length >> 8) & 255) as uint8);
@@ -112,8 +112,8 @@ let H2ReviewTests = module (
         }
     };
 
-    let zeros = func(count: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let zeros = func(count: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(0);
         }
@@ -121,7 +121,7 @@ let H2ReviewTests = module (
     };
 
     // A literal field without indexing, with a new name.
-    let literal = func(out: uint8[list], name: string, value: string) {
+    let literal = func(out: List<uint8>, name: string, value: string) {
         out.append(0);
         out.append(name.byte_length as uint8);
         for (let b in strings.to_bytes(name)) {
@@ -134,23 +134,23 @@ let H2ReviewTests = module (
     };
 
     // GET / with :authority example.org, from the static table.
-    let request_block = func -> uint8[list] {
-        last block: uint8[list] = new([130, 134, 132, 1, 11]);
+    let request_block = func -> List<uint8> {
+        last block: List<uint8> = new([130, 134, 132, 1, 11]);
         for (let b in strings.to_bytes("example.org")) {
             block.append(b);
         }
         return block;
     };
 
-    let client_start = func -> uint8[list] {
+    let client_start = func -> List<uint8> {
         last out = strings.to_bytes(h2.Preface);
         frame(out, 4, 0, 0, new);
         return out;
     };
 
     // [type, flags, stream, length, first four payload octets] of each frame sent.
-    let frames_of = func(data: uint8[list]) -> (int, int, int, int, int)[list] {
-        last out: (int, int, int, int, int)[list] = new;
+    let frames_of = func(data: List<uint8>) -> List<(int, int, int, int, int)> {
+        last out: List<(int, int, int, int, int)> = new;
         let at = 0;
         if (data.length >= 24 && data[0] == b'P' && data[1] == b'R' && data[2] == b'I') {
             at = 24;
@@ -171,7 +171,7 @@ let H2ReviewTests = module (
         return out;
     };
 
-    let count = func(data: uint8[list], kind: int, stream: int) -> int {
+    let count = func(data: List<uint8>, kind: int, stream: int) -> int {
         let n = 0;
         for (let f in frames_of(data)) {
             let (k, _, id, _, _) = f;
@@ -183,7 +183,7 @@ let H2ReviewTests = module (
     };
 
     // The code of the first frame of `kind` on `stream` (GOAWAY: stream 0), or -1.
-    let code = func(data: uint8[list], kind: int, stream: int) -> int {
+    let code = func(data: List<uint8>, kind: int, stream: int) -> int {
         for (let f in frames_of(data)) {
             let (k, _, id, _, word) = f;
             if (k == kind && id == stream) {
@@ -198,8 +198,8 @@ let H2ReviewTests = module (
         _ => "other",
     };
 
-    let ok_handler = func(request: messages.HttpRequest<uint8[list]>) -> Result<messages.HttpResponse<uint8[list]>> =>
-        Result<messages.HttpResponse<uint8[list]>>.Ok(new messages.HttpResponse<uint8[list]>(200, new headers.Headers(),
+    let ok_handler = func(request: messages.HttpRequest<List<uint8>>) -> Result<messages.HttpResponse<List<uint8>>> =>
+        Result<messages.HttpResponse<List<uint8>>>.Ok(new messages.HttpResponse<List<uint8>>(200, new headers.Headers(),
             strings.to_bytes("ok"), messages.Version.Http2));
 
     let serve = func(peer: Scripted, settings: h2.H2Settings) -> string =>
@@ -208,17 +208,17 @@ let H2ReviewTests = module (
             Result.Err(problem) => code_name(problem),
         };
 
-    let one = func(bytes: uint8[list]) -> uint8[list][list] {
-        last parts: uint8[list][list] = new;
+    let one = func(bytes: List<uint8>) -> List<List<uint8>> {
+        last parts: List<List<uint8>> = new;
         parts.append(bytes);
         return parts;
     };
 
-    let get = func(target: string) -> messages.HttpRequest<uint8[list]> => new messages.HttpRequest<uint8[list]>(
+    let get = func(target: string) -> messages.HttpRequest<List<uint8>> => new messages.HttpRequest<List<uint8>>(
         methods.HttpMethod.Get, target, new headers.Headers(), new, messages.Version.Http2);
 
-    let request_fields = func(method: string) -> (string, string)[list] {
-        last list: (string, string)[list] = new;
+    let request_fields = func(method: string) -> List<(string, string)> {
+        last list: List<(string, string)> = new;
         list.append((":method", method));
         list.append((":scheme", "https"));
         list.append((":authority", "example.org"));
@@ -252,12 +252,12 @@ let H2ReviewTests = module (
     // Fix 1: frames after this end reset a stream are discarded, and their header blocks still decoded, so a
     // cancelled call does not end the connection.
     export let test_frames_after_a_client_reset_are_discarded = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         frame(first, 1, 4, 1, new([136]));
-        last second: uint8[list] = new;
+        last second: List<uint8> = new;
         // Stream 1's trailers insert grpc-status: 0 into the table (01 prefix, literal name).
-        last trailers: uint8[list] = new([64, 11]);
+        last trailers: List<uint8> = new([64, 11]);
         for (let b in strings.to_bytes("grpc-status")) {
             trailers.append(b);
         }
@@ -268,7 +268,7 @@ let H2ReviewTests = module (
         // Stream 3's response uses that entry (index 62) and must decode.
         frame(second, 1, 4, 3, new([136, 190]));
         frame(second, 0, 1, 3, strings.to_bytes("three"));
-        last parts: uint8[list][list] = new;
+        last parts: List<List<uint8>> = new;
         parts.append(first);
         parts.append(second);
         last peer = new Scripted(parts, false);
@@ -303,27 +303,27 @@ let H2ReviewTests = module (
 
     // Fix 2: a complete early response, then RST_STREAM NO_ERROR, is the answer, not a reset.
     export let test_an_early_response_is_kept = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         // 413, from the static table's name :status (index 8) with value "413".
         frame(first, 1, 5, 1, new([8, 3, b'4', b'1', b'3']));
         frame(first, 3, 0, 1, new([0, 0, 0, 0]));
         last peer = new Scripted(one(first), false);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
-        last upload = new messages.HttpRequest<uint8[list]>(methods.HttpMethod.Post, "/", new headers.Headers(),
+        last upload = new messages.HttpRequest<List<uint8>>(methods.HttpMethod.Post, "/", new headers.Headers(),
             zeros(100000), messages.Version.Http2);
-        last answer = test.assert_ok<messages.HttpResponse<uint8[list]>>(client.exchange(upload, 1000));
+        last answer = test.assert_ok<messages.HttpResponse<List<uint8>>>(client.exchange(upload, 1000));
         test.assert_equal<int>(413, answer.status);
     };
 
     // Fix 3: failed exchanges leave no stream behind.
     export let test_failed_exchanges_release_their_streams = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         // One concurrent stream, and a header list of at most 200 octets.
         frame(first, 4, 0, 0, new([0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 200]));
-        last second: uint8[list] = new;
+        last second: List<uint8> = new;
         frame(second, 1, 5, 5, new([136]));
-        last parts: uint8[list][list] = new;
+        last parts: List<List<uint8>> = new;
         parts.append(first);
         parts.append(second);
         last peer = new Scripted(parts, false);
@@ -332,21 +332,21 @@ let H2ReviewTests = module (
         for (let i = 0; i < 2; i++) {
             last big = get("/");
             big.headers.add("x-big", strings.repeat("v", 200));
-            test.assert_err<messages.HttpResponse<uint8[list]>>(client.exchange(big, 1000));
+            test.assert_err<messages.HttpResponse<List<uint8>>>(client.exchange(big, 1000));
         }
-        last fine = test.assert_ok<messages.HttpResponse<uint8[list]>>(client.exchange(get("/"), 1000));
+        last fine = test.assert_ok<messages.HttpResponse<List<uint8>>>(client.exchange(get("/"), 1000));
         test.assert_equal<int>(200, fine.status);
     };
 
     // Fix 4: an empty final DATA frame goes out with END_STREAM whatever the window, even a negative one.
     export let test_an_empty_end_needs_no_window = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
-        last second: uint8[list] = new;
+        last second: List<uint8> = new;
         // The server lowers the initial window to 0 after 50 octets were sent: the stream window is -50.
         frame(second, 4, 0, 0, new([0, 4, 0, 0, 0, 0]));
         frame(second, 1, 5, 1, new([136]));
-        last parts: uint8[list][list] = new;
+        last parts: List<List<uint8>> = new;
         parts.append(first);
         parts.append(second);
         last peer = new Scripted(parts, false);
@@ -365,8 +365,8 @@ let H2ReviewTests = module (
     };
 
     // Fix 5: content-length must match the DATA, except where the response has no content.
-    let respond = func(block: uint8[list], body: uint8[list], method: string) -> string {
-        last first: uint8[list] = new;
+    let respond = func(block: List<uint8>, body: List<uint8>, method: string) -> string {
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         frame(first, 1, if (body.length == 0) 5 else 4, 1, block);
         if (body.length > 0) {
@@ -378,8 +378,8 @@ let H2ReviewTests = module (
         return drain(stream);
     };
 
-    let with_length = func(status_index: int, length: string) -> uint8[list] {
-        last block: uint8[list] = new([status_index as uint8]);
+    let with_length = func(status_index: int, length: string) -> List<uint8> {
+        last block: List<uint8> = new([status_index as uint8]);
         // content-length from the static name (index 28), without indexing.
         block.append(15);
         block.append(13);
@@ -420,7 +420,7 @@ let H2ReviewTests = module (
     // Fix 6: a client stream's window is refilled as its data is read, not as it arrives.
     // At the connection buffer, a stream's window comes back only as its data is taken.
     export let test_windows_refill_as_data_is_read = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         // The server acknowledges the client's SETTINGS: stream windows of 16,384, a 32,768-octet buffer.
         frame(first, 4, 1, 0, new);
@@ -475,7 +475,7 @@ let H2ReviewTests = module (
     };
 
     // Fix 7: the flood rule counts every control frame, PINGs on their own.
-    let flood = func(kind: int, flags: int, stream: int, payload: uint8[list], frames: int) -> string {
+    let flood = func(kind: int, flags: int, stream: int, payload: List<uint8>, frames: int) -> string {
         last script = client_start();
         for (let i = 0; i < frames; i++) {
             frame(script, kind, flags, stream, payload);
@@ -498,7 +498,7 @@ let H2ReviewTests = module (
     };
 
     // Fix 8: the small RFC fixes.
-    let serve_block = func(block: uint8[list], flags: int) -> Scripted {
+    let serve_block = func(block: List<uint8>, flags: int) -> Scripted {
         last script = client_start();
         frame(script, 1, flags, 1, block);
         frame(script, 1, 5, 3, request_block());
@@ -509,14 +509,14 @@ let H2ReviewTests = module (
 
     export let test_malformed_requests_reset_their_stream = func() -> void {
         // :method "" then :method GET is a repeated pseudo-header.
-        last twice: uint8[list] = new([3, 0, 130, 134, 132, 1, 1, b'x']);
+        last twice: List<uint8> = new([3, 0, 130, 134, 132, 1, 1, b'x']);
         test.assert_equal<int>(1, code(serve_block(twice, 5).sent, 3, 1));
         // A field value with a leading space.
         last spaced = request_block();
         literal(spaced, "x-a", " b");
         test.assert_equal<int>(1, code(serve_block(spaced, 5).sent, 3, 1));
         // A stream that depends on itself (PRIORITY flag, dependency 1).
-        last self_dependent: uint8[list] = new([0, 0, 0, 1, 16]);
+        last self_dependent: List<uint8> = new([0, 0, 0, 1, 16]);
         for (let b in request_block()) {
             self_dependent.append(b);
         }
@@ -571,7 +571,7 @@ let H2ReviewTests = module (
     };
 
     export let test_data_before_response_headers = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         frame(first, 0, 0, 1, strings.to_bytes("x"));
         last peer = new Scripted(one(first), false);
@@ -628,7 +628,7 @@ let H2ReviewTests = module (
 
     // Fix 9: a WebSocket over an extended CONNECT stream (RFC 8441).
     export let test_connect_http2 = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         // SETTINGS_ENABLE_CONNECT_PROTOCOL = 1.
         frame(first, 4, 0, 0, new([0, 8, 0, 0, 0, 1]));
         frame(first, 1, 4, 1, new([136]));
@@ -647,7 +647,7 @@ let H2ReviewTests = module (
             },
         }
         // Without SETTINGS_ENABLE_CONNECT_PROTOCOL the client does not send the CONNECT.
-        last plain: uint8[list] = new;
+        last plain: List<uint8> = new;
         frame(plain, 4, 0, 0, new);
         last refusing = new Scripted(one(plain), false);
         last other = test.assert_ok<h2.H2Client>(h2.client_over(refusing, "example.org", "https", new h2.H2Settings()));
@@ -658,9 +658,9 @@ let H2ReviewTests = module (
     };
 
     // RULINGS-15 item 1: WINDOW_UPDATEs that unblock this end's DATA are progress, not a flood.
-    let big_handler = func(request: messages.HttpRequest<uint8[list]>)
-        -> Result<messages.HttpResponse<uint8[list]>> => Result<messages.HttpResponse<uint8[list]>>.Ok(
-        new messages.HttpResponse<uint8[list]>(200, new headers.Headers(), zeros(33600), messages.Version.Http2));
+    let big_handler = func(request: messages.HttpRequest<List<uint8>>)
+        -> Result<messages.HttpResponse<List<uint8>>> => Result<messages.HttpResponse<List<uint8>>>.Ok(
+        new messages.HttpResponse<List<uint8>>(200, new headers.Headers(), zeros(33600), messages.Version.Http2));
 
     export let test_window_updates_that_unblock_a_download = func() -> void {
         last script = strings.to_bytes(h2.Preface);
@@ -687,39 +687,39 @@ let H2ReviewTests = module (
     };
 
     export let test_window_updates_that_unblock_an_upload = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new([0, 4, 0, 0, 0, 16]));
-        last second: uint8[list] = new;
+        last second: List<uint8> = new;
         for (let i = 0; i < 2100; i++) {
             frame(second, 8, 0, 1, new([0, 0, 0, 16]));
         }
         frame(second, 1, 5, 1, new([136]));
-        last parts: uint8[list][list] = new;
+        last parts: List<List<uint8>> = new;
         parts.append(first);
         parts.append(second);
         last peer = new Scripted(parts, false);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
         test.assert_ok<Unit>(client.await_settings());
-        last upload = new messages.HttpRequest<uint8[list]>(methods.HttpMethod.Post, "/", new headers.Headers(),
+        last upload = new messages.HttpRequest<List<uint8>>(methods.HttpMethod.Post, "/", new headers.Headers(),
             zeros(33600), messages.Version.Http2);
-        test.assert_equal<int>(200, test.assert_ok<messages.HttpResponse<uint8[list]>>(client.exchange(upload, 100)).status);
+        test.assert_equal<int>(200, test.assert_ok<messages.HttpResponse<List<uint8>>>(client.exchange(upload, 100)).status);
         test.assert_equal<int>(-1, code(peer.sent, 7, 0));
     };
 
     // While this end waits for the connection window, stream WINDOW_UPDATEs that let nothing out yet are still
     // progress on the stream it waits on.
     export let test_window_updates_while_waiting_on_the_connection = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         // Stream windows of 200,000: the connection's 65,535 is the limit.
         frame(first, 4, 0, 0, new([0, 4, 0, 3, 13, 64]));
-        last second: uint8[list] = new;
+        last second: List<uint8> = new;
         // Increments of the connection window, the limit, are progress, each letting one octet out.
         for (let i = 0; i < 1965; i++) {
             frame(second, 8, 0, 0, new([0, 0, 0, 1]));
         }
         frame(second, 8, 0, 0, new([0, 1, 134, 160]));
         frame(second, 1, 5, 1, new([136]));
-        last parts: uint8[list][list] = new;
+        last parts: List<List<uint8>> = new;
         parts.append(first);
         parts.append(second);
         last peer = new Scripted(parts, false);
@@ -734,39 +734,39 @@ let H2ReviewTests = module (
 
     // RULINGS-17 item 2: increments of the window that is not the limit are control frames.
     export let test_stream_increments_while_the_connection_is_the_limit = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         // Stream windows of 200,000: the connection's 65,535 is the limit.
         frame(first, 4, 0, 0, new([0, 4, 0, 3, 13, 64]));
-        last second: uint8[list] = new;
+        last second: List<uint8> = new;
         for (let i = 0; i < 1500; i++) {
             frame(second, 8, 0, 1, new([0, 0, 0, 1]));
         }
         frame(second, 8, 0, 0, new([0, 1, 134, 160]));
         frame(second, 1, 5, 1, new([136]));
-        last parts: uint8[list][list] = new;
+        last parts: List<List<uint8>> = new;
         parts.append(first);
         parts.append(second);
         last peer = new Scripted(parts, false);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
         test.assert_ok<Unit>(client.await_settings());
-        last upload = new messages.HttpRequest<uint8[list]>(methods.HttpMethod.Post, "/", new headers.Headers(),
+        last upload = new messages.HttpRequest<List<uint8>>(methods.HttpMethod.Post, "/", new headers.Headers(),
             zeros(66000), messages.Version.Http2);
         last outcome = client.exchange(upload, 100);
-        test.assert_err<messages.HttpResponse<uint8[list]>>(outcome);
+        test.assert_err<messages.HttpResponse<List<uint8>>>(outcome);
         test.assert_equal<int>(11, code(peer.sent, 7, 0));
     };
 
     // Item 2: late DATA within the window outstanding at the reset is not a flood.
     export let test_late_small_frames_after_a_cancel = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         frame(first, 1, 4, 1, new([136]));
-        last second: uint8[list] = new;
+        last second: List<uint8> = new;
         for (let i = 0; i < 2000; i++) {
             frame(second, 0, 0, 1, new([7]));
         }
         frame(second, 1, 5, 3, new([136]));
-        last parts: uint8[list][list] = new;
+        last parts: List<List<uint8>> = new;
         parts.append(first);
         parts.append(second);
         last peer = new Scripted(parts, false);
@@ -785,25 +785,25 @@ let H2ReviewTests = module (
     // Item 3: a client blocked in send_data keeps granting window while it can buffer, so an echoing server
     // does not deadlock it.
     .[NotThreadSafe]
-    const Gated = class implements Transport<uint8[list], uint8[list]> (
-        let chunks: uint8[list][list] = new;
+    const Gated = class implements Transport<List<uint8>, List<uint8>> (
+        let chunks: List<List<uint8>> = new;
         let next: int = 0;
-        export let sent: uint8[list] = new;
+        export let sent: List<uint8> = new;
 
         // The second chunk arrives only once a WINDOW_UPDATE for stream 1 was sent; until then, the end.
-        export const init = func(parts: uint8[list][list]) {
+        export const init = func(parts: List<List<uint8>>) {
             chunks = parts;
         };
 
-        export const receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<List<uint8>?> {
             if (next >= chunks.length || (next == 1 && count(sent, 8, 1) == 0)) {
-                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
+                return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
             }
             next++;
-            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(chunks[next - 1]));
         };
 
-        export const send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: List<uint8>) -> Result<Unit> {
             for (let b in data) {
                 sent.append(b);
             }
@@ -814,7 +814,7 @@ let H2ReviewTests = module (
     );
 
     export let test_an_echoing_server_does_not_deadlock_an_upload = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         frame(first, 1, 4, 1, new([136]));
         // The echo fills the client's 65,535-octet stream window.
@@ -822,11 +822,11 @@ let H2ReviewTests = module (
         frame(first, 0, 0, 1, zeros(16384));
         frame(first, 0, 0, 1, zeros(16384));
         frame(first, 0, 0, 1, zeros(16383));
-        last second: uint8[list] = new;
+        last second: List<uint8> = new;
         frame(second, 8, 0, 1, new([0, 3, 13, 64]));
         frame(second, 8, 0, 0, new([0, 3, 13, 64]));
         frame(second, 0, 1, 1, new);
-        last parts: uint8[list][list] = new;
+        last parts: List<List<uint8>> = new;
         parts.append(first);
         parts.append(second);
         last peer = new Gated(parts);
@@ -837,7 +837,7 @@ let H2ReviewTests = module (
     };
 
     export let test_client_streams_over_the_cap_are_cancelled = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         frame(first, 4, 1, 0, new);
         frame(first, 1, 4, 1, new([136]));
@@ -859,7 +859,7 @@ let H2ReviewTests = module (
     };
 
     export let test_unread_client_streams_under_the_cap = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         for (let i = 0; i < 100; i++) {
             frame(first, 1, 4, 2 * i + 1, new([136]));
@@ -868,7 +868,7 @@ let H2ReviewTests = module (
         }
         last peer = new Scripted(one(first), false);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
-        last opened: h2.H2Stream[list] = new;
+        last opened: List<h2.H2Stream> = new;
         for (let i = 0; i < 100; i++) {
             opened.append(test.assert_ok<h2.H2Stream>(client.open_stream(request_fields("GET"), true, 100000)));
         }
@@ -882,9 +882,9 @@ let H2ReviewTests = module (
 
     // Item 4: a reset record that overflowed does not end the connection.
     export let test_three_hundred_cancelled_calls = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
-        last trailer: uint8[list] = new([64, 11]);
+        last trailer: List<uint8> = new([64, 11]);
         for (let b in strings.to_bytes("grpc-status")) {
             trailer.append(b);
         }
@@ -896,7 +896,7 @@ let H2ReviewTests = module (
         frame(first, 1, 5, 601, new([136, 190]));
         last peer = new Scripted(one(first), false);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
-        last cancelled: h2.H2Stream[list] = new;
+        last cancelled: List<h2.H2Stream> = new;
         for (let i = 0; i < 300; i++) {
             cancelled.append(test.assert_ok<h2.H2Stream>(client.open_stream(request_fields("POST"), true, 1000)));
         }
@@ -964,7 +964,7 @@ let H2ReviewTests = module (
 
     // An RST_STREAM code of 2^31 or more reads as INTERNAL_ERROR (section 7), not as a negative code.
     export let test_a_reset_code_past_int_reads_as_internal_error = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         frame(first, 3, 0, 1, new([128, 0, 0, 7]));
         last peer = new Scripted(one(first), false);
@@ -975,9 +975,9 @@ let H2ReviewTests = module (
     };
 
     // RULINGS-17 item 1: a drip of one-octet grants does not clear the flood runs.
-    let drip_handler = func(request: messages.HttpRequest<uint8[list]>)
-        -> Result<messages.HttpResponse<uint8[list]>> => Result<messages.HttpResponse<uint8[list]>>.Ok(
-        new messages.HttpResponse<uint8[list]>(200, new headers.Headers(), zeros(100), messages.Version.Http2));
+    let drip_handler = func(request: messages.HttpRequest<List<uint8>>)
+        -> Result<messages.HttpResponse<List<uint8>>> => Result<messages.HttpResponse<List<uint8>>>.Ok(
+        new messages.HttpResponse<List<uint8>>(200, new headers.Headers(), zeros(100), messages.Version.Http2));
 
     export let test_a_drip_does_not_clear_the_flood_runs = func() -> void {
         last script = strings.to_bytes(h2.Preface);
@@ -1002,7 +1002,7 @@ let H2ReviewTests = module (
     };
 
     export let test_small_messages_with_end_stream_are_progress = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         // 1,500 calls, each answered with a 5-octet message and END_STREAM, each after a control frame.
         for (let i = 0; i < 1500; i++) {
@@ -1021,7 +1021,7 @@ let H2ReviewTests = module (
 
     // RULINGS-17 item 3: 300 cancelled streams fit the reset record, so their late DATA is not a flood.
     export let test_three_hundred_cancels_with_data_in_flight = func() -> void {
-        last first: uint8[list] = new;
+        last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);
         for (let i = 0; i < 300; i++) {
             for (let k = 0; k < 50; k++) {
@@ -1031,7 +1031,7 @@ let H2ReviewTests = module (
         frame(first, 1, 5, 601, new([136]));
         last peer = new Scripted(one(first), false);
         last client = test.assert_ok<h2.H2Client>(h2.client_over(peer, "example.org", "https", new h2.H2Settings()));
-        last cancelled: h2.H2Stream[list] = new;
+        last cancelled: List<h2.H2Stream> = new;
         for (let i = 0; i < 300; i++) {
             cancelled.append(test.assert_ok<h2.H2Stream>(client.open_stream(request_fields("POST"), true, 1000)));
         }

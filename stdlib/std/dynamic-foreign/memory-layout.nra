@@ -38,15 +38,15 @@ export let MemoryLayout = module (
         /// @brief The optional name, empty when unnamed.
         let label: string = "";
         /// @brief Struct and union members, or the one element layout of a sequence.
-        last parts: MemoryLayout[list] = new;
+        last parts: List<MemoryLayout> = new;
         /// @brief The byte offset of each part: member offsets, or 0 for a sequence element.
-        last offsets: int64[list] = new;
+        last offsets: List<int64> = new;
         /// @brief The element count of a sequence.
         last count: int64;
 
         /// @brief Use the module functions; this constructor stores precomputed fields.
         export const init = func(shape: Shape, carrier: Carrier, byte_size: int64, byte_alignment: int64,
-            members: MemoryLayout[list], member_offsets: int64[list], elements: int64) {
+            members: List<MemoryLayout>, member_offsets: List<int64>, elements: int64) {
             kind = shape;
             value_carrier = carrier;
             size = byte_size;
@@ -105,8 +105,8 @@ export let MemoryLayout = module (
 
         /// @brief The members of a struct or union in order, or the element of a sequence.
         .Pure
-        export const member_layouts = func -> MemoryLayout[list] {
-            last copy: MemoryLayout[list] = new;
+        export const member_layouts = func -> List<MemoryLayout> {
+            last copy: List<MemoryLayout> = new;
             for (let part in parts) {
                 copy.append(part);
             }
@@ -115,8 +115,8 @@ export let MemoryLayout = module (
 
         /// @brief The offsets of the members of a struct or union, in the order of member_layouts.
         .Pure
-        export const member_offsets = func -> int64[list] {
-            last copy: int64[list] = new;
+        export const member_offsets = func -> List<int64> {
+            last copy: List<int64> = new;
             for (let offset in offsets) {
                 copy.append(offset);
             }
@@ -201,7 +201,7 @@ export let MemoryLayout = module (
     );
 
     /// @brief The text of each layout joined by `separator`.
-    let joined = func(layouts: MemoryLayout[list], separator: string) -> string {
+    let joined = func(layouts: List<MemoryLayout>, separator: string) -> string {
         let text = "";
         for (let i = 0; i < layouts.length; i++) {
             if (i > 0) {
@@ -275,10 +275,10 @@ export let MemoryLayout = module (
     /// up to the largest member alignment. Traps when two members share a nonempty name.
     export let struct_layout = func(members: ...MemoryLayout) -> MemoryLayout {
         check_names(members);
-        last offsets: int64[list] = new;
+        last offsets: List<int64> = new;
         let offset: int64 = 0;
         let alignment: int64 = 1;
-        last list_members: MemoryLayout[list] = new;
+        last list_members: List<MemoryLayout> = new;
         for (let member in members) {
             offset = align_up(offset, member.byte_alignment());
             offsets.append(offset);
@@ -296,10 +296,10 @@ export let MemoryLayout = module (
     /// alignment.
     export let union_layout = func(members: ...MemoryLayout) -> MemoryLayout {
         check_names(members);
-        last offsets: int64[list] = new;
+        last offsets: List<int64> = new;
         let size: int64 = 0;
         let alignment: int64 = 1;
-        last list_members: MemoryLayout[list] = new;
+        last list_members: List<MemoryLayout> = new;
         for (let member in members) {
             offsets.append(0);
             if (member.byte_size() > size) {

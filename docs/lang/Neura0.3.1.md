@@ -235,6 +235,10 @@ A return that happens only when a condition is false is written `return unless (
 
 A tuple is written in parentheses ([Tuples](Types.md#tuples)): the type `(int32, string)`, the value `(1, "a")`, the destructuring `let (a, b) = pair;` and the pattern `(x, y)`. One element has a comma before `)`, `(int32,)` and `(7,)`, since `(e)` is a group; `()` is [E0204](../diagnostics/E0204.md), and `last (a, b) = ...` stays [E0536](../diagnostics/E0536.md). Square brackets are an array's. The bracket spelling of 0.3.0 is retired: a tuple type, destructuring or pattern in brackets is [E0276](../diagnostics/E0276.md), and a bracket literal that lowering makes a tuple is [E0288](../diagnostics/E0288.md), each with the fix that writes parentheses (none for the pattern `[]`, or for a literal that is also typed as an array), and a program builds the same image with either spelling. Compiler messages and what a program prints, `typeof`, reflection's type names and a tuple's `to_string`, spell a tuple as the source does: `(A, B)` and `(A,)`, a value `(1, a)` and `(7,)`.
 
+## Multiple declarations and assignment
+
+Several names are declared at once without parentheses ([Multiple declarations](CoreLanguage.md#multiple-declarations)): `let a, b = x, y;`, also with `const` and `last`, and a type follows its group of names, as parameters do, `let id: int64, name: string = get();`. The values are one per name or a single tuple, evaluated left to right before any name is bound, except at file level, where each global is initialized as its own declaration would be; `_` discards one, and `last a, b: int;` defers both. Several places are assigned at once ([Multiple assignment](CoreLanguage.md#multiple-assignment)): `a, b = b, a;` swaps. The places' receivers and indices are evaluated first, left to right, then the values, then the stores, in order. A trap before the stores leaves every place unchanged; a field place through an optional is E0592, as a single assignment's is, so no object is checked for nil when it runs; a trap at a store leaves the stores before it done. A list element is taken as its list and index, and its bounds are checked at its store. Only `=` assigns several places, and the same binding or field twice among them is [E0598](../diagnostics/E0598.md). Names in parentheses with one value each, `let (a, b) = x, y;`, are retired ([E0224](../diagnostics/E0224.md)); the fix writes `let a, b = x, y;`.
+
 ## Byte literals
 
 A byte is written `b'A'` ([Byte literals](CoreLanguage.md#byte-literals)), a `byte` wherever it stands; it does not widen, so an `int32` is written `b'A' as int32`. The escapes are `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"` and `\xHH`; a `\u` escape is [E0261](../diagnostics/E0261.md). The character literal `'A'` of 0.3.0 is retired: every one is [E0290](../diagnostics/E0290.md), reported with the file's other errors whether or not lowering reaches it. `neura check --fix` writes `b'A'` where the literal was a `byte` and `b'A' as T` where its context made it another integer type `T`, in parentheses under a prefix operator, and a program builds the same image with either spelling. A literal that lowering did not type or typed two ways, one in a statement that has another error, one that with its `-` is the least value of its type, one whose fix would nest past the syntax or lowering limit, and the default of a parameter that is not a `byte` have no fix ([E0290](../diagnostics/E0290.md)).
@@ -250,6 +254,12 @@ A copy of a record is written `with(source) { field: value, ... }` ([Copy constr
 ## `loop`
 
 A loop that repeats until a `break`, a `return` or a trap is written `loop { ... }` ([Loops](CoreLanguage.md#loops)), and a `while` after its block begins a statement of its own. `do` begins only the post-test loop `do { ... } while (c);`: a `do` block that no `while` follows is retired, as [E0281](../diagnostics/E0281.md); `neura check --fix` writes `loop` for the word, and a program builds the same image with either spelling. `loop` was reserved before it had a form.
+
+## `List<T>` and the collection names
+
+The built-in growable list is written `List<T>` ([Arrays and lists](Collections.md)): `List<string>`, `List<List<int>>`, `List<int>[]`, and `new List<int>([1, 2])`. `List` is a [built-in type name](Types.md#built-in-type-names), as `string` is, and no class, record, interface, tagged union, type alias, type parameter or import of a type may take a built-in type name ([E0589](../diagnostics/E0589.md)); 0.3.0 accepted a program's own `List`. The 0.3.0 suffix `T[list]` is retired, as [E0297](../diagnostics/E0297.md), so 0.3.1 rejects a program that still writes it; `neura check --fix` writes `List<T>`, and the program it gives builds the image that 0.3.0 built from the suffix spelling. Messages, `typeof`, reflection and the debugger print `List<T>`.
+
+The library's hash collections take the short names: `HashMap` is now `Map` and `HashSet` is `Set`, and the interfaces that were `List`, `Map` and `Set` are `ListView`, `MapView` and `SetView` ([Map and Set](Collections.md#map-and-set)). The rename changes no behavior. A program that hashes keys a peer chooses uses `TreeMap` or `TreeSet`.
 
 ## Laws
 
@@ -1263,7 +1273,7 @@ let Point = class (
 let Node = class (
     export let value: int64 = 0;
     export let parent: WeakPointer<Node>? = nil;
-    export let children: SharedPointer<Node>[list] = new;
+    export let children: List<SharedPointer<Node>> = new;
 
     export let init = func(initial: int64) {
         value = initial;

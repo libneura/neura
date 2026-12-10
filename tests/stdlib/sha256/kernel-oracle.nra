@@ -11,8 +11,8 @@ import Std.Test as test;
 // and through a running digest fed in pieces.
 let Sha256KernelOracle = module (
     // Bytes that differ from position to position: i * 31 + 7, modulo 256.
-    let pattern = func(length: int) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let pattern = func(length: int) -> List<uint8> {
+        let bytes: List<uint8> = new;
         for (let i = 0; i < length; i++) {
             bytes.append(((i * 31 + 7) % 256) as uint8);
         }
@@ -20,8 +20,8 @@ let Sha256KernelOracle = module (
     };
 
     // The bytes from `start` up to `end`.
-    let slice = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        let part: uint8[list] = new;
+    let slice = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        let part: List<uint8> = new;
         for (let i = start; i < end; i++) {
             part.append(bytes[i]);
         }
@@ -30,7 +30,7 @@ let Sha256KernelOracle = module (
 
     // Kernel and reference agree on the bytes in one call, and through a
     // running digest fed in pieces of `piece` bytes.
-    let agree = func(bytes: uint8[list], piece: int) {
+    let agree = func(bytes: List<uint8>, piece: int) {
         let expected = hex.encode(reference.of(bytes));
         test.assert_equal_string(expected, hex.encode(sha256s.of(bytes)));
         let kernel = sha256s.create();

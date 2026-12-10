@@ -9,7 +9,7 @@ export let LockedMemory = module (
     /// @brief A new handle or an unsigned host error code.
     export const HandleOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Returned bytes or an unsigned host error code.
-    export const BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    export const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief A comparison result or an unsigned host error code.
     export const BoolOutcome = enum (Ok(bool), Error(uint32));
     /// @brief Host success without a value or an unsigned host error code.
@@ -19,13 +19,13 @@ export let LockedMemory = module (
     /// execution or past the process's lock limit; Unsupported (13) without mlock or while recording.
     export let create = func(size: int) -> HandleOutcome host("neura.memory.lock.create", 1);
     /// @brief Copies `bytes` into the buffer at `offset`; InvalidInput (4) outside the buffer.
-    export let write = func(handle: int64, offset: int, bytes: uint8[list]) -> DoneOutcome
+    export let write = func(handle: int64, offset: int, bytes: List<uint8>) -> DoneOutcome
         host("neura.memory.lock.write", 1);
 
     /// @brief A copy of `count` bytes at `offset`, as an ordinary heap value.
     export let read = func(handle: int64, offset: int, count: int) -> BytesOutcome host("neura.memory.lock.read", 1);
     /// @brief Whether `bytes` equal the whole buffer, compared in time that depends on the buffer's length only.
-    export let equal = func(handle: int64, bytes: uint8[list]) -> BoolOutcome host("neura.memory.lock.equal", 1);
+    export let equal = func(handle: int64, bytes: List<uint8>) -> BoolOutcome host("neura.memory.lock.equal", 1);
     /// @brief Zeroes, unlocks and unmaps the buffer; the handle is never valid again.
     export let release = func(handle: int64) -> DoneOutcome host("neura.memory.lock.release", 1);
 );

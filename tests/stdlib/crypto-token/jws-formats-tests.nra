@@ -8,7 +8,7 @@ import Std.Encoding.Utf8 as utf8;
 import JwsFormatVectors as vectors;
 
 let JwsFormatTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let text = func(encoded: string) -> string => test.assert_ok(utf8.decode(bytes(encoded)));
     let mac_key = func(encoded: string) -> jwk.HmacKey =>
         test.assert_ok(jwk.parse_hmac(text(encoded), jwk.HmacAlgorithm.Hs256));

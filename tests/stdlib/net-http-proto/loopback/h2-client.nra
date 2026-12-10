@@ -33,7 +33,7 @@ export let H2Client = module:program.Entry (
 
     let exercise = func(args: string[]) -> result.Result<unit.Unit> {
         if (args[0] == "hpack") {
-            last fields: (string, string)[list] = new;
+            last fields: List<(string, string)> = new;
             fields.append((":method", "GET"));
             fields.append(("x-trace", "roundtrip"));
             last decoded = h2.hpack_decode_fields(h2.hpack_encode_fields(fields)?)?;

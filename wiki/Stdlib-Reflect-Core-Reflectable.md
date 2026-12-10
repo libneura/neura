@@ -17,6 +17,6 @@ The following public declarations are taken from the module source; each links t
   The descriptor of the value's type: its dynamic class for a reference. Since 0.3.0.
 - **Reflectable** · [`export let cursor = func<T>(value: T) -> cursors.ValueCursor`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/core/reflectable.nra#L21)
   A read-only cursor at the root of the value, bound to its descriptor. Since 0.3.0.
-- **Reflectable** · [`export let cursor_mut = func<T>(value: T, steps: int[list]) -> cursors.ValueCursorMut`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/core/reflectable.nra#L25)
+- **Reflectable** · [`export let cursor_mut = func<T>(value: T, steps: List<int>) -> cursors.ValueCursorMut`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/core/reflectable.nra#L25)
   A writable cursor at the field path `steps` of the value. Since 0.3.0.
 <!-- END SOURCE API -->

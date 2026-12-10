@@ -202,7 +202,7 @@ export let Forms = module (
     /// the first invalid field after the turn's commit.
     .[NotThreadSafe]
     export const Form = class (
-        let fields: Validated[list] = new;
+        let fields: List<Validated> = new;
         let owner: ui.Component? = nil;
         /// @brief What the form has done.
         export last state: ui.State<FormState> = new ui.State<FormState>(new FormState(0, 0, ""));

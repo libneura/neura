@@ -43,11 +43,11 @@ The following public declarations are taken from the module source; each links t
   Removes the entry for `key`. Returns true if an entry was present.
 - **TreeMap.TreeMap** · [`export let remove = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L133)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **TreeMap.TreeMap** · [`export let keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L144)
+- **TreeMap.TreeMap** · [`export let keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L144)
   Copies the keys to a new built-in list in ascending key order.
-- **TreeMap.TreeMap** · [`export let values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L155)
+- **TreeMap.TreeMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L155)
   Copies the values to a new built-in list in ascending key order.
-- **TreeMap.TreeMap** · [`export let entries = func -> (K, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L166)
+- **TreeMap.TreeMap** · [`export let entries = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L166)
   Copies the `[key, value]` tuples to a new built-in list in ascending key order.
 - **TreeMap.TreeMap** · [`export let iterator = func -> iterators.Iterator<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L178)
   Returns a fail-fast iterator over `[key, value]` tuples in ascending key order.
@@ -75,13 +75,13 @@ The following public declarations are taken from the module source; each links t
   Removes and returns the entry with the least key. Traps with "no such element" when empty.
 - **TreeMap.TreeMap** · [`export let remove_last = func -> (K, V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L354)
   Removes and returns the entry with the greatest key. Traps with "no such element" when empty.
-- **TreeMap.TreeMap** · [`export let range = func(from: K, to: K) -> (K, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L367)
+- **TreeMap.TreeMap** · [`export let range = func(from: K, to: K) -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L367)
   Returns a new list of entries in ascending key order from `from` inclusive to `to` exclusive. Returns an empty list when `to` is at or below `from`.
-- **TreeMap.TreeMap** · [`export let key_range = func(from: K, to: K) -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L379)
+- **TreeMap.TreeMap** · [`export let key_range = func(from: K, to: K) -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L379)
   Copies the keys from `from` inclusive to `to` exclusive in ascending order.
-- **TreeMap.TreeMap** · [`export let descending = func -> (K, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L390)
+- **TreeMap.TreeMap** · [`export let descending = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L390)
   Copies entries into a new list in descending key order.
-- **TreeMap.TreeMap** · [`export let descending_keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L402)
+- **TreeMap.TreeMap** · [`export let descending_keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L402)
   Copies the keys into a new list in descending order.
 - **TreeMap.TreeMap** · [`export let floor = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L414)
   Returns the greatest key at most `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
@@ -126,8 +126,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -146,7 +146,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -170,7 +170,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -192,7 +192,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -248,12 +248,12 @@ When compaction happens:
 | --- | --- | --- | --- |
 | `IntMap<V>` | `int` | `Int32.hash` and `==`, called directly | Nothing |
 | `StringMap<V>` | `string` | `Strings.hash` and `Strings.equals` | T1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
+| `Map<K, V>`, `Set<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
+| `Map<K, V>`, `Set<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
 
-- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `HashMap` exists.
-- `HashMap` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
-- `HashSet` owns a `HashCore` and a keys list. `HashMap` owns a `HashCore`, a keys list, and a values list.
+- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `Map` exists.
+- `Map` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
+- `Set` owns a `HashCore` and a keys list. `Map` owns a `HashCore`, a keys list, and a values list.
 - `with_capacity` variants of each constructor choose the smallest power-of-two `T` that is at least `max(8, 2n)`; a negative `n` or one above 2^29 traps.
 - Setting a value for an existing key overwrites the value only: the entry keeps its position and the modification count does not change. A key removed and added again goes to the end of the order.
 - Iteration visits entry numbers in order and skips dead entries.
@@ -282,7 +282,7 @@ Lookup, insertion, and removal take logarithmic time.
 - **Compaction rule 1** also compacts when live entries plus tombstones fill `E`. Trailing releases leave tombstones behind, so without this addition the index could fill and a lookup for a missing key would not terminate.
 - **Modification counts are `uint64`**, as [section 5.4](Stdlib-Design#54-iteration) states; compaction and `trim()` advance them, so an iterator traps after either. `clear()` returns to the table size chosen at construction.
 - **Bulk removal.** `remove_if` and `retain_if` call the callback on every entry, then release the chosen entries and compact at most once. `compute` returns the result of its callback. A `with_keys` collection hashes with its stored function, so `hash_code` agrees with its equality.
-- **IntMap and StringMap** are generated from `hash-map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
+- **IntMap and StringMap** are generated from `map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
 - **Extra members.** `with_keys_and_capacity`; `trim` and `validate` on every hash collection; `TreeMap.key_iterator`, `key_range`, and `descending_keys`, which `TreeSet` uses to avoid a tuple per element; `Sequence.from_iterator`, a public `Sequence` constructor from two functions, and `Sequence.iterator()` so that a sequence works once in for-each. Constructors of these collections take a module-private token, so only their module functions build them.
 - **Sequence choices.** `range(from, to)` on a sorted collection is empty when `to` is not above `from`. `windowed` emits only full windows. `zip` and `chain` mark the other sequence used. `from_list` fails fast on a structural change to its list. `sum_float64` starts from the first element, so `[-0.0]` sums to `-0.0`, and an empty sequence sums to `0.0`. Maps and sets have no `sequence()` member; `ArrayList` and `LinkedList` build theirs with `from_iterator`.
 - **Trap details.** `duplicate key`, `negative count`, `chunk size`, and `window size` after `invalid argument: `; `invalid state: hash table …` and `invalid state: tree …` for a failed `validate()`.

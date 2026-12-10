@@ -43,7 +43,7 @@ export let DnsCache = module (
     /// @brief What a lookup found.
     export const CacheResult = enum (
         Miss,
-        Answer(messages.ResourceRecord[list]),
+        Answer(List<messages.ResourceRecord>),
         NameError,
         NoData
     );
@@ -189,7 +189,7 @@ export let DnsCache = module (
 
         /// @brief Caches `records` as the answer to `question` for their smallest TTL, clamped. An empty list
         /// stores nothing. Returns the TTL used in seconds, or -1 when nothing was stored.
-        export const put_answer = func(question: messages.Question, records: messages.ResourceRecord[list]) -> int64 {
+        export const put_answer = func(question: messages.Question, records: List<messages.ResourceRecord>) -> int64 {
             if (records.length == 0) {
                 return -1;
             }
@@ -207,7 +207,7 @@ export let DnsCache = module (
         /// `name_error` true for NXDOMAIN, false for NODATA. Returns the TTL used, or -1 when the authority section
         /// has no SOA and nothing was stored.
         export const put_negative = func(question: messages.Question, name_error: bool,
-            authority: messages.ResourceRecord[list]) -> int64 {
+            authority: List<messages.ResourceRecord>) -> int64 {
             last ttl = negative_ttl(question.name, authority);
             if (ttl < 0) {
                 return -1;
@@ -318,7 +318,7 @@ export let DnsCache = module (
     /// no such SOA. An SOA for another zone does not count. A MINIMUM with the top bit set counts as 0, as such a
     /// TTL does (RFC 2181 section 8).
     .NoDiscard
-    export let negative_ttl = func(name: names.DnsName, authority: messages.ResourceRecord[list]) -> int64 {
+    export let negative_ttl = func(name: names.DnsName, authority: List<messages.ResourceRecord>) -> int64 {
         for (let resource_record in authority) {
             match (resource_record.data) {
                 messages.RecordData.Soa { mname, rname, serial, refresh, retry, expire, minimum } => {
@@ -335,9 +335,9 @@ export let DnsCache = module (
     };
 
     /// @brief Records with their TTL lowered by `elapsed` nanoseconds (whole seconds, never below 0).
-    let aged = func(records: messages.ResourceRecord[list], elapsed: int64) -> messages.ResourceRecord[list] {
+    let aged = func(records: List<messages.ResourceRecord>, elapsed: int64) -> List<messages.ResourceRecord> {
         last seconds = elapsed / 1000000000;
-        last out: messages.ResourceRecord[list] = new;
+        last out: List<messages.ResourceRecord> = new;
         for (let resource_record in records) {
             last left = resource_record.ttl - seconds;
             out.append(resource_record.with_ttl(if (left < 0) 0 else left));

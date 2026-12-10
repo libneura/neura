@@ -36,7 +36,7 @@ const connect = func(mode: string, address: string, read_ms: int64, ca: string) 
 };
 
 const wait = func(client: h2.H2Client) -> result.Result<string> {
-    last fields: (string, string)[list] = new([(":method", "GET"), (":scheme", "https"), (":authority", "localhost"),
+    last fields: List<(string, string)> = new([(":method", "GET"), (":scheme", "https"), (":authority", "localhost"),
         (":path", "/")]);
     last stream = client.open_streaming(fields, true)?;
     let _ = stream.next()?;

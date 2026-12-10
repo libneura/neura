@@ -1,4 +1,4 @@
 // A list is not deeply immutable (E0580).
 import Std.Collections.Frozen as frozen;
 
-let rows = frozen.empty<int32[list]>();
+let rows = frozen.empty<List<int32>>();

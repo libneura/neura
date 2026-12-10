@@ -27,7 +27,7 @@ let UnixAddrTests = module (
 
     // "a", NUL, "b" for the abstract case; "/tmp/a", NUL, "b" for the path case.
     let with_nul = func(prefix: string) -> string {
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         for (let i = 0; i < prefix.byte_length; i++) {
             bytes.append(prefix.byte_at(i));
         }

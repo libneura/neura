@@ -8,7 +8,7 @@ let Accepted = module (
 
     const Shape = enum (
         Empty,
-        Many(Shape[list]),
+        Many(List<Shape>),
         Fixed(Shape[]),
         Linked(Node),
         Named(string),

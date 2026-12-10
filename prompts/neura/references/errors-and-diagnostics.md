@@ -150,6 +150,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | --- | --- |
 | `E0201` `expected ';'` | A declaration without its `;`, most often `}` or `)` at the end of a function, class, or module: write `};` or `);`. `neura check --fix` inserts it. Also a `while` loop right after a `do { }` block, which is read as its condition. |
 | `E0204` `expected an expression` | A `;` after a statement block (`if (x) { };`), or a trailing comma in an array or list literal. |
+| `E0204` `a multiple declaration declares values, not definitions` | A type form, or at file level an untyped function literal, among several names: declare each definition on its own. |
 | `E0202` `expected '{'` | Every `if`/`while`/`for` body needs braces. |
 | `E0202` `expected ':'` | Lambda parameters need types: `func(x: int) -> int => x + 1`. |
 | `E0203` `expected ']'` | `new int[5]` does not exist; use a literal, a range, or `Lists.filled<T>(n, v)`. |
@@ -178,7 +179,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0433` `duplicate overload parameter signature for 'f'` | `int` and `int32` are the same type. |
 | `E0423` `expression is not callable` | Calling a field: `buffer.size()` where `size` is now a field. Write `buffer.size`. |
 | `E0422` `expected a value` | A `void` call used as a value, such as `let v = list.remove_at(i);`. Read the element first, then call `remove_at`. |
-| `E0450` `a list is constructed with 'new'` | A bare literal or range where a list is expected, as in `let xs: int[list] = [1, 2];`. Write `new([1, 2])`, `new(0 .. n)`, or `new` for an empty list; `neura check --fix` inserts it. |
+| `E0450` `a list is constructed with 'new'` | A bare literal or range where a list is expected, as in `let xs: List<int> = [1, 2];`. Write `new([1, 2])`, `new(0 .. n)`, or `new` for an empty list; `neura check --fix` inserts it. |
 | `E0586` `empty collection literal needs an expected type` | `let xs: int[] = [];`. |
 | `E0425` `nil requires an optional type` | `nil` is the absent value of the expected `T?`; write the type with `?` where the value may be absent. |
 | `E0421` `'Store' is not a type` | Modules are not types; use an interface. |
@@ -199,10 +200,12 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0446` `'init' may end without assigning 'last' field 'name'` | Every `init` must assign every `last` field without an initializer, on every path. |
 | `E0445` `cannot assign to 'last' field 'year' here` | A `last` field is assigned only by its class's `init`. |
 | `E0447` `a deferred 'last' binding must be a local or an instance field` | Module, file, and static bindings need their value at the declaration. |
-| `E0536` `a destructuring declaration cannot use 'last'` | `last (a, b) = ...;` → `const (a, b) = ...;`. |
+| `E0536` `a destructuring declaration cannot use 'last'` | `last (a, b) = pair;` → `const (a, b) = pair;`; `last (a, b) = x, y;` → `last a, b = x, y;`. |
 | `E0402` `a captured binding cannot be reassigned` | Lambdas capture values. Share mutable state through an object: `let count = cells.of<int>(0);` (`Std.Core.Cell`) and then `count.value += 1` inside the lambda. |
 | `E0420` `target-typed 'new' needs a concrete class type here` | `let a = new;` has no type to construct: annotate the binding (`let a: Point = new;`) or write `new Point()`. |
-| `E0436` `3 values for 2 names` | A listed destructuring needs one value per name. |
+| `E0436` `3 values for 2 names` | A multiple declaration or assignment needs one value per name or place, or one tuple. |
+| `E0224` `a destructuring with one value per name is retired` | Write `let a, b = x, y;` without parentheses (`neura check --fix`). |
+| `E0598` `'a' is assigned twice in one multiple assignment` | Assign each place once. |
 
 **Classes, accessors, and anonymous classes**
 
@@ -215,6 +218,8 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0592` `a member read or call through an optional` | `box.size` with `box: Box?`: write `box?.size`, test `box != nil` first, or unwrap with `(box as Box).size`. |
 | `E0273` `the dot modifier 'let.override' is retired` | Write the word first: `override let`, `virtual get`, `invariant law`, `reverse rewrite`. `neura check --fix` rewrites it. |
 | `E0294` `the tag '.Sealed' is retired` | Write `sealed let` or `synchronized let`. `neura check --fix` rewrites it. |
+| `E0297` `the list suffix '[list]' is retired; write 'List<T>'` | Write `List<T>`: `List<int>`, `List<List<string>>`, `List<int>[]`. `neura check --fix` rewrites it. |
+| `E0589` `'List' is a built-in type name` | No class, record, interface, tagged union, type alias, type parameter or import of a type may take a built-in type name (`List`, `string`, `bool`, `int32`, `float`, ...). Rename the declaration. |
 | `E0274` `the modifier 'override' is written twice` | Write each modifier once, and drop one of a pair that does not combine, such as `static override`. |
 | `E0505` `cannot instantiate abstract class A with unimplemented method 'f'` | Implement every bodyless method in a subclass and construct that. |
 | `E0503` `cannot inherit a constant module` | The base module was declared with `const`. |

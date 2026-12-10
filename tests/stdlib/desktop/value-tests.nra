@@ -23,7 +23,7 @@ let ValueTests = module (
         test.assert(!save.equals(save.with_accelerator("CmdOrCtrl+S")));
         agree(save.with_accelerator("CmdOrCtrl+S"), save.with_accelerator("CmdOrCtrl+S"));
         agree(desktop.submenu("File", new([save])), desktop.submenu("File", new([save])));
-        test.assert(!desktop.submenu("File", new([save])).equals(desktop.submenu("File", new desktop.MenuItem[list]())));
+        test.assert(!desktop.submenu("File", new([save])).equals(desktop.submenu("File", new List<desktop.MenuItem>())));
         test.assert_equal_string("MenuItem(item, file.save, Save)", save.to_string());
     };
 );

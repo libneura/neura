@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   Tests the bit representing `value`. A negative value traps with `invalid argument: negative element`. Tagged `.Pure`.
 - **BitSet.BitSet** · [`export let add = func(value: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L111)
   Adds the value and returns false if it was already present. Appends zero words as needed.
-- **BitSet.BitSet** · [`export let add_all = func(items: int[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L126)
+- **BitSet.BitSet** · [`export let add_all = func(items: List<int>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L126)
   Adds the members of `items`, ignoring duplicates. A negative item traps with `invalid argument: negative element`.
 - **BitSet.BitSet** · [`export let remove = func(value: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L136)
   Removes the value and returns false if it was absent.
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   Removes all members and releases the stored words.
 - **BitSet.BitSet** · [`export let next_set = func(from: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L174)
   The least member at or after `from`, or -1. Tagged `.Pure`.
-- **BitSet.BitSet** · [`export let to_list = func -> int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L181)
+- **BitSet.BitSet** · [`export let to_list = func -> List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L181)
   A new built-in list of the members in ascending order. Tagged `.Pure`.
 - **BitSet.BitSet** · [`export let iterator = func -> iterators.Iterator<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L196)
   Returns a fail-fast iterator over the members in ascending order. Tagged `.Pure`.
@@ -73,7 +73,7 @@ The following public declarations are taken from the module source; each links t
   `{a, b, c}` in ascending order. Tagged `.Pure`.
 - **BitSet** · [`export let create = func -> BitSet`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L461)
   Creates an empty set. Tagged `.Pure`, `.ThreadSafe`.
-- **BitSet** · [`export let of = func(items: int[list]) -> BitSet`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L465)
+- **BitSet** · [`export let of = func(items: List<int>) -> BitSet`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L465)
   A set of the values in `items`. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -92,8 +92,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -134,7 +134,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -158,7 +158,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -180,7 +180,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 

@@ -31,7 +31,7 @@ export let SignatureTestCases = module (
     };
 
     export let reject_flipped = func(cert: certificate.Certificate, verifier: signature.SignatureVerifier, name: string) {
-        let altered: uint8[list] = new;
+        let altered: List<uint8> = new;
         for (let byte in cert.signature) {
             altered.append(byte);
         }

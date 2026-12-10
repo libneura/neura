@@ -32,7 +32,7 @@ import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-let shelf: Resource[list] = new;
+let shelf: List<Resource> = new;
 const keep_a = func(target: Resource) -> void {
     shelf.append(target);
 };

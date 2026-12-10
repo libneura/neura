@@ -29,7 +29,7 @@ export let HostCalls = module (
     /// @brief Whether a client connection holds a resumable session, its serialized bytes, the ticket lifetime
     /// in seconds, the issue time in seconds since the epoch, and the session's ALPN protocol; or a host error
     /// code.
-    export const TicketOutcome = enum (Ok((bool, uint8[list], int64, int64, string)), Error(uint32));
+    export const TicketOutcome = enum (Ok((bool, List<uint8>, int64, int64, string)), Error(uint32));
     /// @brief A stream ID, or a host error code.
     export const StreamOutcome = enum (Ok(int64), Error(uint32));
     /// @brief A stream ID with ending 0 and code -1, or stream -1 with how the connection ended (2 application
@@ -39,7 +39,7 @@ export let HostCalls = module (
     export const AcceptedOutcome = enum (Ok((int64, bool)), Error(uint32));
     /// @brief Bytes read (empty at FIN), how the peer ended the stream or connection (0 not, 1 stream reset,
     /// 2 application close, 3 transport close) and its code (-1 when none), or a host error code.
-    export const ReadOutcome = enum (Ok((uint8[list], int, int64)), Error(uint32));
+    export const ReadOutcome = enum (Ok((List<uint8>, int, int64)), Error(uint32));
     /// @brief The byte count accepted for sending, the peer's ending and its code as for reads, and, for a write
     /// with FIN, whether the peer acknowledged every byte before the timeout; or a host error code.
     export const WriteOutcome = enum (Ok((int, int, int64, bool)), Error(uint32));
@@ -50,7 +50,7 @@ export let HostCalls = module (
     export const ReleaseOutcome = enum (Ok(bool), Error(uint32));
 
     /// @brief Listens on a numeric address with a certificate and key file and the ALPN protocols to accept.
-    export let listen = func(host: string, port: int, certificate: string, key: string, alpn: string[list],
+    export let listen = func(host: string, port: int, certificate: string, key: string, alpn: List<string>,
         idle_timeout_nanos: int64, max_payload: int, client_ca_file: string) -> EndpointOutcome
         host("neura.net.quic.listen", 1);
 
@@ -58,14 +58,14 @@ export let HostCalls = module (
     /// handshake not finished that long after the endpoint took it is freed. The endpoint holds at most 64
     /// handshakes, at most 8 from one source (an IPv4 address or an IPv6 /64), and refuses a client whose source has
     /// 8.
-    export let listen_bounded = func(host: string, port: int, certificate: string, key: string, alpn: string[list],
+    export let listen_bounded = func(host: string, port: int, certificate: string, key: string, alpn: List<string>,
         idle_timeout_nanos: int64, max_payload: int, client_ca_file: string, handshake_timeout_nanos: int64)
         -> EndpointOutcome host("neura.net.quic.listen", 2);
 
     /// @brief As `listen_bounded`, with the endpoint's handshake limits, in total (1 through 1,024) and per source (1
     /// through the total), and the open-stream limit (1 through 65,536) and stream lifetime limit (1 through 2^60)
     /// of each connection it accepts. A limit out of its bounds fails with `InvalidInput`.
-    export let listen_limited = func(host: string, port: int, certificate: string, key: string, alpn: string[list],
+    export let listen_limited = func(host: string, port: int, certificate: string, key: string, alpn: List<string>,
         idle_timeout_nanos: int64, max_payload: int, client_ca_file: string, handshake_timeout_nanos: int64,
         max_handshakes: int64, max_handshakes_per_source: int64, max_open_streams: int64, stream_lifetime: int64)
         -> EndpointOutcome host("neura.net.quic.listen", 3);
@@ -77,14 +77,14 @@ export let HostCalls = module (
     /// @brief Connects to a numeric address, verifying `server_name` against the CA file (empty: system trust),
     /// and resuming the session `ticket` holds when it is not empty (bytes from `session_ticket`).
     export let connect = func(host: string, port: int, timeout_nanos: int64, server_name: string,
-        alpn: string[list], ca_file: string, idle_timeout_nanos: int64, max_payload: int, certificate: string,
-        key: string, ticket: uint8[list]) -> ConnectionOutcome host("neura.net.quic.connect", 1);
+        alpn: List<string>, ca_file: string, idle_timeout_nanos: int64, max_payload: int, certificate: string,
+        key: string, ticket: List<uint8>) -> ConnectionOutcome host("neura.net.quic.connect", 1);
 
     /// @brief As `connect`, with the connection's open-stream limit (1 through 65,536) and stream lifetime limit (1
     /// through 2^60). A limit out of its bounds fails with `InvalidInput`.
     export let connect_limited = func(host: string, port: int, timeout_nanos: int64, server_name: string,
-        alpn: string[list], ca_file: string, idle_timeout_nanos: int64, max_payload: int, certificate: string,
-        key: string, ticket: uint8[list], max_open_streams: int64, stream_lifetime: int64) -> ConnectionOutcome
+        alpn: List<string>, ca_file: string, idle_timeout_nanos: int64, max_payload: int, certificate: string,
+        key: string, ticket: List<uint8>, max_open_streams: int64, stream_lifetime: int64) -> ConnectionOutcome
         host("neura.net.quic.connect", 2);
 
     /// @brief The newest resumable session of a client connection, serialized; none for a server connection or
@@ -119,7 +119,7 @@ export let HostCalls = module (
         -> ReadOutcome host("neura.net.quic.stream_read", 2);
 
     /// @brief Writes bytes to a stream, finishing it after them when `fin`.
-    export let stream_write = func(connection: int64, stream: int64, data: uint8[list], fin: bool,
+    export let stream_write = func(connection: int64, stream: int64, data: List<uint8>, fin: bool,
         timeout_nanos: int64) -> WriteOutcome host("neura.net.quic.stream_write", 1);
 
     /// @brief Releases a stream the program has let go: the provider frees it at once, and its number fails with

@@ -10,10 +10,10 @@ export let Utf8Writer = module (
     .[NotThreadSafe]
     export const Utf8Writer = class (
         /// @brief The destination that receives the outgoing bytes.
-        last sink: func(uint8[list]) -> Result<Unit>;
+        last sink: func(List<uint8>) -> Result<Unit>;
 
         /// @brief Stores the destination byte sink.
-        export const init = func(output: func(uint8[list]) -> Result<Unit>) {
+        export const init = func(output: func(List<uint8>) -> Result<Unit>) {
             sink = output;
         };
 
@@ -32,6 +32,6 @@ export let Utf8Writer = module (
 
     /// @brief Creates a UTF-8 writer over the supplied byte sink.
     .[Pure, ThreadSafe]
-    export let create = func(sink: func(uint8[list]) -> Result<Unit>) -> Utf8Writer =>
+    export let create = func(sink: func(List<uint8>) -> Result<Unit>) -> Utf8Writer =>
         new(sink);
 );

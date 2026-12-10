@@ -19,13 +19,13 @@ The following public declarations are taken from the module source; each links t
   Starts using a newer live version of this label and wipes the cached DEK. An error leaves the current encryption version in place. Older versions can still decrypt while live in the provider. Tagged `.NoDiscard`. Since 0.3.0.
 - **Envelope.Envelope** · [`export const forget_dek = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L130)
   Wipes the cache's DEK and discards the current nonce sequence. The next seal needs a fresh DEK. Since 0.3.0.
-- **Envelope.Envelope** · [`export const seal = func(plaintext: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L144)
+- **Envelope.Envelope** · [`export const seal = func(plaintext: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L144)
   Seals under the current live KEK, using the OS to generate a DEK and nonce prefix on a cache miss. Returns provider or entropy errors. A message or associated data over 1 MiB traps. Tagged `.NoDiscard`. Since 0.3.0.
-- **Envelope.Envelope** · [`export const seal_with_drbg = func(plaintext: uint8[list], associated_data: uint8[list], generator: drbg.ChaCha20Drbg) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L150)
+- **Envelope.Envelope** · [`export const seal_with_drbg = func(plaintext: List<uint8>, associated_data: List<uint8>, generator: drbg.ChaCha20Drbg) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L150)
   Seals with a caller-supplied generator for a fresh DEK and nonce prefix on a cache miss. Tagged `.NoDiscard`. Since 0.3.0.
-- **Envelope.Envelope** · [`export const seal_with_material = func(plaintext: uint8[list], associated_data: uint8[list], material: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L159)
+- **Envelope.Envelope** · [`export const seal_with_material = func(plaintext: List<uint8>, associated_data: List<uint8>, material: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L159)
   Deterministic DEK generation for tests. The 40 bytes are DEK || nonce prefix and are used only on a cache miss. Other lengths trap. Each epoch under a repeated DEK needs a unique prefix. Tagged `.NoDiscard`. Since 0.3.0.
-- **Envelope.Envelope** · [`export const open = func(envelope: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L172)
+- **Envelope.Envelope** · [`export const open = func(envelope: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L172)
   Opens under the KEK version stated in the header. Wrong AAD, a missing key or failed authentication returns crypto.authentication. A malformed header returns crypto.envelope. Tagged `.NoDiscard`. Since 0.3.0.
 - **Envelope.Envelope** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L274)
   A fixed placeholder that hides key and cache details. Since 0.3.0.

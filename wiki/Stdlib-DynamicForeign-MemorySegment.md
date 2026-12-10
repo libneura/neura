@@ -83,9 +83,9 @@ The following public declarations are taken from the module source; each links t
   The UTF-8 text from `offset` up to the first NUL byte, which must lie inside the segment. Traps with "invalid argument: unterminated string" or "invalid argument: text is not valid UTF-8".
 - **MemorySegment.MemorySegment** · [`export const set_utf8 = func(offset: int64, text: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L152)
   Writes the UTF-8 bytes of `text` and a NUL at `offset`. Traps if `text` contains a NUL.
-- **MemorySegment.MemorySegment** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L166)
+- **MemorySegment.MemorySegment** · [`export const to_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L166)
   A copy of all the bytes.
-- **MemorySegment.MemorySegment** · [`export const copy_from_bytes = func(offset: int64, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L172)
+- **MemorySegment.MemorySegment** · [`export const copy_from_bytes = func(offset: int64, bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L172)
   Copies `bytes` into the segment at `offset`.
 - **MemorySegment.MemorySegment** · [`export const copy_from = func(source: MemorySegment)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-segment.nra#L178)
   Copies all of `source` to the start of this segment.

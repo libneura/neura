@@ -79,7 +79,7 @@ The following public declarations are taken from the module source; each links t
   Formats an error with its category and context.
 - **Error** · [`export let root_cause = func(e: Error) -> Error`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L197)
   Follows Context causes to the end. Tagged `.Pure`, `.ThreadSafe`.
-- **Error** · [`export let chain = func(e: Error) -> Error[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L213)
+- **Error** · [`export let chain = func(e: Error) -> List<Error>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L213)
   The error, then each cause in order. Tagged `.Pure`, `.ThreadSafe`.
 - **Error** · [`export let equals = func(a: Error, b: Error) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L232)
   Structural equality. Custom details compare with their equals member.
@@ -104,8 +104,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |

@@ -61,7 +61,7 @@ const spare = func(name: string) -> ui.Component =>
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last count = new ui.State<int32>(0);
-        last held: ui.Root[list] = new;
+        last held: List<ui.Root> = new;
         last on_flood = new func(event: ui.ClickEvent) {
             count.update(func(value: int32) -> int32 => value + 1);
         };
@@ -142,7 +142,7 @@ let Main = module:program.Entry (
                     }
                     // The page holds #spare-1 to #spare-16: with the application's root, the fifteenth spare root
                     // reaches U-9 (16 roots), and the sixteenth is refused.
-                    last spares: ui.Root[list] = new;
+                    last spares: List<ui.Root> = new;
                     for (let i = 1; i <= 16; i++) {
                         match (web.mount("#spare-" + i.to_string(), spare("spare " + i.to_string()), tasks)) {
                             result.Result.Ok(opened) => {

@@ -8,13 +8,13 @@ import Std.Concurrent.Internal.Started as started;
 .Since("0.3.1")
 export let TcpStartCalls = module (
     /// @brief Starts the read of `TcpStream.read`.
-    export let start_read = func(socket: int64, max: int, timeout_nanos: int64) -> started.Started<uint8[list]>
+    export let start_read = func(socket: int64, max: int, timeout_nanos: int64) -> started.Started<List<uint8>>
         host("neura.net.read", 2);
 
     /// @brief Starts a write of every byte of `data` within `timeout_nanos` (`neura.net.write` version 4, 0: no
     /// limit): one request that the host continues until the socket has taken all of it, the timeout passes, or a
     /// cancel reaches it, answering the count taken and a code (0, 12 or 15).
-    export let start_write = func(socket: int64, data: uint8[list], timeout_nanos: int64)
+    export let start_write = func(socket: int64, data: List<uint8>, timeout_nanos: int64)
         -> started.Started<(int, uint32)> host("neura.net.write", 4);
 
     /// @brief Starts the accept of `TcpListener.accept`.

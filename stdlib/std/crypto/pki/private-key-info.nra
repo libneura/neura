@@ -37,12 +37,12 @@ export let PrivateKeyInfo = module (
         /// @brief The contents of the privateKey OCTET STRING (for Ed25519, itself an encoded OCTET STRING).
         export last private_key: secret_bytes.SecretBytes;
         /// @brief The DER of the [0] attributes, or empty.
-        export last attributes: uint8[list];
+        export last attributes: List<uint8>;
         /// @brief The [1] publicKey bytes (v2 only).
-        export last public_key: uint8[list]?;
+        export last public_key: List<uint8>?;
 
         export const init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes,
-            attribute_der: uint8[list], public_bytes: uint8[list]?) {
+            attribute_der: List<uint8>, public_bytes: List<uint8>?) {
             version = version_number;
             algorithm = id;
             private_key = key;
@@ -52,14 +52,14 @@ export let PrivateKeyInfo = module (
 
         /// @brief The DER encoding, held as a secret.
         export const encode = func -> secret_bytes.SecretBytes {
-            let items: uint8[list][list] = new([writer.integer(version as int64), algorithm.der_bytes,
+            let items: List<List<uint8>> = new([writer.integer(version as int64), algorithm.der_bytes,
                 writer.octet_string(private_key.expose())]);
             if (attributes.length > 0) {
                 items.append(attributes);
             }
             match (public_key) {
                 Optional.Some(bytes) => {
-                    let content: uint8[list] = new([0]);
+                    let content: List<uint8> = new([0]);
                     for (let b in bytes) {
                         content.append(b);
                     }
@@ -80,8 +80,8 @@ export let PrivateKeyInfo = module (
     /// @brief An EncryptedPrivateKeyInfo with PBES2 parameters read out. Not secret: compared by DER.
     .[Since("0.3.0")]
     export const EncryptedPrivateKeyInfo = class (
-        export last der_bytes: uint8[list];
-        export last salt: uint8[list];
+        export last der_bytes: List<uint8>;
+        export last salt: List<uint8>;
         export last iterations: int;
         /// @brief The PBKDF2 keyLength, or -1 when absent.
         export last key_length: int;
@@ -90,13 +90,13 @@ export let PrivateKeyInfo = module (
         /// @brief The encryption scheme OID (AES-CBC or AES-GCM).
         export last cipher: Oid;
         /// @brief The CBC IV or the GCM nonce.
-        export last iv: uint8[list];
+        export last iv: List<uint8>;
         /// @brief The GCM tag length (the ICVlen), 0 for CBC.
         export last tag_length: int;
-        export last encrypted_data: uint8[list];
+        export last encrypted_data: List<uint8>;
 
-        export const init = func(encoded: uint8[list], salt_bytes: uint8[list], count: int, length: int, prf_id: Oid,
-            cipher_id: Oid, iv_bytes: uint8[list], icv: int, data: uint8[list]) {
+        export const init = func(encoded: List<uint8>, salt_bytes: List<uint8>, count: int, length: int, prf_id: Oid,
+            cipher_id: Oid, iv_bytes: List<uint8>, icv: int, data: List<uint8>) {
             der_bytes = encoded;
             salt = salt_bytes;
             iterations = count;
@@ -110,13 +110,13 @@ export let PrivateKeyInfo = module (
 
         /// @brief Decrypts with the password (its UTF-8 bytes, as RFC 8018 recommends).
         .NoDiscard
-        export const decrypt = func(password: uint8[list]) -> Result<PrivateKeyInfo> {
+        export const decrypt = func(password: List<uint8>) -> Result<PrivateKeyInfo> {
             last key_size = aes_key_size(cipher.dotted);
             if (key_length >= 0 && key_length != key_size) {
                 return unsupported<PrivateKeyInfo>("PBKDF2 keyLength does not match the cipher");
             }
             last key = derive(prf.dotted, password, salt, iterations, key_size)?;
-            let plain: uint8[list] = new;
+            let plain: List<uint8> = new;
             if (is_gcm(cipher.dotted)) {
                 match (new gcm.AesGcm(key).open(iv, encrypted_data, new)) {
                     Result.Ok(bytes) => {
@@ -186,26 +186,26 @@ export let PrivateKeyInfo = module (
         return if (dotted == oids.Aes192Cbc || dotted == oids.Aes192Gcm) 24 else 32;
     };
 
-    let derive = func(prf: string, password: uint8[list], salt: uint8[list], iterations: int, length: int)
-        -> Result<uint8[list]> {
+    let derive = func(prf: string, password: List<uint8>, salt: List<uint8>, iterations: int, length: int)
+        -> Result<List<uint8>> {
         if (prf == oids.HmacWithSha256) {
-            return Result<uint8[list]>.Ok(pbkdf2.derive<sha2.Sha256>(password, salt, iterations, length));
+            return Result<List<uint8>>.Ok(pbkdf2.derive<sha2.Sha256>(password, salt, iterations, length));
         }
         if (prf == oids.HmacWithSha384) {
-            return Result<uint8[list]>.Ok(pbkdf2.derive<sha2.Sha384>(password, salt, iterations, length));
+            return Result<List<uint8>>.Ok(pbkdf2.derive<sha2.Sha384>(password, salt, iterations, length));
         }
         if (prf == oids.HmacWithSha512) {
-            return Result<uint8[list]>.Ok(pbkdf2.derive<sha2.Sha512>(password, salt, iterations, length));
+            return Result<List<uint8>>.Ok(pbkdf2.derive<sha2.Sha512>(password, salt, iterations, length));
         }
         if (prf == oids.HmacWithSha224) {
-            return Result<uint8[list]>.Ok(pbkdf2.derive<sha2.Sha224>(password, salt, iterations, length));
+            return Result<List<uint8>>.Ok(pbkdf2.derive<sha2.Sha224>(password, salt, iterations, length));
         }
-        return unsupported<uint8[list]>("PBKDF2 PRF " + prf + " is not supported (HMAC-SHA-1 is not offered)");
+        return unsupported<List<uint8>>("PBKDF2 PRF " + prf + " is not supported (HMAC-SHA-1 is not offered)");
     };
 
     /// @brief Parses a OneAsymmetricKey. A v1 key with a public key, or a version other than 0 or 1, fails.
     .[NoDiscard, Since("0.3.0")]
-    export let parse = func(bytes: uint8[list]) -> Result<PrivateKeyInfo> {
+    export let parse = func(bytes: List<uint8>) -> Result<PrivateKeyInfo> {
         last top = der.parse(bytes)?;
         if (!top.is_universal(der.TagSequence)) {
             return fail<PrivateKeyInfo>(0, "OneAsymmetricKey must be a SEQUENCE");
@@ -214,7 +214,7 @@ export let PrivateKeyInfo = module (
         last version = (r.next_universal(der.TagInteger, "version")?).small_integer(1)? as int;
         last algorithm = identifiers.parse(r.next_universal(der.TagSequence, "privateKeyAlgorithm")?)?;
         last key = (r.next_universal(der.TagOctetString, "privateKey")?).octet_string()?;
-        let attributes: uint8[list] = new;
+        let attributes: List<uint8> = new;
         match (r.optional_context(0)?) {
             Optional.Some(a) => {
                 return unless (a.constructed) fail<PrivateKeyInfo>(a.offset, "attributes must be constructed");
@@ -222,7 +222,7 @@ export let PrivateKeyInfo = module (
             },
             Optional.None => {},
         }
-        let public_key = Optional<uint8[list]>.None;
+        let public_key = Optional<List<uint8>>.None;
         match (r.optional_context(1)?) {
             Optional.Some(p) => {
                 if (version != 1) {
@@ -232,7 +232,7 @@ export let PrivateKeyInfo = module (
                 if (bits.unused_bits != 0) {
                     return fail<PrivateKeyInfo>(p.offset, "publicKey must be whole bytes");
                 }
-                public_key = Optional<uint8[list]>.Some(bits.bytes);
+                public_key = Optional<List<uint8>>.Some(bits.bytes);
             },
             Optional.None => {},
         }
@@ -248,7 +248,7 @@ export let PrivateKeyInfo = module (
     /// @brief Parses an EncryptedPrivateKeyInfo. Only PBES2 is accepted (`crypto.unsupported` otherwise), with
     /// PBKDF2 and an AES-CBC or AES-GCM scheme; malformed parameters are a `Parse` error.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_encrypted = func(bytes: uint8[list]) -> Result<EncryptedPrivateKeyInfo> {
+    export let parse_encrypted = func(bytes: List<uint8>) -> Result<EncryptedPrivateKeyInfo> {
         last top = der.parse(bytes)?;
         if (!top.is_universal(der.TagSequence)) {
             return fail<EncryptedPrivateKeyInfo>(0, "EncryptedPrivateKeyInfo must be a SEQUENCE");
@@ -301,7 +301,7 @@ export let PrivateKeyInfo = module (
         }
         kr.finish()?;
         last cipher = enc.oid.dotted;
-        let iv: uint8[list] = new;
+        let iv: List<uint8> = new;
         let tag_length = 0;
         if (cipher == oids.Aes128Cbc || cipher == oids.Aes192Cbc || cipher == oids.Aes256Cbc) {
             iv = (der.parse(enc.parameters)?).octet_string()?;
@@ -337,8 +337,8 @@ export let PrivateKeyInfo = module (
     /// iteration count, then the cipher (AES-128/192/256-CBC with a 16-byte IV, or AES-128/192/256-GCM with a
     /// 12-byte nonce in `iv`). The keyLength field is omitted. A bad argument traps with "invalid argument: ...".
     .[NoDiscard, Since("0.3.0")]
-    export let encrypt = func(info: PrivateKeyInfo, password: uint8[list], salt: uint8[list], iterations: int,
-        prf: string, cipher: string, iv: uint8[list]) -> EncryptedPrivateKeyInfo {
+    export let encrypt = func(info: PrivateKeyInfo, password: List<uint8>, salt: List<uint8>, iterations: int,
+        prf: string, cipher: string, iv: List<uint8>) -> EncryptedPrivateKeyInfo {
         if (iterations < 1 || salt.length == 0) {
             trap_with_message("invalid argument: PBES2 needs a salt and at least one iteration");
         }
@@ -379,7 +379,7 @@ export let PrivateKeyInfo = module (
     /// @brief `encrypt` with a 16-byte salt and the IV or nonce drawn from the operating system's generator,
     /// PBKDF2-HMAC-SHA-256 and AES-256-GCM.
     .[NoDiscard, Since("0.3.0")]
-    export let encrypt_random = func(info: PrivateKeyInfo, password: uint8[list], iterations: int)
+    export let encrypt_random = func(info: PrivateKeyInfo, password: List<uint8>, iterations: int)
         -> Result<EncryptedPrivateKeyInfo> {
         last salt = entropy.os_bytes(16)?;
         last nonce = entropy.os_bytes(12)?;
@@ -387,8 +387,8 @@ export let PrivateKeyInfo = module (
             oids.Aes256Gcm, nonce));
     };
 
-    let must_derive = func(prf: string, password: uint8[list], salt: uint8[list], iterations: int, length: int)
-        -> uint8[list] {
+    let must_derive = func(prf: string, password: List<uint8>, salt: List<uint8>, iterations: int, length: int)
+        -> List<uint8> {
         match (derive(prf, password, salt, iterations, length)) {
             Result.Ok(key) => {
                 return key;

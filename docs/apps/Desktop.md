@@ -17,12 +17,12 @@ import * from Std.Core.Unit;
 
 let Parts = module:program.Entry (
     // A bridge operation runs as its own task: it reaches the host through call.host() and call.window().
-    let rename = func(call: desktop.Call) -> Result<uint8[list]> {
+    let rename = func(call: desktop.Call) -> Result<List<uint8>> {
         match (call.window().set_title("Parts")) {
-            Result.Ok(_) => { return Result<uint8[list]>.Ok(call.request()); },
-            Result.Err(problem) => { return Result<uint8[list]>.Err(problem); },
+            Result.Ok(_) => { return Result<List<uint8>>.Ok(call.request()); },
+            Result.Err(problem) => { return Result<List<uint8>>.Err(problem); },
         }
-        return Result<uint8[list]>.Ok(call.request());
+        return Result<List<uint8>>.Ok(call.request());
     };
 
     let start = func(context: desktop.Context) -> Result<Unit> {

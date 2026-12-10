@@ -120,7 +120,7 @@ bool has(const std::vector<unsigned>& widths, unsigned width) {
 
 // Types shared by the collection images below.
 //   0 void, 1 int32, 2 text, 3 text[], 4 object (layout 0: one uint64 field),
-//   5 uint64[list], 6 uint64, 7 object[list], 8 uint32
+//   5 List<uint64>, 6 uint64, 7 List<object>, 8 uint32
 nvr::Image collection_image() {
     nvr::Image image;
     image.types = {{Kind::Void},      {Kind::Signed, 32}, {Kind::Text},         {Kind::Array, 0, 2}, {Kind::Object, 0, 0},
@@ -405,9 +405,9 @@ NEURA_TEST(heap, reference_elements_keep_objects_alive) {
 }
 
 NEURA_TEST(heap, state_operations_and_host_values_declare_element_widths) {
-    // types: 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 uint8[list],
-    // 6 uint64, 7 int32[], 8 uint32, 9 int16, 10 int16[list], 11 bool,
-    // 12 bool[], 13 object (layout 0: int16, text), 14 float32[list], 15 float32
+    // types: 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 List<uint8>,
+    // 6 uint64, 7 int32[], 8 uint32, 9 int16, 10 List<int16>, 11 bool,
+    // 12 bool[], 13 object (layout 0: int16, text), 14 List<float32>, 15 float32
     nvr::Image image;
     image.types = {{Kind::Void},          {Kind::Signed, 32},  {Kind::Text},          {Kind::Array, 0, 2},
                    {Kind::Unsigned, 8},   {Kind::List, 0, 4},  {Kind::Unsigned, 64},  {Kind::Array, 0, 1},
@@ -457,14 +457,14 @@ NEURA_TEST(heap, state_operations_and_host_values_declare_element_widths) {
                              nvm::HostCompletion::ok(tuple)});
     check(run.event.kind == nvm::Event::Kind::Completed, describe(run, image));
     const auto widths = check_declared_widths(run, image);
-    // text[] (launch arguments), uint8[list] (host), int32[] (host),
-    // int16[list] (repeat, empty allocate), bool[], float32[list].
+    // text[] (launch arguments), List<uint8> (host), int32[] (host),
+    // List<int16> (repeat, empty allocate), bool[], List<float32>.
     check_equal(widths.size(), std::size_t{7}, "collections");
     for (const unsigned width : {1U, 2U, 4U, 8U}) check(has(widths, width), "a collection of width " + std::to_string(width));
 }
 
 NEURA_TEST(heap, compiled_paths_declare_element_widths) {
-    // Kernel results (a digest's uint8[list]), parallel results and the
+    // Kernel results (a digest's List<uint8>), parallel results and the
     // values a parallel item returns (int32[] and string[] of imported
     // text), collection literals, and the launch arguments.
     const auto path = scratch_path("neura-heap-tests") / "widths.nra";
@@ -479,10 +479,10 @@ const echo = func(text: string) -> string => text + "!";
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let bytes: uint8[list] = new([1, 2, 3]);
+        let bytes: List<uint8> = new([1, 2, 3]);
         let flags: bool[] = [true, false];
-        let reals: float64[list] = new([1.5]);
-        let numbers: int[list] = new([1, 2, 3]);
+        let reals: List<float64> = new([1.5]);
+        let numbers: List<int> = new([1, 2, 3]);
         let words: string[] = ["a", "b"];
         let digest = sha256s.of(bytes);
         let doubled = parallel.map<int, int>([1, 2, 3], twice, parallel.limits(100000, 100000));
@@ -584,8 +584,8 @@ std::vector<std::uint8_t> le_bytes(std::uint64_t bits, unsigned bytes) {
 } // namespace
 
 NEURA_TEST(heap, narrow_read_only_kernel_views_run_in_place) {
-    // types: 0 void, 1 uint8, 2 uint8[list], 3 uint32, 4 uint8[], 5 int64,
-    // 6 int64[list]
+    // types: 0 void, 1 uint8, 2 List<uint8>, 3 uint32, 4 uint8[], 5 int64,
+    // 6 List<int64>
     nvr::Image base;
     base.types = {{Kind::Void},          {Kind::Unsigned, 8}, {Kind::List, 0, 1}, {Kind::Unsigned, 32},
                   {Kind::Array, 0, 1},   {Kind::Signed, 64},  {Kind::List, 0, 5}};
@@ -634,7 +634,7 @@ NEURA_TEST(heap, narrow_read_only_kernel_views_run_in_place) {
 }
 
 NEURA_TEST(heap, writable_kernel_views_are_copied_and_written_back_on_success_only) {
-    // types: 0 void, 1 int64, 2 int64[list], 3 text
+    // types: 0 void, 1 int64, 2 List<int64>, 3 text
     nvr::Image base;
     base.types = {{Kind::Void}, {Kind::Signed, 64}, {Kind::List, 0, 1}, {Kind::Text}};
     base.graphs = {nvr::Graph{}};
@@ -694,7 +694,7 @@ NEURA_TEST(heap, narrow_collections_through_state_operations) {
         const auto width = element.type.kind == Kind::Bool ? 8U : element.type.width;
         const auto what = std::string("element of ") + std::to_string(width) + " bits, kind " +
                           std::to_string(static_cast<int>(element.type.kind));
-        // types: 0 void, 1 element, 2 element[list], 3 uint64, 4 element[]
+        // types: 0 void, 1 element, 2 List<element>, 3 uint64, 4 element[]
         nvr::Image image;
         image.types = {{Kind::Void}, element.type, {Kind::List, 0, 1}, {Kind::Unsigned, 64}, {Kind::Array, 0, 1}};
         image.graphs = {nvr::Graph{}};

@@ -25,7 +25,7 @@ let row_view = html(key: string, count: int32, on_add: func(ui.ClickEvent) -> vo
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last initial: Row[list] = new;
+        last initial: List<Row> = new;
         for (let i = 0; i < 1000; i++) {
             initial.append(new Row("r" + i.to_string(), 0));
         }

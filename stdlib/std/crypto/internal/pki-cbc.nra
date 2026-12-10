@@ -9,23 +9,23 @@ import Std.Crypto.Internal.Aes as aes;
 .Since("0.3.0")
 export let PkiCbc = module (
     /// @brief The ciphertext of the padded plaintext under the key (16, 24 or 32 bytes) and a 16-byte IV.
-    export let encrypt = func(key: uint8[list], iv: uint8[list], plaintext: uint8[list]) -> uint8[list] {
+    export let encrypt = func(key: List<uint8>, iv: List<uint8>, plaintext: List<uint8>) -> List<uint8> {
         if (iv.length != 16) {
             trap_with_message("invalid argument: AES-CBC IV must be 16 bytes");
         }
         let cipher = new aes.Cipher(key);
         last pad = 16 - plaintext.length % 16;
-        let padded: uint8[list] = new;
+        let padded: List<uint8> = new;
         for (let b in plaintext) {
             padded.append(b);
         }
         for (let i = 0; i < pad; i++) {
             padded.append(pad as uint8);
         }
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         let previous = iv;
         for (let start = 0; start < padded.length; start += 16) {
-            let block: uint8[list] = new;
+            let block: List<uint8> = new;
             for (let i in 0 .. 16) {
                 block.append(padded[start + i] ^ previous[i]);
             }
@@ -38,22 +38,22 @@ export let PkiCbc = module (
     };
 
     /// @brief The plaintext, or None when the length is not a positive multiple of 16 or the padding is wrong.
-    export let decrypt = func(key: uint8[list], iv: uint8[list], ciphertext: uint8[list]) -> uint8[list]? {
+    export let decrypt = func(key: List<uint8>, iv: List<uint8>, ciphertext: List<uint8>) -> List<uint8>? {
         if (iv.length != 16) {
             trap_with_message("invalid argument: AES-CBC IV must be 16 bytes");
         }
         if (ciphertext.length == 0 || ciphertext.length % 16 != 0) {
-            return Optional<uint8[list]>.None;
+            return Optional<List<uint8>>.None;
         }
         let cipher = new aes.Cipher(key);
-        let plain: uint8[list] = new;
+        let plain: List<uint8> = new;
         let previous = iv;
         for (let start = 0; start < ciphertext.length; start += 16) {
             last block = cipher.decrypt(ciphertext, start);
             for (let i in 0 .. 16) {
                 plain.append(block[i] ^ previous[i]);
             }
-            let next: uint8[list] = new;
+            let next: List<uint8> = new;
             for (let i in 0 .. 16) {
                 next.append(ciphertext[start + i]);
             }
@@ -68,12 +68,12 @@ export let PkiCbc = module (
             bad = bad | (differs * inside);
         }
         if (bad != 0) {
-            return Optional<uint8[list]>.None;
+            return Optional<List<uint8>>.None;
         }
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let i = 0; i < plain.length - pad; i++) {
             out.append(plain[i]);
         }
-        return Optional<uint8[list]>.Some(out);
+        return Optional<List<uint8>>.Some(out);
     };
 );

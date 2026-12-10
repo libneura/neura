@@ -446,7 +446,7 @@ nvr::Image overwritten_slot_image() {
     using Kind = nvr::TypeKind;
     using nvr::ValueKind;
     nvr::Image image;
-    // 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 uint8[list]
+    // 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 List<uint8>
     image.types = {{Kind::Void}, {Kind::Signed, 32}, {Kind::Text}, {Kind::Array, 0, 2}, {Kind::Unsigned, 8},
                    {Kind::List, 0, 4}};
     image.constants = {nvr::Constant{1, {9, 0, 0, 0}}, nvr::Constant{4, {0xFF}}, nvr::Constant{1, {7, 0, 0, 0}}};

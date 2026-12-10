@@ -73,7 +73,7 @@ export let Main = module:program.Entry (
         match (handshake.tls13(settings, socket)) {
             result.Result.Ok(tls) => {
                 last reply = func -> result.Result<string> {
-                    last ping: uint8[list] = new;
+                    last ping: List<uint8> = new;
                     while (ping.length < 4) {
                         match (tls.receive()?) {
                             optional.Optional.Some(chunk) => {

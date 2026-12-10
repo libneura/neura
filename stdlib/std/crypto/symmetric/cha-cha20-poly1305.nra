@@ -19,17 +19,17 @@ import Std.Crypto.Internal.Words as words;
 export let ChaCha20Poly1305 = module (
     /// @brief The AEAD under a 32-byte key.
     .[Since("0.3.0")]
-    export const ChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<ChaCha20Poly1305>, uint8[list], uint8[list]> (
-        let key_bytes: uint8[list] = new;
+    export const ChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<ChaCha20Poly1305>, List<uint8>, List<uint8>> (
+        let key_bytes: List<uint8> = new;
 
         /// @brief Keys the cipher with a 32-byte key (typed, or raw bytes); another length traps.
         export const init = func(key: SymmetricKey<ChaCha20Poly1305>) {
             setup(key.expose());
-        } or func(key: uint8[list]) {
+        } or func(key: List<uint8>) {
             setup(key);
         };
 
-        const setup = func(key: uint8[list]) {
+        const setup = func(key: List<uint8>) {
             aead.check_key(key.length == 32, "ChaCha20-Poly1305", "32");
             crypto_policy.require(Algorithm.ChaCha20Poly1305);
             key_bytes = words.copy(key);
@@ -42,13 +42,13 @@ export let ChaCha20Poly1305 = module (
         /// @brief 16.
         export const tag_length = func -> int => 16;
 
-        export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] {
+        export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8> {
             aead.check_nonce(nonce, 12, "ChaCha20-Poly1305");
             return seal_with(key_bytes, nonce, plaintext, associated_data);
         };
 
-        export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-            -> Result<uint8[list]> {
+        export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
+            -> Result<List<uint8>> {
             aead.check_nonce(nonce, 12, "ChaCha20-Poly1305");
             return open_with(key_bytes, nonce, sealed_bytes, associated_data);
         };
@@ -58,7 +58,7 @@ export let ChaCha20Poly1305 = module (
 
     /// @brief The tag of RFC 8439, section 2.8: Poly1305 under the first 32 bytes of block 0, over the data,
     /// the ciphertext, each padded to 16 bytes, and their little-endian 64-bit lengths.
-    let tag_of = func(key: uint8[list], nonce: uint8[list], ciphertext: uint8[list], data: uint8[list]) -> uint8[list] {
+    let tag_of = func(key: List<uint8>, nonce: List<uint8>, ciphertext: List<uint8>, data: List<uint8>) -> List<uint8> {
         let one_time = words.slice(chacha.block(key, 0, nonce), 0, 32);
         let mac = new poly1305.Poly1305(one_time);
         words.wipe(one_time);
@@ -66,7 +66,7 @@ export let ChaCha20Poly1305 = module (
         mac.update(words.zeros((16 - data.length % 16) % 16));
         mac.update(ciphertext);
         mac.update(words.zeros((16 - ciphertext.length % 16) % 16));
-        let lengths: uint8[list] = new;
+        let lengths: List<uint8> = new;
         words.append64_le(lengths, data.length as uint64);
         words.append64_le(lengths, ciphertext.length as uint64);
         mac.update(lengths);
@@ -75,7 +75,7 @@ export let ChaCha20Poly1305 = module (
 
     /// @brief Seals under a 32-byte key and 12-byte nonce. Used by XChaCha20Poly1305 with its subkey.
     .[Internal, Since("0.3.0")]
-    export let seal_with = func(key: uint8[list], nonce: uint8[list], plaintext: uint8[list], data: uint8[list]) -> uint8[list] {
+    export let seal_with = func(key: List<uint8>, nonce: List<uint8>, plaintext: List<uint8>, data: List<uint8>) -> List<uint8> {
         let out = chacha.xor_stream(key, 1, nonce, plaintext);
         words.append_all(out, tag_of(key, nonce, out, data));
         return out;
@@ -83,8 +83,8 @@ export let ChaCha20Poly1305 = module (
 
     /// @brief Opens under a 32-byte key and 12-byte nonce. Used by XChaCha20Poly1305 with its subkey.
     .[Internal, Since("0.3.0")]
-    export let open_with = func(key: uint8[list], nonce: uint8[list], sealed_bytes: uint8[list], data: uint8[list])
-        -> Result<uint8[list]> {
+    export let open_with = func(key: List<uint8>, nonce: List<uint8>, sealed_bytes: List<uint8>, data: List<uint8>)
+        -> Result<List<uint8>> {
         if (sealed_bytes.length < 16) {
             return aead.failure();
         }
@@ -92,6 +92,6 @@ export let ChaCha20Poly1305 = module (
         if (!constant_time.ct_eq(tag_of(key, nonce, body, data), words.slice(sealed_bytes, sealed_bytes.length - 16, sealed_bytes.length))) {
             return aead.failure();
         }
-        return Result<uint8[list]>.Ok(chacha.xor_stream(key, 1, nonce, body));
+        return Result<List<uint8>>.Ok(chacha.xor_stream(key, 1, nonce, body));
     };
 );

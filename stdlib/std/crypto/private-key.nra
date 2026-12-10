@@ -6,8 +6,8 @@ import * from Std.Crypto.SecretMemory;
 export let PrivateKey = module (
     /// @brief The encoded private key in secret memory. `Alg` is the class of the scheme that uses it.
     .Since("0.3.0")
-    export let PrivateKey = interface<Alg>:SecretMemory<uint8[list]> (
+    export let PrivateKey = interface<Alg>:SecretMemory<List<uint8>> (
         /// @brief The encoding of the matching public key, which is not secret.
-        let public_key_bytes = func -> uint8[list];
+        let public_key_bytes = func -> List<uint8>;
     );
 );

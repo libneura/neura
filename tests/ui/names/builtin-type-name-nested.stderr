@@ -1,0 +1,9 @@
+error[E0589]: 'float32' is a built-in type name
+ --> $DIR/builtin-type-name-nested.nra:4:16
+  |
+4 |     export let float32 = class (
+  |                ^^^^^^^ this names a type, so it cannot take a built-in type name
+  |
+  = help: rename it; 'float32' is the built-in floating-point type
+
+For more information about this error, try `neura explain E0589`.

@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
   Whether `name` (lower-case) is reserved for the call itself, so a program cannot add it: a `grpc-` name, `content-type`, `te`, `user-agent`, and the connection-specific fields HTTP/2 forbids (`connection`, `keep-alive`, `proxy-connection`, `transfer-encoding`, `upgrade`), and a pseudo-header. Tagged `.NoDiscard`. Since 0.3.1.
 - **Metadata** · [`export let is_binary_name = func(name: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L66)
   Whether `name` names a binary header. Tagged `.NoDiscard`.
-- **Metadata** · [`export let decode_binary = func(value: string) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L72)
+- **Metadata** · [`export let decode_binary = func(value: string) -> Result<List<List<uint8>>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L72)
   Decodes a binary header value: splits on `,`, then decodes each part as padded or unpadded base64 and joins the bytes of the parts in order. Padding is at most two `=` and only what completes the last group of four; more fails with the Parse error base64 gives. Tagged `.NoDiscard`.
 - **Metadata** · [`export const Metadata = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L92)
   Ordered gRPC metadata entries as they travel: names lower-case, binary values base64. Tagged `.NotThreadSafe`.
@@ -40,13 +40,13 @@ The following public declarations are taken from the module source; each links t
   The number of entries. Tagged `.NoDiscard`.
 - **Metadata.Metadata** · [`export const add = func(name: string, value: string) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L109)
   Adds an ASCII entry. The name is lower-cased first. Fails with a Parse error for an invalid name, a reserved one (`is_reserved_name`), a `-bin` name (use `add_binary`), or an invalid value. Tagged `.NoDiscard`.
-- **Metadata.Metadata** · [`export const add_binary = func(name: string, value: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L125)
+- **Metadata.Metadata** · [`export const add_binary = func(name: string, value: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L125)
   Adds a binary entry, stored as unpadded base64. The name must end in `-bin` and not be reserved (`is_reserved_name`, such as `grpc-status-details-bin`). Tagged `.NoDiscard`.
 - **Metadata.Metadata** · [`export const get = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L138)
   The first value of `name` as sent (base64 for a binary name). Tagged `.NoDiscard`.
-- **Metadata.Metadata** · [`export const get_all = func(name: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L150)
+- **Metadata.Metadata** · [`export const get_all = func(name: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L150)
   Every value of `name` in order. Tagged `.NoDiscard`.
-- **Metadata.Metadata** · [`export const get_binary = func(name: string) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L163)
+- **Metadata.Metadata** · [`export const get_binary = func(name: string) -> Result<List<List<uint8>>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L163)
   Every decoded value of the binary header `name`, after splitting joined values on `,`. Tagged `.NoDiscard`.
 - **Metadata.Metadata** · [`export const contains = func(name: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L175)
   Whether an entry named `name` exists. Tagged `.NoDiscard`.
@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
   Appends an entry as received, without checks: `name` must already be lower-case and a binary value must be base64 text. `from_entries` uses it.
 - **Metadata.Metadata** · [`export const add_all = func(other: Metadata)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L202)
   Appends every entry of `other`.
-- **Metadata.Metadata** · [`export const entries = func -> (string, string)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L212)
+- **Metadata.Metadata** · [`export const entries = func -> List<(string, string)>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L212)
   The entries as `[name, value]` pairs in order (a copy). Tagged `.NoDiscard`.
 - **Metadata.Metadata** · [`export const header_list_size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L222)
   The header list size: for each entry its name and value lengths plus 32. Tagged `.NoDiscard`.
@@ -68,7 +68,7 @@ The following public declarations are taken from the module source; each links t
   `name: value` lines joined by `, `.
 - **Metadata** · [`export let empty = func -> Metadata`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L268)
   New empty metadata. Tagged `.NoDiscard`.
-- **Metadata** · [`export let from_entries = func(pairs: (string, string)[list]) -> Metadata`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L274)
+- **Metadata** · [`export let from_entries = func(pairs: List<(string, string)>) -> Metadata`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L274)
   Metadata from received header pairs. Names are lower-cased; pseudo-headers (`:`), invalid names and ASCII entries with invalid values are dropped; binary values are kept as received and decoded by `get_binary`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

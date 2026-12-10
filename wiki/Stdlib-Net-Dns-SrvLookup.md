@@ -40,17 +40,17 @@ The following public declarations are taken from the module source; each links t
   SRV lookups through a resolver. Tagged `.NotThreadSafe`.
 - **SrvLookup.SrvLookup** · [`export const init = func(stub: resolvers.StubResolver, source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L75)
   A lookup over `stub` choosing with `source`.
-- **SrvLookup.SrvLookup** · [`export const lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L83)
+- **SrvLookup.SrvLookup** · [`export const lookup = func(service: string, proto: string, domain: string) -> Result<List<SrvTarget>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L83)
   The ordered targets of `_service._proto.domain`; empty when the service is not available (no records, a name error, or the single target "."). Tagged `.NoDiscard`.
-- **SrvLookup.SrvLookup** · [`export const socket_addresses = func(service: string, proto: string, domain: string) -> Result<SocketAddr[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L93)
+- **SrvLookup.SrvLookup** · [`export const socket_addresses = func(service: string, proto: string, domain: string) -> Result<List<SocketAddr>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L93)
   The socket addresses of every target, in target order, each target's addresses in resolver order. Targets that do not resolve are skipped; Err (Io NotFound) when none resolves. Tagged `.NoDiscard`.
 - **SrvLookup.SrvLookup** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L114)
   Text "SrvLookup".
 - **SrvLookup** · [`export let service_name = func(service: string, proto: string, domain: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L119)
   The owner name "_service._proto.domain." (underscores added when missing). Tagged `.NoDiscard`.
-- **SrvLookup** · [`export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L128)
+- **SrvLookup** · [`export let targets_from = func(records: List<messages.ResourceRecord>) -> List<SrvTarget>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L128)
   The SRV targets among records. Tagged `.NoDiscard`.
-- **SrvLookup** · [`export let order_targets = func(targets: SrvTarget[list], source: RandomSource) -> SrvTarget[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L147)
+- **SrvLookup** · [`export let order_targets = func(targets: List<SrvTarget>, source: RandomSource) -> List<SrvTarget>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/srv-lookup.nra#L147)
   Orders targets by priority, and within a priority by RFC 2782 weighted random selection: zero weights first, then the others, each in record order, and each pick the first target whose running weight reaches a value drawn from 0 through the remaining weights' sum. The sums are 64-bit and each pick takes logarithmic time, so an answer of many records costs O(n log n). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

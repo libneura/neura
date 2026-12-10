@@ -181,19 +181,19 @@ export let StreamId = module (
         /// order (empty when the stream was already open). Err `quic.stream_state` when `id` is of a type the
         /// local endpoint opens, and `quic.stream_limit` when it exceeds the advertised limit.
         .NoDiscard
-        export const receive = func(id: int64) -> Result<int64[list]> {
+        export const receive = func(id: int64) -> Result<List<int64>> {
             if (is_client_initiated(id) == local_client) {
-                return Result<int64[list]>.Err(errors.custom("quic.stream_state",
+                return Result<List<int64>>.Err(errors.custom("quic.stream_state",
                     "stream " + id.to_string() + " is opened by this endpoint, not the peer"));
             }
             last bidirectional = is_bidirectional(id);
             last index = index_of(id);
             last limit = if (bidirectional) bidirectional_limit else unidirectional_limit;
             if (index >= limit) {
-                return Result<int64[list]>.Err(errors.custom("quic.stream_limit",
+                return Result<List<int64>>.Err(errors.custom("quic.stream_limit",
                     "stream " + id.to_string() + " exceeds the limit of " + limit.to_string() + " streams"));
             }
-            let opened: int64[list] = new;
+            let opened: List<int64> = new;
             last count = if (bidirectional) bidirectional_count else unidirectional_count;
             let next = count;
             while (next <= index) {
@@ -207,7 +207,7 @@ export let StreamId = module (
                     unidirectional_count = next;
                 }
             }
-            return Result<int64[list]>.Ok(opened);
+            return Result<List<int64>>.Ok(opened);
         };
 
         /// @brief Text such as "PeerStreams(2 bidirectional, 0 unidirectional)".

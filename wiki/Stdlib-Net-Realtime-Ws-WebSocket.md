@@ -46,13 +46,13 @@ The following public declarations are taken from the module source; each links t
   The three limits, and permessage-deflate when it is on.
 - **WebSocket** · [`export let default_options = func -> WebSocketOptions`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L110)
   1 MiB frames, 16 MiB messages, 64 KiB fragments, no compression. Tagged `.NoDiscard`.
-- **WebSocket** · [`export const StreamTransport = class implements Transport<uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L115)
+- **WebSocket** · [`export const StreamTransport = class implements Transport<List<uint8>, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L115)
   A byte transport over read, write and close functions, such as the bound methods of a `Std.Net.TcpStream`. `receive` reads at most `chunk` bytes; an empty read is the end of the stream. Tagged `.NotThreadSafe`.
-- **WebSocket.StreamTransport** · [`export const init = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, release: func() -> Result<Unit>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L126)
+- **WebSocket.StreamTransport** · [`export const init = func(read: func(int) -> Result<List<uint8>>, write: func(List<uint8>) -> Result<Unit>, release: func() -> Result<Unit>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L126)
   Stores the functions. A chunk below 1 traps with "invalid argument: chunk".
-- **WebSocket.StreamTransport** · [`export const receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L138)
+- **WebSocket.StreamTransport** · [`export const receive = func -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L138)
   The next bytes, or `None` at the end of the stream.
-- **WebSocket.StreamTransport** · [`export const send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L145)
+- **WebSocket.StreamTransport** · [`export const send = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L145)
   Writes the bytes.
 - **WebSocket.StreamTransport** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L148)
   Releases the stream.
@@ -74,13 +74,13 @@ The following public declarations are taken from the module source; each links t
   The number of pongs received, at most the largest `int`.
 - **WebSocket.WebSocket** · [`export last deflate: permessage.DeflateParams?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L197)
   The agreed permessage-deflate parameters, if the extension is in use.
-- **WebSocket.WebSocket** · [`export const init = func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: RandomSource, limits: WebSocketOptions, agreed: string?, leftover: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L203)
+- **WebSocket.WebSocket** · [`export const init = func(bytes: Transport<List<uint8>, List<uint8>>, endpoint: frames.Role, masks: RandomSource, limits: WebSocketOptions, agreed: string?, leftover: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L203)
   A connection whose handshake is done; `leftover` holds bytes read past the handshake, and `extension` the agreed permessage-deflate parameters, if any (none in the form without it).
 - **WebSocket.WebSocket** · [`export const receive = func -> Result<Message?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L236)
   The next data message, `None` after the closing handshake, or the failure that ended the connection. An Io error of kind TimedOut from the transport (a TCP read timeout) is returned without closing anything: the caller may check the heartbeat and call `receive` again. Tagged `.NoDiscard`.
 - **WebSocket.WebSocket** · [`export const send = func(data: Message) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L311)
   Sends a message, fragmented as the options say. Fails with an Io error of kind Closed once this end has started closing. Tagged `.NoDiscard`.
-- **WebSocket.WebSocket** · [`export const ping = func(payload: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L329)
+- **WebSocket.WebSocket** · [`export const ping = func(payload: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L329)
   Sends a ping with the payload (at most 125 bytes, or it fails with status 1002). Tagged `.NoDiscard`.
 - **WebSocket.WebSocket** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L338)
   The closing handshake with status 1000 and no reason.
@@ -96,13 +96,13 @@ The following public declarations are taken from the module source; each links t
   Runs the attached heartbeat once: sends the ping it asks for, or on `PeerDead` closes the transport without a closing handshake. Without a supervisor it answers `Wait`. Tagged `.NoDiscard`.
 - **WebSocket.WebSocket** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L462)
   The role, state and protocol.
-- **WebSocket** · [`export let over_upgraded = func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: RandomSource, options: WebSocketOptions, protocol: string?) -> WebSocket`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L581)
+- **WebSocket** · [`export let over_upgraded = func(bytes: Transport<List<uint8>, List<uint8>>, role: frames.Role, random: RandomSource, options: WebSocketOptions, protocol: string?) -> WebSocket`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L581)
   Wraps a transport whose opening handshake already happened (for instance an HTTP/2 or HTTP/3 stream opened by extended CONNECT), with the permessage-deflate parameters that handshake agreed, if any. Tagged `.NoDiscard`.
-- **WebSocket** · [`export let connect = func(bytes: Transport<uint8[list], uint8[list]>, request: handshake.ClientRequest, random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L595)
+- **WebSocket** · [`export let connect = func(bytes: Transport<List<uint8>, List<uint8>>, request: handshake.ClientRequest, random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L595)
   The client opening handshake: writes the request, reads and validates the response (`Handshake.validate_server_response`), and returns the open connection. When the options enable permessage-deflate and the request offered it, a response that agrees to it is checked with `PermessageDeflate.validate_response`; a response that agrees to any other extension, or to permessage-deflate when the options do not enable it, fails with status 1010. A request that `ClientRequest.check` refuses fails before anything is sent. On failure the transport is closed. Tagged `.NoDiscard`.
 - **WebSocket** · [`export const OfferDecision = enum ( Accept(string?), Refuse { status: int, reason: string } )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L654)
   A program's answer to a client's opening request, for the form of `accept` that takes a decision: `Accept` with the subprotocol to use (one the client offered) or `None`, or `Refuse` with an HTTP status from 400 through 599 and its reason phrase. Since 0.3.1.
-- **WebSocket** · [`export let accept = func(bytes: Transport<uint8[list], uint8[list]>, supported: string[list], random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L672)
+- **WebSocket** · [`export let accept = func(bytes: Transport<List<uint8>, List<uint8>>, supported: List<string>, random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L672)
   The server opening handshake. A server that browsers reach must check the request's Origin before it accepts (RFC 6455 section 10.2), or any web page can open a connection with the user's cookies: this form does not look at Origin, the path or the headers, so such a server uses the form that takes `decide`, for example `WebSocket.accept(bytes, func(offer: Handshake.ClientOffer) -> OfferDecision => if (offer.origin == "https://app.example") OfferDecision.Accept(Optional<string>.None) else OfferDecision.Refuse { status: 403, reason: "Forbidden" }, random, options)`. It reads and validates the request (`Handshake.validate_client_request`), chooses the first offered protocol in `supported`, agrees to permessage-deflate when the options enable it and the client offered it acceptably, writes the 101 response, and returns the open connection. An invalid request is answered with 400 (426 and Sec-WebSocket-Version for a wrong version), the transport is closed, and the validation error is returned. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

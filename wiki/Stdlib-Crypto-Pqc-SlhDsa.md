@@ -25,9 +25,9 @@ The following public declarations are taken from the module source; each links t
   An SLH-DSA public key (PK.seed || PK.root). Equal keys have equal bytes. Since 0.3.0.
 - **SlhDsa.SlhDsaPublicKey** · [`export last parameter_set: ParameterSet`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L98)
   The parameter set.
-- **SlhDsa.SlhDsaPublicKey** · [`export const init = func(set: ParameterSet, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L103)
+- **SlhDsa.SlhDsaPublicKey** · [`export const init = func(set: ParameterSet, bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L103)
   Copies the encoded key; a wrong length traps with `invalid argument` (use `SlhDsa.parse_public_key` for keys from outside the program).
-- **SlhDsa.SlhDsaPublicKey** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L115)
+- **SlhDsa.SlhDsaPublicKey** · [`export const to_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L115)
   A copy of the encoded key. Tagged `.NoDiscard`.
 - **SlhDsa.SlhDsaPublicKey** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L117)
 - **SlhDsa.SlhDsaPublicKey** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L133)
@@ -36,63 +36,63 @@ The following public declarations are taken from the module source; each links t
   An SLH-DSA private key (SK.seed || SK.prf || PK.seed || PK.root) in secret memory. `to_string` never prints it. Since 0.3.0.
 - **SlhDsa.SlhDsaPrivateKey** · [`export last parameter_set: ParameterSet`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L150)
   The parameter set.
-- **SlhDsa.SlhDsaPrivateKey** · [`export const init = func(set: ParameterSet, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L155)
+- **SlhDsa.SlhDsaPrivateKey** · [`export const init = func(set: ParameterSet, bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L155)
   Copies the encoded key; a wrong length traps with `invalid argument`. PK.root is taken as given: recomputing it costs as much as key generation (use `SlhDsa.key_pair_from_seed` to derive it).
-- **SlhDsa.SlhDsaPrivateKey** · [`export const expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L165)
+- **SlhDsa.SlhDsaPrivateKey** · [`export const expose = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L165)
 - **SlhDsa.SlhDsaPrivateKey** · [`export const wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L166)
 - **SlhDsa.SlhDsaPrivateKey** · [`export const is_wiped = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L167)
 - **SlhDsa.SlhDsaPrivateKey** · [`export const lock = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L168)
-- **SlhDsa.SlhDsaPrivateKey** · [`export const public_key_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L171)
+- **SlhDsa.SlhDsaPrivateKey** · [`export const public_key_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L171)
   PK.seed || PK.root, the second half of the key.
 - **SlhDsa.SlhDsaPrivateKey** · [`export const public_key = func -> SlhDsaPublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L178)
   The matching public key. Tagged `.NoDiscard`.
 - **SlhDsa.SlhDsaPrivateKey** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L181)
   A fixed placeholder, never the key.
-- **SlhDsa** · [`export let key_pair_from_seed = func(set: ParameterSet, sk_seed: uint8[list], sk_prf: uint8[list], pk_seed: uint8[list]) -> SlhDsaPrivateKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L186)
+- **SlhDsa** · [`export let key_pair_from_seed = func(set: ParameterSet, sk_seed: List<uint8>, sk_prf: List<uint8>, pk_seed: List<uint8>) -> SlhDsaPrivateKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L186)
   slh_keygen_internal (FIPS 205, Algorithm 18) from the three n-byte seeds; another length traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **SlhDsa** · [`export let generate_key_pair = func(set: ParameterSet) -> Result<SlhDsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L204)
   slh_keygen (FIPS 205, Algorithm 21) with 3n bytes from `Entropy.os_bytes`, or from the given generator. Fails when the entropy source fails. Tagged `.NoDiscard`. Since 0.3.0.
-- **SlhDsa** · [`export let parse_public_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<SlhDsaPublicKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L228)
+- **SlhDsa** · [`export let parse_public_key = func(set: ParameterSet, bytes: List<uint8>) -> Result<SlhDsaPublicKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L228)
   A public key from outside the program. A wrong length is `Custom` code `crypto.invalid_key`. Tagged `.NoDiscard`. Since 0.3.0.
-- **SlhDsa** · [`export let parse_private_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<SlhDsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L237)
+- **SlhDsa** · [`export let parse_private_key = func(set: ParameterSet, bytes: List<uint8>) -> Result<SlhDsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L237)
   A private key from outside the program. A wrong length is `Custom` code `crypto.invalid_key`. Tagged `.NoDiscard`. Since 0.3.0.
-- **SlhDsa** · [`export const SlhDsaSigner = class implements Signer<SlhDsaPrivateKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L246)
+- **SlhDsa** · [`export const SlhDsaSigner = class implements Signer<SlhDsaPrivateKey, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L246)
   Signs with an SLH-DSA private key. `sign` is hedged pure SLH-DSA with an empty context. Since 0.3.0.
 - **SlhDsa.SlhDsaSigner** · [`export const init = func(private_key: SlhDsaPrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L253)
   A signer over the key, with `addrnd` from `Entropy.os_bytes` or from the given generator.
 - **SlhDsa.SlhDsaSigner** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L266)
   `SlhDsa`.
-- **SlhDsa.SlhDsaSigner** · [`export const sign_internal = func(message_prime: uint8[list], addrnd: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L287)
+- **SlhDsa.SlhDsaSigner** · [`export const sign_internal = func(message_prime: List<uint8>, addrnd: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L287)
   slh_sign_internal (FIPS 205, Algorithm 19) over a formatted message M' with the given n-byte addrnd (PK.seed for the deterministic variant). Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaSigner** · [`export const sign_with = func(message: uint8[list], context: uint8[list], addrnd: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L294)
+- **SlhDsa.SlhDsaSigner** · [`export const sign_with = func(message: List<uint8>, context: List<uint8>, addrnd: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L294)
   slh_sign (FIPS 205, Algorithm 22) with the context string and the given n-byte addrnd. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaSigner** · [`export const sign_deterministic = func(message: uint8[list], context: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L301)
+- **SlhDsa.SlhDsaSigner** · [`export const sign_deterministic = func(message: List<uint8>, context: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L301)
   The deterministic variant of slh_sign: addrnd is PK.seed. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaSigner** · [`export const sign_prehash_with = func(message: uint8[list], context: uint8[list], hash: Algorithm, addrnd: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L309)
+- **SlhDsa.SlhDsaSigner** · [`export const sign_prehash_with = func(message: List<uint8>, context: List<uint8>, hash: Algorithm, addrnd: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L309)
   hash_slh_sign (FIPS 205, Algorithm 23) with the pre-hash function `hash` (one of the SHA-2, SHA-3 and SHAKE algorithms of Std.Crypto.Hash) and the given n-byte addrnd. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaSigner** · [`export const sign_prehash_deterministic = func(message: uint8[list], context: uint8[list], hash: Algorithm) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L317)
+- **SlhDsa.SlhDsaSigner** · [`export const sign_prehash_deterministic = func(message: List<uint8>, context: List<uint8>, hash: Algorithm) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L317)
   The deterministic variant of hash_slh_sign. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaSigner** · [`export const try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L325)
+- **SlhDsa.SlhDsaSigner** · [`export const try_sign = func(message: List<uint8>, context: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L325)
   Hedged slh_sign with the context string. Fails when the entropy source fails. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaSigner** · [`export const try_sign_prehash = func(message: uint8[list], context: uint8[list], hash: Algorithm) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L338)
+- **SlhDsa.SlhDsaSigner** · [`export const try_sign_prehash = func(message: List<uint8>, context: List<uint8>, hash: Algorithm) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L338)
   Hedged hash_slh_sign. Fails when the entropy source fails. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaSigner** · [`export const sign = func(message: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L351)
+- **SlhDsa.SlhDsaSigner** · [`export const sign = func(message: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L351)
   Hedged pure SLH-DSA with an empty context. Traps with `unavailable: ...` when the entropy source fails; `try_sign` returns that failure instead.
 - **SlhDsa.SlhDsaSigner** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L362)
-- **SlhDsa** · [`export const SlhDsaVerifier = class implements Verifier<SlhDsaPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L368)
+- **SlhDsa** · [`export const SlhDsaVerifier = class implements Verifier<SlhDsaPublicKey, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L368)
   Verifies SLH-DSA signatures under a public key. `verify` is pure SLH-DSA with an empty context. A signature of the wrong length, a context longer than 255 bytes, or a failed check gives false. Since 0.3.0.
 - **SlhDsa.SlhDsaVerifier** · [`export const init = func(public_key: SlhDsaPublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L373)
   A verifier for the public key.
 - **SlhDsa.SlhDsaVerifier** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L380)
   `SlhDsa`.
 - **SlhDsa.SlhDsaVerifier** · [`export const public_key = func -> SlhDsaPublicKey`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L382)
-- **SlhDsa.SlhDsaVerifier** · [`export const verify_internal = func(message_prime: uint8[list], signature: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L386)
+- **SlhDsa.SlhDsaVerifier** · [`export const verify_internal = func(message_prime: List<uint8>, signature: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L386)
   slh_verify_internal (FIPS 205, Algorithm 20) over a formatted message M'. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaVerifier** · [`export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L395)
+- **SlhDsa.SlhDsaVerifier** · [`export const verify_with_context = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L395)
   slh_verify (FIPS 205, Algorithm 24) with the context string. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaVerifier** · [`export const verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list], hash: Algorithm) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L404)
+- **SlhDsa.SlhDsaVerifier** · [`export const verify_prehash = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>, hash: Algorithm) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L404)
   hash_slh_verify (FIPS 205, Algorithm 25) with the pre-hash function `hash`. Tagged `.NoDiscard`.
-- **SlhDsa.SlhDsaVerifier** · [`export const verify = func(message: uint8[list], signature: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L412)
+- **SlhDsa.SlhDsaVerifier** · [`export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L412)
 - **SlhDsa.SlhDsaVerifier** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L415)
 <!-- END SOURCE API -->
 

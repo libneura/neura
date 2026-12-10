@@ -122,8 +122,8 @@ export let Acme = module (
     /// @brief The DER `extnValue` of the TLS-ALPN-01 `acmeIdentifier` extension: OCTET STRING (tag 4, length
     /// 32) of SHA-256(key authorization) (RFC 8737 section 3).
     .NoDiscard
-    export let tls_alpn01_extension_value = func(key_authorization: string) -> uint8[list] {
-        let out: uint8[list] = new([4, 32]);
+    export let tls_alpn01_extension_value = func(key_authorization: string) -> List<uint8> {
+        let out: List<uint8> = new([4, 32]);
         for (let b in sha256.of(strings.to_bytes(key_authorization))) {
             out.append(b);
         }
@@ -131,7 +131,7 @@ export let Acme = module (
     };
 
     let connect_deadline = func(host: string, port: int, timeout_nanos: int64, server_name: string,
-        alpn: string[list], ca_file: string) -> tls.TlsOutcome host("neura.net.tls.connect_deadline", 1);
+        alpn: List<string>, ca_file: string) -> tls.TlsOutcome host("neura.net.tls.connect_deadline", 1);
 
     /// @brief A verified, non-redirecting HTTP/1.1 transport for ACME. An empty CA file uses system trust.
     .[Since("0.3.1")]
@@ -171,7 +171,7 @@ export let Acme = module (
     );
 
     let send_request = func(stream: tls_stream.TlsStream, request: http.ClientRequest, parsed: uri.Uri,
-        content: uint8[list]) -> Result<http.Response> {
+        content: List<uint8>) -> Result<http.Response> {
         last fields = new headers.Headers();
         for (let i in 0 .. request.headers.size()) {
             last field = request.headers.name_at(i);
@@ -216,23 +216,23 @@ export let Acme = module (
         return Result<http.Response>.Ok(new http.Response(head.status, head.headers, body));
     };
 
-    let read_body = func(stream: tls_stream.TlsStream, framing: wire.BodyFraming, first: uint8[list], limits: wire.Limits)
-        -> Result<uint8[list]> {
+    let read_body = func(stream: tls_stream.TlsStream, framing: wire.BodyFraming, first: List<uint8>, limits: wire.Limits)
+        -> Result<List<uint8>> {
         match (framing) {
             wire.BodyFraming.None => {
-                return Result<uint8[list]>.Ok(new);
+                return Result<List<uint8>>.Ok(new);
             },
             wire.BodyFraming.Length(length) => {
                 if (length > limits.max_body_bytes) {
-                    return fail<uint8[list]>("acme.transport", "HTTP body exceeds 1 MiB");
+                    return fail<List<uint8>>("acme.transport", "HTTP body exceeds 1 MiB");
                 }
                 while ((first.length as int64) < length) {
                     append_body(first, read_more(stream)?, length)?;
                 }
                 if ((first.length as int64) != length) {
-                    return fail<uint8[list]>("acme.transport", "bytes follow the framed HTTP response");
+                    return fail<List<uint8>>("acme.transport", "bytes follow the framed HTTP response");
                 }
-                return Result<uint8[list]>.Ok(first);
+                return Result<List<uint8>>.Ok(first);
             },
             wire.BodyFraming.Chunked => {
                 last decoder = new chunked.ChunkedDecoder(limits);
@@ -241,15 +241,15 @@ export let Acme = module (
                     append_body(output, decoder.feed(read_more(stream)?)?, limits.max_body_bytes)?;
                 }
                 if (decoder.remainder().length != 0) {
-                    return fail<uint8[list]>("acme.transport", "bytes follow the framed HTTP response");
+                    return fail<List<uint8>>("acme.transport", "bytes follow the framed HTTP response");
                 }
-                return Result<uint8[list]>.Ok(output);
+                return Result<List<uint8>>.Ok(output);
             },
             wire.BodyFraming.UntilClose => {
                 while (true) {
                     last read = stream.read(16384)?;
                     if (read.length == 0) {
-                        return Result<uint8[list]>.Ok(first);
+                        return Result<List<uint8>>.Ok(first);
                     }
                     append_body(first, read, limits.max_body_bytes)?;
                 }
@@ -257,15 +257,15 @@ export let Acme = module (
         }
     };
 
-    let read_more = func(stream: tls_stream.TlsStream) -> Result<uint8[list]> {
+    let read_more = func(stream: tls_stream.TlsStream) -> Result<List<uint8>> {
         last chunk = stream.read(16384)?;
         if (chunk.length == 0) {
-            return fail<uint8[list]>("acme.transport", "peer closed before the framed HTTP response completed");
+            return fail<List<uint8>>("acme.transport", "peer closed before the framed HTTP response completed");
         }
-        return Result<uint8[list]>.Ok(chunk);
+        return Result<List<uint8>>.Ok(chunk);
     };
 
-    let append_body = func(body: uint8[list], chunk: uint8[list], maximum: int64) -> Result<bool> {
+    let append_body = func(body: List<uint8>, chunk: List<uint8>, maximum: int64) -> Result<bool> {
         if ((body.length as int64) + (chunk.length as int64) > maximum) {
             return fail<bool>("acme.transport", "HTTP body exceeds its declared length or 1 MiB");
         }
@@ -280,9 +280,9 @@ export let Acme = module (
     export const AccountSigner = class (
         export last algorithm: string;
         export last public_jwk: string;
-        export last sign: func(uint8[list]) -> Result<uint8[list]>;
+        export last sign: func(List<uint8>) -> Result<List<uint8>>;
 
-        export const init = func(alg: string, jwk: string, sign_input: func(uint8[list]) -> Result<uint8[list]>) {
+        export const init = func(alg: string, jwk: string, sign_input: func(List<uint8>) -> Result<List<uint8>>) {
             algorithm = alg;
             public_jwk = jwk;
             sign = sign_input;
@@ -294,13 +294,13 @@ export let Acme = module (
     .[NotThreadSafe]
     const OrderState = class (
         export last url: string;
-        export last names: string[list];
-        export last authorizations: string[list];
-        export let challenge_urls: string[list] = new;
-        export let tokens: string[list] = new;
-        export let request_key: uint8[list] = new;
+        export last names: List<string>;
+        export last authorizations: List<string>;
+        export let challenge_urls: List<string> = new;
+        export let tokens: List<string> = new;
+        export let request_key: List<uint8> = new;
 
-        export const init = func(location: string, requested: string[list], authorization_urls: string[list]) {
+        export const init = func(location: string, requested: List<string>, authorization_urls: List<string>) {
             url = location;
             names = requested;
             authorizations = authorization_urls;
@@ -310,10 +310,10 @@ export let Acme = module (
     /// @brief The account key members for the JWS `jwk` header and the length of its raw signatures.
     .[NotThreadSafe]
     const AccountKey = class (
-        export last members: (string, json.JsonValue)[list];
+        export last members: List<(string, json.JsonValue)>;
         export last signature_length: int;
 
-        export const init = func(fields: (string, json.JsonValue)[list], length: int) {
+        export const init = func(fields: List<(string, json.JsonValue)>, length: int) {
             members = fields;
             signature_length = length;
         };
@@ -333,7 +333,7 @@ export let Acme = module (
         let register_url: string = "";
         let order_url: string = "";
         let nonce: string = "";
-        let orders: OrderState[list] = new;
+        let orders: List<OrderState> = new;
 
         /// @brief A client for `directory`. The network methods need an account signer. Set `account` to
         /// resume a prior account; orders placed by another client object are not known to this one.
@@ -361,7 +361,7 @@ export let Acme = module (
 
         /// @brief Registers or finds the account (RFC 8555 section 7.3) and remembers and returns its URL.
         .NoDiscard
-        export const register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string> {
+        export const register_account = func(contacts: List<string>, terms_agreed: bool) -> Result<string> {
             ready()?;
             last payload = json.write(json.JsonValue.Object(new([
                 ("contact", json.JsonValue.Array(json_texts(contacts))),
@@ -379,12 +379,12 @@ export let Acme = module (
         /// must list exactly these identifiers (ASCII case ignored) and one to that many authorization URLs;
         /// otherwise `acme.order`.
         .NoDiscard
-        export const new_order = func(domains: string[list]) -> Result<string> {
+        export const new_order = func(domains: List<string>) -> Result<string> {
             if (domains.length == 0) {
                 return fail<string>("acme.order", "at least one DNS identifier is required");
             }
-            last identifiers: json.JsonValue[list] = new;
-            last requested: string[list] = new;
+            last identifiers: List<json.JsonValue> = new;
+            last requested: List<string> = new;
             for (let domain in domains) {
                 if (!host_names.is_dns_name(domain, true)) {
                     return fail<string>("acme.order", "a DNS identifier must be a host name, optionally with a leading \"*.\"");
@@ -450,8 +450,8 @@ export let Acme = module (
                 return fail<string>("acme.authorization", "the authorization is for an identifier the order does not hold");
             }
             last challenges = array_member(members, "challenges", MaxChallenges, "acme.authorization")?;
-            last found_urls: string[list] = new;
-            last found_tokens: string[list] = new;
+            last found_urls: List<string> = new;
+            last found_tokens: List<string> = new;
             for (let challenge in challenges) {
                 match (challenge) {
                     json.JsonValue.Object(fields) => {
@@ -493,7 +493,7 @@ export let Acme = module (
         /// otherwise `acme.order`. The request's public key is remembered for `download_certificate`
         /// before the request is sent, so a lost answer can be followed by polling and the download.
         .NoDiscard
-        export const finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string> {
+        export const finalize = func(order_url: string, csr_der: List<uint8>) -> Result<string> {
             if (csr_der.length == 0 || csr_der.length > 1048576) {
                 return fail<string>("acme.csr", "the certificate signing request must be between 1 byte and 1 MiB");
             }
@@ -566,13 +566,13 @@ export let Acme = module (
         };
 
         /// @brief The order's members, fetched again; it must still list its identifiers and have the status.
-        const current_order = func(state: OrderState, status: string) -> Result<(string, json.JsonValue)[list]> {
+        const current_order = func(state: OrderState, status: string) -> Result<List<(string, json.JsonValue)>> {
             last order = jose.parse_object(fetch_resource(state.url)?, "acme.order")?;
             same_identifiers(order, state.names)?;
             if (jose.required_text(order, "status", "acme.order")? != status) {
-                return fail<(string, json.JsonValue)[list]>("acme.order", "the order does not have the status \"" + status + "\"");
+                return fail<List<(string, json.JsonValue)>>("acme.order", "the order does not have the status \"" + status + "\"");
             }
-            return Result<(string, json.JsonValue)[list]>.Ok(order);
+            return Result<List<(string, json.JsonValue)>>.Ok(order);
         };
 
         const exchange = func(request: http.ClientRequest) -> Result<http.Response> {
@@ -606,7 +606,7 @@ export let Acme = module (
                 checked_url(directory_url, account_url)?;
             }
             for (let attempt in 0 .. 2) {
-                last protected_fields: (string, json.JsonValue)[list] = new([
+                last protected_fields: List<(string, json.JsonValue)> = new([
                     ("alg", json.JsonValue.Text((signer as AccountSigner).algorithm)), ("nonce", json.JsonValue.Text(take_nonce()?)),
                     ("url", json.JsonValue.Text(url))
                 ]);
@@ -671,8 +671,8 @@ export let Acme = module (
         Optional.None => 443,
     };
 
-    let json_texts = func(items: string[list]) -> json.JsonValue[list] {
-        last values: json.JsonValue[list] = new;
+    let json_texts = func(items: List<string>) -> List<json.JsonValue> {
+        last values: List<json.JsonValue> = new;
         for (let item in items) {
             values.append(json.JsonValue.Text(item));
         }
@@ -685,7 +685,7 @@ export let Acme = module (
     let public_fields = func(signer: AccountSigner?, thumbprint: string) -> Result<AccountKey> {
         last fields = jose.parse_object((signer as AccountSigner).public_jwk, "acme.key")?;
         last kind = jose.required_text(fields, "kty", "acme.key")?;
-        let result_fields: (string, json.JsonValue)[list] = new([("kty", json.JsonValue.Text(kind))]);
+        let result_fields: List<(string, json.JsonValue)> = new([("kty", json.JsonValue.Text(kind))]);
         let actual = "";
         let length = 0;
         if (kind == "RSA" && ((signer as AccountSigner).algorithm == "RS256" || (signer as AccountSigner).algorithm == "RS384" || (signer as AccountSigner).algorithm == "RS512")) {
@@ -719,20 +719,20 @@ export let Acme = module (
 
     /// @brief The bytes of a non-empty key member in canonical unpadded base64url (the decoder refuses
     /// non-zero trailing bits), else `acme.key`.
-    let key_bytes = func(value: string, name: string) -> Result<uint8[list]> {
+    let key_bytes = func(value: string, name: string) -> Result<List<uint8>> {
         if (value.byte_length == 0) {
-            return fail<uint8[list]>("acme.key", "empty public key parameter " + name);
+            return fail<List<uint8>>("acme.key", "empty public key parameter " + name);
         }
         return jose.decode(value, "acme.key", "public key parameter " + name + " must be base64url without padding");
     };
 
     /// @brief The bytes of an RSA integer member, which must have no leading zero octet.
-    let key_integer = func(value: string, name: string) -> Result<uint8[list]> {
+    let key_integer = func(value: string, name: string) -> Result<List<uint8>> {
         last bytes = key_bytes(value, name)?;
         if (bytes.length == 0 || bytes[0] == 0) {
-            return fail<uint8[list]>("acme.key", "public key parameter " + name + " must not start with a zero octet");
+            return fail<List<uint8>>("acme.key", "public key parameter " + name + " must not start with a zero octet");
         }
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 
     /// @brief Checks an EC coordinate member of the curve's length.
@@ -814,7 +814,7 @@ export let Acme = module (
     /// @brief At most this many challenges in one authorization.
     const MaxChallenges: int = 16;
 
-    let contains_text = func(items: string[list], text: string) -> bool {
+    let contains_text = func(items: List<string>, text: string) -> bool {
         for (let item in items) {
             if (item == text) {
                 return true;
@@ -823,7 +823,7 @@ export let Acme = module (
         return false;
     };
 
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -836,33 +836,33 @@ export let Acme = module (
     };
 
     /// @brief The array member `name` of at most `maximum` elements, else `code`.
-    let array_member = func(members: (string, json.JsonValue)[list], name: string, maximum: int, code: string)
-        -> Result<json.JsonValue[list]> {
+    let array_member = func(members: List<(string, json.JsonValue)>, name: string, maximum: int, code: string)
+        -> Result<List<json.JsonValue>> {
         match (json.member(members, name)) {
             Optional.Some(value) => {
                 match (value) {
                     json.JsonValue.Array(items) => {
                         if (items.length > maximum) {
-                            return fail<json.JsonValue[list]>(code, "member \"" + name + "\" has too many elements");
+                            return fail<List<json.JsonValue>>(code, "member \"" + name + "\" has too many elements");
                         }
-                        return Result<json.JsonValue[list]>.Ok(items);
+                        return Result<List<json.JsonValue>>.Ok(items);
                     },
                     _ => {},
                 }
             },
             Optional.None => {},
         }
-        return fail<json.JsonValue[list]>(code, "member \"" + name + "\" must be an array");
+        return fail<List<json.JsonValue>>(code, "member \"" + name + "\" must be an array");
     };
 
     /// @brief Checks that the order lists exactly the requested DNS identifiers, each once, ASCII case
     /// ignored; `requested` holds distinct lower-case names.
-    let same_identifiers = func(order: (string, json.JsonValue)[list], requested: string[list]) -> Result<bool> {
+    let same_identifiers = func(order: List<(string, json.JsonValue)>, requested: List<string>) -> Result<bool> {
         last items = array_member(order, "identifiers", requested.length, "acme.order")?;
         if (items.length != requested.length) {
             return fail<bool>("acme.order", "the order does not list the requested identifiers");
         }
-        last seen: string[list] = new;
+        last seen: List<string> = new;
         for (let item in items) {
             last name = match (item) {
                 json.JsonValue.Object(fields) => dns_identifier(fields, "acme.order")?,
@@ -877,7 +877,7 @@ export let Acme = module (
     };
 
     /// @brief The lower-case value of a `{"type":"dns","value":..}` identifier, else `code`.
-    let dns_identifier = func(fields: (string, json.JsonValue)[list], code: string) -> Result<string> {
+    let dns_identifier = func(fields: List<(string, json.JsonValue)>, code: string) -> Result<string> {
         if (jose.required_text(fields, "type", code)? != "dns") {
             return fail<string>(code, "only DNS identifiers are supported");
         }
@@ -886,7 +886,7 @@ export let Acme = module (
 
     /// @brief The identifier an authorization is for, with `*.` when its `wildcard` member is true (RFC 8555
     /// section 7.1.4).
-    let authorization_name = func(members: (string, json.JsonValue)[list]) -> Result<string> {
+    let authorization_name = func(members: List<(string, json.JsonValue)>) -> Result<string> {
         last name = match (json.member(members, "identifier")) {
             Optional.Some(value) => match (value) {
                 json.JsonValue.Object(fields) => dns_identifier(fields, "acme.authorization")?,
@@ -908,32 +908,32 @@ export let Acme = module (
     };
 
     /// @brief The URLs of a string array member: one to `maximum` distinct URLs under the directory's origin.
-    let url_list = func(directory: string, members: (string, json.JsonValue)[list], name: string, maximum: int)
-        -> Result<string[list]> {
-        last urls: string[list] = new;
+    let url_list = func(directory: string, members: List<(string, json.JsonValue)>, name: string, maximum: int)
+        -> Result<List<string>> {
+        last urls: List<string> = new;
         for (let item in array_member(members, name, maximum, "acme.order")?) {
             match (item) {
                 json.JsonValue.Text(text) => {
                     last url = checked_url(directory, text)?;
                     if (contains_text(urls, url)) {
-                        return fail<string[list]>("acme.order", "member \"" + name + "\" repeats a URL");
+                        return fail<List<string>>("acme.order", "member \"" + name + "\" repeats a URL");
                     }
                     urls.append(url);
                 },
                 _ => {
-                    return fail<string[list]>("acme.order", "member \"" + name + "\" must hold URLs");
+                    return fail<List<string>>("acme.order", "member \"" + name + "\" must hold URLs");
                 },
             }
         }
         if (urls.length == 0) {
-            return fail<string[list]>("acme.order", "member \"" + name + "\" is empty");
+            return fail<List<string>>("acme.order", "member \"" + name + "\" is empty");
         }
-        return Result<string[list]>.Ok(urls);
+        return Result<List<string>>.Ok(urls);
     };
 
     /// @brief The CERTIFICATE blocks of a downloaded chain, re-encoded leaf first, after the checks of
     /// `download_certificate`.
-    let certificate_chain = func(text: string, names: string[list], request_key: uint8[list]) -> Result<string> {
+    let certificate_chain = func(text: string, names: List<string>, request_key: List<uint8>) -> Result<string> {
         let blocks = 0;
         let at = strings.index_of(text, "-----BEGIN ");
         while (at >= 0) {
@@ -943,7 +943,7 @@ export let Acme = module (
             }
             at = strings.index_of_from(text, "-----BEGIN ", at + 1);
         }
-        let decoded: pem.PemBlock[list] = new;
+        let decoded: List<pem.PemBlock> = new;
         match (pem.decode_all(text)) {
             Result.Ok(found) => {
                 decoded = found;
@@ -952,7 +952,7 @@ export let Acme = module (
                 return fail<string>("acme.certificate", "the server did not return valid PEM");
             },
         }
-        last chain: certificates.Certificate[list] = new;
+        last chain: List<certificates.Certificate> = new;
         for (let block in decoded) {
             if (block.label == "CERTIFICATE") {
                 match (certificates.parse(block.der)) {
@@ -979,7 +979,7 @@ export let Acme = module (
             Optional.Some(found) => found,
             Optional.None => new,
         };
-        last covered: string[list] = new;
+        last covered: List<string> = new;
         for (let alternative in alternative_names) {
             last name = strings.to_ascii_lower(alternative.text);
             if (alternative.kind != general_names.GeneralNameKind.DnsName || !contains_text(names, name)) {

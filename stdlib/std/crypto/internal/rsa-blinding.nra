@@ -8,22 +8,22 @@ import Std.Crypto.Internal.Words as words;
 export let RsaBlinding = module (
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
-    let signing_failure = func -> Result<uint8[list]> =>
-        failure<uint8[list]>("crypto.fault", "RSA private operation failed its check");
+    let signing_failure = func -> Result<List<uint8>> =>
+        failure<List<uint8>>("crypto.fault", "RSA private operation failed its check");
 
     /// @brief Takes the factor limbs, blinds the representative, performs checked CRT and verifies the unblinded result.
-    export let apply = func(private: rsa_core.PrivateCore, input: uint32[list], factor: uint32[list])
-        -> Result<uint8[list]> {
+    export let apply = func(private: rsa_core.PrivateCore, input: List<uint32>, factor: List<uint32>)
+        -> Result<List<uint8>> {
         private.require_live();
         if (factor.length == 0 || mp.is_zero(factor) == 1) {
             wipe_limbs(factor);
-            return failure<uint8[list]>("crypto.blinding", "invalid server blinding factor");
+            return failure<List<uint8>>("crypto.blinding", "invalid server blinding factor");
         }
         last public = private.public_core;
         last inverse = invert(factor, public);
         if (inverse.length == 0) {
             wipe_limbs(factor);
-            return failure<uint8[list]>("crypto.blinding", "server blinding factor has no inverse");
+            return failure<List<uint8>>("crypto.blinding", "server blinding factor has no inverse");
         }
         last power = public.apply(factor);
         last blinded = multiply(public.modulus, input, power);
@@ -42,19 +42,19 @@ export let RsaBlinding = module (
             wipe_limbs(output);
             return signing_failure();
         }
-        return Result<uint8[list]>.Ok(rsa_core.i2osp(public, output));
+        return Result<List<uint8>>.Ok(rsa_core.i2osp(public, output));
     };
 
     /// @brief `apply` with a factor drawn from `random`: the blinded private operation every RSA private-key
     /// operation of the library goes through.
-    export let apply_drawn = func(private: rsa_core.PrivateCore, input: uint32[list],
-        random: func(int) -> Result<uint8[list]>) -> Result<uint8[list]> {
+    export let apply_drawn = func(private: rsa_core.PrivateCore, input: List<uint32>,
+        random: func(int) -> Result<List<uint8>>) -> Result<List<uint8>> {
         private.require_live();
         return apply(private, input, sample_factor(private.public_core, random)?);
     };
 
-    export let sample_factor = func(key: rsa_core.PublicCore, random: func(int) -> Result<uint8[list]>)
-        -> Result<uint32[list]> {
+    export let sample_factor = func(key: rsa_core.PublicCore, random: func(int) -> Result<List<uint8>>)
+        -> Result<List<uint32>> {
         last mask = (255 >> (key.k * 8 - key.bits)) as uint8;
         for (let attempts in 0 .. 128) {
             last candidate = random(key.k)?;
@@ -62,17 +62,17 @@ export let RsaBlinding = module (
             last value = rsa_core.os2ip_below(key, candidate);
             words.wipe(candidate);
             if (value.length != 0 && mp.is_zero(value) == 0) {
-                return Result<uint32[list]>.Ok(value);
+                return Result<List<uint32>>.Ok(value);
             }
             wipe_limbs(value);
         }
-        return failure<uint32[list]>("crypto.blinding", "could not draw a blinding factor");
+        return failure<List<uint32>>("crypto.blinding", "could not draw a blinding factor");
     };
 
-    export let multiply = func(modulus: mp.Modulus, left: uint32[list], right: uint32[list]) -> uint32[list] =>
+    export let multiply = func(modulus: mp.Modulus, left: List<uint32>, right: List<uint32>) -> List<uint32> =>
         modulus.mul(modulus.to_mont(left), right);
 
-    export let wipe_limbs = func(number: uint32[list]) {
+    export let wipe_limbs = func(number: List<uint32>) {
         for (let i = 0; i < number.length; i++) {
             number[i] = 0;
         }
@@ -80,7 +80,7 @@ export let RsaBlinding = module (
 
     // The odd operand b stays odd. Reduce the even a or subtract the smaller odd operand before halving.
     // Each step decreases the sum of the two bit lengths until a is zero, then subsequent steps do nothing.
-    let reduce_once = func(a: uint32[list], b: uint32[list], difference: uint32[list]) -> (uint32, uint32) {
+    let reduce_once = func(a: List<uint32>, b: List<uint32>, difference: List<uint32>) -> (uint32, uint32) {
         last odd = a[0] & 1;
         last swap = odd & mp.less(a, b);
         mp.cswap(swap, a, b);
@@ -90,7 +90,7 @@ export let RsaBlinding = module (
         return (odd, swap);
     };
 
-    let shift_down = func(number: uint32[list], top: uint32) {
+    let shift_down = func(number: List<uint32>, top: uint32) {
         let carry = top;
         for (let i = number.length - 1; i >= 0; i--) {
             last previous = number[i];
@@ -99,7 +99,7 @@ export let RsaBlinding = module (
         }
     };
 
-    export let coprime = func(input: uint32[list], key: rsa_core.PublicCore) -> bool {
+    export let coprime = func(input: List<uint32>, key: rsa_core.PublicCore) -> bool {
         last a = mp.copy(input);
         last b = mp.copy(key.n);
         last difference = mp.zeros(a.length);
@@ -114,7 +114,7 @@ export let RsaBlinding = module (
     };
 
     // Keep a = x * input (mod n) and b = y * input (mod n) across the same GCD steps.
-    export let invert = func(input: uint32[list], key: rsa_core.PublicCore) -> uint32[list] {
+    export let invert = func(input: List<uint32>, key: rsa_core.PublicCore) -> List<uint32> {
         last a = mp.copy(input);
         last b = mp.copy(key.n);
         last difference = mp.zeros(a.length);
@@ -140,7 +140,7 @@ export let RsaBlinding = module (
         return y;
     };
 
-    let halve_residue = func(number: uint32[list], modulus: uint32[list]) {
+    let halve_residue = func(number: List<uint32>, modulus: List<uint32>) {
         last mask = ((number[0] & 1) as uint64) * 4294967295;
         let carry: uint64 = 0;
         for (let i = 0; i < number.length; i++) {

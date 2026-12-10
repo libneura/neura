@@ -1,6 +1,6 @@
 import Std.Core.Cell as cell;
-import Std.Collections.HashMap as hash_map;
-import Std.Collections.Map as map_interface;
+import Std.Collections.Map as hash_map;
+import Std.Collections.MapView as map_interface;
 import Std.Collections.MutableMap as mutable_map;
 import Std.Core.Optional as optional;
 import Std.Test as test;
@@ -23,7 +23,7 @@ let HashMapTests = module (
         };
     );
 
-    let sample = func() -> hash_map.HashMap<string, int> {
+    let sample = func() -> hash_map.Map<string, int> {
         let map = hash_map.create<string, int>();
         map.set("one", 1);
         map.set("two", 2);
@@ -31,7 +31,7 @@ let HashMapTests = module (
         return map;
     };
 
-    let text = func(map: hash_map.HashMap<string, int>) -> string {
+    let text = func(map: hash_map.Map<string, int>) -> string {
         return map.to_string();
     };
 
@@ -291,7 +291,7 @@ let HashMapTests = module (
     // with_keys stores the caller's functions: keys equal ignoring case.
     export let test_with_keys = func() -> void {
         let lower = func(s: string) -> string {
-            let bytes: uint8[list] = new;
+            let bytes: List<uint8> = new;
             let i = 0;
             while (i < s.byte_length) {
                 let b = s.byte_at(i);
@@ -334,7 +334,7 @@ let HashMapTests = module (
     // Through the read-only and mutable interfaces.
     export let test_interfaces = func() -> void {
         let map = sample();
-        let view: map_interface.Map<string, int> = map;
+        let view: map_interface.MapView<string, int> = map;
         test.assert_equal_int32(3, view.size());
         test.assert(!view.is_empty());
         let mutable: mutable_map.MutableMap<string, int> = map;

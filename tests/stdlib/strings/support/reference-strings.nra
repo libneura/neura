@@ -64,8 +64,8 @@ export let ReferenceStrings = module (
     };
 
     /// @brief The scalar values in order.
-    export let scalars = func(s: string) -> uint32[list] {
-        let values: uint32[list] = new;
+    export let scalars = func(s: string) -> List<uint32> {
+        let values: List<uint32> = new;
         let length = s.byte_length;
         let i = 0;
         while (i < length) {
@@ -77,8 +77,8 @@ export let ReferenceStrings = module (
     };
 
     /// @brief Each character's starting offset with its scalar value.
-    export let scalar_offsets = func(s: string) -> (int, uint32)[list] {
-        let values: (int, uint32)[list] = new;
+    export let scalar_offsets = func(s: string) -> List<(int, uint32)> {
+        let values: List<(int, uint32)> = new;
         let length = s.byte_length;
         let i = 0;
         while (i < length) {
@@ -177,12 +177,12 @@ export let ReferenceStrings = module (
     ///
     /// Empty pieces are kept; the empty string gives one piece. An empty separator traps with "invalid
     /// argument: empty separator".
-    export let split = func(s: string, separator: string) -> string[list] =>
+    export let split = func(s: string, separator: string) -> List<string> =>
         split_pieces(s, separator, 2147483647);
 
     /// @brief As split, with at most `limit` pieces; the last piece holds the rest. A limit below 1 traps with
     /// "invalid argument: limit below 1".
-    export let split_limit = func(s: string, separator: string, limit: int) -> string[list] {
+    export let split_limit = func(s: string, separator: string, limit: int) -> List<string> {
         if (limit < 1) {
             trap_with_message("invalid argument: limit below 1");
         }
@@ -191,8 +191,8 @@ export let ReferenceStrings = module (
 
     /// @brief Splits at LF. A CR immediately before an LF is removed, and the empty piece after a final LF is
     /// dropped. The empty string gives one empty line, as split does.
-    export let lines = func(s: string) -> string[list] {
-        let pieces: string[list] = new;
+    export let lines = func(s: string) -> List<string> {
+        let pieces: List<string> = new;
         let length = s.byte_length;
         let start = 0;
         let i = 0;
@@ -214,7 +214,7 @@ export let ReferenceStrings = module (
     };
 
     /// @brief The parts with the separator between each pair.
-    export let join = func(parts: string[list], separator: string) -> string {
+    export let join = func(parts: List<string>, separator: string) -> string {
         let count = parts.length;
         if (count == 0) {
             return "";
@@ -222,7 +222,7 @@ export let ReferenceStrings = module (
         if (count == 1) {
             return parts[0];
         }
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         let has_separator = separator.byte_length > 0;
         let k = 0;
         while (k < count) {
@@ -247,7 +247,7 @@ export let ReferenceStrings = module (
         if (count == 1) {
             return s;
         }
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         let k = 0;
         while (k < count) {
             append_bytes(bytes, s, 0, s.byte_length);
@@ -339,7 +339,7 @@ export let ReferenceStrings = module (
         if (missing == 0) {
             return s;
         }
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         append_copies(bytes, pad, missing);
         append_bytes(bytes, s, 0, s.byte_length);
         return text_of(bytes);
@@ -351,7 +351,7 @@ export let ReferenceStrings = module (
         if (missing == 0) {
             return s;
         }
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         append_bytes(bytes, s, 0, s.byte_length);
         append_copies(bytes, pad, missing);
         return text_of(bytes);
@@ -360,7 +360,7 @@ export let ReferenceStrings = module (
     /// @brief The scalar values in reverse order.
     export let reverse = func(s: string) -> string {
         let length = s.byte_length;
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         let end = length;
         let i = length - 1;
         while (i >= 0) {
@@ -374,8 +374,8 @@ export let ReferenceStrings = module (
     };
 
     /// @brief A copy of the UTF-8 bytes.
-    export let to_bytes = func(s: string) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    export let to_bytes = func(s: string) -> List<uint8> {
+        let bytes: List<uint8> = new;
         append_bytes(bytes, s, 0, s.byte_length);
         return bytes;
     };
@@ -384,7 +384,7 @@ export let ReferenceStrings = module (
     /// sequence (the length of the longest valid prefix).
     ///
     /// Its message is "invalid start byte", "invalid continuation byte", or "unexpected end of data".
-    export let from_bytes = func(bytes: uint8[list]) -> result.Result<string> {
+    export let from_bytes = func(bytes: List<uint8>) -> result.Result<string> {
         let (valid, text) = string.from_utf8(bytes);
         if (valid) {
             return result.Result<string>.Ok(text);
@@ -406,12 +406,12 @@ export let ReferenceStrings = module (
 
     /// @brief The text the bytes encode, with each maximal ill-formed subsequence (Unicode's "maximal subpart"
     /// practice) replaced by one U+FFFD.
-    export let from_bytes_lossy = func(bytes: uint8[list]) -> string {
+    export let from_bytes_lossy = func(bytes: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(bytes);
         if (valid) {
             return text;
         }
-        let output: uint8[list] = new;
+        let output: List<uint8> = new;
         let length = bytes.length;
         let i = 0;
         while (i < length) {
@@ -434,8 +434,8 @@ export let ReferenceStrings = module (
 
     /// @brief The text of the scalar values. A surrogate or a value above 0x10FFFF traps with "invalid
     /// argument: not a Unicode scalar value".
-    export let from_scalars = func(values: uint32[list]) -> string {
-        let bytes: uint8[list] = new;
+    export let from_scalars = func(values: List<uint32>) -> string {
+        let bytes: List<uint8> = new;
         for (let value in values) {
             append_scalar(bytes, value);
         }
@@ -523,12 +523,12 @@ export let ReferenceStrings = module (
     };
 
     /// @brief Splits into at most the given number of pieces, leaving the remainder in the final piece.
-    let split_pieces = func(s: string, separator: string, limit: int) -> string[list] {
+    let split_pieces = func(s: string, separator: string, limit: int) -> List<string> {
         let n = separator.byte_length;
         if (n == 0) {
             trap_with_message("invalid argument: empty separator");
         }
-        let pieces: string[list] = new;
+        let pieces: List<string> = new;
         let start = 0;
         let remaining = limit - 1;
         while (remaining > 0) {
@@ -554,7 +554,7 @@ export let ReferenceStrings = module (
         if (found < 0) {
             return s;
         }
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         let start = 0;
         let remaining = limit;
         while (found >= 0 && remaining > 0) {
@@ -585,7 +585,7 @@ export let ReferenceStrings = module (
         if (i == length) {
             return s;
         }
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         append_bytes(bytes, s, 0, i);
         while (i < length) {
             let b = s.byte_at(i);
@@ -620,7 +620,7 @@ export let ReferenceStrings = module (
     };
 
     /// @brief Appends the requested number of copies of the pad text.
-    let append_copies = func(bytes: uint8[list], pad: string, count: int) {
+    let append_copies = func(bytes: List<uint8>, pad: string, count: int) {
         let k = 0;
         while (k < count) {
             append_bytes(bytes, pad, 0, pad.byte_length);
@@ -641,7 +641,7 @@ export let ReferenceStrings = module (
     };
 
     /// @brief Appends the bytes of s from `start` up to `end`, four at a time where possible.
-    let append_bytes = func(bytes: uint8[list], s: string, start: int, end: int) {
+    let append_bytes = func(bytes: List<uint8>, s: string, start: int, end: int) {
         let i = start;
         while (i + 4 <= end) {
             bytes.append(s.byte_at(i));
@@ -657,7 +657,7 @@ export let ReferenceStrings = module (
     };
 
     /// @brief Text from bytes this module built from whole characters.
-    let text_of = func(bytes: uint8[list]) -> string {
+    let text_of = func(bytes: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(bytes);
         if (!valid) {
             trap_with_message("invalid state: built text is not UTF-8");
@@ -666,7 +666,7 @@ export let ReferenceStrings = module (
     };
 
     /// @brief Encodes a scalar into UTF-8 bytes. Invalid scalars trap.
-    let append_scalar = func(bytes: uint8[list], value: uint32) {
+    let append_scalar = func(bytes: List<uint8>, value: uint32) {
         if (value < 128) {
             bytes.append(value as uint8);
         } else if (value < 2048) {
@@ -692,7 +692,7 @@ export let ReferenceStrings = module (
 
     /// @brief The length of the well-formed sequence at `i`, or the negated length of the maximal subpart of an
     /// ill-formed one (Unicode Table 3-7).
-    let valid_length = func(bytes: uint8[list], i: int) -> int {
+    let valid_length = func(bytes: List<uint8>, i: int) -> int {
         let lead = bytes[i];
         if (lead < 128) {
             return 1;
@@ -737,7 +737,7 @@ export let ReferenceStrings = module (
     };
 
     /// @brief Why the ill-formed subpart of `size` bytes at `i` is invalid.
-    let invalid_message = func(bytes: uint8[list], i: int, size: int) -> string {
+    let invalid_message = func(bytes: List<uint8>, i: int, size: int) -> string {
         let lead = bytes[i];
         if (lead < 194 || lead > 244) {
             return "invalid start byte";

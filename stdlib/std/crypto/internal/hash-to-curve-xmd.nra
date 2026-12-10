@@ -4,8 +4,8 @@ import Std.Crypto.Internal.Words as words;
 
 /// @brief RFC 9380 expand_message_xmd over a fixed-length streaming digest. Internal.
 export let HashToCurveXmd = module (
-    export let expand = func<H: StreamingDigest<H>>(message: uint8[list], dst: uint8[list], length: int)
-        -> uint8[list] {
+    export let expand = func<H: StreamingDigest<H>>(message: List<uint8>, dst: List<uint8>, length: int)
+        -> List<uint8> {
         last width = H.output_length();
         if (length < 0 || length > 65535 || length > 255 * width) {
             trap_with_message("invalid argument: hash-to-curve XMD output length");
@@ -13,7 +13,7 @@ export let HashToCurveXmd = module (
         if (dst.length == 0) {
             trap_with_message("invalid argument: empty hash-to-curve domain separation tag");
         }
-        let domain: uint8[list] = new;
+        let domain: List<uint8> = new;
         if (dst.length > 255) {
             last shortened = H.create();
             shortened.update(words.utf8("H2C-OVERSIZE-DST-"));
@@ -32,7 +32,7 @@ export let HashToCurveXmd = module (
         last b0 = initial.finish();
 
         let previous = b0;
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         last count = (length + width - 1) / width;
         for (let i in 1 ..= count) {
             let prefix = words.copy(b0);
@@ -55,6 +55,6 @@ export let HashToCurveXmd = module (
         return out;
     };
 
-    export let expand_sha512 = func(message: uint8[list], dst: uint8[list], length: int) -> uint8[list] =>
+    export let expand_sha512 = func(message: List<uint8>, dst: List<uint8>, length: int) -> List<uint8> =>
         expand<sha2.Sha512>(message, dst, length);
 );

@@ -43,9 +43,9 @@ export let Ledbat = module (
         /// @brief The bytes in flight.
         let in_flight: int64 = 0;
         /// @brief The last delay samples, oldest first, in microseconds.
-        let current_delays: int64[list] = new;
+        let current_delays: List<int64> = new;
         /// @brief Per-minute delay minima, oldest first, in microseconds.
-        let base_delays: int64[list] = new;
+        let base_delays: List<int64> = new;
         /// @brief The minute of the newest base-delay entry, or -1.
         let last_rollover: int64 = -1;
         /// @brief When the current recovery period started, or -1.
@@ -172,7 +172,7 @@ export let Ledbat = module (
     );
 
     /// @brief The smallest element of a non-empty list.
-    let minimum = func(values: int64[list]) -> int64 {
+    let minimum = func(values: List<int64>) -> int64 {
         let low = values[0];
         for (let v in values) {
             if (v < low) {

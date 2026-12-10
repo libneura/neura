@@ -34,7 +34,7 @@ let InternalTests = module (
             last name = registry.at(i).name;
             test.assert(name != "CertificateParts" && name != "Ticket" && name != "Launch");
             // Nor a type that mentions one: a list of them, or a function value's signature.
-            test.assert(name != "Ticket[list]" && !name.contains("Launch"));
+            test.assert(name != "List<Ticket>" && !name.contains("Launch"));
         }
     };
 

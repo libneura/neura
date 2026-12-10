@@ -12,8 +12,8 @@ export let AesCmac = module (
     /// @brief The block doubled in GF(2^128): shifted left one bit, with 0x87 folded in when the top bit was set
     /// (by mask, not by branch). Also used by AES-SIV's S2V.
     .[Internal, Since("0.3.0")]
-    export let double = func(block: uint8[list]) -> uint8[list] {
-        let out: uint8[list] = new;
+    export let double = func(block: List<uint8>) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i in 0 .. 15) {
             out.append((((block[i] as uint32) << 1) & 255) as uint8 | (block[i + 1] >> 7));
         }
@@ -25,14 +25,14 @@ export let AesCmac = module (
     .[Since("0.3.0")]
     export const AesCmac = class implements Authenticator (
         let cipher: aes.Cipher;
-        let k1: uint8[list];
-        let k2: uint8[list];
-        let chain: uint8[list] = new;
-        let pending: uint8[list] = new;
+        let k1: List<uint8>;
+        let k2: List<uint8>;
+        let chain: List<uint8> = new;
+        let pending: List<uint8> = new;
         let done: bool = false;
 
         /// @brief Keys the MAC; a key of another length traps.
-        export const init = func(key: uint8[list]) {
+        export const init = func(key: List<uint8>) {
             crypto_policy.require(Algorithm.AesCmac);
             cipher = new(key);
             k1 = double(cipher.encrypt(words.zeros(16), 0));
@@ -45,7 +45,7 @@ export let AesCmac = module (
         /// @brief 16.
         export const tag_length = func -> int => 16;
 
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
@@ -59,12 +59,12 @@ export let AesCmac = module (
             }
         };
 
-        export const finish = func -> uint8[list] {
+        export const finish = func -> List<uint8> {
             if (done) {
                 trap_with_message("invalid state: mac finished");
             }
             done = true;
-            let final_block: uint8[list] = new;
+            let final_block: List<uint8> = new;
             if (pending.length == 16) {
                 final_block = words.xor(pending, k1);
             } else {
@@ -78,14 +78,14 @@ export let AesCmac = module (
             return cipher.encrypt(words.xor(chain, final_block), 0);
         };
 
-        export const verify = func(tag: uint8[list]) -> bool => constant_time.ct_eq(finish(), tag);
+        export const verify = func(tag: List<uint8>) -> bool => constant_time.ct_eq(finish(), tag);
 
         export override const to_string = func -> string => "AesCmac(<redacted>)";
     );
 
     /// @brief The 16-byte AES-CMAC tag of the message under the key.
     .[NoDiscard, Since("0.3.0")]
-    export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list] {
+    export let mac = func(key: List<uint8>, message: List<uint8>) -> List<uint8> {
         let cmac = new AesCmac(key);
         cmac.update(message);
         return cmac.finish();

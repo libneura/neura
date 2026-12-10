@@ -32,17 +32,17 @@ The following public declarations are taken from the module source; each links t
   Tests whether no byte is readable.
 - **ByteRing.ByteRing** · [`export const is_full = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L50)
   Tests whether no byte can be written.
-- **ByteRing.ByteRing** · [`export const write = func(bytes: uint8[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L53)
+- **ByteRing.ByteRing** · [`export const write = func(bytes: List<uint8>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L53)
   Copies as many bytes from the front of `bytes` as fit and returns that count.
 - **ByteRing.ByteRing** · [`export const write_slice = func(slice: slices.IoSlice) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L56)
   Copies as many bytes from the front of the view as fit and returns that count.
-- **ByteRing.ByteRing** · [`export const read = func(max: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L72)
+- **ByteRing.ByteRing** · [`export const read = func(max: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L72)
   Removes and returns up to `max` bytes from the head; traps when `max` is negative.
-- **ByteRing.ByteRing** · [`export const peek = func(max: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L80)
+- **ByteRing.ByteRing** · [`export const peek = func(max: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L80)
   Returns a copy of up to `max` bytes from the head without removing them; traps when `max` is negative.
 - **ByteRing.ByteRing** · [`export const skip = func(count: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L99)
   Discards up to `count` bytes from the head and returns how many were discarded; traps when `count` is negative.
-- **ByteRing.ByteRing** · [`export const readable_slices = func -> slices.IoSlice[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L110)
+- **ByteRing.ByteRing** · [`export const readable_slices = func -> List<slices.IoSlice>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L110)
   Views of the readable bytes in order: none when empty, one, or two when they wrap. Valid until the ring next changes.
 - **ByteRing.ByteRing** · [`export const clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L126)
   Discards every readable byte.

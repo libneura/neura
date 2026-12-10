@@ -1,4 +1,4 @@
 // An intrinsic member takes no labels (edge case 15).
-const fill = func(items: int[list], x: int) {
+const fill = func(items: List<int>, x: int) {
     items.append(element: x);
 };

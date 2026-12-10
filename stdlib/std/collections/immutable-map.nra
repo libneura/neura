@@ -1,6 +1,6 @@
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import * from Std.Collections.Iterator;
-import * from Std.Collections.Map;
+import * from Std.Collections.MapView;
 import Std.Core.Optional as optional;
 
 /// @brief Maps whose associations are fixed at construction. Keys use `equals` and
@@ -13,12 +13,12 @@ export let ImmutableMap = module (
 
     /// @brief A read-only hash map with entries in construction order.
     .[NoDiscard]
-    export const ImmutableMap = class<K, V> implements Map<K, V> (
+    export const ImmutableMap = class<K, V> implements MapView<K, V> (
         /// @brief The private backing hash map created from the input entries.
-        last associations: hash_map.HashMap<K, V>;
+        last associations: hash_map.Map<K, V>;
 
         /// @brief Adopts the privately built table without exposing it for mutation.
-        export const init = func(seal: Seal, contents: hash_map.HashMap<K, V>) {
+        export const init = func(seal: Seal, contents: hash_map.Map<K, V>) {
             associations = contents;
         };
 
@@ -42,13 +42,13 @@ export let ImmutableMap = module (
         export const require = func(key: K) -> V => associations.require(key);
 
         /// @brief Copies the keys to a new built-in list in construction order.
-        export const keys = func -> K[list] => associations.keys();
+        export const keys = func -> List<K> => associations.keys();
 
         /// @brief Copies the values to a new built-in list in construction order.
-        export const values = func -> V[list] => associations.values();
+        export const values = func -> List<V> => associations.values();
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in construction order.
-        export const entries = func -> (K, V)[list] => associations.entries();
+        export const entries = func -> List<(K, V)> => associations.entries();
 
         /// @brief Tests whether `value.equals(held_value)` is true for any entry.
         export const contains_value = func(value: V) -> bool => associations.contains_value(value);
@@ -101,7 +101,7 @@ export let ImmutableMap = module (
 
     /// @brief Copies `entries`. Traps with "invalid argument: duplicate key" when two
     /// entries have equal keys.
-    export let of = func<K, V>(entries: (K, V)[list]) -> ImmutableMap<K, V> {
+    export let of = func<K, V>(entries: List<(K, V)>) -> ImmutableMap<K, V> {
         last contents = hash_map.with_capacity<K, V>(entries.length);
         last count = entries.length;
         let i = 0;

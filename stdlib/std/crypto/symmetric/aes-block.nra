@@ -20,7 +20,7 @@ export let AesBlock = module (
 
         /// @brief Expands a 16-, 24- or 32-byte key; another length traps. Checks the policy for Aes128,
         /// Aes192 or Aes256.
-        export const init = func(key: uint8[list]) {
+        export const init = func(key: List<uint8>) {
             if (key.length == 16) {
                 alg = Algorithm.Aes128;
             } else if (key.length == 24) {
@@ -34,18 +34,18 @@ export let AesBlock = module (
         export const algorithm = func -> Algorithm => alg;
 
         /// @brief The encryption of one 16-byte block; another length traps.
-        export const encrypt_block = func(block: uint8[list]) -> uint8[list] {
+        export const encrypt_block = func(block: List<uint8>) -> List<uint8> {
             check(block);
             return cipher.encrypt(block, 0);
         };
 
         /// @brief The decryption of one 16-byte block; another length traps.
-        export const decrypt_block = func(block: uint8[list]) -> uint8[list] {
+        export const decrypt_block = func(block: List<uint8>) -> List<uint8> {
             check(block);
             return cipher.decrypt(block, 0);
         };
 
-        const check = func(block: uint8[list]) {
+        const check = func(block: List<uint8>) {
             if (block.length != 16) {
                 trap_with_message("invalid argument: AES block must be 16 bytes");
             }

@@ -38,7 +38,7 @@ export let Walk = module (
 
         /// @brief Walks `root` with `visitor`; the result is `Stop` when the visitor stopped the walk.
         export let walk = func(root: model.Variant, visitor: ReflectVisitor) -> WalkControl {
-            last open: model.Variant[list] = new;
+            last open: List<model.Variant> = new;
             return visit("$", root, visitor, open);
         };
 
@@ -46,11 +46,11 @@ export let Walk = module (
         /// objects in a list, a tuple or an enum's payloads are under it too. A field of an optional type is passed
         /// as its present payload, or as nil when absent, and the value returned is stored back as present.
         export let walk_mut = func(root: model.Variant, visitor: ReflectMutVisitor) {
-            last open: model.Variant[list] = new;
+            last open: List<model.Variant> = new;
             rewrite(root, visitor, open);
         };
 
-        let visit = func(path: string, whole: model.Variant, visitor: ReflectVisitor, open: model.Variant[list])
+        let visit = func(path: string, whole: model.Variant, visitor: ReflectVisitor, open: List<model.Variant>)
             -> WalkControl {
             last value = present(whole);
             if (is_open(open, value)) {
@@ -89,7 +89,7 @@ export let Walk = module (
             return WalkControl.Continue;
         };
 
-        let rewrite = func(whole: model.Variant, visitor: ReflectMutVisitor, open: model.Variant[list]) {
+        let rewrite = func(whole: model.Variant, visitor: ReflectMutVisitor, open: List<model.Variant>) {
             last value = present(whole);
             if (value.is_nil() || is_open(open, value)) {
                 return;
@@ -131,7 +131,7 @@ export let Walk = module (
             return current;
         };
 
-        let is_open = func(open: model.Variant[list], value: model.Variant) -> bool {
+        let is_open = func(open: List<model.Variant>, value: model.Variant) -> bool {
             if (value.ordinal <= 14) {
                 return false;
             }

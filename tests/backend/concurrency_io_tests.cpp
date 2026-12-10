@@ -724,7 +724,7 @@ NEURA_TEST(concurrency, a_perturbed_trace_reports_the_first_difference) {
 // of a recorded delivered read ends the replay with that trap. At every tier.
 NEURA_TEST(concurrency, a_delivered_answer_must_use_its_types_representation) {
     const auto& image = scenarios(environment);
-    const std::string detail = "host completion for uint8[list] holds a number";
+    const std::string detail = "host completion for List<uint8> holds a number";
     const std::vector<std::string> arguments{"mixed"};
     at_every_tier(image, {}, [&](const nvm::RunLimits& limits, const std::string& tier) {
         World world;

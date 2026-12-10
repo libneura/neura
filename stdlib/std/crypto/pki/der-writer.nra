@@ -15,11 +15,11 @@ import Std.Encoding.Utf8 as utf8;
 export let DerWriter = module (
     /// @brief The element with the tag class (0 to 3), construction, tag number and content.
     .[NoDiscard, Since("0.3.0")]
-    export let tlv = func(tag_class: int, constructed: bool, number: int, content: uint8[list]) -> uint8[list] {
+    export let tlv = func(tag_class: int, constructed: bool, number: int, content: List<uint8>) -> List<uint8> {
         if (tag_class < 0 || tag_class > 3 || number < 0 || number >= 2097152) {
             trap_with_message("invalid argument: DER tag");
         }
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         last first = ((tag_class << 6) | (if (constructed) 32 else 0)) as int;
         if (number < 31) {
             out.append((first | number) as uint8);
@@ -40,12 +40,12 @@ export let DerWriter = module (
         return out;
     };
 
-    let append_length = func(out: uint8[list], length: int) {
+    let append_length = func(out: List<uint8>, length: int) {
         if (length < 128) {
             out.append(length as uint8);
             return;
         }
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         let n = length;
         while (n > 0) {
             bytes.append((n & 255) as uint8);
@@ -57,8 +57,8 @@ export let DerWriter = module (
         }
     };
 
-    let joined = func(items: uint8[list][list]) -> uint8[list] {
-        let content: uint8[list] = new;
+    let joined = func(items: List<List<uint8>>) -> List<uint8> {
+        let content: List<uint8> = new;
         for (let item in items) {
             for (let b in item) {
                 content.append(b);
@@ -69,12 +69,12 @@ export let DerWriter = module (
 
     /// @brief SEQUENCE of the encoded items, in order.
     .[NoDiscard, Since("0.3.0")]
-    export let sequence = func(items: uint8[list][list]) -> uint8[list] => tlv(0, true, 16, joined(items));
+    export let sequence = func(items: List<List<uint8>>) -> List<uint8> => tlv(0, true, 16, joined(items));
 
     /// @brief SET of the encoded items, sorted into DER order.
     .[NoDiscard, Since("0.3.0")]
-    export let set = func(items: uint8[list][list]) -> uint8[list] {
-        let sorted: uint8[list][list] = new;
+    export let set = func(items: List<List<uint8>>) -> List<uint8> {
+        let sorted: List<List<uint8>> = new;
         for (let item in items) {
             let at = sorted.length;
             while (at > 0 && compare(sorted[at - 1], item) > 0) {
@@ -89,7 +89,7 @@ export let DerWriter = module (
         return tlv(0, true, 17, joined(sorted));
     };
 
-    let compare = func(a: uint8[list], b: uint8[list]) -> int {
+    let compare = func(a: List<uint8>, b: List<uint8>) -> int {
         last n = if (a.length > b.length) a.length else b.length;
         for (let i = 0; i < n; i++) {
             last x = if (i < a.length) a[i] as int else 0;
@@ -103,25 +103,25 @@ export let DerWriter = module (
 
     /// @brief [number] EXPLICIT around an encoded element.
     .[NoDiscard, Since("0.3.0")]
-    export let explicit = func(number: int, inner: uint8[list]) -> uint8[list] => tlv(2, true, number, inner);
+    export let explicit = func(number: int, inner: List<uint8>) -> List<uint8> => tlv(2, true, number, inner);
 
     /// @brief [number] IMPLICIT with the content (primitive unless `constructed`).
     .[NoDiscard, Since("0.3.0")]
-    export let implicit = func(number: int, constructed: bool, content: uint8[list]) -> uint8[list] =>
+    export let implicit = func(number: int, constructed: bool, content: List<uint8>) -> List<uint8> =>
         tlv(2, constructed, number, content);
 
     /// @brief BOOLEAN (0xFF for true).
     .[NoDiscard, Since("0.3.0")]
-    export let boolean = func(value: bool) -> uint8[list] => tlv(0, false, 1, new([if (value) 255 else 0]));
+    export let boolean = func(value: bool) -> List<uint8> => tlv(0, false, 1, new([if (value) 255 else 0]));
 
     /// @brief NULL.
     .[NoDiscard, Since("0.3.0")]
-    export let null = func -> uint8[list] => tlv(0, false, 5, new);
+    export let null = func -> List<uint8> => tlv(0, false, 5, new);
 
     /// @brief INTEGER with the value.
     .[NoDiscard, Since("0.3.0")]
-    export let integer = func(value: int64) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    export let integer = func(value: int64) -> List<uint8> {
+        let bytes: List<uint8> = new;
         if (value >= 0) {
             let n = value;
             while (n > 0) {
@@ -138,7 +138,7 @@ export let DerWriter = module (
             if (bytes.length == 0 || bytes[bytes.length - 1] < 128) {
                 bytes.append(255);
             }
-            let content: uint8[list] = new;
+            let content: List<uint8> = new;
             for (let i = bytes.length - 1; i >= 0; i--) {
                 content.append(bytes[i]);
             }
@@ -147,7 +147,7 @@ export let DerWriter = module (
         if (bytes.length == 0 || bytes[bytes.length - 1] >= 128) {
             bytes.append(0);
         }
-        let content: uint8[list] = new;
+        let content: List<uint8> = new;
         for (let i = bytes.length - 1; i >= 0; i--) {
             content.append(bytes[i]);
         }
@@ -157,12 +157,12 @@ export let DerWriter = module (
     /// @brief INTEGER with the non-negative big-endian magnitude (leading zeros are removed, and a zero byte is
     /// added before a high bit).
     .[NoDiscard, Since("0.3.0")]
-    export let unsigned_integer = func(magnitude: uint8[list]) -> uint8[list] {
+    export let unsigned_integer = func(magnitude: List<uint8>) -> List<uint8> {
         let start = 0;
         while (start < magnitude.length - 1 && magnitude[start] == 0) {
             start++;
         }
-        let content: uint8[list] = new;
+        let content: List<uint8> = new;
         if (magnitude.length == 0) {
             content.append(0);
         } else {
@@ -178,12 +178,12 @@ export let DerWriter = module (
 
     /// @brief OBJECT IDENTIFIER.
     .[NoDiscard, Since("0.3.0")]
-    export let oid = func(value: Oid) -> uint8[list] => tlv(0, false, 6, value.content);
+    export let oid = func(value: Oid) -> List<uint8> => tlv(0, false, 6, value.content);
 
     /// @brief BIT STRING.
     .[NoDiscard, Since("0.3.0")]
-    export let bit_string = func(value: BitString) -> uint8[list] {
-        let content: uint8[list] = new([value.unused_bits as uint8]);
+    export let bit_string = func(value: BitString) -> List<uint8> {
+        let content: List<uint8> = new([value.unused_bits as uint8]);
         for (let b in value.bytes) {
             content.append(b);
         }
@@ -192,19 +192,19 @@ export let DerWriter = module (
 
     /// @brief BIT STRING of whole bytes (no unused bits), as for keys and signatures.
     .[NoDiscard, Since("0.3.0")]
-    export let bit_string_bytes = func(bytes: uint8[list]) -> uint8[list] => bit_string(new BitString(bytes, 0));
+    export let bit_string_bytes = func(bytes: List<uint8>) -> List<uint8> => bit_string(new BitString(bytes, 0));
 
     /// @brief OCTET STRING.
     .[NoDiscard, Since("0.3.0")]
-    export let octet_string = func(bytes: uint8[list]) -> uint8[list] => tlv(0, false, 4, bytes);
+    export let octet_string = func(bytes: List<uint8>) -> List<uint8> => tlv(0, false, 4, bytes);
 
     /// @brief UTF8String.
     .[NoDiscard, Since("0.3.0")]
-    export let utf8_string = func(text: string) -> uint8[list] => tlv(0, false, 12, utf8.encode(text));
+    export let utf8_string = func(text: string) -> List<uint8> => tlv(0, false, 12, utf8.encode(text));
 
     /// @brief PrintableString; a character outside its set traps.
     .[NoDiscard, Since("0.3.0")]
-    export let printable_string = func(text: string) -> uint8[list] {
+    export let printable_string = func(text: string) -> List<uint8> {
         last bytes = utf8.encode(text);
         for (let c in bytes) {
             if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 32 || c == 39
@@ -218,7 +218,7 @@ export let DerWriter = module (
 
     /// @brief IA5String; a byte of 128 or more traps.
     .[NoDiscard, Since("0.3.0")]
-    export let ia5_string = func(text: string) -> uint8[list] {
+    export let ia5_string = func(text: string) -> List<uint8> {
         last bytes = utf8.encode(text);
         for (let c in bytes) {
             if (c >= 128) {
@@ -230,7 +230,7 @@ export let DerWriter = module (
 
     /// @brief UTCTime `YYMMDDHHMMSSZ` for an instant in 1950 to 2049 (fractions of a second are dropped).
     .[NoDiscard, Since("0.3.0")]
-    export let utc_time = func(at: instant.Instant) -> uint8[list] {
+    export let utc_time = func(at: instant.Instant) -> List<uint8> {
         last text = time_digits(at);
         last year = parse_year(text);
         if (year < 1950 || year > 2049) {
@@ -241,12 +241,12 @@ export let DerWriter = module (
 
     /// @brief GeneralizedTime `YYYYMMDDHHMMSSZ` for an instant in years 0 to 9999.
     .[NoDiscard, Since("0.3.0")]
-    export let generalized_time = func(at: instant.Instant) -> uint8[list] =>
+    export let generalized_time = func(at: instant.Instant) -> List<uint8> =>
         tlv(0, false, 24, utf8.encode(time_digits(at) + "Z"));
 
     /// @brief The RFC 5280 choice: UTCTime through 2049, GeneralizedTime from 2050.
     .[NoDiscard, Since("0.3.0")]
-    export let time = func(at: instant.Instant) -> uint8[list] {
+    export let time = func(at: instant.Instant) -> List<uint8> {
         last year = parse_year(time_digits(at));
         return if (year < 2050 && year >= 1950) utc_time(at) else generalized_time(at);
     };

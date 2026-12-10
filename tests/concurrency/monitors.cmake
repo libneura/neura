@@ -56,8 +56,10 @@ endfunction()
 
 # name, expected status, and a pattern the standard error of a run must
 # match (empty: standard error must be empty).
-set(fixtures counter cancel deadlock trap pure-reads)
+set(fixtures counter multiple cancel deadlock trap pure-reads)
 set(status_counter 0)
+# Synchronized methods that assign several of the receiver's fields at once.
+set(status_multiple 0)
 set(status_cancel 0)
 # A pure function that reads a monitor another task changes reads each change.
 set(status_pure-reads 0)

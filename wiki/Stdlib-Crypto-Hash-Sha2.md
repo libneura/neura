@@ -29,12 +29,12 @@ The following public declarations are taken from the module source; each links t
   64.
 - **Sha2.Sha224** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L38)
   `Algorithm.Sha224`.
-- **Sha2.Sha224** · [`export const update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L41)
+- **Sha2.Sha224** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L41)
   Adds the bytes to the message.
-- **Sha2.Sha224** · [`export const finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L46)
+- **Sha2.Sha224** · [`export const finish = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L46)
   Pads the message, ends the digest, and returns the 28-byte hash.
 - **Sha2.Sha224** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L48)
-- **Sha2** · [`export let sha224 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L53)
+- **Sha2** · [`export let sha224 = func(bytes: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L53)
   The SHA-224 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha2** · [`export const Sha256 = class implements StreamingDigest<Sha256>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L62)
   A running SHA-256 digest. `finish` returns 32 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Since 0.3.0.
@@ -48,12 +48,12 @@ The following public declarations are taken from the module source; each links t
   64.
 - **Sha2.Sha256** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L81)
   `Algorithm.Sha256`.
-- **Sha2.Sha256** · [`export const update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L84)
+- **Sha2.Sha256** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L84)
   Adds the bytes to the message.
-- **Sha2.Sha256** · [`export const finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L89)
+- **Sha2.Sha256** · [`export const finish = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L89)
   Pads the message, ends the digest, and returns the 32-byte hash.
 - **Sha2.Sha256** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L91)
-- **Sha2** · [`export let sha256 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L96)
+- **Sha2** · [`export let sha256 = func(bytes: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L96)
   The SHA-256 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha2** · [`export const Sha384 = class implements StreamingDigest<Sha384>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L105)
   A running SHA-384 digest. `finish` returns 48 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Since 0.3.0.
@@ -67,12 +67,12 @@ The following public declarations are taken from the module source; each links t
   128.
 - **Sha2.Sha384** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L124)
   `Algorithm.Sha384`.
-- **Sha2.Sha384** · [`export const update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L127)
+- **Sha2.Sha384** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L127)
   Adds the bytes to the message.
-- **Sha2.Sha384** · [`export const finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L132)
+- **Sha2.Sha384** · [`export const finish = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L132)
   Pads the message, ends the digest, and returns the 48-byte hash.
 - **Sha2.Sha384** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L134)
-- **Sha2** · [`export let sha384 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L139)
+- **Sha2** · [`export let sha384 = func(bytes: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L139)
   The SHA-384 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha2** · [`export const Sha512 = class implements StreamingDigest<Sha512>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L148)
   A running SHA-512 digest. `finish` returns 64 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Since 0.3.0.
@@ -86,12 +86,12 @@ The following public declarations are taken from the module source; each links t
   128.
 - **Sha2.Sha512** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L167)
   `Algorithm.Sha512`.
-- **Sha2.Sha512** · [`export const update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L170)
+- **Sha2.Sha512** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L170)
   Adds the bytes to the message.
-- **Sha2.Sha512** · [`export const finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L175)
+- **Sha2.Sha512** · [`export const finish = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L175)
   Pads the message, ends the digest, and returns the 64-byte hash.
 - **Sha2.Sha512** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L177)
-- **Sha2** · [`export let sha512 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L182)
+- **Sha2** · [`export let sha512 = func(bytes: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L182)
   The SHA-512 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 - **Sha2** · [`export const Sha512_256 = class implements StreamingDigest<Sha512_256>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L191)
   A running SHA-512/256 digest. `finish` returns 32 bytes; an `update` or `finish` after it traps with "invalid state: digest finished". Since 0.3.0.
@@ -105,12 +105,12 @@ The following public declarations are taken from the module source; each links t
   128.
 - **Sha2.Sha512_256** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L210)
   `Algorithm.Sha512_256`.
-- **Sha2.Sha512_256** · [`export const update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L213)
+- **Sha2.Sha512_256** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L213)
   Adds the bytes to the message.
-- **Sha2.Sha512_256** · [`export const finish = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L218)
+- **Sha2.Sha512_256** · [`export const finish = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L218)
   Pads the message, ends the digest, and returns the 32-byte hash.
 - **Sha2.Sha512_256** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L220)
-- **Sha2** · [`export let sha512_256 = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L225)
+- **Sha2** · [`export let sha512_256 = func(bytes: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/sha2.nra#L225)
   The SHA-512/256 hash of the bytes. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

@@ -39,7 +39,7 @@ let moved_row_view = html(key: string, count: int32) {
     <span data-key={key}>{count}</span>
 };
 
-let moved_rows_view = html(indexes: frozen.FrozenList<int32>, keys: string[list], views: ui.View[list]) {
+let moved_rows_view = html(indexes: frozen.FrozenList<int32>, keys: List<string>, views: List<ui.View>) {
     <ul>
         @for (const index in indexes; key: keys[index]) {
             <li>{views[index]}</li>
@@ -65,7 +65,7 @@ const click = func -> ui.ClickEvent {
     let top = ui.component<int32>(new ui.State<int32>(0), new func(value: int32) -> ui.View =>
         counter_view(value, new func(event: ui.ClickEvent) {}));
     let root = test.assert_ok<ui.Root>(ui.mount(host, "#app", top));
-    let clicks: ui.ClickEvent[list] = new;
+    let clicks: List<ui.ClickEvent> = new;
     host.click(1, top, new func(event: ui.ClickEvent) {
         clicks.append(event);
     });
@@ -79,7 +79,7 @@ let UiStateTests = module (
     let mounted = func(host: model.Host, target: string, top: ui.Component) -> ui.Root =>
         test.assert_ok<ui.Root>(ui.mount(host, target, top));
 
-    let join = func(items: string[list]) -> string {
+    let join = func(items: List<string>) -> string {
         let text = "";
         for (let i = 0; i < items.length; i++) {
             if (i > 0) {
@@ -107,7 +107,7 @@ let UiStateTests = module (
 
     // Cases 4 and 7: an equal value still notifies; subscribers in order; close twice.
     export let test_notifications = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let state = new ui.State<int32>(1);
         let first = state.subscribe(new func(value: int32) {
             trace.append("first " + value.to_string());
@@ -129,7 +129,7 @@ let UiStateTests = module (
 
     // Case 5: a state with equal: no notification when equal.
     export let test_equality_suppresses = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let state = ui.with_equality<Stock>(new Stock("bolt", 1), func(a: Stock, b: Stock) -> bool {
             return a.name == b.name && a.count == b.count;
         });
@@ -145,7 +145,7 @@ let UiStateTests = module (
     // Case 3 and 6: update with a capturing plain func; a subscriber that sets the same
     // state is queued and notified after the round.
     export let test_update_in_subscriber_is_queued = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let step: int32 = 10;
         let state = new ui.State<int32>(0);
         state.subscribe(new func(value: int32) {
@@ -165,7 +165,7 @@ let UiStateTests = module (
     // Cases 8 and 10: two components sharing one state render once each in one turn, in mount
     // order, and a handler's three updates give one render and one commit.
     export let test_turn_renders_once = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let state = new ui.State<int32>(0);
         let add = new func(event: ui.ClickEvent) {
@@ -203,7 +203,7 @@ let UiStateTests = module (
 
     // Case 9: a child embedded with ui.slot, updated alone: the parent's render is not called.
     export let test_child_renders_alone = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let child_state = new ui.State<int32>(0);
         let child = ui.component<int32>(child_state, new func(value: int32) -> ui.View {
@@ -232,7 +232,7 @@ let UiStateTests = module (
     // Unmounting closes subscriptions and raises the generation; case 11: an event for a component
     // unmounted by an earlier event of the same batch is discarded.
     export let test_unmount_discards_events = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let child_state = new ui.State<int32>(0);
         let child = ui.component<int32>(child_state, new func(value: int32) -> ui.View {
@@ -271,7 +271,7 @@ let UiStateTests = module (
     // Case 12: pointer moves faster than turns: the handler sees the latest, and the coalesced
     // event keeps its place.
     export let test_coalescing = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let state = new ui.State<int32>(0);
         let top = ui.component<int32>(state, new func(value: int32) -> ui.View =>
@@ -294,7 +294,7 @@ let UiStateTests = module (
     // Case 48: the queue limit is reached; dropped clicks are counted, InputOverflow comes before
     // the next accepted event, the host resynchronizes, and the root keeps working.
     export let test_overflow = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let state = new ui.State<int32>(0);
         let top = ui.component<int32>(state, new func(value: int32) -> ui.View =>
@@ -334,7 +334,7 @@ let UiStateTests = module (
     // Render failures: a refused commit goes to the handler and the loop continues; a host
     // failure faults the root until reset.
     export let test_render_failures = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let state = new ui.State<int32>(0);
         let top = ui.component<int32>(state, new func(value: int32) -> ui.View =>
@@ -381,7 +381,7 @@ let UiStateTests = module (
     // embedded is unmounted again, the child it dropped stays mounted with its subscription, and
     // an event queued for that child is still delivered. A committed render then swaps them.
     export let test_refused_commit_rolls_back = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let first_state = new ui.State<int32>(1);
         let first = ui.component<int32>(first_state, new func(value: int32) -> ui.View {
@@ -402,7 +402,7 @@ let UiStateTests = module (
             return panel_view("second", ui.slot(second));
         });
         let root = mounted(host, "#app", parent);
-        let failures: string[list] = new;
+        let failures: List<string> = new;
         root.on_render_failure(new func(failure: ui.RenderFailure) {
             match (failure) {
                 ui.RenderFailure.Invalid(diagnostic) => {
@@ -535,11 +535,11 @@ let UiStateTests = module (
     export let test_refused_subtree_converges = func() -> void {
         let host = new model.Host();
         host.reconcile_commits();
-        let failures: string[list] = new;
+        let failures: List<string> = new;
         let names = new ui.State<frozen.FrozenList<string>>(frozen.of<string>("bolt", "nut"));
         let list = ui.component<frozen.FrozenList<string>>(names, new func(value: frozen.FrozenList<string>) -> ui.View =>
             names_view(value));
-        let script: frozen.FrozenList<string>[list] = new;
+        let script: List<frozen.FrozenList<string>> = new;
         script.append(frozen.of<string>("gear", "gear"));
         script.append(frozen.of<string>("nut", "gear"));
         let advance = new func(event: ui.ClickEvent) {
@@ -578,8 +578,8 @@ let UiStateTests = module (
     export let test_retained_components_move_and_switch = func() -> void {
         let host = new model.Host();
         host.reconcile_commits();
-        let states: ui.State<int32>[list] = new;
-        let parts: ui.Component[list] = new;
+        let states: List<ui.State<int32>> = new;
+        let parts: List<ui.Component> = new;
         for (let i = 0; i < 4; i = i + 1) {
             last state = new ui.State<int32>(0);
             last key = "r" + i.to_string();
@@ -588,9 +588,9 @@ let UiStateTests = module (
         }
         let order = new ui.State<int32>(0);
         let list = ui.component<int32>(order, new func(turn: int32) -> ui.View {
-            last indexes: int32[list] = new;
-            last keys: string[list] = new;
-            last views: ui.View[list] = new;
+            last indexes: List<int32> = new;
+            last keys: List<string> = new;
+            last views: List<ui.View> = new;
             for (let i = 0; i < parts.length; i++) {
                 let at = i;
                 if (turn == 1) {

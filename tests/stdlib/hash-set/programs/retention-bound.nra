@@ -1,6 +1,6 @@
 // run-options: --max-heap-cells 26000
 import Std.Io.Console as console;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Set as hash_set;
 import Std.Program as program;
 
 // A hash set never holds more than max(size, 7) removed elements (Stdlib.md
@@ -11,7 +11,7 @@ import Std.Program as program;
 // element would need about 26,600.
 export let Main = module:program.Entry (
     let Blob = class (
-        export let data: int[list] = new;
+        export let data: List<int> = new;
         export let init = func(seed: int, size: int) -> void {
             let i = 0;
             while (i < size) {

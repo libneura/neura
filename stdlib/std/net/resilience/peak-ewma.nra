@@ -32,13 +32,13 @@ export let PeakEwma = module (
     .[NotThreadSafe]
     export const PeakEwma = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
         /// @brief The endpoints, copied at construction.
-        last endpoints: Endpoint[list] = new;
+        last endpoints: List<Endpoint> = new;
         /// @brief Pending requests per endpoint.
-        last waiting: int[list] = new;
+        last waiting: List<int> = new;
         /// @brief The latency estimate per endpoint, in nanoseconds.
-        last estimates: float64[list] = new;
+        last estimates: List<float64> = new;
         /// @brief The monotonic reading of each endpoint's last update, in nanoseconds.
-        last stamps: int64[list] = new;
+        last stamps: List<int64> = new;
         /// @brief The decay time constant in nanoseconds.
         last tau: float64;
         /// @brief The random source.
@@ -49,7 +49,7 @@ export let PeakEwma = module (
         /// @brief A balancer over a copy of `targets`. Every estimate starts at `default_rtt` stamped with the clock's
         /// reading at construction (zero if the clock fails then). Traps with "invalid argument: <name>" unless
         /// `decay` is positive and `default_rtt` is not negative.
-        export const init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration,
+        export const init = func(targets: List<Endpoint>, decay: durations.Duration, default_rtt: durations.Duration,
             source: RandomSource, time: Clock) {
             if (decay.to_nanos() <= 0) {
                 trap_with_message("invalid argument: decay");
@@ -155,7 +155,7 @@ export let PeakEwma = module (
     /// @brief A Peak EWMA balancer over a copy of `endpoints` with decay time `tau` and initial estimate
     /// `default_rtt`.
     .NoDiscard
-    export let of = func<Endpoint>(endpoints: Endpoint[list], tau: durations.Duration, default_rtt: durations.Duration,
+    export let of = func<Endpoint>(endpoints: List<Endpoint>, tau: durations.Duration, default_rtt: durations.Duration,
         random: RandomSource, clock: Clock) -> PeakEwma<Endpoint> =>
             new PeakEwma<Endpoint>(endpoints, tau, default_rtt, random, clock);
 );

@@ -11,6 +11,7 @@
 
 namespace neura {
 
+struct Expr;
 struct Parameter;
 struct Statement;
 
@@ -61,12 +62,13 @@ struct DefiniteAssignmentOptions {
 // E0593, as is any member in the arguments of `super.init(...)`.
 // Violations throw E0440 to E0443, E0446 and E0593.
 //
-// The result holds the assignments that perform the single assignment;
-// lowering stores to the constant binding only through them.
-std::set<const Statement*> check_definite_assignment(std::span<const Parameter> parameters,
-                                                     std::span<const Statement> body,
-                                                     std::span<const DeferredField> fields = {},
-                                                     DefiniteAssignmentOptions options = {});
+// The result holds the places, the assigned expressions of assignments and
+// multiple assignments, that perform the single assignment; lowering stores
+// to the constant binding only through them.
+std::set<const Expr*> check_definite_assignment(std::span<const Parameter> parameters,
+                                                std::span<const Statement> body,
+                                                std::span<const DeferredField> fields = {},
+                                                DefiniteAssignmentOptions options = {});
 
 // E0593 in a field initializer: it reads no field in `unready` (a later
 // field of its class, or one only a constructor assigns), and it neither

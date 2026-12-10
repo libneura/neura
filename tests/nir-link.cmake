@@ -297,6 +297,126 @@ file(WRITE "${artifacts}/generic-loud.nra" "${generic_loud}")
 reject("generic-texts.nra:2:5: error\\[E0917\\]: .Pure function 'describe<Loud>' is not pure"
     check "${artifacts}/generic-loud.nra")
 
+# A .Pure function of a prebuilt module that turns an object of an open
+# class or interface into text, through an interpolated hole or an explicit
+# call, is judged over the implementations of the linked program, as for a
+# generic above: a program that adds an override which prints is rejected
+# with E0917, and one whose override is pure builds and runs. Each function
+# is tagged in a module of its own, so each is reported. A hole of an
+# interface type, or a call of to_string through one, reaches the root
+# class's to_string and is rejected when the module itself is compiled.
+set(pure_texts [=[
+let PureTexts = module (
+    export let Shape = class (
+        export last name: string;
+        export let init = func(name: string) {
+            instance.name = name;
+        };
+        export override let to_string = func -> string => "shape " + name;
+    );
+    export let Label = interface (
+        let label = func() -> string;
+    );
+    export const Quiet = class implements Label (
+        export const label = func() -> string => "quiet";
+    );
+    %HOLE%
+    export const hole = func(shape: Shape) -> string => $"[{shape}]";
+    %CALL%
+    export const call = func(shape: Shape) -> string => "[" + shape.to_string() + "]";
+    %ANY_HOLE%
+    export const any_hole = func(value: any) -> string {
+        if (value is shape: Shape) {
+            return $"[{shape}]";
+        }
+        return "other";
+    };
+    %ANY_CALL%
+    export const any_call = func(value: any) -> string {
+        if (value is shape: Shape) {
+            return "[" + shape.to_string() + "]";
+        }
+        return "other";
+    };
+    %LABEL_CALL%
+    export const label_call = func(named: Label) -> string => "[" + named.label() + "]";
+);
+]=])
+set(pure_texts_app [=[
+import "pure-texts-%WHICH%.nir" as texts;
+import Std.Io.Console as console;
+import Std.Program as program;
+let Loud = class : texts.Shape (
+    export let init = func() {
+        super.init("loud");
+    };
+    export override let to_string = func -> string {
+        %EFFECT%
+        return "loud";
+    };
+);
+let Tag = class implements texts.Label (
+    export let label = func() -> string {
+        %EFFECT%
+        return "tag";
+    };
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(texts.%WHICH%(%ARGUMENT%));
+        return program.ExitCode.Ok;
+    };
+);
+]=])
+set(pure_text_functions hole call any_hole any_call label_call)
+foreach(which IN LISTS pure_text_functions)
+    set(library "${pure_texts}")
+    foreach(other IN LISTS pure_text_functions)
+        if(other STREQUAL which)
+            string(TOUPPER "${other}" mark)
+            string(REPLACE "%${mark}%" ".Pure" library "${library}")
+        else()
+            string(TOUPPER "${other}" mark)
+            string(REPLACE "%${mark}%" "" library "${library}")
+        endif()
+    endforeach()
+    file(WRITE "${source}/pure-texts-${which}.nra" "${library}")
+    neura(emit-ir "${source}/pure-texts-${which}.nra" -o "${artifacts}/pure-texts-${which}.nir")
+    if(which STREQUAL "label_call")
+        set(argument "new Tag()")
+        set(expected "[tag]\n")
+    else()
+        set(argument "new Loud()")
+        set(expected "[loud]\n")
+    endif()
+    string(REPLACE "%WHICH%" "${which}" app "${pure_texts_app}")
+    string(REPLACE "%ARGUMENT%" "${argument}" app "${app}")
+    string(REPLACE "%EFFECT%" "" quiet_app "${app}")
+    file(WRITE "${artifacts}/pure-texts-${which}-quiet.nra" "${quiet_app}")
+    neura(build "${artifacts}/pure-texts-${which}-quiet.nra" -o "${TEST_DIR}/pure-texts-${which}.nvr")
+    neura(run "${TEST_DIR}/pure-texts-${which}.nvr")
+    if(NOT output STREQUAL expected)
+        message(FATAL_ERROR "pure text '${which}' of a prebuilt module produced:\n${output}")
+    endif()
+    string(REPLACE "%EFFECT%" "console.print_line(\"effect\");" loud_app "${app}")
+    file(WRITE "${artifacts}/pure-texts-${which}-loud.nra" "${loud_app}")
+    set(rejected "pure-texts-${which}[.]nra:[0-9]+:5: error\\[E0917\\]: .Pure function '${which}' is not pure: it reaches 'print_line'")
+    reject("${rejected}" check "${artifacts}/pure-texts-${which}-loud.nra")
+    reject("${rejected}" build "${artifacts}/pure-texts-${which}-loud.nra" -o "${TEST_DIR}/pure-texts-${which}-loud.nvr")
+endforeach()
+foreach(form "$\"[{named}]\"" "\"[\" + named.to_string() + \"]\"")
+    file(WRITE "${source}/pure-interface-text.nra" "let InterfaceText = module (
+    export let Label = interface (
+        let label = func() -> string;
+    );
+    .Pure
+    export const text = func(named: Label) -> string => ${form};
+);
+")
+    reject("pure-interface-text[.]nra:5:5: error\\[E0917\\]: .Pure function 'text' is not pure: it reaches 'to_string', which uses an object's identity"
+        emit-ir "${source}/pure-interface-text.nra" -o "${artifacts}/pure-interface-text.nir")
+endforeach()
+
 file(WRITE "${artifacts}/missing-module.nra" [=[
 import "first.nir".Missing as missing;
 ]=])

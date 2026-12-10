@@ -121,13 +121,13 @@ After `new`, an opening parenthesis always begins the constructor arguments, and
 
 The class to construct is the expected type of the `new`, which comes from:
 
-- the annotation of the binding or field it initializes, including an element of a [typed destructuring declaration](Types#typed-and-listed-destructuring);
+- the annotation of the binding or field it initializes, including a name of a [multiple declaration](CoreLanguage#multiple-declarations) and an element of a [typed destructuring declaration](Types#typed-destructuring);
 - the declared type of the variable, field, or element that an assignment stores to;
 - the declared result type of the function, for the value of a `return`;
 - the parameter, for a call argument, once the callee is known. Among overloads, a target-typed `new` fits every alternative whose parameter is a class it can construct, as a contextual argument, and an ambiguity is the usual [overload error](CoreLanguage#function-overloads);
 - the element type of a collection literal whose type is expected, and the arms of a conditional expression whose type is expected.
 
-Where the expected type, or the type written after `new`, is a list, `new` constructs a list, not an object: its one argument is the initializer, a list literal or a range, as in `new([1, 2, 3])`, `new(0 .. count)` and `new int[list]([1, 2, 3])`, and `new` alone is an empty list ([Arrays and lists](Collections#construction-and-length)). Among overloads, a `new(...)` of that form fits an alternative whose parameter is a list that its literal fits, and also a class it can construct, so write the type, `new int[list](...)`, where both fit.
+Where the expected type, or the type written after `new`, is a list, `new` constructs a list, not an object: its one argument is the initializer, a list literal or a range, as in `new([1, 2, 3])`, `new(0 .. count)` and `new List<int>([1, 2, 3])`, and `new` alone is an empty list ([Arrays and lists](Collections#construction-and-length)). Among overloads, a `new(...)` of that form fits an alternative whose parameter is a list that its literal fits, and also a class it can construct, so write the type, `new List<int>(...)`, where both fit.
 
 A generic class takes its type arguments from the expected type, so `let box: Box<string> = new("text");` constructs `Box<string>`. The expected type must be a concrete class. With no expected type, or with an interface, the umbrella type `class`, a singleton, a type parameter, or a type that is not a class, the `new` is [E0420](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0420.md). An abstract class is rejected as for `new T()`. The class is held to what its written name is held to: its name could be written in the place of the `new` ([E0525](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0525.md) for a class that is not exported to that place, or that belongs to a standard library module only the library imports), and its [tags](Tags#internal) apply ([E0911](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0911.md)).
 

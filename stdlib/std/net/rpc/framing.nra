@@ -62,25 +62,25 @@ export let Framing = module (
     /// @brief Compresses one message: a gzip member for `gzip`, a zlib stream for `deflate`; identity returns the
     /// bytes unchanged.
     .NoDiscard
-    export let compress = func(compression: Compression, payload: uint8[list]) -> Result<uint8[list]> =>
+    export let compress = func(compression: Compression, payload: List<uint8>) -> Result<List<uint8>> =>
         match (compression) {
-            Compression.Identity => Result<uint8[list]>.Ok(payload),
-            Compression.Gzip => Result<uint8[list]>.Ok(core.compress_gzip(payload)),
-            Compression.Deflate => Result<uint8[list]>.Ok(core.compress_zlib(payload)),
+            Compression.Identity => Result<List<uint8>>.Ok(payload),
+            Compression.Gzip => Result<List<uint8>>.Ok(core.compress_gzip(payload)),
+            Compression.Deflate => Result<List<uint8>>.Ok(core.compress_zlib(payload)),
         };
 
     /// @brief Decompresses one message of at most `max_size` bytes; identity returns the bytes unchanged. A
     /// larger message fails with RESOURCE_EXHAUSTED and malformed data with INTERNAL.
     .NoDiscard
-    export let decompress = func(compression: Compression, payload: uint8[list], max_size: int) -> Result<uint8[list]> {
+    export let decompress = func(compression: Compression, payload: List<uint8>, max_size: int) -> Result<List<uint8>> {
         last decoded = match (compression) {
-            Compression.Identity => Result<uint8[list]>.Ok(payload),
+            Compression.Identity => Result<List<uint8>>.Ok(payload),
             Compression.Gzip => core.decompress_gzip(payload, max_size),
             Compression.Deflate => core.decompress_zlib(payload, max_size),
         };
         return match (decoded) {
-            Result.Ok(bytes) => Result<uint8[list]>.Ok(bytes),
-            Result.Err(problem) => Result<uint8[list]>.Err(if (is_output_limit(problem))
+            Result.Ok(bytes) => Result<List<uint8>>.Ok(bytes),
+            Result.Err(problem) => Result<List<uint8>>.Err(if (is_output_limit(problem))
                 status.error(status.Code.ResourceExhausted, "decompressed message exceeds the limit of "
                     + max_size.to_string())
                 else status.error(status.Code.Internal, "invalid " + compression_name(compression) + " message: "
@@ -93,10 +93,10 @@ export let Framing = module (
         /// @brief The flags byte.
         export last flags: int;
         /// @brief The message bytes (compressed when the compressed flag is set).
-        export last payload: uint8[list];
+        export last payload: List<uint8>;
 
         /// @brief A frame with flags `bits` (0 to 255; otherwise traps with "invalid argument: flags").
-        export const init = func(bits: int, data: uint8[list]) {
+        export const init = func(bits: int, data: List<uint8>) {
             if (bits < 0 || bits > 255) {
                 trap_with_message("invalid argument: flags");
             }
@@ -144,7 +144,7 @@ export let Framing = module (
 
     /// @brief Appends a length-prefixed frame with `flags` to `out`. A payload of 2^32 bytes or more traps with
     /// "invalid argument: message too large".
-    export let append_frame = func(out: uint8[list], flags: int, payload: uint8[list]) {
+    export let append_frame = func(out: List<uint8>, flags: int, payload: List<uint8>) {
         last length = payload.length as uint64;
         if (length > 4294967295) {
             trap_with_message("invalid argument: message too large");
@@ -161,20 +161,20 @@ export let Framing = module (
 
     /// @brief The length-prefixed encoding of one message.
     .NoDiscard
-    export let encode_message = func(payload: uint8[list], compressed: bool) -> uint8[list] {
-        last out: uint8[list] = new;
+    export let encode_message = func(payload: List<uint8>, compressed: bool) -> List<uint8> {
+        last out: List<uint8> = new;
         append_frame(out, if (compressed) CompressedFlag else 0, payload);
         return out;
     };
 
     /// @brief Compresses `payload` with `compression` (unless identity) and frames it with the matching flag.
     .NoDiscard
-    export let encode_with = func(compression: Compression, payload: uint8[list]) -> Result<uint8[list]> {
+    export let encode_with = func(compression: Compression, payload: List<uint8>) -> Result<List<uint8>> {
         last identity = match (compression) {
             Compression.Identity => true,
             _ => false,
         };
-        return Result<uint8[list]>.Ok(encode_message(compress(compression, payload)?, !identity));
+        return Result<List<uint8>>.Ok(encode_message(compress(compression, payload)?, !identity));
     };
 
     /// @brief The message bytes of a frame received on a call whose `grpc-encoding` is `compression`, at most
@@ -182,10 +182,10 @@ export let Framing = module (
     /// grpc-encoding entry different from identity in its metadata MUST fail with INTERNAL status"
     /// (doc/compression.md; PROTOCOL-HTTP2.md "Compressed-Flag").
     .NoDiscard
-    export let message_of = func(frame: Frame, compression: Compression, max_size: int) -> Result<uint8[list]> {
-        return unless (frame.is_compressed()) Result<uint8[list]>.Ok(frame.payload);
+    export let message_of = func(frame: Frame, compression: Compression, max_size: int) -> Result<List<uint8>> {
+        return unless (frame.is_compressed()) Result<List<uint8>>.Ok(frame.payload);
         return match (compression) {
-            Compression.Identity => Result<uint8[list]>.Err(status.error(status.Code.Internal,
+            Compression.Identity => Result<List<uint8>>.Err(status.error(status.Code.Internal,
                 "compressed flag set without grpc-encoding")),
             _ => decompress(compression, frame.payload, max_size),
         };
@@ -202,7 +202,7 @@ export let Framing = module (
         /// @brief Whether gRPC-Web trailer flags are valid.
         last web: bool;
         /// @brief Received bytes from `offset` on.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief The start of the unconsumed bytes.
         let offset: int = 0;
         /// @brief Set once a frame failed.
@@ -218,7 +218,7 @@ export let Framing = module (
         };
 
         /// @brief Adds received bytes.
-        export const push = func(chunk: uint8[list]) {
+        export const push = func(chunk: List<uint8>) {
             for (let b in chunk) {
                 buffer.append(b);
             }
@@ -253,7 +253,7 @@ export let Framing = module (
             if (buffer.length - start < size) {
                 return Result<Frame?>.Ok(Optional<Frame>.None);
             }
-            last payload: uint8[list] = new;
+            last payload: List<uint8> = new;
             for (let i = 0; i < size; i++) {
                 payload.append(buffer[start + i]);
             }
@@ -281,7 +281,7 @@ export let Framing = module (
             if (offset == 0 || offset * 2 < buffer.length) {
                 return;
             }
-            last rest: uint8[list] = new;
+            last rest: List<uint8> = new;
             for (let i = offset; i < buffer.length; i++) {
                 rest.append(buffer[i]);
             }
@@ -298,10 +298,10 @@ export let Framing = module (
 
     /// @brief Every frame of a complete body; fails on a bad frame or a body that ends inside a frame.
     .NoDiscard
-    export let decode_all = func(body: uint8[list], max_message_size: int, grpc_web: bool) -> Result<Frame[list]> {
+    export let decode_all = func(body: List<uint8>, max_message_size: int, grpc_web: bool) -> Result<List<Frame>> {
         last decoder = new MessageDecoder(max_message_size, grpc_web);
         decoder.push(body);
-        last frames: Frame[list] = new;
+        last frames: List<Frame> = new;
         let more = true;
         while (more) {
             match (decoder.next()?) {
@@ -314,14 +314,14 @@ export let Framing = module (
             }
         }
         decoder.finish()?;
-        return Result<Frame[list]>.Ok(frames);
+        return Result<List<Frame>>.Ok(frames);
     };
 
     /// @brief The varint-delimited encoding of one message: a base-128 varint length, then the bytes (the
     /// protobuf `writeDelimitedTo` form).
     .NoDiscard
-    export let encode_delimited = func(payload: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    export let encode_delimited = func(payload: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         proto.append_varint(out, payload.length as uint64);
         for (let b in payload) {
             out.append(b);
@@ -335,7 +335,7 @@ export let Framing = module (
         /// @brief The largest message accepted.
         last max_size: int;
         /// @brief Received bytes from `offset` on.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief The start of the unconsumed bytes.
         let offset: int = 0;
         /// @brief Set once a message failed.
@@ -350,7 +350,7 @@ export let Framing = module (
         };
 
         /// @brief Adds received bytes.
-        export const push = func(chunk: uint8[list]) {
+        export const push = func(chunk: List<uint8>) {
             for (let b in chunk) {
                 buffer.append(b);
             }
@@ -359,7 +359,7 @@ export let Framing = module (
         /// @brief The next whole message, `None` when more bytes are needed, or a failure: a varint over 10 bytes
         /// or 64 bits (INTERNAL) or a length above the maximum (RESOURCE_EXHAUSTED).
         .NoDiscard
-        export const next = func -> Result<uint8[list]?> {
+        export const next = func -> Result<List<uint8>?> {
             if (failed) {
                 return fail(status.Code.Internal, "the decoder already failed");
             }
@@ -371,7 +371,7 @@ export let Framing = module (
                     return fail(status.Code.Internal, "length varint longer than 10 bytes");
                 }
                 if (offset + i >= buffer.length) {
-                    return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
+                    return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
                 }
                 last b = buffer[offset + i] as uint64;
                 if (i == 9 && b > 1) {
@@ -388,22 +388,22 @@ export let Framing = module (
             last size = length as int;
             last start = offset + i;
             if (buffer.length - start < size) {
-                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
+                return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
             }
-            last payload: uint8[list] = new;
+            last payload: List<uint8> = new;
             for (let k = 0; k < size; k++) {
                 payload.append(buffer[start + k]);
             }
             offset = start + size;
             if (offset * 2 >= buffer.length) {
-                last rest: uint8[list] = new;
+                last rest: List<uint8> = new;
                 for (let k = offset; k < buffer.length; k++) {
                     rest.append(buffer[k]);
                 }
                 buffer = rest;
                 offset = 0;
             }
-            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(payload));
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(payload));
         };
 
         /// @brief The buffered byte count.
@@ -411,9 +411,9 @@ export let Framing = module (
             "DelimitedDecoder(" + (buffer.length - offset).to_string() + " bytes buffered)";
 
         /// @brief Marks the decoder failed.
-        const fail = func(code: status.Code, message: string) -> Result<uint8[list]?> {
+        const fail = func(code: status.Code, message: string) -> Result<List<uint8>?> {
             failed = true;
-            return Result<uint8[list]?>.Err(status.error(code, message));
+            return Result<List<uint8>?>.Err(status.error(code, message));
         };
     );
 

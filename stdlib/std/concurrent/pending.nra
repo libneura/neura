@@ -21,10 +21,10 @@ export let Pending = module (
     export const Pending = class<T> implements closeable.Closeable, reflect_policy.Strip (
         let id: uint64;
         last finish: func() -> T;
-        let kept: T[list];
+        let kept: List<T>;
         let abandoned: bool = false;
         /// @brief What `abandon` runs when it gives the request up; see `when_abandoned`.
-        let abandon_hooks: (func() -> void)[list] = new;
+        let abandon_hooks: List<(func() -> void)> = new;
 
         /// @brief A Pending of a request a starting host binding started, whose result `collect` makes from the
         /// request's outcome. Only the library holds the seal; see `of`.

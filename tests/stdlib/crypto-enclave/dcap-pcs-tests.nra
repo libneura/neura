@@ -12,7 +12,7 @@ import DcapCollateralVectors as history;
 import DcapPcsVectors as capture;
 
 let DcapPcsTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let document = func(row: string[], offset: int) -> collateral.SignedJson =>
         new collateral.SignedJson(test.assert_ok(utf8.decode(bytes(row[offset]))), bytes(row[offset + 1]), bytes(row[offset + 2]));

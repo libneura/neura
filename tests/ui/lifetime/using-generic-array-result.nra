@@ -19,7 +19,7 @@ const read = func<T>(make: func() -> T) -> Result<T> {
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let names = read<string[list]>(func() -> string[list] => new);
+        let names = read<List<string>>(func() -> List<string> => new);
         let numbers = read<int[]>(func() -> int[] => [1, 2, 3]);
         return program.ExitCode.Ok;
     };

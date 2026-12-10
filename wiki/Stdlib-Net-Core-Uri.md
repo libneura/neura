@@ -58,7 +58,7 @@ The following public declarations are taken from the module source; each links t
   The query percent-decoded (`+` stays `+`), or empty when absent. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export const decoded_fragment = func -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L124)
   The fragment percent-decoded, or empty when absent. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
-- **Uri.Uri** · [`export const path_segments = func -> Result<string[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L129)
+- **Uri.Uri** · [`export const path_segments = func -> Result<List<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L129)
   The path's segments, each percent-decoded; the empty segment before a leading `/` is left out, so `/a/b/` gives `a`, `b`, and the empty text. Errors as in PercentEncoding.decode. Tagged `.NoDiscard`.
 - **Uri.Uri** · [`export const query_parameters = func(mode: queries.QueryMode) -> Result<queries.QueryString>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L145)
   The query parsed into key/value pairs (an empty list when absent). Errors as in Query.parse. Tagged `.NoDiscard`.

@@ -6,7 +6,7 @@ import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         // Every 12-bit coefficient is 4095, above q.
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         for (let i = 0; i < 800; i++) {
             bytes.append(255);
         }

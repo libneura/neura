@@ -20,13 +20,13 @@ The following public declarations are taken from the module source; each links t
 
 - **UnixStream** · [`export const UnixStream = class implements StreamSocket<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L29)
   One connected Unix-domain stream. Made by `connect` of this module and `UnixListener.accept`; its constructor is internal. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
-- **UnixStream.UnixStream** · [`export const read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L55)
+- **UnixStream.UnixStream** · [`export const read = func(max: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L55)
   Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **UnixStream.UnixStream** · [`export const write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L59)
+- **UnixStream.UnixStream** · [`export const write = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L59)
   Writes every byte. Tagged `.NoDiscard`.
-- **UnixStream.UnixStream** · [`export const receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L63)
+- **UnixStream.UnixStream** · [`export const receive = func -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L63)
   The next bytes the peer sent (at most `ReceiveChunk`), or `None` at the end of its data. Tagged `.NoDiscard`.
-- **UnixStream.UnixStream** · [`export const send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L71)
+- **UnixStream.UnixStream** · [`export const send = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L71)
   Sends every byte; the `Std.Net.Transport` form of `write`. Tagged `.NoDiscard`.
 - **UnixStream.UnixStream** · [`export const read_timeout = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-stream.nra#L74)
   The longest a read waits; zero waits without limit.

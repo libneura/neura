@@ -3,7 +3,7 @@ error[E0452]: reference to a local stored in a list element (held in a value of 
   |
 7 |     let local: int = 41;
   |     -------------------- borrow starts here
-8 |     let slots: Slot[list] = new;
+8 |     let slots: List<Slot> = new;
 9 |     slots.append(Slot.Borrow(&local));
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   |

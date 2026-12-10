@@ -66,7 +66,7 @@ export let Filter = module (
     .[NotThreadSafe]
     export const FilterChain = class<Req, Resp> (
         /// @brief The filters in the order they run.
-        last filters: SimpleFilter<Req, Resp>[list] = new;
+        last filters: List<SimpleFilter<Req, Resp>> = new;
 
         /// @brief An empty chain.
         export const init = func {

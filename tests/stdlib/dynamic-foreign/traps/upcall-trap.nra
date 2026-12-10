@@ -12,7 +12,7 @@ import Std.DynamicForeign.ForeignValue as values;
 // A trap inside an upcall ends the run once the native call returns; native
 // code sees zeros from the failed callback.
 export let Main = module:program.Entry (
-    let failing = func(arguments: values.ForeignValue[list]) -> values.ForeignValue {
+    let failing = func(arguments: List<values.ForeignValue>) -> values.ForeignValue {
         console.print_line("in comparator");
         trap_with_message("comparator failed");
     };

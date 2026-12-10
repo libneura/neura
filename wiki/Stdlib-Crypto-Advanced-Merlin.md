@@ -11,13 +11,13 @@ The following public declarations are taken from the module source; each links t
 
 - **Merlin** · [`export const Transcript = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L18)
   A mutable transcript with an application domain label and independent STROBE state. Since 0.3.0.
-- **Merlin.Transcript** · [`export const init = func(application: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L27)
+- **Merlin.Transcript** · [`export const init = func(application: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L27)
   Starts a transcript and appends the application label under dom-sep. Since 0.3.0.
-- **Merlin.Transcript** · [`export const append_message = func(label: uint8[list], message: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L91)
+- **Merlin.Transcript** · [`export const append_message = func(label: List<uint8>, message: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L91)
   Appends a labeled byte string, framing its length as uint32 little-endian. Since 0.3.0.
-- **Merlin.Transcript** · [`export const append_u64 = func(label: uint8[list], value: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L100)
+- **Merlin.Transcript** · [`export const append_u64 = func(label: List<uint8>, value: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L100)
   Appends a labeled uint64 in little-endian order. Since 0.3.0.
-- **Merlin.Transcript** · [`export const challenge_bytes = func(label: uint8[list], length: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L110)
+- **Merlin.Transcript** · [`export const challenge_bytes = func(label: List<uint8>, length: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L110)
   Derives a challenge at the current state and advances the transcript. A negative length traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **Merlin.Transcript** · [`export const fork = func -> Transcript`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/merlin.nra#L128)
   Creates an independent copy at the same transcript position. Tagged `.NoDiscard`. Since 0.3.0.

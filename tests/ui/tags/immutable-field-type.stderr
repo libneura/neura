@@ -1,10 +1,10 @@
-error[E0919]: field 'steps' of .Immutable class 'Path' has the mutable type int32[list]
+error[E0919]: field 'steps' of .Immutable class 'Path' has the mutable type List<int32>
  --> $DIR/immutable-field-type.nra:6:17
   |
 3 | .Immutable
   | ---------- 'Path' is marked .Immutable here
 ...
-6 |     export last steps: int32[list];
+6 |     export last steps: List<int32>;
   |                 ^^^^^ its value can change after construction
   |
   = note: immutable types are bool, numbers, string, tuples and enums of immutable types, and classes marked .Immutable

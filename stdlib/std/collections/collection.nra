@@ -11,13 +11,13 @@ export let Collection = module (
         /// @brief Reports whether the collection contains `value` under its membership rule.
         let contains = func(value: T) -> bool;
         /// @brief Copies the elements into a new built-in list in iteration order.
-        let to_list = func -> T[list];
+        let to_list = func -> List<T>;
 
         /// @brief Returns true when there are no elements.
         let is_empty = func -> bool => size() == 0;
 
         /// @brief Reports whether each item passes the collection's membership test.
-        let contains_all = func(items: T[list]) -> bool {
+        let contains_all = func(items: List<T>) -> bool {
             for (let item in items) {
                 return unless (contains(item)) false;
             }

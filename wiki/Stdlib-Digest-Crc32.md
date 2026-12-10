@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
   A running checksum. A new one, or one after reset, has the value 0, the checksum of no bytes.
 - **Crc32.Crc32** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L21)
   Initializes the checksum of an empty byte stream.
-- **Crc32.Crc32** · [`export const update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L25)
+- **Crc32.Crc32** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L25)
   Adds the bytes to the checksum.
 - **Crc32.Crc32** · [`export const value = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L32)
   The checksum of every byte added since creation or the last reset. Reading it does not end the computation. Tagged `.Pure`.
@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
   Names the hasher.
 - **Crc32** · [`export let create = func -> Crc32`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L45)
   A new checksum with no bytes added. Tagged `.Pure`, `.ThreadSafe`.
-- **Crc32** · [`export let of = func(bytes: uint8[list]) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L49)
+- **Crc32** · [`export let of = func(bytes: List<uint8>) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L49)
   The checksum of the bytes. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

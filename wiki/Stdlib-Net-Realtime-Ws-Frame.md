@@ -46,9 +46,9 @@ The following public declarations are taken from the module source; each links t
   RSV3.
 - **Frame.Frame** · [`export last opcode: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L48)
   The opcode, 0 to 15.
-- **Frame.Frame** · [`export last payload: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L50)
+- **Frame.Frame** · [`export last payload: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L50)
   The application data, unmasked.
-- **Frame.Frame** · [`export const init = func(final: bool, reserved1: bool, reserved2: bool, reserved3: bool, code: int, data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L54)
+- **Frame.Frame** · [`export const init = func(final: bool, reserved1: bool, reserved2: bool, reserved3: bool, code: int, data: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L54)
   A frame with every field given. An opcode outside 0 to 15 traps with "invalid argument: opcode".
 - **Frame.Frame** · [`export const is_control = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L69)
   Whether the opcode is a control opcode (8 to 15). Tagged `.NoDiscard`.
@@ -58,11 +58,11 @@ The following public declarations are taken from the module source; each links t
   Combines the header bits, the opcode and the payload bytes.
 - **Frame.Frame** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L99)
   The opcode, flags and payload length.
-- **Frame** · [`export let of = func(opcode: int, payload: uint8[list]) -> Frame`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L117)
+- **Frame** · [`export let of = func(opcode: int, payload: List<uint8>) -> Frame`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L117)
   A final frame with no reserved bits. Tagged `.NoDiscard`.
-- **Frame** · [`export let encode = func(frame: Frame, mask: uint8[list]?) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L126)
+- **Frame** · [`export let encode = func(frame: Frame, mask: List<uint8>?) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L126)
   Encodes the frame, masked with `mask` when it is `Some` (it must hold 4 bytes). Fails with status 1002 when the frame breaks a rule a sender must keep: a control frame longer than 125 bytes or not final, or a reserved opcode (3 to 7, 11 to 15). A mask that is not 4 bytes traps with "invalid argument: mask". Tagged `.NoDiscard`.
-- **Frame** · [`export let encode_as = func(role: Role, frame: Frame, random: RandomSource) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L196)
+- **Frame** · [`export let encode_as = func(role: Role, frame: Frame, random: RandomSource) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L196)
   Encodes a frame as `role` must send it: a client masks with 4 fresh bytes from `random`, a server does not mask. RFC 6455 section 5.3 requires masking keys from a strong source of entropy that an intermediary cannot predict: pass `SecureRandom.create()` in production. A seeded `Random`, or one from `Random.from_entropy`, makes the keys predictable; use it only in tests. Tagged `.NoDiscard`.
 - **Frame** · [`export const FrameDecoder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L210)
   Decodes frames from a byte stream that arrives in chunks of any size. `receiver` is the role of the endpoint that reads: a server requires every frame to be masked and a client requires none to be (RFC 6455 section 5.1). `max_frame_size` bounds a frame's payload; a larger length fails with status 1009 as soon as the header is read, before the payload arrives. `allowed_rsv` is a bit set of the reserved bits an extension negotiated (4 for RSV1, 2 for RSV2, 1 for RSV3) on data frames; any other reserved bit, and any on a control frame (RFC 7692 section 6.1), fails with 1002. After a failure the decoder stays failed. The buffered bytes are read through an offset and compacted once the consumed prefix is at least half the buffer. Tagged `.NotThreadSafe`.
@@ -70,7 +70,7 @@ The following public declarations are taken from the module source; each links t
   A decoder for the endpoint `role`. A maximum below 125 traps with "invalid argument: max_frame_size".
 - **Frame.FrameDecoder** · [`export const buffered = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L237)
   The number of received bytes not yet decoded. Tagged `.NoDiscard`.
-- **Frame.FrameDecoder** · [`export const push = func(chunk: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L240)
+- **Frame.FrameDecoder** · [`export const push = func(chunk: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L240)
   Adds received bytes.
 - **Frame.FrameDecoder** · [`export const next = func -> Result<Frame?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/frame.nra#L248)
   The next whole frame, `None` when more bytes are needed, or the failure of a malformed frame. Tagged `.NoDiscard`.

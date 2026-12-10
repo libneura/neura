@@ -120,7 +120,7 @@ let Probes = module:program.Entry (
         reflected.set_field_named("shape", variants.of(absent));
         console.print_line("set absent " + seen(reflected.field_named("shape")) + ", " +
             (holder.shape == nil).to_string());
-        let arguments: variants.Variant[list] = new([variants.of(absent)]);
+        let arguments: List<variants.Variant> = new([variants.of(absent)]);
         console.print_line("invoke " + reflected.invoke_named("take", arguments).get<string>());
         arguments[0] = variants.of(present);
         console.print_line("invoke " + reflected.invoke_named("take", arguments).get<string>());

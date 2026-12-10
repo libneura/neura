@@ -28,17 +28,17 @@ export let Console = module (
     /// @brief Represents a host byte count or an unsigned host error code.
     const CountOutcome = enum (Ok(int), Error(uint32));
     /// @brief Represents returned bytes or an unsigned host error code.
-    const BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief Requests a raw stdout line write with a trailing LF.
     let write_line = func(text: string) -> WriteOutcome host("neura.console.write_line", 1);
     /// @brief Writes bytes to the specified console stream and receives a possibly partial count.
-    let write_stream = func(stream: int, data: uint8[list]) -> CountOutcome host("neura.console.write", 1);
+    let write_stream = func(stream: int, data: List<uint8>) -> CountOutcome host("neura.console.write", 1);
     /// @brief Requests up to the specified byte count from console input. Overlapping and cancellable
     /// (version 2).
     let read_stream = func(max: int) -> BytesOutcome host("neura.console.read", 2);
 
     /// @brief Input read ahead of the caller: pending[pending_start] onwards.
-    let pending: uint8[list] = new;
+    let pending: List<uint8> = new;
     /// @brief The index of the next unread byte in the pending input.
     let pending_start: int = 0;
 
@@ -153,7 +153,7 @@ export let Console = module (
     /// A final line without an LF is returned. Invalid UTF-8 fails with InvalidData and consumes the line.
     .NoDiscard
     export let read_line = func -> result.Result<string?> {
-        last line: uint8[list] = new;
+        last line: List<uint8> = new;
         loop {
             if (pending_start < pending.length) {
                 last end = bytes.index_of(pending, pending_start, 10 as uint8);
@@ -188,19 +188,19 @@ export let Console = module (
 
     /// @brief The output stream as a byte sink.
     .[Pure, ThreadSafe]
-    export let output = func -> func(uint8[list]) -> result.Result<Unit> =>
-        func(data: uint8[list]) -> result.Result<Unit> => write_all(1, data);
+    export let output = func -> func(List<uint8>) -> result.Result<Unit> =>
+        func(data: List<uint8>) -> result.Result<Unit> => write_all(1, data);
 
     /// @brief The error stream as a byte sink.
     .[Pure, ThreadSafe]
-    export let error = func -> func(uint8[list]) -> result.Result<Unit> =>
-        func(data: uint8[list]) -> result.Result<Unit> => write_all(2, data);
+    export let error = func -> func(List<uint8>) -> result.Result<Unit> =>
+        func(data: List<uint8>) -> result.Result<Unit> => write_all(2, data);
 
     /// @brief Console input as a byte source. It first returns input that read_line read ahead.
-    export let input = func -> func(int) -> result.Result<uint8[list]> => read_input;
+    export let input = func -> func(int) -> result.Result<List<uint8>> => read_input;
 
     /// @brief Returns pending read-ahead bytes first, then reads directly from the host.
-    let read_input = func(max: int) -> result.Result<uint8[list]> {
+    let read_input = func(max: int) -> result.Result<List<uint8>> {
         bytes.check_maximum(max);
         if (pending_start < pending.length) {
             let end = pending.length;
@@ -212,23 +212,23 @@ export let Console = module (
             if (pending_start == pending.length) {
                 discard_pending();
             }
-            return result.Result<uint8[list]>.Ok(chunk);
+            return result.Result<List<uint8>>.Ok(chunk);
         }
         return match (read_stream(max)) {
-            BytesOutcome.Ok(chunk) => result.Result<uint8[list]>.Ok(chunk),
-            BytesOutcome.Error(code) => result.Result<uint8[list]>.Err(read_failed(code)),
+            BytesOutcome.Ok(chunk) => result.Result<List<uint8>>.Ok(chunk),
+            BytesOutcome.Error(code) => result.Result<List<uint8>>.Err(read_failed(code)),
         };
     };
 
     /// @brief Clears the console's read-ahead buffer and resets its cursor.
     let discard_pending = func {
-        last empty: uint8[list] = new;
+        last empty: List<uint8> = new;
         pending = empty;
         pending_start = 0;
     };
 
     /// @brief Strips a final CR from an LF-terminated line and decodes the line as UTF-8.
-    let finish_line = func(line: uint8[list]) -> result.Result<string?> {
+    let finish_line = func(line: List<uint8>) -> result.Result<string?> {
         if (line.length > 0 && line[line.length - 1] == 13) {
             line.remove_at(line.length - 1);
         }
@@ -238,7 +238,7 @@ export let Console = module (
     };
 
     /// @brief Writes every byte to a stream, repeating partial writes.
-    let write_all = func(stream: int, data: uint8[list]) -> result.Result<Unit> {
+    let write_all = func(stream: int, data: List<uint8>) -> result.Result<Unit> {
         let remaining = data;
         while (remaining.length > 0) {
             match (write_stream(stream, remaining)) {

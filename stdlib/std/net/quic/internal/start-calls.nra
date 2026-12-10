@@ -18,9 +18,9 @@ export let StartCalls = module (
 
     /// @brief Starts `HostCalls.stream_read`.
     export let start_stream_read = func(connection: int64, stream: int64, maximum: int, timeout_nanos: int64)
-        -> started.Started<(uint8[list], int, int64)> host("neura.net.quic.stream_read", 1);
+        -> started.Started<(List<uint8>, int, int64)> host("neura.net.quic.stream_read", 1);
 
     /// @brief Starts `HostCalls.stream_write`.
-    export let start_stream_write = func(connection: int64, stream: int64, data: uint8[list], fin: bool,
+    export let start_stream_write = func(connection: int64, stream: int64, data: List<uint8>, fin: bool,
         timeout_nanos: int64) -> started.Started<(int, int, int64, bool)> host("neura.net.quic.stream_write", 1);
 );

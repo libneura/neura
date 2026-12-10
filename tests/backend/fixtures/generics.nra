@@ -18,7 +18,7 @@ let Generic = module (
         return b;
     };
 
-    let sum = func<T>(values: T[list], zero: T) -> T {
+    let sum = func<T>(values: List<T>, zero: T) -> T {
         return zero;
     };
 

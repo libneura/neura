@@ -2,5 +2,5 @@
 import * from Std.Core.Pointer;
 
 let Ranges = module (
-    export let take = func(count: int64) -> SharedPointer<int64[list]> => new(new(0 .. count));
+    export let take = func(count: int64) -> SharedPointer<List<int64>> => new(new(0 .. count));
 );

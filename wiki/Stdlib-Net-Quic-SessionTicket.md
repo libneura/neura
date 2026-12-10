@@ -36,9 +36,9 @@ The following public declarations are taken from the module source; each links t
   The `ticket_age_add` value.
 - **SessionTicket.SessionTicket** · [`export last early_data: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L44)
   True when the server allows 0-RTT with it.
-- **SessionTicket.SessionTicket** · [`export const init = func(opaque: uint8[list], name: string, protocol: string, at: instants.Instant, lifetime: int64, add: int64, allows_early_data: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L47)
+- **SessionTicket.SessionTicket** · [`export const init = func(opaque: List<uint8>, name: string, protocol: string, at: instants.Instant, lifetime: int64, add: int64, allows_early_data: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L47)
   Use `create`, which checks the values.
-- **SessionTicket.SessionTicket** · [`export const ticket_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L64)
+- **SessionTicket.SessionTicket** · [`export const ticket_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L64)
   The ticket bytes. A copy. Tagged `.NoDiscard`.
 - **SessionTicket.SessionTicket** · [`export const age_millis = func(now: instants.Instant) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L75)
   The ticket's age at `now` in milliseconds (negative when `now` is before receipt), clamped to the range of a `Duration` (about 292 years either way) instead of trapping. Tagged `.Pure`.
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
   A hash consistent with equals.
 - **SessionTicket.SessionTicket** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L114)
   Text such as "SessionTicket(example.com, h3, 7200 s, 0-RTT, ticket redacted)".
-- **SessionTicket** · [`export let create = func(ticket: uint8[list], server_name: string, alpn: string, received: instants.Instant, lifetime_seconds: int64, age_add: int64, max_early_data: int64) -> Result<SessionTicket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L123)
+- **SessionTicket** · [`export let create = func(ticket: List<uint8>, server_name: string, alpn: string, received: instants.Instant, lifetime_seconds: int64, age_add: int64, max_early_data: int64) -> Result<SessionTicket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L123)
   A ticket from a NewSessionTicket: the opaque ticket (1 through 65,535 bytes), the server name and ALPN, the receipt time, `ticket_lifetime` (1 through 604,800 seconds; 0 means discard and is an error here), `ticket_age_add` (0 through 2^32 - 1), and the `max_early_data_size` of its early_data extension (-1 when absent; present, it must be the QUIC sentinel 0xffffffff). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

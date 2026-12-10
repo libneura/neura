@@ -27,9 +27,9 @@ let LoopbackTests = module (
             server_stream = server_side;
         };
 
-        export let read = func(max: int) -> result.Result<uint8[list]> {
+        export let read = func(max: int) -> result.Result<List<uint8>> {
             if (!optional.is_some<ws.WebSocket>(server)) {
-                last supported: string[list] = new(["echo"]);
+                last supported: List<string> = new(["echo"]);
                 server = optional.Optional<ws.WebSocket>.Some(test.assert_ok<ws.WebSocket>(
                     ws.accept(ws.over_tcp(server_stream), supported, random.seeded(2), ws.default_options())));
             }
@@ -56,13 +56,13 @@ let LoopbackTests = module (
         last pump = new Pump(client_stream, server_stream);
         last transport = new ws.StreamTransport(new bound(pump.read), new bound(client_stream.write),
             new bound(client_stream.close), 4096);
-        last protocols: string[list] = new(["echo"]);
+        last protocols: List<string> = new(["echo"]);
         last request = handshake.client_request("127.0.0.1", "/echo", random.seeded(1), protocols, "");
         last client = test.assert_ok<ws.WebSocket>(ws.connect(transport, request, random.seeded(3), ws.default_options()));
         last server = test.assert_some<ws.WebSocket>(pump.server);
         test.assert_equal_string("echo", test.assert_some<string>(client.protocol));
         // A 70,000-byte message uses the 64-bit length form and two fragments.
-        last big: uint8[list] = new;
+        last big: List<uint8> = new;
         for (let i = 0; i < 70000; i++) {
             big.append((i % 251) as uint8);
         }

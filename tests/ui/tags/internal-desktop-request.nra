@@ -3,7 +3,7 @@
 import Std.Core.Result as result;
 import Std.Desktop as desktop;
 
-const ask = func(host: desktop.Host) -> result.Result<uint8[list]> {
-    last args: uint8[list] = new;
+const ask = func(host: desktop.Host) -> result.Result<List<uint8>> {
+    last args: List<uint8> = new;
     return host.request("neura.desktop.clipboard.read", args);
 };

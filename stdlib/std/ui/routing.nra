@@ -103,7 +103,7 @@ export let Routing = module (
 
     /// One route: its pattern, the pattern's segments, and the factory of its component.
     .[NotThreadSafe]
-    const Route = class (export pattern: string, export segments: string[list], export make: func(Params) -> ui.Component) (
+    const Route = class (export pattern: string, export segments: List<string>, export make: func(Params) -> ui.Component) (
         /// @brief `Route(` the pattern `)`.
         export override const to_string = func -> string => "Route(" + pattern + ")";
     );
@@ -120,7 +120,7 @@ export let Routing = module (
     /// and mount `component()` (or embed it with `ui.slot`).
     .[NotThreadSafe]
     export const Router = class (
-        let routes: Route[list] = new;
+        let routes: List<Route> = new;
         let fallback: func(string) -> ui.Component;
         let has_fallback: bool = false;
         /// @brief The current location; the router's component renders it.
@@ -248,10 +248,10 @@ export let Routing = module (
             }
             last parts = path_segments(target);
             let best: Route? = nil;
-            let best_values: string[list] = new;
+            let best_values: List<string> = new;
             for (let i = 0; i < routes.length; i++) {
                 last route = routes[i];
-                last values: string[list] = new;
+                last values: List<string> = new;
                 if (matches(route.segments, parts, values) && (best == nil || more_specific(route, best))) {
                     best = route;
                     best_values = values;
@@ -260,7 +260,7 @@ export let Routing = module (
             if (best == nil) {
                 return new Location(target, query, "", no_params());
             }
-            last names: string[list] = new;
+            last names: List<string> = new;
             for (let i = 0; i < best.segments.length; i++) {
                 if (is_parameter(best.segments[i])) {
                     last segment = best.segments[i];
@@ -348,8 +348,8 @@ export let Routing = module (
         segment.byte_length >= 2 && segment.byte_at(0) == 123 && segment.byte_at(segment.byte_length - 1) == 125;
 
     // `/` is no segment; `/parts/7` is two. A trailing slash adds none.
-    let path_segments = func(path: string) -> string[list] {
-        last parts: string[list] = new;
+    let path_segments = func(path: string) -> List<string> {
+        last parts: List<string> = new;
         if (path == "/") {
             return parts;
         }
@@ -362,7 +362,7 @@ export let Routing = module (
         return parts;
     };
 
-    let pattern_segments = func(pattern: string) -> string[list] {
+    let pattern_segments = func(pattern: string) -> List<string> {
         if (pattern.byte_length == 0 || pattern.byte_at(0) != 47) {
             trap_with_message("invalid route pattern '" + pattern + "': a pattern begins with '/'");
         }
@@ -370,7 +370,7 @@ export let Routing = module (
             return new;
         }
         last pieces = strings.split(pattern.slice(1, pattern.byte_length), "/");
-        last names: string[list] = new;
+        last names: List<string> = new;
         for (let i = 0; i < pieces.length; i++) {
             last piece = pieces[i];
             if (piece == "") {
@@ -418,7 +418,7 @@ export let Routing = module (
     };
 
     // The pattern with every parameter written `{}`: two routes of one shape match the same paths.
-    let shape_of = func(segments: string[list]) -> string {
+    let shape_of = func(segments: List<string>) -> string {
         let text = "";
         for (let i = 0; i < segments.length; i++) {
             if (is_parameter(segments[i])) {
@@ -442,7 +442,7 @@ export let Routing = module (
         return false;
     };
 
-    let matches = func(segments: string[list], parts: string[list], values: string[list]) -> bool {
+    let matches = func(segments: List<string>, parts: List<string>, values: List<string>) -> bool {
         if (segments.length != parts.length) {
             return false;
         }
@@ -481,7 +481,7 @@ export let Routing = module (
         if (strings.index_of(text, "%") < 0) {
             return result.Result<string>.Ok(text);
         }
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             last byte = text.byte_at(i);

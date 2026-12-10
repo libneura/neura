@@ -64,7 +64,7 @@ The following public declarations are taken from the module source; each links t
   `stale-if-error` (RFC 5861, kept as an extension) in seconds; None when absent or invalid. Tagged `.NoDiscard`.
 - **CacheControl.CacheControl** · [`export const no_cache = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L149)
   `no-cache`, qualified or not (sections 5.2.1.4, 5.2.2.4).
-- **CacheControl.CacheControl** · [`export const no_cache_fields = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L154)
+- **CacheControl.CacheControl** · [`export const no_cache_fields = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L154)
   The field names of a qualified `no-cache` (section 5.2.2.4); empty when unqualified or absent. Tagged `.NoDiscard`.
 - **CacheControl.CacheControl** · [`export const no_store = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L157)
   `no-store` (sections 5.2.1.5, 5.2.2.5).
@@ -82,9 +82,9 @@ The following public declarations are taken from the module source; each links t
   `public` (section 5.2.2.9).
 - **CacheControl.CacheControl** · [`export const is_private = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L178)
   `private`, qualified or not (section 5.2.2.7).
-- **CacheControl.CacheControl** · [`export const private_fields = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L182)
+- **CacheControl.CacheControl** · [`export const private_fields = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L182)
   The field names of a qualified `private` (section 5.2.2.7); empty when unqualified or absent. Tagged `.NoDiscard`.
-- **CacheControl.CacheControl** · [`export const extensions = func -> Directive[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L186)
+- **CacheControl.CacheControl** · [`export const extensions = func -> List<Directive>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L186)
   The directives that RFC 9111 section 5.2 does not define, in order. Tagged `.NoDiscard`.
 - **CacheControl.CacheControl** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache-control.nra#L198)
   The directives as a field value: joined with ", ", arguments as tokens where possible and as quoted-strings otherwise (always quoted for the field lists of `no-cache` and `private`).

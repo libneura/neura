@@ -31,15 +31,15 @@ The following public declarations are taken from the module source; each links t
   Generates a fresh key using the operating system. Returns entropy or unsupported-algorithm errors. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export const generate_key_with_drbg = func(algorithm: Algorithm, label: string, generator: drbg.ChaCha20Drbg) -> Result<MemoryKeyHandle>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L131)
   Generates a fresh key with a caller-supplied generator. Tagged `.NoDiscard`. Since 0.3.0.
-- **MemoryKeyStore.MemoryKeyStore** · [`export const import_key = func(algorithm: Algorithm, label: string, material: uint8[list]) -> Result<MemoryKeyHandle>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L141)
+- **MemoryKeyStore.MemoryKeyStore** · [`export const import_key = func(algorithm: Algorithm, label: string, material: List<uint8>) -> Result<MemoryKeyHandle>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L141)
   Imports a private copy and issues the next version. AES-SIV expects a 64-byte key and the other supported algorithms expect 32 bytes. A wrong length or malformed label traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export const resolve = func(label: string, version: uint32) -> Result<MemoryKeyHandle>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L197)
   Resolves one live version under an exact label. Deleted or unknown keys return crypto.key; policy denial returns crypto.policy. Tagged `.NoDiscard`. Since 0.3.0.
-- **MemoryKeyStore.MemoryKeyStore** · [`export const sign = func(key: MemoryKeyHandle, message: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L212)
+- **MemoryKeyStore.MemoryKeyStore** · [`export const sign = func(key: MemoryKeyHandle, message: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L212)
   Ed25519 signature or HMAC-SHA-256 under a live signing key. Tagged `.NoDiscard`. Since 0.3.0.
-- **MemoryKeyStore.MemoryKeyStore** · [`export const wrap_key = func(key: MemoryKeyHandle, data_key: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L229)
+- **MemoryKeyStore.MemoryKeyStore** · [`export const wrap_key = func(key: MemoryKeyHandle, data_key: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L229)
   AES-SIV wrapping with the supplied associated data under a live wrapping key. Tagged `.NoDiscard`. Since 0.3.0.
-- **MemoryKeyStore.MemoryKeyStore** · [`export const unwrap_key = func(key: MemoryKeyHandle, wrapped: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L238)
+- **MemoryKeyStore.MemoryKeyStore** · [`export const unwrap_key = func(key: MemoryKeyHandle, wrapped: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L238)
   Authenticates and unwraps a data key under a live wrapping key. Tagged `.NoDiscard`. Since 0.3.0.
 - **MemoryKeyStore.MemoryKeyStore** · [`export const delete_key = func(key: MemoryKeyHandle) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/memory-key-store.nra#L247)
   Wipes the stored copy, removes the live key and retires that version. Tagged `.NoDiscard`. Since 0.3.0.

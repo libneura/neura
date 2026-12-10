@@ -9,8 +9,8 @@ import Std.Net.Core.UnixAddr as unix_addr;
 
 // The pure parts of Std.Net.Socket: UDP segmentation rules, event-loop backend selection, and datagram values.
 let LogicTests = module (
-    let numbered = func(count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let numbered = func(count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < count) {
             out.append(i as uint8);
@@ -61,7 +61,7 @@ let LogicTests = module (
     };
 
     export let test_select_prefers_then_falls_back = func {
-        last empty: event_loop.EventLoopBackend[list] = new;
+        last empty: List<event_loop.EventLoopBackend> = new;
         test.assert(test.assert_ok<event_loop.EventLoopBackend>(event_loop.select(linux(6, 1), empty))
             == event_loop.EventLoopBackend.IoUring);
         test.assert(test.assert_ok<event_loop.EventLoopBackend>(event_loop.select(linux(4, 19), empty))
@@ -70,7 +70,7 @@ let LogicTests = module (
             empty)) == event_loop.EventLoopBackend.Kqueue);
         test.assert(test.assert_ok<event_loop.EventLoopBackend>(event_loop.select(new event_loop.Platform("illumos", 5, 11),
             empty)) == event_loop.EventLoopBackend.Poll);
-        last preference: event_loop.EventLoopBackend[list] = new([event_loop.EventLoopBackend.Kqueue,
+        last preference: List<event_loop.EventLoopBackend> = new([event_loop.EventLoopBackend.Kqueue,
             event_loop.EventLoopBackend.Poll]);
         // Kqueue is not on Linux: the next preference wins over the default order.
         test.assert(test.assert_ok<event_loop.EventLoopBackend>(event_loop.select(linux(6, 1), preference))

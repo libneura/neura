@@ -49,7 +49,7 @@ let RandomTests = module (
     // fill_bytes(0), (5), (8), and (13) in turn.
     let check_fill = func(seed: uint64, expected: uint8[]) -> void {
         let r = randoms.seeded(seed);
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         let counts: int[] = [0, 5, 8, 13];
         for (let count in counts) {
             let part = r.fill_bytes(count);
@@ -67,17 +67,17 @@ let RandomTests = module (
     // chooses four times from five names.
     let check_shuffle = func(seed: uint64, expected: int[], chosen: string[]) -> void {
         let r = randoms.seeded(seed);
-        let items: int[list] = new([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let items: List<int> = new([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
         r.shuffle<int>(items);
         for (let i = 0; i < 10; i = i + 1) {
             test.assert_equal_int32(expected[i], items[i]);
         }
-        let one: int[list] = new([7]);
+        let one: List<int> = new([7]);
         let version = one.version;
         r.shuffle<int>(one);
         test.assert_equal_int32(7, one[0]);
         test.assert(one.version == version);
-        let names: string[list] = new(["a", "b", "c", "d", "e"]);
+        let names: List<string> = new(["a", "b", "c", "d", "e"]);
         for (let name in chosen) {
             test.assert_equal_string(name, r.choose<string>(names));
         }
@@ -123,7 +123,7 @@ let RandomTests = module (
 
     export let test_empty_shuffle = func() -> void {
         let r = randoms.seeded(3);
-        let empty: string[list] = new;
+        let empty: List<string> = new;
         r.shuffle<string>(empty);
         test.assert_equal_int32(0, empty.length);
         // An empty shuffle draws nothing.
@@ -134,7 +134,7 @@ let RandomTests = module (
     // floats stay in [0, 1), and the counts are near uniform.
     export let test_distribution = func() -> void {
         let r = randoms.seeded(2024);
-        let counts: int[list] = new([0, 0, 0, 0, 0, 0, 0]);
+        let counts: List<int> = new([0, 0, 0, 0, 0, 0, 0]);
         let low = 1.0;
         let high = 0.0;
         for (let i = 0; i < 7000; i = i + 1) {
@@ -176,7 +176,7 @@ let RandomTests = module (
     // each item seeds its own generator, draws, shuffles and fills, and gives what a sequential run gives.
     let simulate = func(seed: uint64) -> uint64 {
         last r = randoms.seeded(seed);
-        let items: int[list] = new([1, 2, 3, 4, 5, 6, 7, 8]);
+        let items: List<int> = new([1, 2, 3, 4, 5, 6, 7, 8]);
         r.shuffle<int>(items);
         let digest = r.next_uint64() ^ (r.next_int_below(1000) as uint64) ^ ((r.next_float64() * 1024.0) as uint64);
         for (let b in r.fill_bytes(5)) {

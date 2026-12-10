@@ -8,7 +8,7 @@ Neura is a statically typed language organized around modules, classes, and expl
 
 - **Every declaration ends with `;`**, including a function, class, or module whose body ends at `}` or `)`. Statement blocks take none. `neura check --fix` adds a missing one ([Core language](CoreLanguage.md#functions-and-control-flow)).
 - **`last`** declares a binding that is assigned exactly once, at its declaration or later on every path before it is read ([Core language](CoreLanguage.md#source-and-bindings), [`last` fields](ObjectLifecycle.md#last-fields)).
-- **Target-typed `new`**: `let origin: Point = new;` constructs the type that the annotation, the assignment, the result type, or the parameter names ([Object lifecycle](ObjectLifecycle.md#target-typed-new)). A destructuring declaration can annotate its names and give each its own value ([Types](Types.md#typed-and-listed-destructuring)).
+- **Target-typed `new`**: `let origin: Point = new;` constructs the type that the annotation, the assignment, the result type, or the parameter names ([Object lifecycle](ObjectLifecycle.md#target-typed-new)). A declaration of several names gives each its own type and value ([Core language](CoreLanguage.md#multiple-declarations)).
 - **Anonymous classes**: a class body can be written where a type is expected ([Types](Types.md#anonymous-classes)).
 - **Modifiers**: words before `let`, `const` or `last`, such as `export override let` and `sealed let`, written in any order ([Core language](CoreLanguage.md#modifiers)).
 - **Accessors**: an exported field can have `| get:` and `| set:` clauses, which `object.field` and `object.field = value` call from outside the class ([Types](Types.md#accessors)).

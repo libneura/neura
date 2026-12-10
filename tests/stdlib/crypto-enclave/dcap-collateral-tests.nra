@@ -13,7 +13,7 @@ import Std.Encoding.Utf8 as utf8;
 import DcapVectors as vectors;
 
 let DcapCollateralTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let code = func(e: error.Error) -> string => match (e) {
         error.Error.Custom(detail) => detail.code(),
         _ => "",
@@ -31,7 +31,7 @@ let DcapCollateralTests = module (
         return new collateral.SignedJson(test.assert_ok(utf8.decode(bytes(row[7]))), bytes(row[8]), bytes(row[9]));
     };
 
-    let allowed = func -> collateral.TcbStatus[list] =>
+    let allowed = func -> List<collateral.TcbStatus> =>
         new([collateral.TcbStatus.UpToDate, collateral.TcbStatus.ConfigurationAndSwHardeningNeeded]);
 
     let tdx_policy = func -> collateral.TdxCollateralVerifier {
@@ -43,7 +43,7 @@ let DcapCollateralTests = module (
 
     // The quote read from its bytes after one byte of `part`, a section of those bytes, is set to `value`. The
     // collateral reads a quote from its bytes, so a varied report field is varied there.
-    let with_byte = func(quote: dcap.Quote, part: uint8[list], index: int, value: uint8) -> dcap.Quote {
+    let with_byte = func(quote: dcap.Quote, part: List<uint8>, index: int, value: uint8) -> dcap.Quote {
         let encoded = quote.to_bytes();
         for (let start = 0; start + part.length <= encoded.length; start++) {
             let found = true;

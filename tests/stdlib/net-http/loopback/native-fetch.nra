@@ -115,7 +115,7 @@ let NativeFetch = module:program.Entry (
         last limit = if (mode == "deadline") duration.of_millis(400)
             else if (mode == "short" || mode == "post-blocked") duration.of_millis(200) else duration.of_seconds(3);
         last method = if (mode == "post-blocked" || mode == "post") "POST" else "GET";
-        let body: uint8[list] = new;
+        let body: List<uint8> = new;
         if (mode == "post-blocked") {
             // Larger than a normal TCP send queue; the fixture deliberately
             // never reads and advertises a small receive window.
@@ -126,7 +126,7 @@ let NativeFetch = module:program.Entry (
             body.append(110);
             body.append(103);
         }
-        last fields: (string, string)[list] = new;
+        last fields: List<(string, string)> = new;
         if (strings.starts_with(mode, "header:")) {
             fields.append((strings.slice_from(mode, 7), "test"));
         }
@@ -178,7 +178,7 @@ let NativeFetch = module:program.Entry (
         return result.Result<string>.Ok(response.status.to_string() + ":" + response.body_text());
     };
 
-    let body_summary = func(status: int, body: uint8[list]) -> string =>
+    let body_summary = func(status: int, body: List<uint8>) -> string =>
         status.to_string() + ":" + body.length.to_string() + ":" + body[0].to_string() + ":" +
         body[body.length - 1].to_string();
 );

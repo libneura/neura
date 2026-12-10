@@ -17,11 +17,11 @@ The following public declarations are taken from the module source; each links t
 
 - **FunctionDescriptor** · [`export const FunctionDescriptor = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L10)
   A result layout, or none for void, and the argument layouts in order.
-- **FunctionDescriptor.FunctionDescriptor** · [`export const init = func(result_layout: MemoryLayout?, argument_layouts: MemoryLayout[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L17)
+- **FunctionDescriptor.FunctionDescriptor** · [`export const init = func(result_layout: MemoryLayout?, argument_layouts: List<MemoryLayout>)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L17)
   Use of or of_void.
 - **FunctionDescriptor.FunctionDescriptor** · [`export const return_layout = func -> MemoryLayout?`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L27)
   The result layout, or None for void. Tagged `.Pure`.
-- **FunctionDescriptor.FunctionDescriptor** · [`export const argument_layouts = func -> MemoryLayout[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L31)
+- **FunctionDescriptor.FunctionDescriptor** · [`export const argument_layouts = func -> List<MemoryLayout>`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L31)
   A copy of the argument layouts. Tagged `.Pure`.
 - **FunctionDescriptor.FunctionDescriptor** · [`export const append_argument_layouts = func(more: ...MemoryLayout) -> FunctionDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/function-descriptor.nra#L40)
   A descriptor with `more` appended to the arguments.

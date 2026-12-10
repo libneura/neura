@@ -1157,7 +1157,7 @@ import Std.Core.Result as result;
 export let Forged = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let opened = result.expect<file.File>(file.open(path.of(args[0]), file.OpenMode.Read), "open");
-        let chunk = result.expect<uint8[list]>(opened.read(10), "read");
+        let chunk = result.expect<List<uint8>>(opened.read(10), "read");
         if (chunk.length > 10) { return program.ExitCode.Status(7); }
         return program.ExitCode.Ok;
     };
@@ -1236,7 +1236,7 @@ import Std.Core.Result as result;
 export let Short = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let opened = result.expect<file.File>(file.open(path.of(args[0]), file.OpenMode.Read), "open");
-        let chunk = result.expect<uint8[list]>(opened.read(10), "read");
+        let chunk = result.expect<List<uint8>>(opened.read(10), "read");
         if (chunk[0] == 1) { return program.ExitCode.Status(7); }
         return program.ExitCode.Ok;
     };
@@ -1326,7 +1326,7 @@ import Std.Program as program;
                 "        linker.canonical_layout(\"int\");\n"
                 "        linker.downcall_handle(linker.default_lookup().find_or_trap(\"abs\"),\n"
                 "            descriptors.of(layouts.Int32, layouts.Int32)).invoke(1);\n"
-                "        linker.upcall_stub(func(values: values_module.ForeignValue[list]) -> values_module.ForeignValue\n"
+                "        linker.upcall_stub(func(values: List<values_module.ForeignValue>) -> values_module.ForeignValue\n"
                 "            => values[0], descriptors.of(layouts.Int32, layouts.Int32), arena);\n"
                 "        arena.close();\n";
     }
@@ -3654,8 +3654,8 @@ import Std.Crypto.Internal.LockedMemory as locked;
 
 export let BindingCheck = module (
     export let run = func() {
-        last bytes: uint8[list] = new;
-        last fields: string[list] = new;
+        last bytes: List<uint8> = new;
+        last fields: List<string> = new;
         last results = [sockets.udp_bind("x", 1), sockets.unix_connect("x"), sockets.unix_listen("x"),
                         sockets.unix_datagram("x"), sockets.accept(1 as int64)];
         last counts = [sockets.udp_send_to(1 as int64, "x", 1, bytes), sockets.unix_send_to(1 as int64, "x", bytes),
@@ -5163,7 +5163,7 @@ NEURA_TEST(host, a_run_ended_by_a_clamped_parallel_items_heap_records_and_replay
 import Std.Concurrent.Parallel as parallel;
 
 const build = func(count: int) -> int {
-    let values: int[list] = new;
+    let values: List<int> = new;
     for (let i = 0; i < count; i++) {
         values.append(i);
     }

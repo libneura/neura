@@ -3,10 +3,10 @@
 // Steps per element stay between about 220 and 290 from 500 to 8,000 entries;
 // they vary with how full the table is between doublings, which is why the
 // bound is above 2.
-// Inserts n int32 keys into a HashMap created with the universal key members,
+// Inserts n int32 keys into a Map created with the universal key members,
 // looks each up, overwrites half, and deletes a quarter.
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Core.Int32 as int32s;
 import Std.Program as program;
 import Std.Core.Result as result;

@@ -34,7 +34,7 @@ export let Jwk = module (
         /// @brief Verifies the signature over the JWS signing input.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool;
+        let verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool;
     );
 
     /// @brief The HMAC SHA-2 choices for JWS.
@@ -135,7 +135,7 @@ export let Jwk = module (
         /// @brief Copies a key with a caller-selected HMAC algorithm.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export const init = func(key: uint8[list], alg: HmacAlgorithm) {
+        export const init = func(key: List<uint8>, alg: HmacAlgorithm) {
             require_hmac(alg, key.length);
             secret_key = new secret.SecretBytes(key);
             variant = alg;
@@ -149,7 +149,7 @@ export let Jwk = module (
         /// @brief Checks a full-length HMAC. Comparison is branch-free in source; the runtime does not guarantee constant time.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool {
             last key = secret_key.expose();
             return match (variant) {
                 HmacAlgorithm.Hs256 => hmac.verify<sha2.Sha256>(key, input, signature),
@@ -179,7 +179,7 @@ export let Jwk = module (
         /// @brief Copies key material for signing. It must be at least as long as the configured hash output.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export const init = func(key: uint8[list], alg: HmacAlgorithm) {
+        export const init = func(key: List<uint8>, alg: HmacAlgorithm) {
             require_hmac(alg, key.length);
             secret_key = new secret.SecretBytes(key);
             variant = alg;
@@ -191,7 +191,7 @@ export let Jwk = module (
         export const jose_algorithm = func -> string => hmac_name(variant);
 
         .[Hidden, Internal]
-        export const sign_input = func(input: uint8[list]) -> uint8[list] {
+        export const sign_input = func(input: List<uint8>) -> List<uint8> {
             last key = secret_key.expose();
             return match (variant) {
                 HmacAlgorithm.Hs256 => hmac.mac<sha2.Sha256>(key, input),
@@ -239,7 +239,7 @@ export let Jwk = module (
         /// @brief Checks an RSA signature with the configured algorithm.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool {
             last hash = rsa_hash(variant);
             if (is_pss(variant)) {
                 return new pss.RsaPssVerifier(public_key, hash, hash_length(hash)).verify(input, signature);
@@ -292,7 +292,7 @@ export let Jwk = module (
         /// @brief Checks the JWS fixed-width ECDSA signature r || s.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool =>
             new ecdsa.EcdsaVerifier(public_key, ec_hash(public_key.curve)).verify_raw(input, signature);
 
         /// @brief Equality by curve and public key.
@@ -334,13 +334,13 @@ export let Jwk = module (
         /// @brief Checks the Ed25519 signature over the JWS signing input.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool =>
             new ed25519.Ed25519Verifier(public_key).verify(input, signature);
 
         /// @brief RFC 7638 SHA-256 thumbprint of the public members.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export const thumbprint = func -> uint8[list] {
+        export const thumbprint = func -> List<uint8> {
             last canonical = "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":" + jose.quote(jose.encode(public_key.to_bytes())) + "}";
             return sha2.sha256(words.utf8(canonical));
         };
@@ -384,7 +384,7 @@ export let Jwk = module (
         /// @brief Checks a pure Ed448 signature with the empty JOSE context.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool =>
             new ed448.Ed448Verifier(public_key).verify(input, signature);
 
         /// @brief Equality by public key.
@@ -404,7 +404,7 @@ export let Jwk = module (
         export override const to_string = func -> string => "Ed448Key";
     );
 
-    let metadata = func(members: (string, json.JsonValue)[list], kind: string, alg: string, required: string = "verify") -> Result<Unit> {
+    let metadata = func(members: List<(string, json.JsonValue)>, kind: string, alg: string, required: string = "verify") -> Result<Unit> {
         if ((jose.required_text(members, "kty", InvalidKey)?) != kind) {
             return jose.fail<Unit>(InvalidKey, "the key type does not match this algorithm");
         }
@@ -428,7 +428,7 @@ export let Jwk = module (
     let require_operation = func(value: json.JsonValue, required: string) -> Result<Unit> {
         match (value) {
             json.JsonValue.Array(items) => {
-                let operations: string[list] = new;
+                let operations: List<string> = new;
                 let allowed = false;
                 for (let item in items) {
                     match (item) {
@@ -458,18 +458,18 @@ export let Jwk = module (
         return jose.fail<Unit>(InvalidKey, if (required == "sign") "key_ops must authorize signing" else "key_ops must authorize verification");
     };
 
-    let read_hmac = func(text: string, alg: HmacAlgorithm, operation: string) -> Result<uint8[list]> {
+    let read_hmac = func(text: string, alg: HmacAlgorithm, operation: string) -> Result<List<uint8>> {
         last object = jose.parse_object(text, InvalidKey)?;
         metadata(object, "oct", hmac_name(alg), operation)?;
         if (!crypto_policy.allows(Algorithm.Hmac) || !crypto_policy.allows(hmac_hash(alg))) {
-            return jose.fail<uint8[list]>(InvalidKey, "the crypto policy denies this algorithm");
+            return jose.fail<List<uint8>>(InvalidKey, "the crypto policy denies this algorithm");
         }
         let key = jose.required_bytes(object, "k", InvalidKey)?;
         if (key.length < hash_length(hmac_hash(alg))) {
             words.wipe(key);
-            return jose.fail<uint8[list]>(InvalidKey, "the HMAC key is shorter than the hash output");
+            return jose.fail<List<uint8>>(InvalidKey, "the HMAC key is shorter than the hash output");
         }
-        return Result<uint8[list]>.Ok(key);
+        return Result<List<uint8>>.Ok(key);
     };
 
     /// @brief Imports an oct JWK of sufficient length for the caller-selected HMAC algorithm.
@@ -531,7 +531,7 @@ export let Jwk = module (
         if (x.length != ec_width(curve) || y.length != ec_width(curve)) {
             return jose.fail<EcKey>(InvalidKey, "the EC coordinate sizes do not match the curve");
         }
-        let point: uint8[list] = new([4]);
+        let point: List<uint8> = new([4]);
         words.append_all(point, x);
         words.append_all(point, y);
         return Result<EcKey>.Ok(new EcKey(ecdsa.parse_public_key(curve, point)?));

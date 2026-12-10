@@ -10,17 +10,17 @@ import Std.Test as test;
 
 // The RFC 6455 frame codec, the incremental decoder, close bodies and message reassembly.
 let FrameTests = module (
-    let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
+    let bytes_of = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
 
-    let none_mask = func -> uint8[list]? => optional.Optional<uint8[list]>.None;
+    let none_mask = func -> List<uint8>? => optional.Optional<List<uint8>>.None;
 
-    let mask_of = func(text: string) -> uint8[list]? =>
-        optional.Optional<uint8[list]>.Some(bytes_of(text));
+    let mask_of = func(text: string) -> List<uint8>? =>
+        optional.Optional<List<uint8>>.Some(bytes_of(text));
 
-    let encode_hex = func(frame: frames.Frame, mask: uint8[list]?) -> string =>
-        hex.encode(test.assert_ok<uint8[list]>(frames.encode(frame, mask)));
+    let encode_hex = func(frame: frames.Frame, mask: List<uint8>?) -> string =>
+        hex.encode(test.assert_ok<List<uint8>>(frames.encode(frame, mask)));
 
-    let decode_one = func(role: frames.Role, wire: uint8[list]) -> frames.Frame {
+    let decode_one = func(role: frames.Role, wire: List<uint8>) -> frames.Frame {
         last decoder = new frames.FrameDecoder(role, 1048576, 0);
         decoder.push(wire);
         last frame = test.assert_some<frames.Frame>(test.assert_ok<frames.Frame?>(decoder.next()));
@@ -50,8 +50,8 @@ let FrameTests = module (
             encode_hex(frames.of(frames.Pong, hello), mask_of("37fa213d")));
     };
 
-    let zeros = func(n: int) -> uint8[list] {
-        last data: uint8[list] = new;
+    let zeros = func(n: int) -> List<uint8> {
+        last data: List<uint8> = new;
         for (let i = 0; i < n; i++) {
             data.append(0);
         }
@@ -60,26 +60,26 @@ let FrameTests = module (
 
     // RFC 6455 section 5.7: 256 bytes give 0x82 0x7E 0x0100; 64 KiB give 0x82 0x7F 0x0000000000010000.
     export let test_rfc6455_extended_lengths = func {
-        last medium = test.assert_ok<uint8[list]>(frames.encode(frames.of(frames.Binary, zeros(256)), none_mask()));
+        last medium = test.assert_ok<List<uint8>>(frames.encode(frames.of(frames.Binary, zeros(256)), none_mask()));
         test.assert_equal<int>(260, medium.length);
         test.assert_equal_string("827e0100", hex.encode(slice(medium, 0, 4)));
-        last large = test.assert_ok<uint8[list]>(frames.encode(frames.of(frames.Binary, zeros(65536)), none_mask()));
+        last large = test.assert_ok<List<uint8>>(frames.encode(frames.of(frames.Binary, zeros(65536)), none_mask()));
         test.assert_equal<int>(65546, large.length);
         test.assert_equal_string("827f0000000000010000", hex.encode(slice(large, 0, 10)));
         last decoded = decode_one(frames.Role.Client, large);
         test.assert_equal<int>(65536, decoded.payload.length);
         test.assert_equal<int>(256, decode_one(frames.Role.Client, medium).payload.length);
         // The boundaries of the 7-bit and 16-bit forms.
-        last at125 = test.assert_ok<uint8[list]>(frames.encode(frames.of(frames.Binary, zeros(125)), none_mask()));
+        last at125 = test.assert_ok<List<uint8>>(frames.encode(frames.of(frames.Binary, zeros(125)), none_mask()));
         test.assert_equal_string("827d", hex.encode(slice(at125, 0, 2)));
-        last at126 = test.assert_ok<uint8[list]>(frames.encode(frames.of(frames.Binary, zeros(126)), none_mask()));
+        last at126 = test.assert_ok<List<uint8>>(frames.encode(frames.of(frames.Binary, zeros(126)), none_mask()));
         test.assert_equal_string("827e007e", hex.encode(slice(at126, 0, 4)));
-        last at65535 = test.assert_ok<uint8[list]>(frames.encode(frames.of(frames.Binary, zeros(65535)), none_mask()));
+        last at65535 = test.assert_ok<List<uint8>>(frames.encode(frames.of(frames.Binary, zeros(65535)), none_mask()));
         test.assert_equal_string("827effff", hex.encode(slice(at65535, 0, 4)));
     };
 
-    let slice = func(data: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let slice = func(data: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(data[i]);
         }
@@ -106,7 +106,7 @@ let FrameTests = module (
         last wire = bytes_of("818537fa213d7f9f4d5158" + "8a8537fa213d7f9f4d5158");
         for (let cut = 0; cut <= wire.length; cut++) {
             last decoder = new frames.FrameDecoder(frames.Role.Server, 1024, 0);
-            last got: frames.Frame[list] = new;
+            last got: List<frames.Frame> = new;
             decoder.push(slice(wire, 0, cut));
             drain(decoder, got);
             decoder.push(slice(wire, cut, wire.length));
@@ -118,7 +118,7 @@ let FrameTests = module (
         }
     };
 
-    let drain = func(decoder: frames.FrameDecoder, got: frames.Frame[list]) {
+    let drain = func(decoder: frames.FrameDecoder, got: List<frames.Frame>) {
         while (true) {
             last next = test.assert_ok<frames.Frame?>(decoder.next());
             match (next) {
@@ -174,16 +174,16 @@ let FrameTests = module (
     };
 
     export let test_encoder_rejections = func {
-        test.assert_equal<int>(1002, status_of_failure<uint8[list]>(
+        test.assert_equal<int>(1002, status_of_failure<List<uint8>>(
             frames.encode(frames.of(frames.Ping, zeros(126)), none_mask())));
-        test.assert_equal<int>(1002, status_of_failure<uint8[list]>(frames.encode(
+        test.assert_equal<int>(1002, status_of_failure<List<uint8>>(frames.encode(
             new frames.Frame(false, false, false, false, frames.Close, zeros(0)), none_mask())));
-        test.assert_equal<int>(1002, status_of_failure<uint8[list]>(frames.encode(frames.of(4, zeros(0)), none_mask())));
-        test.assert_ok<uint8[list]>(frames.encode(frames.of(frames.Ping, zeros(125)), none_mask()));
+        test.assert_equal<int>(1002, status_of_failure<List<uint8>>(frames.encode(frames.of(4, zeros(0)), none_mask())));
+        test.assert_ok<List<uint8>>(frames.encode(frames.of(frames.Ping, zeros(125)), none_mask()));
     };
 
     export let test_close_bodies = func {
-        last body = test.assert_ok<uint8[list]>(close_status.encode_body(1000, "bye"));
+        last body = test.assert_ok<List<uint8>>(close_status.encode_body(1000, "bye"));
         test.assert_equal_string("03e8627965", hex.encode(body));
         last reason = test.assert_ok<close_status.CloseReason>(close_status.decode_body(body));
         test.assert(reason.equals(new close_status.CloseReason(1000, "bye")));
@@ -203,9 +203,9 @@ let FrameTests = module (
                 || (code >= 3000 && code <= 4999);
             test.assert_equal_bool(expected, close_status.is_valid_on_wire(code));
         }
-        test.assert_err<uint8[list]>(close_status.encode_body(1005, ""));
-        test.assert_err<uint8[list]>(close_status.encode_body(1000, strings.repeat("x", 124)));
-        test.assert_ok<uint8[list]>(close_status.encode_body(1000, strings.repeat("x", 123)));
+        test.assert_err<List<uint8>>(close_status.encode_body(1005, ""));
+        test.assert_err<List<uint8>>(close_status.encode_body(1000, strings.repeat("x", 124)));
+        test.assert_ok<List<uint8>>(close_status.encode_body(1000, strings.repeat("x", 123)));
     };
 
     let add = func(assembler: messages.MessageAssembler, frame: frames.Frame) -> result.Result<messages.Message?> =>

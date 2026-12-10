@@ -103,7 +103,7 @@ let App = module:program.Entry (
         if (mode != "cache" && mode != "owned") {
             cache.clear();
         }
-        let last_request: int64[list] = new(0 .. 4000);
+        let last_request: List<int64> = new(0 .. 4000);
         console.println("{} {} {}", kept.value, last_request.length, extra >= 0);
         return program.ExitCode.Ok;
     };

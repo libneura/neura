@@ -11,10 +11,10 @@ export let FunctionDescriptor = module (
         /// @brief The result layout, or None for a void function.
         last result: MemoryLayout?;
         /// @brief The argument layouts.
-        last arguments: MemoryLayout[list] = new;
+        last arguments: List<MemoryLayout> = new;
 
         /// @brief Use of or of_void.
-        export const init = func(result_layout: MemoryLayout?, argument_layouts: MemoryLayout[list]) {
+        export const init = func(result_layout: MemoryLayout?, argument_layouts: List<MemoryLayout>) {
             result = result_layout;
             for (let layout in argument_layouts) {
                 check_argument(layout);
@@ -28,8 +28,8 @@ export let FunctionDescriptor = module (
 
         /// @brief A copy of the argument layouts.
         .Pure
-        export const argument_layouts = func -> MemoryLayout[list] {
-            last copy: MemoryLayout[list] = new;
+        export const argument_layouts = func -> List<MemoryLayout> {
+            last copy: List<MemoryLayout> = new;
             for (let layout in arguments) {
                 copy.append(layout);
             }
@@ -38,7 +38,7 @@ export let FunctionDescriptor = module (
 
         /// @brief A descriptor with `more` appended to the arguments.
         export const append_argument_layouts = func(more: ...MemoryLayout) -> FunctionDescriptor {
-            last all: MemoryLayout[list] = argument_layouts();
+            last all: List<MemoryLayout> = argument_layouts();
             for (let layout in more) {
                 all.append(layout);
             }
@@ -90,8 +90,8 @@ export let FunctionDescriptor = module (
         new(Optional<MemoryLayout>.None, listed(arguments));
 
     /// @brief The layouts of an array as a list.
-    let listed = func(layouts: MemoryLayout[]) -> MemoryLayout[list] {
-        last list: MemoryLayout[list] = new;
+    let listed = func(layouts: MemoryLayout[]) -> List<MemoryLayout> {
+        last list: List<MemoryLayout> = new;
         for (let layout in layouts) {
             list.append(layout);
         }

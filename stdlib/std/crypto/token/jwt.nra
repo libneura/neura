@@ -22,13 +22,13 @@ export let Jwt = module (
     /// Application-specific requirements such as issuer, audience, or maximum token age use the returned members.
     /// @see [Std.Crypto.Token.Jwt](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwt)
     .[NoDiscard, Since("0.3.0")]
-    export let validate_claims = func(payload: uint8[list], clock: Clock, leeway_seconds: int64)
-        -> Result<(string, json.JsonValue)[list]> {
+    export let validate_claims = func(payload: List<uint8>, clock: Clock, leeway_seconds: int64)
+        -> Result<List<(string, json.JsonValue)>> {
         if (leeway_seconds < 0) {
             trap_with_message("invalid argument: negative JWT leeway");
         }
         last claims = jose.parse_object_bytes(payload, "jwt.claims")?;
-        let dates: (string, int64)[list] = new;
+        let dates: List<(string, int64)> = new;
         for (let claim in claims) {
             last name = claim[0];
             if (name == "exp" || name == "nbf" || name == "iat") {
@@ -48,27 +48,27 @@ export let Jwt = module (
                     match (earliest) {
                         Optional.Some(bound) => {
                             if (date[1] <= bound) {
-                                return jose.fail<(string, json.JsonValue)[list]>("jwt.expired", "JWT has expired");
+                                return jose.fail<List<(string, json.JsonValue)>>("jwt.expired", "JWT has expired");
                             }
                         },
                         Optional.None => {},
                     }
                 } else if (date[1] > latest) {
                     if (date[0] == "nbf") {
-                        return jose.fail<(string, json.JsonValue)[list]>("jwt.not_before", "JWT is not yet valid");
+                        return jose.fail<List<(string, json.JsonValue)>>("jwt.not_before", "JWT is not yet valid");
                     }
-                    return jose.fail<(string, json.JsonValue)[list]>("jwt.issued_at", "JWT was issued in the future");
+                    return jose.fail<List<(string, json.JsonValue)>>("jwt.issued_at", "JWT was issued in the future");
                 }
             }
         }
-        return Result<(string, json.JsonValue)[list]>.Ok(claims);
+        return Result<List<(string, json.JsonValue)>>.Ok(claims);
     };
 
     /// @brief Verifies a compact signed JWT with the caller's key before validating its time claims.
     /// @see [Std.Crypto.Token.Jwt](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwt)
     .[NoDiscard, Since("0.3.0")]
     export let verify = func<Alg>(token: string, key: jwk.VerifierKey<Alg>, clock: Clock, leeway_seconds: int64)
-        -> Result<(string, json.JsonValue)[list]> {
+        -> Result<List<(string, json.JsonValue)>> {
         return validate_claims(jws.verify<Alg>(token, key)?, clock, leeway_seconds);
     };
 

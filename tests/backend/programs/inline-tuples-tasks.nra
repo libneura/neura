@@ -14,12 +14,12 @@ const weigh = func(item: (int, string)) -> (int, (string, bool)) => (item[0] * 2
 
 const carry = func(base: (int, (string, bool))) -> (string, int) => (base[1][0], base[0]);
 
-const checked = func(bytes: uint8[list]) -> (bool, string) {
+const checked = func(bytes: List<uint8>) -> (bool, string) {
     let (valid, text) = string.from_utf8(bytes);
     return (valid, text);
 };
 
-const decoded = func(bytes: uint8[list]) -> string => match (strings.from_bytes(bytes)) {
+const decoded = func(bytes: List<uint8>) -> string => match (strings.from_bytes(bytes)) {
     result.Result.Ok(text) => "ok " + text,
     result.Result.Err(_) => "invalid",
 };

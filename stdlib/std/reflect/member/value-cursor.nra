@@ -10,9 +10,9 @@ export let ValueCursor = module (
     .Since("0.3.0")
     export let ValueCursor = class (
         export last root: model.Variant;
-        export last path: int[list];
+        export last path: List<int>;
 
-        export let init = func(value: model.Variant, steps: int[list]) {
+        export let init = func(value: model.Variant, steps: List<int>) {
             root = value;
             path = steps;
         };
@@ -48,9 +48,9 @@ export let ValueCursor = module (
     .Since("0.3.0")
     export let ValueCursorMut = class (
         export last root: model.Variant;
-        export last path: int[list];
+        export last path: List<int>;
 
-        export let init = func(value: model.Variant, steps: int[list]) {
+        export let init = func(value: model.Variant, steps: List<int>) {
             root = value;
             path = steps;
         };
@@ -91,8 +91,8 @@ export let ValueCursor = module (
         else current.element(step);
     };
 
-    let extended = func(steps: int[list], step: int) -> int[list] {
-        last result: int[list] = new;
+    let extended = func(steps: List<int>, step: int) -> List<int> {
+        last result: List<int> = new;
         for (let item in steps) {
             result.append(item);
         }
@@ -100,7 +100,7 @@ export let ValueCursor = module (
         return result;
     };
 
-    let path_text = func(steps: int[list]) -> string {
+    let path_text = func(steps: List<int>) -> string {
         let text = "$";
         for (let step in steps) {
             text += "/" + step.to_string();

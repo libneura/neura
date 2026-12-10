@@ -51,29 +51,29 @@ export let Charsets = module (
     };
 
     /// @brief Encodes text, substituting a question mark for unrepresentable ASCII or Latin-1 scalars.
-    export let encode = func(text: string, charset: Charset) -> uint8[list] =>
-        result.expect<uint8[list]>(encode_text(text, charset, false), "encode text");
+    export let encode = func(text: string, charset: Charset) -> List<uint8> =>
+        result.expect<List<uint8>>(encode_text(text, charset, false), "encode text");
 
     /// @brief Encodes strictly and returns an Encoding error for the first unrepresentable scalar.
     .[NoDiscard, Pure, ThreadSafe]
-    export let try_encode = func(text: string, charset: Charset) -> result.Result<uint8[list]> =>
+    export let try_encode = func(text: string, charset: Charset) -> result.Result<List<uint8>> =>
         encode_text(text, charset, true);
 
     /// @brief Decodes bytes, substituting U+FFFD for malformed input.
-    export let decode = func(bytes: uint8[list], charset: Charset) -> string =>
+    export let decode = func(bytes: List<uint8>, charset: Charset) -> string =>
         result.expect<string>(decode_bytes(bytes, charset, false), "decode bytes");
 
     /// @brief Decodes strictly and returns an Encoding error at the first malformed input.
     .[NoDiscard, Pure, ThreadSafe]
-    export let try_decode = func(bytes: uint8[list], charset: Charset) -> result.Result<string> =>
+    export let try_decode = func(bytes: List<uint8>, charset: Charset) -> result.Result<string> =>
         decode_bytes(bytes, charset, true);
 
     /// @brief Encodes with either strict or replacement behavior for narrow charsets.
-    let encode_text = func(text: string, charset: Charset, strict: bool) -> result.Result<uint8[list]> {
+    let encode_text = func(text: string, charset: Charset, strict: bool) -> result.Result<List<uint8>> {
         if (charset == Charset.Utf8) {
-            return result.Result<uint8[list]>.Ok(strings.to_bytes(text));
+            return result.Result<List<uint8>>.Ok(strings.to_bytes(text));
         }
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         last little_endian = charset == Charset.Utf16Le || charset == Charset.Utf32Le;
         last width = unit_width(charset);
         if (charset == Charset.Utf16 || charset == Charset.Utf32) {
@@ -86,7 +86,7 @@ export let Charsets = module (
                 last maximum: uint32 = if (charset == Charset.Ascii) 127 else 255;
                 if (scalar > maximum) {
                     if (strict) {
-                        return result.Result<uint8[list]>.Err(error.Error.Encoding {
+                        return result.Result<List<uint8>>.Err(error.Error.Encoding {
                             offset: offset, message: "character is not representable in this charset",
                         });
                     }
@@ -103,11 +103,11 @@ export let Charsets = module (
             }
             offset += scalars.utf8_length(scalar);
         }
-        return result.Result<uint8[list]>.Ok(bytes);
+        return result.Result<List<uint8>>.Ok(bytes);
     };
 
     /// @brief Appends a code unit in the selected byte order.
-    let append_unit = func(bytes: uint8[list], unit: uint32, width: int, little_endian: bool) {
+    let append_unit = func(bytes: List<uint8>, unit: uint32, width: int, little_endian: bool) {
         for (let i in 0 .. width) {
             last shift = (if (little_endian) i else width - 1 - i) * 8;
             bytes.append(((unit >> shift) & 255) as uint8);
@@ -126,7 +126,7 @@ export let Charsets = module (
     };
 
     /// @brief Decodes bytes using either strict or replacement behavior.
-    let decode_bytes = func(bytes: uint8[list], charset: Charset, strict: bool) -> result.Result<string> {
+    let decode_bytes = func(bytes: List<uint8>, charset: Charset, strict: bool) -> result.Result<string> {
         if (charset == Charset.Utf8) {
             return if (strict) strings.from_bytes(bytes) else result.Result<string>.Ok(strings.from_bytes_lossy(bytes));
         }
@@ -157,7 +157,7 @@ export let Charsets = module (
 
     /// @brief Reads one scalar and reports the number of bytes consumed, using a sentinel for malformed
     /// sequences.
-    let read_scalar = func(bytes: uint8[list], offset: int, charset: Charset, width: int, little_endian: bool)
+    let read_scalar = func(bytes: List<uint8>, offset: int, charset: Charset, width: int, little_endian: bool)
         -> (uint32, int) {
         if (bytes.length - offset < width) {
             return (InvalidScalar, bytes.length - offset);
@@ -176,7 +176,7 @@ export let Charsets = module (
     };
 
     /// @brief Assembles a code unit from bytes in the selected byte order.
-    let read_unit = func(bytes: uint8[list], offset: int, width: int, little_endian: bool) -> uint32 {
+    let read_unit = func(bytes: List<uint8>, offset: int, width: int, little_endian: bool) -> uint32 {
         let unit: uint32 = 0;
         for (let i in 0 .. width) {
             last shift = (if (little_endian) i else width - 1 - i) * 8;

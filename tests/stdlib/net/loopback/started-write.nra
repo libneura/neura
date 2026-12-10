@@ -70,7 +70,7 @@ const Size = 4194304;
 // is not a multiple of 251. One period is made by a loop and the text doubled, which keeps the work in the
 // built-in concatenation and hex kernels instead of 4 MiB of single appends.
 const data_text = func -> string {
-    let period: uint8[list] = new;
+    let period: List<uint8> = new;
     for (let i: int = 0; i < 251; i++) {
         period.append(i as uint8);
     }
@@ -81,7 +81,7 @@ const data_text = func -> string {
     return strings.slice(text, 0, 2 * Size);
 };
 
-const data = func -> uint8[list] => result.expect<uint8[list]>(hex.decode(data_text()), "data");
+const data = func -> List<uint8> => result.expect<List<uint8>>(hex.decode(data_text()), "data");
 
 const sleep_ms = func(ms: int64) {
     let _ = system_clock.create().sleep(duration.of_millis(ms));
@@ -223,7 +223,7 @@ const after_timeout = func(mode: string, client: tcp_stream.TcpStream, silent: t
     last started_after = tcp_pending.start_write(client, strings.to_bytes("more")).wait();
     console.print_line("started write after it: " + describe(started_after) + ", the same error: "
         + (text_of(started_after) == text_of(outcome)).to_string());
-    console.print_line("read: " + strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));
+    console.print_line("read: " + strings.from_bytes_lossy(result.expect<List<uint8>>(client.read(64), "read")));
     console.print_line("close: " + describe(client.close()));
 };
 
@@ -281,7 +281,7 @@ const drain = func(port: int, chunk: int, pause: int64, done: channels.Sender<in
 
 // What the peer has read: each part as hex text, in order, and the byte count.
 let Received = class (
-    export let parts: string[list] = new;
+    export let parts: List<string> = new;
     export let total: int = 0;
     export let init = func {};
 );
@@ -306,10 +306,10 @@ const read_into = func(stream: tcp_stream.TcpStream, into: Received, count: int)
 };
 
 // The parts joined in order, by concatenating neighbours level by level.
-const joined = func(parts: string[list]) -> string {
+const joined = func(parts: List<string>) -> string {
     let level = parts;
     while (level.length > 1) {
-        let next: string[list] = new;
+        let next: List<string> = new;
         for (let i: int = 0; i < level.length; i += 2) {
             if (i + 1 < level.length) {
                 next.append(level[i] + level[i + 1]);
@@ -449,7 +449,7 @@ export let Main = module:program.Entry (
                     + abandoned(tcp_pending.start_write(client, strings.to_bytes("more")).wait()));
                 console.print_line("shutdown_write after it: " + describe(client.shutdown_write()));
                 console.print_line("read: "
-                    + strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));
+                    + strings.from_bytes_lossy(result.expect<List<uint8>>(client.read(64), "read")));
                 read_into(silent, received, Size + 8);
                 console.print_line("close: " + describe(client.close()));
                 console.print_line("the peer received nothing after what the timed-out write left: "

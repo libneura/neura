@@ -168,7 +168,7 @@ let Main = module:program.Entry (
         let box = new Box();
         box.tree = tree;
         global_tree = Tree.Node(global_tree, Tree.Leaf(5));
-        let trees: Tree[list] = new([tree, Tree.Leaf(6), global_tree]);
+        let trees: List<Tree> = new([tree, Tree.Leaf(6), global_tree]);
         let captured = new func() -> int => sum(tree);
         let holder = new Holder(tree, "h");
         let other = new Holder(mirror(mirror(tree)), "h");

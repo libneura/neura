@@ -15,9 +15,9 @@ export let AeadCipher = module (
         /// @brief The tag length in bytes.
         let tag_length = func -> int;
         /// @brief Encrypts and authenticates: the ciphertext followed by the tag.
-        let seal = func(nonce: Nonce, plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list];
+        let seal = func(nonce: Nonce, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>;
         /// @brief Verifies and decrypts `seal`'s output. A wrong key, nonce, data or tag fails with a Custom
         /// error of code "crypto.authentication" and releases no plaintext.
-        let open = func(nonce: Nonce, sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>;
+        let open = func(nonce: Nonce, sealed_bytes: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>;
     );
 );

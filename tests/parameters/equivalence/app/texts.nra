@@ -21,7 +21,7 @@ let Texts = module (
     export extension const bump = func(value: &int, by: int) {
         value += by;
     };
-    export extension const count = func<T>(items: T[list]) -> int => items.length;
+    export extension const count = func<T>(items: List<T>) -> int => items.length;
     export const Light = enum (Red, Green);
     export extension const next = func(light: Light) -> Light => if (light == Light.Red) Light.Green else Light.Red;
     export extension const flipped = func(flag: bool) -> bool => !flag;

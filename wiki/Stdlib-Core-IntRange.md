@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
   Tests whether the value lies within the bounds and on a stride boundary. Tagged `.Pure`.
 - **IntRange.IntRange** · [`export const get = func(index: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L86)
   The value at `index`. An index outside 0 through size() - 1 traps with "invalid argument: index out of range". Tagged `.Pure`.
-- **IntRange.IntRange** · [`export const to_list = func -> int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L95)
+- **IntRange.IntRange** · [`export const to_list = func -> List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L95)
   A new built-in list of the values in order. Tagged `.Pure`.
 - **IntRange.IntRange** · [`export const iterator = func -> iterators.Iterator<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int-range.nra#L116)
   An iterator over the values in order, for for-each and other Iterable consumers. Tagged `.Pure`.

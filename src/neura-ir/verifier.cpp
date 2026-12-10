@@ -231,6 +231,23 @@ private:
     // The classes of function values' types, by symbol id: those that
     // specialization records in IrProgram::instances with no generic.
     std::vector<bool> function_values_;
+    // The payload of each instance of the library Optional, made on first use.
+    std::optional<std::map<SymbolId, IrType>> optional_instances_;
+
+    // The payload of an optional type `T?`, before or after specialization.
+    std::optional<IrType> optional_payload(const IrType& type) {
+        if (type.kind != TypeKind::Enum || !valid(type.symbol)) return std::nullopt;
+        if (is_library_optional(program_, type.symbol))
+            return type.arguments.size() == 1 ? std::optional<IrType>(type.arguments.front()) : std::nullopt;
+        if (!optional_instances_) {
+            optional_instances_.emplace();
+            for (const auto& instance : program_.instances)
+                if (instance.arguments.size() == 1 && is_library_optional(program_, instance.generic))
+                    optional_instances_->emplace(instance.instance, instance.arguments.front());
+        }
+        const auto found = optional_instances_->find(type.symbol);
+        return found == optional_instances_->end() ? std::nullopt : std::optional<IrType>(found->second);
+    }
 
     bool valid(SymbolId id) const { return id < program_.symbols.size(); }
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
@@ -662,19 +679,24 @@ private:
                                                              "parameter");
             return;
         }
-        const auto& type = entry.type;
+        // A default of an optional parameter other than its `nil` is a
+        // constant of the payload type, which a call lifts.
+        const auto payload = optional_payload(entry.type);
         if (attribute.id == AttributeId::ParameterDefaultVariant) {
+            const auto& type = entry.type;
             const auto& variant = symbol(attribute.value.symbol);
             // After specialization a one-word `C?` parameter has the type C,
             // and its `nil` default names None of the erased instance.
             const auto erased = variant.kind == SymbolKind::Variant && type.kind != TypeKind::Enum &&
                                 library_optional_payload(program_, variant.owner) == std::optional<IrType>(type);
+            const auto lifted = payload && payload->kind == TypeKind::Enum && payload->symbol == variant.owner;
             if (variant.kind != SymbolKind::Variant || !variant.payload_types.empty() ||
-                (!erased && (type.kind != TypeKind::Enum || type.symbol != variant.owner)))
+                (!erased && !lifted && (type.kind != TypeKind::Enum || type.symbol != variant.owner)))
                 report(entry.span, "the default of " + name(id) + " is not a variant without payload of its type");
             return;
         }
         const auto kind = attribute.value.items[0].integer;
+        const auto& type = payload && kind != 5 ? *payload : entry.type;
         const auto& literal = attribute.value.items[1];
         const auto width = [&]() -> unsigned {
             unsigned bits = 0;

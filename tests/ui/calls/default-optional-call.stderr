@@ -1,0 +1,9 @@
+error[E0485]: a default is a literal, nil, or a variant without payload
+ --> $DIR/default-optional-call.nra:4:27
+  |
+4 | let f = func(s: string? = make()) -> string => s ?? "-";
+  |                           ^^^^^^ not a constant
+  |
+  = help: use an overload, or test for a marker value in the body
+
+For more information about this error, try `neura explain E0485`.

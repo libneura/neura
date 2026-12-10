@@ -603,7 +603,16 @@ private:
         const auto count = program_.symbols[parameter].attributes.size();
         for (std::size_t i = 0; i < count; ++i) {
             if (program_.symbols[parameter].attributes[i].id != AttributeId::ParameterDefaultVariant) continue;
-            const auto variant = member_of(program_.symbols[parameter].attributes[i].value.symbol, type.symbol);
+            const auto written = program_.symbols[parameter].attributes[i].value.symbol;
+            // A variant of `E` lifted into the default of an `E?`
+            // parameter names its copy in the instance of E.
+            auto owner = type.symbol;
+            if (const auto found = instance_of_.find(type.symbol);
+                found != instance_of_.end() && is_library_optional(program_, found->second.first) &&
+                found->second.second.size() == 1 && found->second.second.front().kind == TypeKind::Enum &&
+                !is_library_optional(program_, program_.symbols[written].owner))
+                owner = found->second.second.front().symbol;
+            const auto variant = member_of(written, owner);
             program_.symbols[parameter].attributes[i].value.symbol = variant;
         }
     }

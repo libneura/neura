@@ -666,6 +666,26 @@ if(NOT WIN32)
     list(APPEND optional_modes --jit=on --tier=2,--jit=on)
 endif()
 
+# The lifted defaults of optional parameters that a .nir module records
+# (CoreLanguage.md, Default values), for a program built against the module.
+file(MAKE_DIRECTORY "${TEST_DIR}/optional-defaults")
+neura(emit "${TEST_DIR}" emit-ir "${tests}/optional-defaults/library.nra"
+      -o "${TEST_DIR}/optional-defaults/library.nir")
+if(NOT emit_status STREQUAL "0")
+    message(FATAL_ERROR "optional defaults: emitting NIR failed with status ${emit_status}\n${emit_stderr}")
+endif()
+file(COPY "${tests}/optional-defaults/app.nra" DESTINATION "${TEST_DIR}/optional-defaults")
+file(READ "${tests}/optional-defaults/app.out" expected)
+foreach(mode IN ITEMS "" --no-optimize)
+    build_image("${TEST_DIR}/optional-defaults/app${mode}.nvr" ${mode} "${TEST_DIR}/optional-defaults/app.nra")
+    expect_run("optional defaults from .nir ${mode}" "${TEST_DIR}/optional-defaults/app${mode}.nvr" "${expected}" 0 "")
+endforeach()
+foreach(mode IN LISTS optional_modes)
+    string(REPLACE "," ";" mode_args "${mode}")
+    expect_run("optional defaults from .nir ${mode}" "${TEST_DIR}/optional-defaults/app.nvr" "${expected}" 0 ""
+               ${mode_args})
+endforeach()
+
 # Test programs, with and without optimization and source maps.
 file(GLOB programs "${tests}/programs/*.nra")
 list(SORT programs)
@@ -699,7 +719,8 @@ expect_failure("array-region stack limit" "stack limit exceeded" run --max-stack
 foreach(name IN ITEMS operators closures aggregates class-nil generic-closures generic-enums interfaces
                       stdlib-primitives control-and-updates ranges-and-variadics overloads primitive-references
                       last-bindings target-typed-new anonymous-classes inline-tuples inline-tuples-tasks inline-enums
-                      inline-enums-tasks array-regions library-base-constructors any-tests-in-generators)
+                      inline-enums-tasks array-regions library-base-constructors any-tests-in-generators
+                      optional-literal-defaults)
     neura(emit "${TEST_DIR}" emit-ir "${tests}/programs/${name}.nra" -o "${TEST_DIR}/${name}.nir")
     if(NOT emit_status STREQUAL "0")
         message(FATAL_ERROR "${name}: emitting NIR failed with status ${emit_status}\n${emit_stderr}")

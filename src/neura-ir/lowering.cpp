@@ -926,6 +926,7 @@ private:
                                   const std::map<SymbolId, ArgumentMap>& maps) const;
     bool has_default(SymbolId parameter) const;
     IrNode default_value(SymbolId parameter, const IrType& type, const Span& span);
+    IrNode literal_default(const IrAttributeValue& recorded, const IrType& type, const Span& span);
     void record_defaults(SymbolId function, const Declaration& decl, Context& context);
     // Contextual inference of type arguments.
     struct Inference {

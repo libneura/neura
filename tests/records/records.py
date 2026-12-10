@@ -636,6 +636,26 @@ class RecordDescriptorTests(unittest.TestCase):
             undescribed = lambda text: [line for line in text.splitlines() if not line.endswith('[descriptors]')]
             self.assertEqual(undescribed(described.stdout), undescribed(bare.stdout))
 
+    def test_two_records_of_one_name_load_run_and_decompile_as_two(self):
+        # A RECD name is a label: a record is identified by its index, so a
+        # loader that refused equal names would fail this program, which
+        # declares `P` at file level and again in a module.
+        source = self.DIRECTORY / 'record-same-name.nra'
+        with tempfile.TemporaryDirectory() as scratch:
+            for build in ([], ['--no-optimize']):
+                image = pathlib.Path(scratch) / ((''.join(build) or 'optimized').lstrip('-') + '.nvr')
+                result = run('build', *build, str(source), '-o', str(image))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for mode, env in self.MODES:
+                    result = run('run', *mode, image.name, cwd=image.parent, env=env)
+                    self.assertEqual((result.returncode, result.stdout),
+                                     (0, 'P(x: 1, y: a) Inner.P(a: true, b: 2)\n'), (build, mode, result.stderr))
+                described = run('decompile', str(image))
+                self.assertEqual(described.returncode, 0, described.stderr)
+                names = re.findall(r'(?m)^record R(\d+) P \(', described.stdout)
+                self.assertEqual(len(names), 2, described.stdout)
+                self.assertEqual(len(set(names)), 2)
+
     # A record list whose elements are written in a loop and read in another,
     # so that the reads run in regions and native code when tiers allow. The
     # forged images change one word of each element as written.

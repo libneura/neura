@@ -1,0 +1,61 @@
+// An optional of an optional record, `P??`, hashes as it compares: values
+// that are equal have one hash, and the three states of the optional pair
+// (absent, present and absent, present) stay apart as map keys and set
+// members. A record holds the optional so that its own `==` and `hash_code`
+// reach it.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.HashMap as hash_map;
+import Std.Collections.HashSet as hash_set;
+
+const P = record (x: int, text: string);
+const H = record (v: P??);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let inner: P? = nil;
+        let present_absent: P?? = inner;
+        let one: P? = P(1, "a");
+        let same_one: P? = P(1, "a");
+        let two: P? = P(2, "a");
+        let present_present: P?? = one;
+        let same_present: P?? = same_one;
+        let other_present: P?? = two;
+        let absent: P?? = nil;
+        const values: H[] = [H(absent), H(present_absent), H(present_present), H(same_present), H(other_present), H(nil)];
+        let text = "";
+        let agree = true;
+        for (let i = 0; i < values.length; i++) {
+            for (let j = 0; j < values.length; j++) {
+                const equal = values[i] == values[j];
+                // equal values hash alike, and == is equals here (no float component)
+                if (equal && values[i].hash_code() != values[j].hash_code()) { agree = false; }
+                if (equal != values[i].equals(values[j])) { agree = false; }
+                text = text + (if (equal) "1" else "0");
+            }
+            text = text + " ";
+        }
+        console.print_line(text);
+        console.print_line("agree " + agree.to_string());
+        console.print_line("hashes " + (values[0].hash_code() == values[5].hash_code()).to_string() + " " +
+            (values[2].hash_code() == values[3].hash_code()).to_string());
+
+        const set = hash_set.create<P??>();
+        set.add(absent);
+        set.add(present_absent);
+        set.add(present_present);
+        set.add(same_present);
+        set.add(other_present);
+        set.add(nil);
+        console.print_line("set " + set.size().to_string() + " " + set.contains(same_present).to_string() + " " +
+            set.contains(present_absent).to_string());
+        const map = hash_map.create<P??, int>();
+        map.put(absent, 1);
+        map.put(present_absent, 2);
+        map.put(present_present, 3);
+        map.put(same_present, 4);
+        console.print_line("map " + map.size().to_string() + " " + (map.get(present_present) ?? -1).to_string() + " " +
+            (map.get(absent) ?? -1).to_string() + " " + (map.get(present_absent) ?? -1).to_string());
+        return program.ExitCode.Ok;
+    };
+);

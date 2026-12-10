@@ -538,7 +538,9 @@ export let Main = module : program.Entry (
     def test_images_from_source_and_through_nir_are_the_same(self):
         directory = pathlib.Path(__file__).resolve().parent / 'equivalence'
         with tempfile.TemporaryDirectory() as scratch:
-            for name in ('values', 'copies', 'properties', 'virtual', 'static'):
+            # A borrow, a `mut` method and an anonymous record are among them.
+            for name in ('values', 'copies', 'properties', 'virtual', 'static', 'record-borrow-parameter',
+                         'record-mut-method', 'record-anon-values'):
                 with self.subTest(program=name):
                     source = directory / (name + '.nra')
                     module = pathlib.Path(scratch) / (name + '.nir')
@@ -571,7 +573,7 @@ def without_section(data, tag):
 class RecordDescriptorTests(unittest.TestCase):
     """The RECD section is metadata: nothing executes from it. Each record
     program runs the same with and without it, output, status, trap and step
-    count alike, at every tier and with native code on and off; the
+    count alike, built optimized or not, at every tier and with native code on and off; the
     decompiler shows record structure only from it."""
 
     DIRECTORY = pathlib.Path(__file__).resolve().parent / 'equivalence'
@@ -585,14 +587,15 @@ class RecordDescriptorTests(unittest.TestCase):
         sources = sorted(self.DIRECTORY.glob('record-*.nra'))
         self.assertGreaterEqual(len(sources), 20)
         with tempfile.TemporaryDirectory() as scratch:
-            for source in sources:
-                with self.subTest(program=source.name):
+            for source, build in ((source, build) for source in sources for build in ([], ['--no-optimize'])):
+                with self.subTest(program=source.name, build=build):
                     # One name in two directories: a trap names the image.
-                    image = pathlib.Path(scratch) / 'described' / (source.stem + '.nvr')
-                    stripped = pathlib.Path(scratch) / 'stripped' / (source.stem + '.nvr')
-                    image.parent.mkdir(exist_ok=True)
-                    stripped.parent.mkdir(exist_ok=True)
-                    result = run('build', str(source), '-o', str(image))
+                    kind = ''.join(build) or 'optimized'
+                    image = pathlib.Path(scratch) / 'described' / kind / (source.stem + '.nvr')
+                    stripped = pathlib.Path(scratch) / 'stripped' / kind / (source.stem + '.nvr')
+                    image.parent.mkdir(parents=True, exist_ok=True)
+                    stripped.parent.mkdir(parents=True, exist_ok=True)
+                    result = run('build', *build, str(source), '-o', str(image))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     data = image.read_bytes()
                     self.assertIn(b'RECD', data[24:24 + 24 * struct.unpack_from('<I', data, 12)[0]])

@@ -1,0 +1,60 @@
+// A record sent through a channel and a record returned from a parallel map
+// are copies: the sender changes its record after sending, the receiver
+// changes the one it got, and the map's input and result are changed in turn;
+// no change reaches another holder. Each crossing is also taken from a list
+// element, so the sent value is a copy of an element's place.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Parallel as parallel;
+
+const Tag = record (let id: int, let text: string);
+const Wrap = record (let tag: Tag, let count: int);
+
+const bump = func(wrap: Wrap) -> Wrap => Wrap(Tag(wrap.tag.id + 100, wrap.tag.text + "!"), wrap.count + 1);
+
+const show = func(label: string, wrap: Wrap) -> string =>
+    label + " " + wrap.tag.id.to_string() + wrap.tag.text + " " + wrap.count.to_string();
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        // Channel: the sender keeps and changes its record after the send.
+        const (out, inbox, closer) = channels.open<Wrap>(4);
+        let sent = Wrap(Tag(1, "a"), 10);
+        out.send(sent);
+        sent.tag.id = 2;
+        sent.count = 20;
+        let items: Wrap[list] = new([Wrap(Tag(3, "c"), 30)]);
+        out.send(items[0]);
+        items[0].tag.text = "changed";
+        match (inbox.receive()) {
+            channels.Received.Value(first) => {
+                let got = first;
+                console.print_line(show("first", got) + " | " + show("sender", sent));
+                got.count = 11;
+                console.print_line(show("got", got) + " | " + show("sender", sent));
+            },
+            channels.Received.Closed => { console.print_line("closed"); },
+            channels.Received.Cancelled => { console.print_line("cancelled"); },
+        }
+        match (inbox.try_receive()) {
+            channels.TryReceived.Value(second) => {
+                console.print_line(show("second", second) + " | " + show("element", items[0]));
+            },
+            channels.TryReceived.Empty => { console.print_line("empty"); },
+            channels.TryReceived.Closed => { console.print_line("closed"); },
+        }
+        closer.close();
+
+        // Parallel map: the input list and the result list share nothing.
+        let inputs: Wrap[] = [Wrap(Tag(1, "x"), 0), Wrap(Tag(2, "y"), 0)];
+        let results: Wrap[] = parallel.map<Wrap, Wrap>(inputs, bump, parallel.limits(100000, 100000));
+        inputs[0].tag.id = -1;
+        results[1].count = 99;
+        console.print_line(show("in0", inputs[0]) + " | " + show("in1", inputs[1]));
+        console.print_line(show("out0", results[0]) + " | " + show("out1", results[1]));
+        let again: Wrap[] = parallel.map<Wrap, Wrap>(inputs, bump, parallel.limits(100000, 100000));
+        console.print_line(show("again0", again[0]) + " | " + show("out0", results[0]));
+        return program.ExitCode.Ok;
+    };
+);

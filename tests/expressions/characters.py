@@ -15,7 +15,7 @@ with the reason of Std.Core.Character. Checked:
   * ranges that skip the surrogate block, with steps forward and back;
   * companion members (`c.is_letter()`), Optional<char> factories, a
     generic function, `Ordered<char>`, arrays, lists, sets, map keys and
-    `match.is` on an `any` (tag 15);
+    `match` on an `any` (tag 15);
   * the `.nir` of a program that uses `char` has the minor version
     `nir_char_minor` (src/neura-ir/nir_format.hpp), and one that does not
     keeps a lower version.
@@ -58,7 +58,7 @@ import Std.Program as program;
 
 const identity = func<T>(value: T) -> T => value;
 const largest = func<T: Ordered<T>>(a: T, b: T) -> T => if (T.compare(a, b) == Ordering.Less) b else a;
-const kind = func(value: any) -> string => match.is (value) {
+const kind = func(value: any) -> string => match (value) {
     c: char => "char " + c.to_string(),
     u: uint32 => "uint32 " + u.to_string(),
     _ => "other",
@@ -293,7 +293,7 @@ class CharacterTests(unittest.TestCase):
         for name, value in (('held', "'Z'"), ('number', '90u32')):
             source = self.root / f'{name}.nra'
             source.write_text('import Std.Io.Console as console;\nimport Std.Program as program;\n'
-                              'const kind = func(value: any) -> string => match.is (value) {\n'
+                              'const kind = func(value: any) -> string => match (value) {\n'
                               '    u: uint32 => "uint32 " + u.to_string(),\n    _ => "other",\n};\n'
                               'let App = module:program.Entry (\n'
                               '    export override let main = func(args: string[]) -> program.ExitCode {\n'

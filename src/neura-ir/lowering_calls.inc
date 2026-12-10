@@ -343,7 +343,18 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
                     for (const auto& member : entries_[owner].declaration->members)
                         if (member.component && member.name == parameter.name) field = &member;
                 const auto type_text = source_text(parameter.type.span);
-                const auto value_text = source_text(written.span);
+                auto value_text = source_text(written.span);
+                // A class is constructed with 'new' until value records
+                // (step 4) make 'C(...)' a construction: suggest the form
+                // that compiles in the body.
+                if (value_text && written.kind == ExprKind::Call && !written.operands.empty()) {
+                    try {
+                        const auto callee = expression(written.operands.front(), context);
+                        if (callee.symbol != no_symbol && symbol(callee.symbol).kind == SymbolKind::Class)
+                            value_text = "new " + *value_text;
+                    } catch (const Diagnostic&) {
+                    }
+                }
                 if (field && type_text && value_text) {
                     error.help("declare it in the class body instead of the header: '" +
                                std::string(field->exported ? "export " : "") + (field->last ? "last " : "let ") +

@@ -1,0 +1,12 @@
+error[E0402]: 'inner' is a 'last' component, so the record it holds cannot be changed in place
+ --> $DIR/component-last-link.nra:4:41
+  |
+3 | const P = record (inner: Inner);
+  |                   ----- declared here
+4 | const f = func() { let p = P(Inner(1)); p.inner.a = 2; };
+  |                                         ^^^^^^^^^
+  |                                         ------- 'inner' is reached here
+  |
+  = help: build a changed copy with 'with(p) { inner: ... }'
+
+For more information about this error, try `neura explain E0402`.

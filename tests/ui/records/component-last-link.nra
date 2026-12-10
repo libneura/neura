@@ -1,0 +1,4 @@
+// A 'let' component reached through a 'last' one cannot be assigned.
+const Inner = record (let a: int);
+const P = record (inner: Inner);
+const f = func() { let p = P(Inner(1)); p.inner.a = 2; };

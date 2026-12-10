@@ -1,3 +1,3 @@
-// A 'let' component is not assigned through '++' yet.
+// A 'let' component is assigned through a 'let' binding, also by '++'.
 const P = record (let x: int, y: int);
-const g = func() -> int { let p = P(1, 2); p.x++; return p.x; };
+const g = func() -> int { let p = P(1, 2); p.x++; p.x = 4; p.x += 1; return p.x; };

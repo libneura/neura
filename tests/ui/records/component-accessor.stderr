@@ -1,0 +1,10 @@
+error[E0402]: a record's component is assigned through a writable place, and a field with accessors yields a value through its getter
+ --> $DIR/component-accessor.nra:8:24
+  |
+8 | const f = func(h: H) { h.p.x = 2; };
+  |                        ^^^^^
+  |                        --- read through its getter here
+  |
+  = help: read the record into a 'let' binding, change it there, and assign it back
+
+For more information about this error, try `neura explain E0402`.

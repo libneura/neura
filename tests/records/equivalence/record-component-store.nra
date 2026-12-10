@@ -1,0 +1,60 @@
+// Assignment through a record's 'let' components: a local, a parameter (its
+// copy), a global, a static, a class field, list and array elements, nested
+// records and a generic record; =, compound assignment, ++ and --.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Inner = record (let a: int, let s: string);
+const P = record (let x: int, y: int, let inner: Inner);
+const B = record<T> (let v: T, w: int);
+const H = class (export let p: P);
+let g: P = P(5, 6, Inner(0, ""));
+const M = class (
+    export static let s: P = P(1, 1, Inner(1, "m"));
+);
+
+const twice = func(p: P) -> P {
+    p.x *= 2;
+    return p;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = P(1, 2, Inner(3, "a"));
+        p.x = 10;
+        p.x += 5;
+        p.x++;
+        --p.x;
+        p.inner.a = 7;
+        p.inner.s += "b";
+        p.inner.a++;
+        console.print_line(p.to_string());
+        let q = p;
+        q.x = 0;
+        console.print_line(p.x.to_string() + " " + q.x.to_string());
+        let xs: P[list] = new([P(1, 2, Inner(0, "")), P(3, 4, Inner(0, ""))]);
+        xs[1].x = 30;
+        xs[0].inner.s = "zero";
+        xs[1].inner.a += 9;
+        let arr: P[] = [P(1, 2, Inner(0, ""))];
+        arr[0].x = 11;
+        arr[0].inner.a++;
+        console.print_line(xs[0].to_string() + " " + xs[1].to_string() + " " + arr[0].to_string());
+        let h = new H(P(1, 1, Inner(1, "h")));
+        h.p.x = 42;
+        h.p.inner.s = "hh";
+        console.print_line(h.p.to_string());
+        g.x = 50;
+        g.inner.a -= 1;
+        console.print_line(g.to_string());
+        M.s.x = 77;
+        console.print_line(M.s.to_string());
+        let b = B<string>("t", 1);
+        b.v += "u";
+        console.print_line(b.to_string());
+        let r = P(1, 2, Inner(3, "c"));
+        let t = twice(r);
+        console.print_line(r.x.to_string() + " " + t.x.to_string());
+        return program.ExitCode.Ok;
+    };
+);

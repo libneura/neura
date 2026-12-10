@@ -1,0 +1,8 @@
+// A record behind accessors is read through its getter, a value, not a place.
+const P = record (let x: int);
+const H = class (
+    export let p: P = P(1);
+        | get: p;
+        | set: { p = value; };
+);
+const f = func(h: H) { h.p.x = 2; };

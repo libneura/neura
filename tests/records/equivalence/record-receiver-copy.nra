@@ -1,0 +1,33 @@
+// An ordinary method receives a copy of its record, taken at the call: a
+// write to the place it was read from, made during the call through a class
+// reference or a list, is not seen through 'instance', and the method changes
+// nothing in the place.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, y: int) (
+    export const observe = func(h: H) -> string {
+        const before = x;
+        h.p.x = 99;
+        return before.to_string() + " " + x.to_string() + " " + instance.x.to_string();
+    };
+    export const observe_element = func(xs: P[list]) -> string {
+        xs[0].x = 77;
+        xs.append(P(0, 0));
+        return x.to_string() + " " + xs.length.to_string();
+    };
+    export const sum = func() -> int => x + y;
+);
+const H = class (export let p: P);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let h = new H(P(1, 2));
+        console.print_line(h.p.observe(h) + " " + h.p.x.to_string());
+        let xs: P[list] = new([P(5, 6)]);
+        console.print_line(xs[0].observe_element(xs) + " " + xs[0].x.to_string());
+        let arr: P[] = [P(3, 4)];
+        console.print_line(arr[0].sum().to_string() + " " + arr[0].to_string());
+        return program.ExitCode.Ok;
+    };
+);

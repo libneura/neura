@@ -1,0 +1,8 @@
+error[E0402]: a record's component is assigned through a writable place, and a lambda's captured binding is a copy that cannot be assigned
+ --> $DIR/component-captured.nra:5:21
+  |
+5 |     return func() { p.x = 2; };
+  |                     ^^^
+  |                     - captured here
+
+For more information about this error, try `neura explain E0402`.

@@ -714,6 +714,20 @@ private:
     IrNode save_temporary(IrNode initializer, std::vector<IrNode>& instructions,
                           Context& context, std::string name, bool constant = true);
     IrNode capture_place(const Expr& expr, std::vector<IrNode>& instructions, Context& context);
+    // Stores through a record's components; lowering_record_places.inc.
+    bool record_component_place(const IrNode& place) const;
+    IrNode& record_place_root(IrNode& place) const;
+    bool header_component_store(const IrNode& destination, const Context& context) const;
+    void check_record_place(const IrNode& destination, const Context* context) const;
+    bool mut_method(SymbolId function) const;
+    void capture_record_root(IrNode& place, std::vector<IrNode>& instructions, Context& context);
+    IrNode record_place_from(const IrNode& place, const IrNode& old) const;
+    IrNode rebuilt_record(const IrNode& place, IrNode replacement, const IrNode& old);
+    void store_record_component(IrNode place, IrNode value, const Span& span, std::vector<IrNode>& instructions,
+                                Context& context);
+    IrNode assign_record_component(IrNode destination, const Statement& stmt, Context& context);
+    void store_captured(IrNode place, IrNode value, const Span& span, std::vector<IrNode>& instructions,
+                        Context& context);
     IrNode statement(const Statement& stmt, Context& context);
     IrNode discard_binding(const Declaration& decl, Context& context);
     void append_statement(std::vector<IrNode>& instructions, const Statement& stmt, Context& context);
@@ -5919,7 +5933,7 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
         note_string_chain(right, stmt.keyword, stmt.keyword);
     }
     auto text = concatenate_text(std::move(operands), stmt.span);
-    result.body.push_back(store_place(std::move(destination), std::move(text), stmt.span));
+    store_captured(std::move(destination), std::move(text), stmt.span, result.body, context);
     return result;
 }
 
@@ -6451,24 +6465,12 @@ void Lowering::place(const IrNode& destination, const Context* context) const {
             .with_code("E0402");
     if (symbol(destination.symbol).name.starts_with("$capture"))
         throw Diagnostic(destination.span, "a captured binding cannot be reassigned").with_code("E0402");
-    // A record's component (Types.md, Records): a `last` one is never
-    // assigned, and assignment through a `let` one is not supported yet.
-    if (destination.op == IrOp::Field && destination.operands.size() == 1 &&
-        destination.operands.front().type.kind == TypeKind::Record) {
-        const auto& component = symbol(destination.symbol);
-        // The record's header constructor assigns each component once.
-        if (destination.operands.front().op == IrOp::Receiver && context && context->function != no_symbol &&
-            symbol(context->function).name == "init" && symbol(context->function).owner == component.owner)
-            return;
-        auto error = Diagnostic(destination.span, component.constant
-                                                      ? "a 'last' component of a record cannot be assigned"
-                                                      : "assignment to a record's component is not supported yet")
-                         .with_code("E0402");
-        if (!component.span.file.empty()) error.label(name_span(destination.symbol), "declared here");
-        error.help("build a changed copy with 'with(" +
-                   source_text(destination.operands.front().span).value_or("value") + ") { " + component.name +
-                   ": ... }'");
-        throw error;
+    // A record's component (Types.md, Records): through a writable place,
+    // and every component on the path `let`.
+    if (record_component_place(destination)) {
+        if (context && header_component_store(destination, *context)) return;
+        check_record_place(destination, context);
+        return;
     }
     if (const auto& target = symbol(destination.symbol); target.constant) {
         if (last_binding(target)) assign_last(destination);
@@ -6798,6 +6800,10 @@ IrNode Lowering::save_temporary(IrNode initializer, std::vector<IrNode>& instruc
 IrNode Lowering::capture_place(const Expr& expr, std::vector<IrNode>& instructions, Context& context) {
     auto destination = place_expression(expr, context);
     place(destination, &context);
+    if (record_component_place(destination)) {
+        capture_record_root(destination, instructions, context);
+        return destination;
+    }
     if (destination.op == IrOp::Load && !destination.operands.empty() &&
         destination.operands.front().type.kind != TypeKind::Module) {
         auto discard = node(IrOp::Discard, destination.operands.front().span);
@@ -6827,7 +6833,7 @@ IrNode Lowering::update(const Expr& expr, Context& context) {
     auto updated = arithmetic(expr.text == "++" ? "+" : "-", expr.span, previous, std::move(one));
     if (!postfix)
         updated = save_temporary(std::move(updated), result.body, context, "$update_new");
-    result.body.push_back(store_place(std::move(destination), updated, expr.span));
+    store_captured(std::move(destination), updated, expr.span, result.body, context);
     result.body.push_back(postfix ? std::move(previous) : std::move(updated));
     return result;
 }
@@ -7442,7 +7448,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             // operands, then one join.
             if (source.type.kind == TypeKind::String)
                 source = concatenate_text(std::move(source.operands), stmt.span);
-            result.body.push_back(store_place(std::move(destination), std::move(source), stmt.span));
+            store_captured(std::move(destination), std::move(source), stmt.span, result.body, context);
             return result;
         }
         const auto& written = stmt.expressions[0];
@@ -7452,6 +7458,8 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         assigning_code_point_ = assigning;
         if (destination.type.kind == TypeKind::Char && stmt.expressions[1].kind == ExprKind::Nil)
             decline_retired_binding(destination, nil_character_reason);
+        if (record_component_place(destination) && !header_component_store(destination, context))
+            return assign_record_component(std::move(destination), stmt, context);
         if (!deferred_assignments_.contains(&stmt.expressions[0])) place(destination, &context);
         if ((destination.op == IrOp::Load || destination.op == IrOp::Field) && destination.symbol != no_symbol)
             expected_origin_ = ExpectedOrigin{name_span(destination.symbol),
@@ -8768,6 +8776,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 
 #include "lowering_accessors.inc"
 #include "lowering_records.inc"
+#include "lowering_record_places.inc"
 #include "lowering_derive.inc"
 #include "lowering_properties.inc"
 #include "lowering_static.inc"

@@ -5191,7 +5191,10 @@ NEURA_TEST(nir, program_bodies_reach_the_library_only_as_source_can) {
             auto program = honest;
             for (auto& body : program.bodies)
                 if (body.owner == fixture.main) body.instructions.insert(body.instructions.begin(), store);
-            refused(program, "write of a fixed library field", field.name);
+            // A store to a `last` field outside its class's constructor is
+            // invalid NeuraIR wherever it stands, so the verifier refuses it
+            // before the rule.
+            refused(program, "write of a fixed library field", field.name, false);
         }
         {
             auto program = honest;
@@ -7644,6 +7647,242 @@ export const loose = func() -> int => 1;
     auto& method = stripped.symbols[find_symbol(stripped, "bump")];
     std::erase_if(method.attributes, [](const IrAttribute& item) { return item.id == AttributeId::FunctionMut; });
     refused(stripped, "a receiver store without function.mut", "store destination is not a binding, field, or element");
+    fs::remove_all(directory);
+}
+
+// A `last` field or record component keeps the value its construction gave
+// it (Types.md, Records; ObjectLifecycle.md, Definite initialization), and
+// lowering relies on that, as a caller's narrowing does across a `mut` call.
+// A .nir can store anything anywhere, so the verifier admits a store to one
+// only in the forms lowering emits: in its own class's `init`, through
+// `instance`, once, before `instance` escapes; a store into a borrowed record
+// only as the rebuild that copies each `last` component from the place; and
+// a borrow only on a place whose components on the way are `let`. Each
+// forgery is refused with its reason, and at the .nir build route as E0706.
+NEURA_TEST(nir, last_store_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-last-forgeries";
+    fs::create_directories(directory);
+    const auto source = directory / "last.nra";
+    std::ofstream(source) << R"(const P = record (c: int?, let k: int) (
+    export mut const bump = func() { k++; };
+);
+const Q = record (let p: P, let n: int);
+const D = class (export let r: P) ( );
+const none = func() -> int? => nil;
+const sink = func(c: C) { };
+const C = class (
+    export last k: int;
+    export let n: int = 0;
+    export const init = func(v: int) {
+        if (v < 0) {
+            k = 0;
+            trap_with_message("negative");
+        }
+        k = v;
+        sink(instance);
+    };
+    export const touch = func() { n = n + 1; };
+);
+const set = func(p: &P) { p.k = 7; };
+const borrow = func(p: &P) { };
+export const run = func() -> int {
+    const h = func(r: &P) { r.k = 1; };
+    let p = P(5, 0);
+    let q = Q(P(6, 0), 1);
+    let d = new D(P(7, 0));
+    set(&p);
+    p.bump();
+    q.p.bump();
+    borrow(&q.p);
+    d.r.bump();
+    return p.k + new C(1).k;
+};
+)";
+    const auto honest = lower_files({source});
+    const auto honest_bytes = write_nir(honest);
+    check(verify_ir(read_nir(honest_bytes, "last.nir")).empty(), "the honest program verifies after .nir");
+    const auto find = [](const IrProgram& program, std::string_view name, SymbolKind kind, std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    const auto body_of = [](IrProgram& program, SymbolId owner) -> std::vector<IrNode>& {
+        for (auto& body : program.bodies)
+            if (body.owner == owner) return body.instructions;
+        throw std::runtime_error("no body");
+    };
+    const auto edit = [](std::vector<IrNode>& nodes, const std::function<bool(IrNode&)>& change) {
+        bool changed = false;
+        std::function<void(std::vector<IrNode>&)> walk = [&](std::vector<IrNode>& items) {
+            for (auto& node : items) {
+                if (change(node)) changed = true;
+                walk(node.operands);
+                walk(node.body);
+                walk(node.alternative);
+            }
+        };
+        walk(nodes);
+        return changed;
+    };
+    const auto refused = [&](const IrProgram& forged, std::string_view label, std::string_view expected,
+                             bool artifact = false) {
+        const auto bytes = write_nir(forged);
+        const auto issues = verify_ir(read_nir(bytes, "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+        if (!artifact) return;
+        std::string code;
+        try {
+            check_artifact_library(directory / "forged.nir", bytes, environment.source_dir / "stdlib");
+        } catch (const Diagnostic& error) {
+            code = std::string(error.code()) + ": " + error.what();
+        }
+        check(code.starts_with("E0706") && code.find(expected) != std::string::npos,
+              std::string(label) + ": the .nir build route refuses it as E0706, got '" + code + "'");
+    };
+    const auto P = find(honest, "P", SymbolKind::Class);
+    const auto pc = find(honest, "c", SymbolKind::Field, "P");
+    const auto none = find(honest, "none", SymbolKind::Function);
+    const auto call_none = [&](const IrNode& like) {
+        IrNode call{};
+        call.op = IrOp::Call;
+        call.symbol = none;
+        call.type = honest.symbols[pc].type;
+        call.span = like.span;
+        return call;
+    };
+    // The rebuild in `function`'s body sets the `last` component c absent.
+    const auto absent_c = [&](IrProgram& program, SymbolId function) {
+        return edit(body_of(program, function), [&](IrNode& node) {
+            if (node.op != IrOp::Allocate || node.type.kind != TypeKind::Record || node.type.symbol != P ||
+                node.operands.empty() || node.operands[0].op != IrOp::Field || node.operands[0].symbol != pc ||
+                node.operands[0].operands.empty() || node.operands[0].operands[0].op != IrOp::Load)
+                return false;
+            node.operands[0] = call_none(node.operands[0]);
+            return true;
+        });
+    };
+
+    // Through a `mut` method's receiver: the narrowing a caller keeps across
+    // the call would read an absent c as present.
+    auto through_mut = honest;
+    check(absent_c(through_mut, find(honest, "bump", SymbolKind::Function, "P")), "bump's rebuild was found");
+    refused(through_mut, "a mut method rebuilds c", "changes the 'last' component", true);
+    // Through an `&P` parameter of a function.
+    auto through_borrow = honest;
+    check(absent_c(through_borrow, find(honest, "set", SymbolKind::Function)), "set's rebuild was found");
+    refused(through_borrow, "an &P function rebuilds c", "changes the 'last' component");
+    // Through an `&P` parameter of a lambda.
+    auto through_lambda = honest;
+    bool lambda = false;
+    for (const auto& body : honest.bodies)
+        if (honest.symbols[body.owner].name == "$invoke") lambda = absent_c(through_lambda, body.owner) || lambda;
+    check(lambda, "the lambda's rebuild was found");
+    refused(through_lambda, "a lambda rebuilds c", "changes the 'last' component");
+    // A component stored directly through the borrow, not rebuilt.
+    auto direct = honest;
+    check(edit(body_of(direct, find(honest, "set", SymbolKind::Function)), [&](IrNode& node) {
+              if (node.op != IrOp::Store || node.operands[1].op != IrOp::Allocate) return false;
+              IrNode component{};
+              component.op = IrOp::Field;
+              component.symbol = pc;
+              component.type = honest.symbols[pc].type;
+              component.span = node.span;
+              component.operands.push_back(node.operands[0]);
+              node.operands = {component, call_none(node)};
+              return true;
+          }),
+          "set's store was found");
+    refused(direct, "a component stored outside its record's constructor", "a record's component is stored only");
+
+    // A class's `last` field stored outside its constructor.
+    const auto C = find(honest, "C", SymbolKind::Class);
+    const auto ck = find(honest, "k", SymbolKind::Field, "C");
+    const auto cn = find(honest, "n", SymbolKind::Field, "C");
+    auto outside = honest;
+    check(edit(body_of(outside, find(honest, "touch", SymbolKind::Function, "C")), [&](IrNode& node) {
+              if (node.op != IrOp::Store || node.operands[0].op != IrOp::Field || node.operands[0].symbol != cn)
+                  return false;
+              node.operands[0].symbol = ck;
+              return true;
+          }),
+          "touch's store was found");
+    refused(outside, "a last field stored outside init", "outside a constructor of its class", true);
+    // In the constructor: after `instance` escaped, and twice.
+    const auto init = find(honest, "init", SymbolKind::Function, "C");
+    const auto stores_k = [&](const IrNode& node) {
+        return node.op == IrOp::Store && node.operands[0].op == IrOp::Field && node.operands[0].symbol == ck;
+    };
+    auto escaped = honest;
+    {
+        auto& instructions = body_of(escaped, init);
+        const auto at = std::ranges::find_if(instructions, stores_k);
+        check(at != instructions.end() && std::next(at) != instructions.end(), "init's store of k was found");
+        std::iter_swap(at, std::next(at));
+    }
+    refused(escaped, "a last field stored after instance escaped", "after 'instance' is used as a value");
+    auto twice = honest;
+    {
+        auto& instructions = body_of(twice, init);
+        const auto at = std::ranges::find_if(instructions, stores_k);
+        check(at != instructions.end(), "init's store of k was found again");
+        const auto copy = *at;
+        instructions.insert(at, copy);
+    }
+    refused(twice, "a last field stored twice", "more than once");
+    (void)C;
+
+    // The constructor called again on a constructed object.
+    auto again = honest;
+    check(edit(body_of(again, find(honest, "touch", SymbolKind::Function, "C")), [&](IrNode& node) {
+              if (node.op != IrOp::Store || node.operands[0].op != IrOp::Field || node.operands[0].symbol != cn)
+                  return false;
+              IrNode call{};
+              call.op = IrOp::VirtualCall;
+              call.symbol = init;
+              call.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+              call.span = node.span;
+              call.operands = {node.operands[0].operands[0], node.operands[1]};
+              node.op = IrOp::Discard;
+              node.operands = {call};
+              return true;
+          }),
+          "touch's store was found again");
+    refused(again, "init called on a constructed object", "a constructor runs only on a new object");
+    // The borrowed record named through an expression, not a binding, so
+    // the saved copy and the store could name two records.
+    auto unbound = honest;
+    check(edit(body_of(unbound, find(honest, "set", SymbolKind::Function)), [&](IrNode& node) {
+              const bool saved = node.op == IrOp::Initialize && !node.operands.empty() &&
+                                 node.operands[0].op == IrOp::Field && node.operands[0].type.symbol == P;
+              const bool stored = node.op == IrOp::Store && node.operands[1].op == IrOp::Allocate;
+              if (!saved && !stored) return false;
+              auto& holder = node.operands[0].operands[0];
+              IrNode scoped{};
+              scoped.op = IrOp::ScopedValue;
+              scoped.type = holder.type;
+              scoped.span = holder.span;
+              scoped.body.push_back(holder);
+              holder = scoped;
+              return true;
+          }),
+          "set's place was found");
+    refused(unbound, "a borrowed record named by an expression", "is not the rebuild of its place");
+
+    // A borrow through a component made `last`.
+    auto last_component = honest;
+    auto& qp = last_component.symbols[find(honest, "p", SymbolKind::Field, "Q")];
+    qp.constant = true;
+    set_attribute(qp, AttributeId::BindingLast, attribute_bool(true));
+    refused(last_component, "a borrow of a last component", "through the 'last' component");
     fs::remove_all(directory);
 }
 

@@ -978,6 +978,7 @@ private:
             yields_.clear();
             base_start_ = constructor_start(body);
             check_region(body.instructions, context);
+            if (!program_.records_erased) check_last_stores(body, context.function);
             check_yield_indexes(span);
             if (context.function != no_symbol && owner.type.kind != TypeKind::Void &&
                 !always_returns(body.instructions)) {
@@ -1518,7 +1519,7 @@ private:
                 (place.operands.front().type.kind == TypeKind::Record || place.operands.front().type.kind == TypeKind::Tuple));
     }
 
-    void check_record_view(const IrNode& node) {
+    void check_record_view(const IrNode& node, SymbolId function) {
         const auto& place = unscoped(node.operands.front());
         const auto refuse = [&](const std::string& reason) {
             report(node.span, "an element or component borrow " + reason);
@@ -1553,6 +1554,10 @@ private:
         if (root->op == IrOp::Load && valid(root->symbol) &&
             (symbol(root->symbol).constant || symbol(root->symbol).name.starts_with("$capture")))
             return refuse("takes a component of a binding that cannot be assigned");
+        // A callee changes the record through the borrow (Types.md, Records).
+        if (!program_.records_erased)
+            if (const auto reason = unwritable_record_place(place, function))
+                return refuse("takes a place whose record cannot be changed: " + *reason);
     }
 
     void check_store(const IrNode& node, Context& context) {
@@ -1582,6 +1587,318 @@ private:
                 report(destination.span, "store writes to const " + name(destination.symbol));
         }
         require_assignable(source.type, destination.type, node.span, "stored value");
+    }
+
+    // A `last` field or record component keeps the value its construction
+    // gave it (Types.md, Records; ObjectLifecycle.md, Definite
+    // initialization), and lowering relies on that, as a caller's narrowing
+    // does across a `mut` call. So lowered NeuraIR stores to one only in the
+    // forms lowering emits for its owner's construction:
+    //  - a deferred `last` field, a record's `last` component among them, in
+    //    an `init` of its own class through `instance`, outside any loop, once
+    //    on each path, before `instance` is used as a value (E0445, E0440,
+    //    E0593);
+    //  - any component of a record only in that record's `init`; elsewhere a
+    //    component is changed by storing the record rebuilt;
+    //  - a borrowed record, a `mut` method's receiver or the record an `&R`
+    //    borrows, only as that rebuild (E0402): an Allocate of the record's
+    //    constructor right after a constant local saved the place, each `last`
+    //    component read from that local;
+    //  - a borrow of a component only of a place whose components on the way
+    //    are `let`, under a place that can be assigned (E0402).
+    // After specialization the program is the compiler's own: records are
+    // tuples and inlining moves a constructor's stores, so this is checked
+    // only before records are erased, on NeuraIR as lowered and as .nir holds it.
+    struct LastFlow {
+        // Whether a path reaches this point, whether `instance` was used as a
+        // value on one, and the `last` fields stored on one.
+        bool live = true;
+        bool escaped = false;
+        std::set<SymbolId> assigned{};
+    };
+
+    struct LastScope {
+        SymbolId function = no_symbol;
+        // The class whose `init` the body is.
+        SymbolId constructor_of = no_symbol;
+        unsigned loops = 0;
+        // Whether `instance` was used as a value on a path that leaves a loop
+        // being checked by break, continue or return.
+        bool loop_escaped = false;
+    };
+
+    static void merge(LastFlow& into, const LastFlow& other) {
+        if (!other.live) return;
+        if (!into.live) {
+            into = other;
+            return;
+        }
+        into.escaped = into.escaped || other.escaped;
+        into.assigned.insert(other.assigned.begin(), other.assigned.end());
+    }
+
+    // The `$value` field of the borrow box `box`, when `box` is one.
+    SymbolId box_value_field(const IrType& box) const {
+        if (!is_primitive_reference(box) || !valid(box.symbol)) return no_symbol;
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (program_.symbols[id].owner == box.symbol && program_.symbols[id].kind == SymbolKind::Field &&
+                program_.symbols[id].name == "$value")
+                return id;
+        return no_symbol;
+    }
+
+    bool last_field(SymbolId field) const {
+        return valid(field) && symbol(field).kind == SymbolKind::Field &&
+               (symbol(field).constant || deferred_binding(symbol(field)));
+    }
+
+    // Whether two nodes are the same operation on the same operands, wherever
+    // they were written.
+    static bool same_node(const IrNode& left, const IrNode& right) {
+        const auto same = [](const std::vector<IrNode>& a, const std::vector<IrNode>& b) {
+            return std::ranges::equal(a, b, [](const IrNode& x, const IrNode& y) { return same_node(x, y); });
+        };
+        return left.op == right.op && left.symbol == right.symbol && left.text == right.text &&
+               left.type == right.type && left.type_arguments == right.type_arguments &&
+               same(left.operands, right.operands) && same(left.body, right.body) &&
+               same(left.alternative, right.alternative);
+    }
+
+    // Why a borrow of `place` or a `mut` call on it cannot change the record
+    // there, or nothing when it can (E0402): every component on the way is
+    // `let`, under a binding or a field that can be assigned, an element of
+    // an array or a list, the record an `&R` borrows, or a `mut` method's
+    // receiver.
+    std::optional<std::string> unwritable_record_place(const IrNode& place, SymbolId function) const {
+        const auto* at = &unscoped(place);
+        while (at->op == IrOp::Field && at->operands.size() == 1 && valid(at->symbol) &&
+               at->operands.front().type.kind == TypeKind::Record) {
+            if (last_field(at->symbol)) return "it is reached through the 'last' component " + name(at->symbol);
+            at = &unscoped(at->operands.front());
+        }
+        switch (at->op) {
+        case IrOp::Receiver:
+            if (at->type.kind != TypeKind::Record) break;
+            if (valid(function) && has_attribute(symbol(function), AttributeId::FunctionMut)) return std::nullopt;
+            return std::string("it is the receiver of a method that is not 'mut', a copy of the record");
+        case IrOp::Index:
+            if (at->operands.size() == 2 && (at->operands.front().type.kind == TypeKind::Array ||
+                                              at->operands.front().type.kind == TypeKind::List))
+                return std::nullopt;
+            break;
+        case IrOp::Load: {
+            if (!valid(at->symbol) || (!at->operands.empty() && at->operands.front().type.kind != TypeKind::Module))
+                break;
+            const auto& target = symbol(at->symbol);
+            if (target.kind != SymbolKind::Local && target.kind != SymbolKind::Parameter &&
+                target.kind != SymbolKind::Global)
+                break;
+            if (target.constant || deferred_binding(target) || target.name.starts_with("$"))
+                return "it is held by " + name(at->symbol) + ", which cannot be assigned";
+            return std::nullopt;
+        }
+        case IrOp::Field: {
+            if (!valid(at->symbol) || at->operands.size() != 1) break;
+            if (at->symbol == box_value_field(at->operands.front().type)) return std::nullopt;
+            if (symbol(at->symbol).kind != SymbolKind::Field) break;
+            if (last_field(at->symbol) || !at->text.empty())
+                return "it is held by " + name(at->symbol) + ", which cannot be assigned";
+            return std::nullopt;
+        }
+        default:
+            break;
+        }
+        return std::string("it is a value, not a place");
+    }
+
+    // Whether `place` is a record that the body borrows from its caller: a
+    // `mut` method's receiver, or the record of an `&R` other than in the
+    // constructor of its own box.
+    bool borrowed_record(const IrNode& place, const LastScope& scope) const {
+        if (place.type.kind != TypeKind::Record) return false;
+        if (place.op == IrOp::Receiver) return true;
+        if (place.op != IrOp::Field || place.operands.size() != 1 || !valid(place.symbol)) return false;
+        const auto& box = place.operands.front().type;
+        if (place.symbol != box_value_field(box)) return false;
+        return !(place.operands.front().op == IrOp::Receiver && valid(scope.function) &&
+                 symbol(scope.function).name == "init" && symbol(scope.function).owner == box.symbol);
+    }
+
+    void check_last_stores(const IrBody& body, SymbolId function) {
+        LastScope scope{function};
+        if (valid(function) && symbol(function).name == "init" && valid(symbol(function).owner) &&
+            symbol(symbol(function).owner).kind == SymbolKind::Class)
+            scope.constructor_of = symbol(function).owner;
+        LastFlow flow;
+        last_region(body.instructions, flow, scope);
+    }
+
+    void last_region(const std::vector<IrNode>& region, LastFlow& flow, LastScope& scope) {
+        const IrNode* previous = nullptr;
+        for (const auto& node : region) {
+            last_node(node, previous, flow, scope);
+            previous = &node;
+        }
+    }
+
+    void last_operands(const IrNode& node, LastFlow& flow, LastScope& scope) {
+        for (const auto& operand : node.operands) last_node(operand, nullptr, flow, scope);
+    }
+
+    // Visits `node` in evaluation order; `previous` is the statement before
+    // it in its region, if any.
+    void last_node(const IrNode& node, const IrNode* previous, LastFlow& flow, LastScope& scope) {
+        switch (node.op) {
+        case IrOp::Receiver:
+            flow.escaped = true;
+            return;
+        case IrOp::Field:
+            // Reading a field of `instance` leaves it where it is.
+            if (node.operands.size() == 1 && node.operands.front().op == IrOp::Receiver) return;
+            last_operands(node, flow, scope);
+            return;
+        case IrOp::BaseInitialize:
+            // `super.init(...)` runs on `instance` before the class's fields.
+            for (std::size_t i = 0; i < node.operands.size(); ++i)
+                if (i != 0 || node.operands[i].op != IrOp::Receiver) last_node(node.operands[i], nullptr, flow, scope);
+            return;
+        case IrOp::Store:
+            if (node.operands.size() != 2) return;
+            // The destination's holder and indices, then the value.
+            if (node.operands[0].op == IrOp::Field) last_node(node.operands[0], nullptr, flow, scope);
+            else last_operands(node.operands[0], flow, scope);
+            last_node(node.operands[1], nullptr, flow, scope);
+            last_store(node, previous, flow, scope);
+            return;
+        case IrOp::Branch:
+        case IrOp::SelectValue: {
+            last_operands(node, flow, scope);
+            auto other = flow;
+            last_region(node.body, flow, scope);
+            last_region(node.alternative, other, scope);
+            merge(flow, other);
+            return;
+        }
+        case IrOp::ShortCircuit:
+        case IrOp::ComparisonChain: {
+            last_operands(node, flow, scope);
+            const auto skipped = flow;
+            last_region(node.body, flow, scope);
+            merge(flow, skipped);
+            return;
+        }
+        case IrOp::Loop: {
+            last_operands(node, flow, scope);
+            const bool outer = scope.loop_escaped;
+            scope.loop_escaped = false;
+            ++scope.loops;
+            auto inside = flow;
+            last_region(node.body, inside, scope);
+            last_region(node.alternative, inside, scope);
+            // The condition is tested again after each iteration.
+            last_operands(node, inside, scope);
+            --scope.loops;
+            flow.escaped = flow.escaped || inside.escaped || scope.loop_escaped;
+            flow.assigned.insert(inside.assigned.begin(), inside.assigned.end());
+            scope.loop_escaped = outer || scope.loop_escaped;
+            return;
+        }
+        case IrOp::Call:
+        case IrOp::VirtualCall:
+            // A constructor runs on a new object, by an allocation or as the
+            // first statement of a derived constructor (E0509); called again
+            // it would store a `last` field of a constructed one.
+            if (valid(node.symbol) && symbol(node.symbol).kind == SymbolKind::Function &&
+                symbol(node.symbol).name == "init" && valid(symbol(node.symbol).owner) &&
+                symbol(symbol(node.symbol).owner).kind == SymbolKind::Class)
+                report(node.span, "a call of the constructor " + name(node.symbol) +
+                                      (valid(scope.function) ? " in " + name(scope.function) : std::string()) +
+                                      ": a constructor runs only on a new object");
+            last_operands(node, flow, scope);
+            return;
+        case IrOp::Return:
+        case IrOp::Break:
+        case IrOp::Continue:
+        case IrOp::Fail:
+        case IrOp::TrapMessage:
+            last_operands(node, flow, scope);
+            last_region(node.body, flow, scope);
+            last_region(node.alternative, flow, scope);
+            if (scope.loops > 0 && flow.escaped) scope.loop_escaped = true;
+            flow.live = false;
+            return;
+        default:
+            last_operands(node, flow, scope);
+            last_region(node.body, flow, scope);
+            last_region(node.alternative, flow, scope);
+            return;
+        }
+    }
+
+    void last_store(const IrNode& store, const IrNode* previous, LastFlow& flow, const LastScope& scope) {
+        const auto& destination = store.operands[0];
+        const auto where = valid(scope.function) ? " in " + name(scope.function) : std::string(" outside a function");
+        if (destination.op == IrOp::Field && destination.operands.size() == 1 && valid(destination.symbol) &&
+            symbol(destination.symbol).kind == SymbolKind::Field) {
+            const auto field = destination.symbol;
+            const auto owner = symbol(field).owner;
+            const bool component = record_declaration(program_, owner);
+            const bool last = last_field(field);
+            const bool constructing = scope.constructor_of == owner && valid(owner) &&
+                                      unscoped(destination.operands.front()).op == IrOp::Receiver;
+            if ((component || last) && !constructing) {
+                report(store.span, component
+                    ? "a record's component is stored only by its record's constructor, and " + name(field) +
+                          " is stored" + where
+                    : "the 'last' field " + name(field) + " is stored outside a constructor of its class" + where);
+            } else if (last) {
+                if (scope.loops > 0)
+                    report(store.span, "the 'last' field " + name(field) + " is stored inside a loop" + where);
+                else if (flow.live && flow.assigned.contains(field))
+                    report(store.span, "the 'last' field " + name(field) + " is stored more than once on a path" + where);
+                else if (flow.live && flow.escaped)
+                    report(store.span, "the 'last' field " + name(field) + " is stored after 'instance' is used as a value" +
+                                           where);
+                flow.assigned.insert(field);
+            }
+        }
+        if (borrowed_record(destination, scope)) check_record_rebuild(store, previous, where);
+    }
+
+    // A store into a borrowed record is the rebuild that lowering makes of a
+    // component store: the place saved in a constant local just before, and
+    // the record's constructor given each `last` component from that copy.
+    void check_record_rebuild(const IrNode& store, const IrNode* previous, const std::string& where) {
+        const auto& place = store.operands[0];
+        const auto& source = store.operands[1];
+        // The box is held by a binding, so the copy and the store name one
+        // record; an `&R` parameter's is a load of it.
+        const auto& holder = place.op == IrOp::Field ? place.operands.front() : place;
+        const bool held = holder.op == IrOp::Receiver ||
+                          (holder.op == IrOp::Load && holder.operands.empty() && valid(holder.symbol));
+        const auto saved = held && previous && previous->op == IrOp::Initialize && previous->operands.size() == 1 &&
+                                   valid(previous->symbol) && symbol(previous->symbol).kind == SymbolKind::Local &&
+                                   symbol(previous->symbol).constant && same_node(previous->operands.front(), place)
+            ? previous->symbol : no_symbol;
+        if (source.op != IrOp::Allocate || source.type != place.type || saved == no_symbol) {
+            report(store.span, "a store into a borrowed record" + where +
+                                   " is not the rebuild of its place: a borrowed record is changed one 'let' component "
+                                   "at a time");
+            return;
+        }
+        const auto fields = record_fields(program_, place.type.symbol);
+        // check_record_construction reports a construction of another shape.
+        if (source.operands.size() != fields.size()) return;
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            if (!last_field(fields[i])) continue;
+            const auto& operand = source.operands[i];
+            const bool copied = operand.op == IrOp::Field && operand.symbol == fields[i] && operand.operands.size() == 1 &&
+                                operand.operands.front().op == IrOp::Load && operand.operands.front().symbol == saved &&
+                                operand.operands.front().operands.empty();
+            if (!copied)
+                report(operand.span, "a store into a borrowed record" + where + " changes the 'last' component " +
+                                         name(fields[i]));
+        }
     }
 
     // NeuraIR 1.12: a return may leave a scoped value, as the postfix `?`
@@ -1625,7 +1942,7 @@ private:
         switch (node.op) {
         case IrOp::ReferencePlace: {
             if (node.operands.size() == 1 && record_view(node)) {
-                check_record_view(node);
+                check_record_view(node, context.function);
                 break;
             }
             if (!expect_operands(node, 1, "reference binding") ||

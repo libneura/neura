@@ -33,24 +33,24 @@ FILLED = "last copy: T[list] = new;\n            copy.append(values[0]);\n      
 
 CASES = [
     # name, constructor body, extra members, expected line or None
-    ("filled", FILLED, "export let get = func(i: int) -> T => storage[i];\n"
-                       "        export let size = func -> int => storage.length;", None),
+    ("filled", FILLED, "export const get = func(i: int) -> T => storage[i];\n"
+                       "        export const size = func -> int => storage.length;", None),
     ("literal", "storage = new;", "", None),
     ("parameter", "storage = values;", "", 7),
     ("aliased", "last copy: T[list] = new;\n            last other = copy;\n            storage = copy;", "", 9),
-    ("returned", FILLED, "export let raw = func -> T[list] => storage;", 11),
-    ("appended", FILLED, "export let add = func(v: T) { storage.append(v); };", 11),
-    ("element", FILLED, "export let put = func(v: T) { storage[0] = v; };", 11),
-    ("passed", FILLED, "export let give = func(f: func(T[list]) -> void) { f(storage); };", 11),
-    ("bound", FILLED, "export let keep = func -> int { last other = storage; return other.length; };", 11),
+    ("returned", FILLED, "export const raw = func -> T[list] => storage;", 11),
+    ("appended", FILLED, "export const add = func(v: T) { storage.append(v); };", 11),
+    ("element", FILLED, "export const put = func(v: T) { storage[0] = v; };", 11),
+    ("passed", FILLED, "export const give = func(f: func(T[list]) -> void) { f(storage); };", 11),
+    ("bound", FILLED, "export const keep = func -> int { last other = storage; return other.length; };", 11),
 ]
 
 TEMPLATE = """export let Leak = module (
-    .[Final, Immutable, Frozen]
-    export let Box = class<T> (
+    .[Immutable, Frozen]
+    export const Box = class<T> (
         .Frozen
         last storage: T[list];
-        export let init = func(values: T[list]) {{
+        export const init = func(values: T[list]) {{
             {init}
         }};
         {members}

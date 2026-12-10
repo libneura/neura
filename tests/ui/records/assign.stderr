@@ -1,12 +1,12 @@
-error[E0445]: cannot assign to 'last' field 'x' here
+error[E0402]: a 'last' component of a record cannot be assigned
  --> $DIR/assign.nra:4:5
   |
 2 | const P = record (x: int, y: int);
-  |                   - declared here without a value
+  |                   - declared here
 3 | const f = func(p: P) {
 4 |     p.x = 3;
-  |     ^^^ only an 'init' of its class can assign it, once
+  |     ^^^
   |
-  = help: assign it in each 'init' as 'x = value' or 'instance.x = value', outside any closure
+  = help: build a changed copy with 'with(p) { x: ... }'
 
-For more information about this error, try `neura explain E0445`.
+For more information about this error, try `neura explain E0402`.

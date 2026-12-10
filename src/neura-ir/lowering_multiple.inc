@@ -239,7 +239,7 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
                     .help("assign each place once, or write the assignments as statements of their own");
             }
         }
-        if (!deferred_assignments_.contains(&target)) place(destination);
+        if (!deferred_assignments_.contains(&target)) place(destination, &context);
         if (destination.op == IrOp::Load && !destination.operands.empty() &&
             destination.operands.front().type.kind != TypeKind::Module) {
             auto discard = node(IrOp::Discard, destination.operands.front().span);

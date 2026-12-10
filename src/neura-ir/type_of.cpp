@@ -187,6 +187,10 @@ private:
             const auto kind = has_attribute(item, AttributeId::ClassRecord) ? Kind::Record : Kind::Class;
             return {kind, item.name, qualified(type.symbol)};
         }
+        case TypeKind::Record:
+            // A record is named as a class is, with the record kind.
+            if (!valid(type.symbol)) return {Kind::Record, type.name, type.name};
+            return {Kind::Record, symbol(type.symbol).name, qualified(type.symbol)};
         case TypeKind::Void: return {Kind::Other, "void", "void"};
         default: return {Kind::Other, type.name, type.name};
         }

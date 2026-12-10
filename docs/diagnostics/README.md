@@ -293,6 +293,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0577](E0577.md) | ambiguous static requirement |
 | [E0578](E0578.md) | conformance declared by a module |
 | [E0579](E0579.md) | unknown or misplaced derivation |
+| [E0585](E0585.md) | a record constructed with new |
 | [E0586](E0586.md) | an empty collection literal needs an expected type |
 | [E0590](E0590.md) | unsupported JSON codec shape |
 | [E0591](E0591.md) | override on a member that replaces nothing |
@@ -302,6 +303,8 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0595](E0595.md) | static field without an initializer |
 | [E0598](E0598.md) | a place assigned twice in one multiple assignment |
 | [E0587](E0587.md) | retired class Character |
+| [E0596](E0596.md) | a record converted to a class or interface reference |
+| [E0597](E0597.md) | identity comparison of a record |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 | [E0582](E0582.md) | let on a declaration that is closed |

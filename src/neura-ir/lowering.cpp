@@ -699,7 +699,7 @@ private:
                              const IrType* wrapped_receiver = nullptr);
     void arguments(IrNode& call, const Expr& expr, std::size_t first, SymbolId target,
                    const Substitution& replacements, Context& context, std::size_t leading = 0);
-    void place(const IrNode& destination) const;
+    void place(const IrNode& destination, const Context* context = nullptr) const;
     // `last` bindings (definite_assignment.hpp).
     void mark_last_member(SymbolId id, const Declaration& decl, SymbolKind kind);
     [[noreturn]] void assign_last(const IrNode& destination) const;
@@ -6441,13 +6441,32 @@ bool Lowering::optional_reference(const IrType& type) const {
     return payload && class_reference(*payload);
 }
 
-void Lowering::place(const IrNode& destination) const {
+void Lowering::place(const IrNode& destination, const Context* context) const {
     if (destination.op == IrOp::Index) return;
     if (destination.op != IrOp::Load && destination.op != IrOp::Field)
         throw Diagnostic(destination.span, "assignment requires a mutable binding, field, or element")
             .with_code("E0402");
     if (symbol(destination.symbol).name.starts_with("$capture"))
         throw Diagnostic(destination.span, "a captured binding cannot be reassigned").with_code("E0402");
+    // A record's component (Types.md, Records): a `last` one is never
+    // assigned, and assignment through a `let` one is not supported yet.
+    if (destination.op == IrOp::Field && destination.operands.size() == 1 &&
+        destination.operands.front().type.kind == TypeKind::Record) {
+        const auto& component = symbol(destination.symbol);
+        // The record's header constructor assigns each component once.
+        if (destination.operands.front().op == IrOp::Receiver && context && context->function != no_symbol &&
+            symbol(context->function).name == "init" && symbol(context->function).owner == component.owner)
+            return;
+        auto error = Diagnostic(destination.span, component.constant
+                                                      ? "a 'last' component of a record cannot be assigned"
+                                                      : "assignment to a record's component is not supported yet")
+                         .with_code("E0402");
+        if (!component.span.file.empty()) error.label(name_span(destination.symbol), "declared here");
+        error.help("build a changed copy with 'with(" +
+                   source_text(destination.operands.front().span).value_or("value") + ") { " + component.name +
+                   ": ... }'");
+        throw error;
+    }
     if (const auto& target = symbol(destination.symbol); target.constant) {
         if (last_binding(target)) assign_last(destination);
         auto error = Diagnostic(destination.span, "cannot assign to const '" + target.name + "'")
@@ -6775,7 +6794,7 @@ IrNode Lowering::save_temporary(IrNode initializer, std::vector<IrNode>& instruc
 
 IrNode Lowering::capture_place(const Expr& expr, std::vector<IrNode>& instructions, Context& context) {
     auto destination = place_expression(expr, context);
-    place(destination);
+    place(destination, &context);
     if (destination.op == IrOp::Load && !destination.operands.empty() &&
         destination.operands.front().type.kind != TypeKind::Module) {
         auto discard = node(IrOp::Discard, destination.operands.front().span);
@@ -7430,7 +7449,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         assigning_code_point_ = assigning;
         if (destination.type.kind == TypeKind::Char && stmt.expressions[1].kind == ExprKind::Nil)
             decline_retired_binding(destination, nil_character_reason);
-        if (!deferred_assignments_.contains(&stmt.expressions[0])) place(destination);
+        if (!deferred_assignments_.contains(&stmt.expressions[0])) place(destination, &context);
         if ((destination.op == IrOp::Load || destination.op == IrOp::Field) && destination.symbol != no_symbol)
             expected_origin_ = ExpectedOrigin{name_span(destination.symbol),
                                               "'" + symbol(destination.symbol).name + "' is declared here with type " +

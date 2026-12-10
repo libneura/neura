@@ -809,17 +809,15 @@ private:
         }
     }
 
-    // A record (docs/design/Records030.md) names its own constructor, and
-    // every instance field it declares is assigned once.
+    // A record (value_record.hpp) names its own constructor, and has the
+    // record type kind. Its components are `last`, or `let` where they are
+    // assigned through a writable place.
     void check_record(SymbolId id, const IrSymbol& entry, SymbolId constructor) {
         if (symbol(constructor).kind != SymbolKind::Function || symbol(constructor).owner != id ||
             symbol(constructor).name != "init")
             report(entry.span, "record " + name(id) + " names " + name(constructor) + " as its constructor");
-        for (SymbolId field = 0; field < program_.symbols.size(); ++field) {
-            const auto& item = symbol(field);
-            if (item.kind == SymbolKind::Field && item.owner == id && !last_binding(item))
-                report(item.span, "field " + name(field) + " of record " + name(id) + " is not 'last'");
-        }
+        if (entry.type.kind != TypeKind::Record || entry.type.symbol != id)
+            report(entry.span, "record " + name(id) + " does not have the record type kind");
     }
 
     // A default (docs/design/Calls030.md) belongs to a parameter of a

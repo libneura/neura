@@ -1,0 +1,2 @@
+// A record that holds itself through 'T?' has no finite size.
+const Node = record (value: int, next: Node?);

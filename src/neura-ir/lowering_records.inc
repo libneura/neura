@@ -132,7 +132,11 @@ void Lowering::check_record_syntax(const Declaration& decl) const {
         const auto& [span, message] = syntax.problems.front();
         throw Diagnostic(span, "invalid record declaration").with_code("E0570")
             .label(message)
-            .help("remove it, or declare a class instead of a record");
+            .help(message.find("implements") != std::string::npos
+                      ? "write 'implements' and its interfaces after the components"
+                  : message.find("at least one component") != std::string::npos
+                      ? "give the record a component, or declare a class, which may have none"
+                      : "remove it, or declare a class instead of a record");
     }
     static constexpr std::string_view reserved[] = {"init", "deinit", "equals", "hash_code", "to_string", "instance"};
     std::map<std::string, const Declaration*> seen;
@@ -156,8 +160,8 @@ void Lowering::check_record_syntax(const Declaration& decl) const {
             throw Diagnostic(at, "invalid record declaration").with_code("E0570")
                 .label("a record component cannot be named '" + member.name + "'")
                 .help("rename the component");
-        // The generated `equals` names the record's type, which a field of
-        // the same name would hide.
+        // A component named like its record would hide the record's name
+        // inside the record's own methods.
         if (member.name == decl.name)
             throw Diagnostic(at, "invalid record declaration").with_code("E0570")
                 .label("a record component cannot be named like its record")

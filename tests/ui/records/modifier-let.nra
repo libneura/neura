@@ -1,2 +1,0 @@
-// A component takes no modifier (edge case 7).
-const P = record (let x: int);

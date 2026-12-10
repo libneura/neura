@@ -609,7 +609,29 @@ bool at_record_component(std::size_t offset) const {
 bool at_record() const {
     if (!at_contextual("record")) return false;
     if (next_keyword(1, "implements")) return true;
+    // `record () implements I` and `record () (...)`: a record without
+    // components, which the declaration refuses by name.
+    if (next_is(1, "(") && next_is(2, ")") && (next_keyword(3, "implements") || next_is(3, "("))) return true;
     return next_is(1, "(") && at_record_component(2);
+}
+
+// A ';' at the top level of a record's header, which a member written
+// among the components would have: the header holds components only.
+void check_record_header_members() const {
+    std::size_t depth = 0;
+    for (std::size_t offset = 0; cursor_ + offset < tokens_.size(); ++offset) {
+        const auto& token = tokens_[cursor_ + offset];
+        if (token.kind == TokenKind::End) return;
+        if (next_is(offset, "(") || next_is(offset, "[") || next_is(offset, "{")) ++depth;
+        if (next_is(offset, ")") || next_is(offset, "]") || next_is(offset, "}")) {
+            if (--depth == 0) return;
+        }
+        if (depth == 1 && next_is(offset, ";"))
+            throw Diagnostic(token.span, "expected ',' or ')' after a record component").with_code("E0202")
+                .label("a record's components are separated by ','")
+                .help("write methods and static members in a body after the header, as in "
+                      "'record (x: int) ( export const f = func() -> int => x; )'");
+    }
 }
 
 // The initializer of an unannotated declaration, when it is a record or a
@@ -687,6 +709,7 @@ void record_declaration(Declaration& result) {
         advance();
     } else {
         if (!at("(")) expected("'('", "(");
+        check_record_header_members();
         class_header(result);
         syntax->close = *result.header_close;
     }

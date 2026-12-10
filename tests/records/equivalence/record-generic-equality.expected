@@ -1,0 +1,14 @@
+zero == negative: true
+nan == nan: false
+map zero: true
+map negative: false
+map nan: true
+set add: true
+set add again: false
+set add negative: true
+set contains absent inner: false
+list contains negative: false
+list index of nan: 1
+linked index of negative: 0
+linked contains zero: false
+assertions passed

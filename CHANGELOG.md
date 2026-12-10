@@ -294,6 +294,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- Reflection tells `T?` from a program's own enum of the same name and shape, such as `const Optional = enum<T> (None, Some(T));`, by a flag the compiler sets on the descriptor of the library's optional, `TypeDescriptor.standard_optional`, rather than by its generic origin or the file that declares it, so a project module at a path ending `std/core/optional.nra` is not taken for it either. The codecs, the walk and `Variant.is_nil` also check the optional's shape, so a forged flag on another enum gives at most a lookalike the optional's JSON shape ([Std.Reflect](docs/lang/Stdlib.md#22-stdreflect)).
 - A class with a header that can be subclassed may store, from a field initializer, a closure that reads an earlier field, as a class with a written `init` or without a constructor may: the field initializers of a header's constructor are checked as initializers (E0593), not as code a subclass can reach (E0594). [Definite initialization](docs/lang/ObjectLifecycle.md#definite-initialization)
 - An interpolated hole of a class type runs the `to_string` its static type selects, so interpolating an object of a `const` class whose `to_string` is pure is pure (E0917 no longer reports the root class's `to_string`). [Interpolated strings](docs/lang/CoreLanguage.md)
 - Completion offers after `let`, `const` and `last` only the kinds of definition the word allows there (E0582, E0583), and in a class's header only `export` and `let`. [Editor tooling](docs/lang/Tooling.md)

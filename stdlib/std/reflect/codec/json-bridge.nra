@@ -126,7 +126,7 @@ export let JsonBridge = module (
         if (type.kind == kinds.TypeKind.Enum) {
             last chosen = type.variants[value.variant_index()];
             if (optional_type(type)) {
-                return if (chosen.name == "Some") encode_value(value.element(0), open) else JsonValue.Null;
+                return if (value.variant_index() == 1) encode_value(value.element(0), open) else JsonValue.Null;
             }
             last members: (string, JsonValue)[list] = new;
             members.append(("variant", JsonValue.Text(attributes.variant_serial_name(chosen))));

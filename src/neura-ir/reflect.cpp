@@ -1049,7 +1049,12 @@ private:
             const auto open = symbol(type.symbol).name.find('<');
             if (open != std::string::npos) origin = symbol(type.symbol).name.substr(0, open);
         }
-        result += "\t" + std::to_string(base) + "\t" + escape(origin) + "\n";
+        // Whether the type is `T?`, the standard library's optional: the
+        // compiler's own fact (describe names it `T?` on the same test), so a
+        // program's enum of the same name and shape is never taken for it.
+        const bool optional =
+            type.kind == TypeKind::Enum && valid(type.symbol) && library_optional_payload(program_, type.symbol);
+        result += "\t" + std::to_string(base) + "\t" + escape(origin) + "\t" + (optional ? "o" : "-") + "\n";
         if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum) {
             // A type's own tags are kept under every policy: the codec reads #Sensitive
             // and #SerialName from them.

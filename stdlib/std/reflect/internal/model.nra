@@ -7,7 +7,6 @@ import Std.Reflect.Core.ReflectPolicy as policies;
 import Std.Reflect.Core.TypeId as type_ids;
 import Std.Reflect.Core.TypeInfo as type_info;
 import Std.Reflect.Type.TypeKind as kinds;
-import Std.Text.Strings as strings;
 
 /// @brief The descriptors of Std.Reflect and the dynamic value, in one module because they refer to each other
 /// (docs/design/Reflect030.md). The public modules re-export these classes under the names of the
@@ -275,6 +274,9 @@ export let Model = module (
         export last generic_origin: string;
         /// @brief The type arguments of a generic instance, as written in its name.
         export last generic_arguments: string[list];
+        /// @brief Whether the type is `T?`, `Std.Core.Optional<T>`: the compiler sets it on the standard optional only,
+        /// so an enum of the program's own that has the same name, shape or file name is never taken for it.
+        export last standard_optional: bool;
         export last interfaces: int[list];
         /// @brief The element types of an array or list (one) or a tuple (each).
         export last elements: int[list];
@@ -298,6 +300,7 @@ export let Model = module (
             policy = policies.of_text(head[9]);
             base_ordinal = number(head[10]);
             generic_origin = unescape(head[11]);
+            standard_optional = head.length > 12 && head[12] == "o";
             generic_arguments = new;
             interfaces = new;
             elements = new;
@@ -452,7 +455,7 @@ export let Model = module (
                 return true;
             }
             last described = descriptor();
-            return is_standard_optional(described) && described.variants[variant_index()].name == "None";
+            return is_standard_optional(described) && variant_index() == 0;
         };
 
         /// @brief The value as a `T`; a value of another type traps naming both types, and nil is an absent `T`
@@ -596,11 +599,14 @@ export let Model = module (
     export let variant_of = func<T>(value: T) -> Variant => new Variant(intrinsics.pack(value), intrinsics.ordinal(value));
 
     /// @brief Whether `type` is the standard optional `T?` (`Std.Core.Optional`), as opposed to an enum that only
-    /// looks like it, such as a program's own `Optional<T>` with `None` and `Some(T)`. The type is told by the file
-    /// that declares it.
+    /// looks like it, such as a program's own `Optional<T>` with `None` and `Some(T)`. The type is told by the flag
+    /// the compiler sets on the descriptor of `T?` (`TypeDescriptor.standard_optional`), never by a name or a path.
+    /// The shape is checked too, so that a descriptor flagged by a forged image cannot make a reader index a
+    /// variant or a payload the enum does not have: absent is variant 0, without payloads, and present is variant 1,
+    /// with one.
     export let is_standard_optional = func(type: TypeDescriptor) -> bool =>
-        type.kind == kinds.TypeKind.Enum && type.generic_origin == "Optional" &&
-            strings.ends_with(type.identity, "@std/std/core/optional.nra");
+        type.standard_optional && type.kind == kinds.TypeKind.Enum && type.variants.length == 2 &&
+            type.variants[0].payloads.length == 0 && type.variants[1].payloads.length == 1;
 
     /// @brief The constant default of parameter `index` of constructor `selector` of the class at `ordinal`, which
     /// `ParamInfo.has_default` lists. A parameter without one traps.

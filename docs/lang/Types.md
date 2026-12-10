@@ -1211,6 +1211,7 @@ A value given to another task through `spawn` (the callee value, a method's rece
 | A fieldless enum | Yes |
 | An enum with payloads | When every payload of every variant is transferable. `Optional<int>` is; `Result<int>` is not, because the `Custom` variant of `Std.Core.Error` holds an object. |
 | A tuple | When every element is |
+| A [record](#records) | When every component is, as the tuple of its components is: its words are copied, and a reference component shares its object as the reference in a tuple does |
 | A function value | When every closure of its type that the program creates has transferable captures. A named function has no captures. A closure that captures an object, array, or list is not transferable, because a copy of a closure shares what it captured. |
 | A `Std.Concurrent` handle: `Sender<T>`, `Receiver<T>`, `Closer<T>`, `Timer`, `AtomicInt64`, `Semaphore`, `Guarded<T>` | Yes, and its fields are transferable |
 | An instance of a class marked `#Immutable` ([below](#immutable-classes)) | When its fields are, which a specialization with mutable type arguments may not be; tasks share the instance |

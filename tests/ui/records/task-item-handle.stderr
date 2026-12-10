@@ -1,0 +1,12 @@
+error[E0602]: a value of type Job is not transferable, so it cannot be given to a parallel item
+  --> $DIR/task-item-handle.nra:12:12
+   |
+ 6 | const Job = record (x: int, out: channels.Sender<int>);
+   |                             ------------------------- 'Job' holds a value of type Sender<int32> here
+...
+12 |     return parallel.map<Job, int>(jobs, size, parallel.limits(1000, 1000));
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not transferable
+   |
+   = note: tasks share a Std.Concurrent handle, but a parallel item runs in a heap of its own and receives copies, so a handle cannot enter one
+
+For more information about this error, try `neura explain E0602`.

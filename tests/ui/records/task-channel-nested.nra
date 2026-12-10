@@ -1,0 +1,11 @@
+// A channel carries a record only when every component it holds, through
+// tuples and other records, can cross between tasks.
+import Std.Concurrent.Channel as channels;
+
+const Counter = class (export let n: int = 0);
+const Inner = record (counter: Counter);
+const Held = record (label: string, inner: (int, Inner));
+
+const open = func() {
+    const (sender, receiver, closer) = channels.open<Held>(1);
+};

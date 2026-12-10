@@ -1,0 +1,13 @@
+error[E0602]: a value of type Held is not transferable, so it cannot be given to a spawned task
+  --> $DIR/task-class-component.nra:11:32
+   |
+ 4 | const Held = record (label: string, counter: Counter);
+   |                                     ---------------- 'Held' holds a value of type Counter here
+...
+11 |         last task = spawn read(held);
+   |                                ^^^^ not transferable
+   |
+   = note: a record crosses between tasks when each of its components can
+   = note: tasks may share an instance of a class marked .Immutable, or of a monitor, whose exported methods are 'synchronized'
+
+For more information about this error, try `neura explain E0602`.

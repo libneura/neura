@@ -9,6 +9,7 @@
 #include "monitors.hpp"
 #include "purity.hpp"
 #include "tags.hpp"
+#include "value_record.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -433,6 +434,14 @@ bool TaskAnalysis::transferable_in(const IrType& type, bool item) const {
     }
     case TypeKind::Object:
         return class_transferable(type.symbol, item);
+    case TypeKind::Record:
+        // A record is its components' words, copied as a tuple's are, so it
+        // is transferable when its components are. It cannot hold itself
+        // inline (E0448), so a cycle passes through an enum or a class, whose
+        // answers are cached.
+        return valid(type.symbol) && std::ranges::all_of(record_component_types(program_, type), [&](const IrType& part) {
+                   return transferable_in(part, item);
+               });
     default:
         // Arrays and lists can be assigned through; a module, a type
         // parameter, and an unspecialized callable are not values here.
@@ -441,6 +450,20 @@ bool TaskAnalysis::transferable_in(const IrType& type, bool item) const {
 }
 
 void TaskAnalysis::explain_class(Diagnostic& error, const IrType& type) const {
+    if (type.kind == TypeKind::Record && valid(type.symbol)) {
+        // The first component that keeps the record from crossing, then why.
+        const auto fields = all_fields(type.symbol);
+        const auto parts = record_component_types(program_, type);
+        for (std::size_t i = 0; i < fields.size() && i < parts.size(); ++i) {
+            if (transferable(parts[i])) continue;
+            error.label(symbol(fields[i]).span, "'" + symbol(type.symbol).name + "' holds a value of type " +
+                                                    display(parts[i]) + " here");
+            error.note("a record crosses between tasks when each of its components can");
+            explain_class(error, parts[i]);
+            return;
+        }
+        return;
+    }
     if (type.kind != TypeKind::Object || !valid(type.symbol)) return;
     const auto cls = type.symbol;
     const auto& item = symbol(cls);
@@ -507,6 +530,16 @@ void TaskAnalysis::item_cause(Diagnostic& error, const IrType& type) const {
         };
         if (part.kind == TypeKind::Tuple) {
             for (const auto& element : part.arguments) blocking(element);
+        } else if (part.kind == TypeKind::Record && valid(part.symbol)) {
+            const auto fields = all_fields(part.symbol);
+            const auto parts = record_component_types(program_, part);
+            for (std::size_t i = 0; i < fields.size() && i < parts.size(); ++i) {
+                if (transferable_in(parts[i], true)) continue;
+                error.label(symbol(fields[i]).span, "'" + symbol(part.symbol).name + "' holds a value of type " +
+                                                        display(parts[i]) + " here");
+                inner = parts[i];
+                break;
+            }
         } else if (part.kind == TypeKind::Enum && valid(part.symbol)) {
             if (const auto found = variants_.find(part.symbol); found != variants_.end())
                 for (const auto variant : found->second)
@@ -523,7 +556,7 @@ void TaskAnalysis::item_cause(Diagnostic& error, const IrType& type) const {
             }
         }
         if (!inner) break;
-        if (part.kind != TypeKind::Object)
+        if (part.kind != TypeKind::Object && part.kind != TypeKind::Record)
             error.note("a value of type " + display(part) + " holds a value of type " + display(*inner));
         part = *inner;
     }

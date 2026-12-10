@@ -496,7 +496,9 @@ CATEGORIES = {
     # The retired anonymous class (E0298) with a body of exported 'let'
     # fields becomes an anonymous record: its type 'record (x: T)' and, where
     # 'new' constructed it with every field's initializer, the value
-    # 'record { x: v }'. Any other body has no fix. Its own tests keep the
+    # 'record { x: v }'. Any other body has no fix, nor has one in a file that
+    # compares values with '==', '!=', '===' or '!==' (identity becomes
+    # structural there), which is listed for a hand. Its own tests keep the
     # class.
     "anonymous-records": Category(
         codes=("E0298",),

@@ -1,0 +1,13 @@
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-compared-literal.nra:5:13
+  |
+5 | let origin: class (export let x: int = 0;) = new;
+  |             ^^^^^ an anonymous class
+  |
+  = note: a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and 'record { x: 1 }' a value of it, whose fields are 'last'
+help: write the anonymous record type and a value of it
+  |
+5 | let origin: record (x: int) = record { x: 0 };
+  |             ~~~~~~~~~~~~~~~   ~~~~~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0298`.

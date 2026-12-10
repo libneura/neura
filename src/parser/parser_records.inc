@@ -973,6 +973,35 @@ static bool fields_only_body(const Declaration& body) {
     });
 }
 
+// Whether `tokens` hold a comparison that could have a value of an anonymous
+// class as an operand: `==`, `!=`, `===` or `!==` with no literal beside it
+// (both operands have one type, so a literal operand makes it a scalar,
+// string or boolean comparison). The anonymous record the fix writes compares
+// its fields, where the class compared by identity.
+static bool may_compare_instances(const std::vector<Token>& tokens) {
+    const auto literal = [](const Token& token) {
+        return token.kind == TokenKind::Integer || token.kind == TokenKind::Float ||
+               (token.kind == TokenKind::String && !token.parts) ||
+               (token.kind == TokenKind::Keyword && (token.text == "true" || token.text == "false"));
+    };
+    for (std::size_t index = 0; index < tokens.size(); ++index) {
+        const auto& token = tokens[index];
+        if (token.kind == TokenKind::String && token.parts) {
+            for (const auto& part : *token.parts) {
+                if (part.kind == InterpolationPart::Kind::Hole && may_compare_instances(part.tokens)) return true;
+            }
+        }
+        if (token.kind != TokenKind::Symbol ||
+            (token.text != "==" && token.text != "!=" && token.text != "===" && token.text != "!==")) {
+            continue;
+        }
+        const bool before = index > 0 && literal(tokens[index - 1]);
+        const bool after = index + 1 < tokens.size() && literal(tokens[index + 1]);
+        if (!before && !after) return true;
+    }
+    return false;
+}
+
 // The anonymous class is retired (E0298). `start` and `close` are the
 // tokens of `class` and of the ')' that ends the body. A fields-only body is
 // an anonymous record: the fix writes its type where no field has an
@@ -980,7 +1009,9 @@ static bool fields_only_body(const Declaration& body) {
 // here, by `new class (...)()` or as the annotation of `= new`, it writes the
 // record value with the initializers, in written order, and the type. Any
 // other body has no fix: a named class, a record or a closure is the author's
-// choice.
+// choice. Nor is there a fix where the file compares values that could be of
+// the class: `==` on the class is identity and on the record it is
+// structural, a change the author makes by hand.
 void retired_anonymous_class(const Declaration& body, std::size_t start, std::size_t close) {
     const auto& keyword = tokens_[start].span;
     auto error = Diagnostic(keyword, "the anonymous class is retired").with_code("E0298")
@@ -1014,6 +1045,14 @@ void retired_anonymous_class(const Declaration& body, std::size_t start, std::si
         return span;
     };
     const bool all = initialized == body.members.size();
+    if (may_compare_instances(tokens_)) {
+        error.help("this file compares values with '==', '!=', '===' or '!==', and an anonymous record compares its "
+                   "fields where the class compares identity, so the fix is not offered: write the type as '" +
+                   type_text + "' and construct each value with every field, as in '" + value_text +
+                   "', then check each comparison");
+        record(error);
+        return;
+    }
     const bool constructed = start > 0 && tokens_[start - 1].kind == TokenKind::Keyword &&
                              tokens_[start - 1].text == "new" && close + 2 < tokens_.size() &&
                              tokens_[close + 1].text == "(" && tokens_[close + 2].text == ")";

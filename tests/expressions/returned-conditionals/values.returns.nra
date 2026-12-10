@@ -48,9 +48,9 @@ const make = func(wide: bool) -> Shape {
 
 const corner = func(n: int) -> Point {
     if (n > 0) {
-        return new Point(n, n + 1);
+        return Point(n, n + 1);
     } else {
-        return new Point(-n, 0);
+        return Point(-n, 0);
     }
 };
 

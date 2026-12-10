@@ -316,11 +316,11 @@ let Named = interface (
         | get;
 );
 /// A user.
-const User = record implements Named (
+const User = record (
     /// The identifier.
     id: int64,
     name: string,
-);
+) implements Named;
 /// A type with a zero.
 let Zero = interface<T> (
     /// The zero of the type.

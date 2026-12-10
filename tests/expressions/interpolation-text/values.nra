@@ -66,7 +66,7 @@ export let Main = module : program.Entry (
         last absent: Named? = nil;
         last present = new Named();
         console.print_line($"class {absent} {present}");
-        console.print_line($"values {new Point(1, -2)} {Light.Green} {(1, "a")}");
+        console.print_line($"values {Point(1, -2)} {Light.Green} {(1, "a")}");
         console.print_line($"nested {$"inner {i8_low}"} {{literal}} end");
         console.print_line($"{yes}");
         return program.ExitCode.Ok;

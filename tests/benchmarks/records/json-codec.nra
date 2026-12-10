@@ -22,12 +22,12 @@ let JsonCodec = module:program.Entry (
         let matched = 0;
         for (let i = 0; i < n; i++) {
             last note = if (i % 3 == 0) Optional<string>.None else Optional<string>.Some("n" + i.to_string());
-            last user = new User(i as int64, "user", if (i % 2 == 0) Mode.Fast else Mode.Slow, note);
+            last user = User(i as int64, "user", if (i % 2 == 0) Mode.Fast else Mode.Slow, note);
             match (UserJson.encode(user)) {
                 Result.Ok(text) => {
                     match (UserJson.decode(text)) {
                         Result.Ok(back) => {
-                            if (back === user) {
+                            if (back == user) {
                                 matched++;
                             }
                         },

@@ -11,7 +11,7 @@ const name_of = func<T>(value: T) -> string => typeof(value).name;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let node = new Node(7);
+        let node = Node(7);
         let count: int? = Optional<int>.Some(1);
         let present: Node? = Optional<Node>.Some(node);
         let absent: Node? = Optional<Node>.None;

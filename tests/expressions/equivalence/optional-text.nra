@@ -19,7 +19,7 @@ const show = func<T>(value: T) -> string => value.to_string();
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let node = new Node(7);
+        let node = Node(7);
         let a1: int? = Optional<int>.None;
         let a2: int? = Optional<int>.Some(7);
         console.print_line(show(a1) + " " + show(a2));
@@ -47,7 +47,7 @@ export let Main = module : program.Entry (
         console.print_line($"{a1} {a2} {b2} {e2}");
         console.print_line($"{d1} {d2}");
         console.print_line("text " + show(a2) + " " + show(b2));
-        console.print_line(new Holder(a1, d2).to_string() + " " + new Holder(a2, d1).to_string());
+        console.print_line(Holder(a1, d2).to_string() + " " + Holder(a2, d1).to_string());
         console.print_line((a2, d1, b2).to_string());
         console.print_line(Wrap.Held(a1).to_string() + " " + Wrap.Held(a2).to_string());
         console.print_line(optional.to_string<int>(a2) + " " + optional.to_string<int?>(b2) + " "

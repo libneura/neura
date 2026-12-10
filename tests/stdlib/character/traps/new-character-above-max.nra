@@ -6,7 +6,10 @@ import Std.Program as program;
 
 export let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        console.print_line((1114112 as char).to_string());
+        // A literal would be E0424 at compile time; the code point is read
+        // from an array, so the conversion traps when it runs.
+        last codes: uint32[] = [1114112];
+        console.print_line((codes[0] as char).to_string());
         return program.ExitCode.Ok;
     };
 );

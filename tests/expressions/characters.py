@@ -222,6 +222,27 @@ class CharacterTests(unittest.TestCase):
                         self.assertIn('trap: explicit program failure', result.stderr, f'{image} {run}')
                         self.assertIn('invalid argument: not a Unicode scalar value', result.stderr, f'{image} {run}')
 
+    def test_named_values_convert_at_run_time(self):
+        # A literal expression converted with `as` is checked when the
+        # program compiles (E0424). A named value is no literal expression:
+        # its conversion, even of a constant, traps when it runs, on every
+        # image and tier, optimized or not.
+        cases = {
+            'uint8': ('let value = 300;', 'value as uint8', 'trap: source arithmetic failure'),
+            'uint32': ('let value = -1;', 'value as uint32', 'trap: source arithmetic failure'),
+            'char': ('last value: uint32 = 55296;', 'value as char', 'invalid argument: not a Unicode scalar value'),
+        }
+        for name, (binding, conversion, trap) in cases.items():
+            with self.subTest(target=name):
+                body = (f'        {binding}\n        console.print_line("before");\n'
+                        f'        console.print_line(({conversion}).to_string());\n')
+                for image in self.images(f'named-{name}', body):
+                    for run in RUNS:
+                        result = self.neura('run', *run, image, check=False)
+                        self.assertNotEqual(result.returncode, 0, f'{image} {run}')
+                        self.assertEqual(result.stdout.replace('\r\n', '\n'), 'before\n', f'{image} {run}')
+                        self.assertIn(trap, result.stderr, f'{image} {run}')
+
     def test_nir_version(self):
         def minor(name, body):
             source = self.root / f'{name}.nra'

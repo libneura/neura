@@ -163,8 +163,7 @@ NEURA_TEST(structure, declines_folds_that_trap) {
                       "FoldDeclines.uint8_negative", "FoldDeclines.int32_overflow", "FoldDeclines.int64_overflow",
                       "FoldDeclines.int64_product_overflow", "FoldDeclines.int64_division_overflow",
                       "FoldDeclines.uint64_overflow", "FoldDeclines.division_by_zero",
-                      "FoldDeclines.remainder_by_zero", "FoldDeclines.conversion_out_of_range",
-                      "FoldDeclines.negative_to_unsigned", "FoldDeclines.floating_point",
+                      "FoldDeclines.remainder_by_zero", "FoldDeclines.floating_point",
                       "FoldDeclines.concatenation"});
     expect_shapes(environment, "fold-declines.nra",
                   {
@@ -174,6 +173,8 @@ NEURA_TEST(structure, declines_folds_that_trap) {
                        "(return (binary / (integer -9223372036854775808) (integer -1)))"},
                       {"FoldDeclines.partially_folded", "(return (binary + (integer 127) (integer 1)))"},
                       {"FoldDeclines.parameter_overflow", "(return (binary + (load value) (integer 127)))"},
+                      {"FoldDeclines.conversion_out_of_range", "(return (convert (integer 300)))"},
+                      {"FoldDeclines.negative_to_unsigned", "(return (convert (integer -1)))"},
                   });
 }
 

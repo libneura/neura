@@ -1,0 +1,3 @@
+// A float literal with an exponent is checked with its value (E0424);
+// int64 holds 10000000000.
+let large = 1e10 as int32;

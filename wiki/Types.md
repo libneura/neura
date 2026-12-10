@@ -47,7 +47,7 @@ A `char` holds one Unicode scalar value, a code point from U+0000 through U+10FF
 
 A character literal is one character between single quotes, `'A'` or `'é'`, or one escape: `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"`, `\xHH` up to `\x7F`, and `\u{H}` with one to six hexadecimal digits naming a scalar value. A literal is a `char` wherever it stands. A byte is written as a [byte literal](CoreLanguage#byte-literals), `b'A'`.
 
-`as` converts a `char` to and from `uint32` only. `c as uint32` is the code point. `u as char` checks the value and traps with `invalid argument: not a Unicode scalar value` for a surrogate or a value above U+10FFFF, so no expression produces a `char` that is not a scalar value; `Character.try_of(u)` gives `None` instead.
+`as` converts a `char` to and from `uint32` only. `c as uint32` is the code point. `u as char` checks the value and traps with `invalid argument: not a Unicode scalar value` for a surrogate or a value above U+10FFFF, so no expression produces a `char` that is not a scalar value; `Character.try_of(u)` gives `None` instead. When `u` is a literal expression ([Conversions](Numbers#conversions)) the check is made when the program compiles: `55296 as char`, a surrogate, and `1114112 as char`, above U+10FFFF, are [E0424](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0424.md).
 
 <!-- example: check -->
 ```neura

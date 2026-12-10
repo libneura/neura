@@ -14,6 +14,7 @@
 #include "kernel_signature.hpp"
 #include "scheduler_ops.hpp"
 #include "integer.hpp"
+#include "ir-optimization/integer_folding.hpp"
 #include "ir.hpp"
 #include "library_modules.hpp"
 #include "lifetime.hpp"
@@ -3828,6 +3829,101 @@ bool integer_literal_expression(const Expr& expr) {
     }
 }
 
+// The integer a literal operand of `as` holds when the conversion runs: the
+// lowered operand folded by the integer folding that static initialization
+// uses, or a float literal's value in its format truncated toward zero.
+// Nothing when the operand is no constant, or when its own arithmetic traps
+// at run time (that trap stays in the program).
+struct LiteralOperand {
+    IntegerLiteral value;
+    bool beyond_64_bits = false;
+    bool from_float = false;
+};
+
+std::optional<LiteralOperand> literal_operand(const IrNode& operand) {
+    if (operand.op == IrOp::Float) {
+        const auto format = float_format(operand.type);
+        if (!format) return std::nullopt;
+        const auto parsed = parse_float_literal(operand.text, *format);
+        if (parsed.error) return std::nullopt;
+        LiteralOperand result;
+        result.from_float = true;
+        const auto exponent_mask = (std::uint64_t{1} << format->exponent_bits) - 1;
+        const auto biased = (parsed.bits >> format->fraction_bits) & exponent_mask;
+        const auto exponent = static_cast<std::int64_t>(biased) - static_cast<std::int64_t>(format->bias());
+        // A literal is finite. Zero, a subnormal and any |value| < 1 truncate to 0.
+        if (biased == 0 || exponent < 0) return result;
+        if (exponent >= 64) {
+            result.beyond_64_bits = true;
+        } else {
+            const auto significand = (parsed.bits & ((std::uint64_t{1} << format->fraction_bits) - 1)) |
+                                     (std::uint64_t{1} << format->fraction_bits);
+            const auto shift = exponent - static_cast<std::int64_t>(format->fraction_bits);
+            result.value.magnitude = shift < 0 ? significand >> -shift : significand << shift;
+        }
+        result.value.negative = ((parsed.bits >> (format->width() - 1)) & 1U) != 0;
+        return result;
+    }
+    auto folded = operand;
+    const auto fold = [](const auto& self, IrNode& node) -> bool {
+        if (node.op == IrOp::Integer) return true;
+        if (node.op != IrOp::Unary && node.op != IrOp::Binary) return false;
+        for (auto& child : node.operands)
+            if (!self(self, child)) return false;
+        return optimization::fold_scalar_literals(node) && node.op == IrOp::Integer;
+    };
+    if (!fold(fold, folded)) return std::nullopt;
+    const auto value = parse_integer_literal(folded.text);
+    if (!value) return std::nullopt;
+    return LiteralOperand{*value, false, false};
+}
+
+std::string literal_spelling(const IntegerLiteral& value) {
+    return (value.negative && value.magnitude != 0 ? "-" : "") + std::to_string(value.magnitude);
+}
+
+// E0424 for `operand as T` (T an integer type or char) whose operand is a
+// literal expression and whose conversion would trap (Numbers.md,
+// Conversions; Types.md, Characters). The check is at compile time only for
+// these forms: a named value converts, and traps, at run time.
+std::optional<Diagnostic> literal_conversion_error(const Expr& operand, const IrNode& source, const IrType& target) {
+    if (!integer_literal_expression(operand) && !numeric_literal(operand)) return std::nullopt;
+    const auto literal = literal_operand(source);
+    if (!literal) return std::nullopt;
+    const auto shown = literal->beyond_64_bits ? std::string(source.text) : literal_spelling(literal->value);
+    if (target.kind == TypeKind::Char) {
+        if (source.type != uint32_type || literal->beyond_64_bits) return std::nullopt;
+        const auto code = literal->value.magnitude;
+        const bool surrogate = code >= 0xD800 && code <= 0xDFFF;
+        if (!surrogate && code <= 0x10FFFF) return std::nullopt;
+        char hex[24];
+        std::snprintf(hex, sizeof hex, "U+%04llX", static_cast<unsigned long long>(code));
+        return Diagnostic(operand.span, shown + " is not a Unicode scalar value").with_code("E0424")
+            .note(surrogate ? shown + " is " + hex + ", a surrogate: U+D800 through U+DFFF are not characters"
+                            : shown + " is above U+10FFFF, the largest Unicode scalar value")
+            .help("a uint32 holds " + shown);
+    }
+    const auto format = specified_integer_format(target);
+    if (!format || (!literal->beyond_64_bits && representable(literal->value, *format))) return std::nullopt;
+    auto error = Diagnostic(operand.span, (literal->from_float ? std::string(source.text) : shown) +
+                                              " is outside the range of " + target.name)
+                     .with_code("E0424");
+    if (literal->from_float && !literal->beyond_64_bits)
+        error.note("the conversion truncates toward zero, to " + shown);
+    if (literal->beyond_64_bits) return error;
+    // A wider type of the same signedness, then one of the other.
+    for (const bool same : {true, false}) {
+        for (const unsigned bits : {8U, 16U, 32U, 64U}) {
+            const IntegerFormat candidate{bits, same == format->is_signed};
+            if (bits < format->bits || (same && bits == format->bits)) continue;
+            if (!representable(literal->value, candidate)) continue;
+            return error.help(std::string(candidate.is_signed ? "int" : "uint") + std::to_string(bits) +
+                              " holds " + shown);
+        }
+    }
+    return error;
+}
+
 bool literal_tree(const Expr& expr) {
     switch (expr.kind) {
     case ExprKind::String:
@@ -5163,6 +5259,8 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
             decline_retired_character(*retired_site, class_test_reason);
         if (expr.kind == ExprKind::TypeTest)
             throw Diagnostic(expr.span, "is requires class reference types").with_code("E0415");
+        if (target.kind == TypeKind::Integer || target.kind == TypeKind::Char)
+            if (auto error = literal_conversion_error(expr.operands.front(), source, target)) throw std::move(*error);
         if (source.type.kind == TypeKind::Char || target.kind == TypeKind::Char)
             return character_cast(std::move(source), target, expr, context);
         const auto numeric = [](const IrType& t) {

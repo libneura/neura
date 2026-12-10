@@ -262,6 +262,8 @@ IrNode Lowering::retired_character_new(const Expr& expr, Context& context) {
                                            Applicability::MachineApplicable);
         if (after == '?' && optional_access_after(expr.span))
             without_fix(error, "a char is never absent; read the member with '.'");
+        else if (const auto rejected = literal ? literal_conversion_error(operand, source, char_type) : std::nullopt)
+            without_fix(error, std::string(rejected->what()) + ", so '" + fix + "' would not build (E0424)");
         else if (!conversion_fits(expr))
             without_fix(error, syntax_depth_reason);
         else if (nesting_ + conversion_margin > limits::lowering_nesting)

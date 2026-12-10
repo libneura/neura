@@ -1,0 +1,9 @@
+error[E0424]: 300 is outside the range of uint8
+ --> $DIR/literal-conversion-overload-argument.nra:5:17
+  |
+5 | let text = show(300 as uint8);
+  |                 ^^^
+  |
+  = help: uint16 holds 300
+
+For more information about this error, try `neura explain E0424`.

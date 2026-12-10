@@ -1,0 +1,6 @@
+// The fix of E0587 for 'new Character(v)' writes 'v as char', which E0424
+// rejects when the literal v is no Unicode scalar value: the fix is declined
+// and says why; a scalar keeps its fix.
+import Std.Core.Character as character;
+
+let surrogate = new character.Character(55296);

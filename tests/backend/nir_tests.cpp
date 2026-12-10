@@ -7481,4 +7481,107 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
+// A record's layout is derived from its components, not written in .nir:
+// a construction or a type that disagrees with the record's components is
+// refused by the verifier of a program read from .nir, and by the build.
+NEURA_TEST(nir, record_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-record-forgeries";
+    fs::create_directories(directory);
+    const auto source = directory / "records.nra";
+    std::ofstream(source) << R"(const P = record (x: int, y: string);
+const Plain = class (export let x: int = 0;);
+export const make = func() -> P => P(1, "a");
+export const first = func(p: P) -> int => p.x;
+)";
+    const auto honest = lower_files({source});
+    const auto reread = read_nir(write_nir(honest), "records.nir");
+    check(verify_ir(reread).empty(), "the honest program verifies after .nir");
+
+    const auto find_symbol = [](const IrProgram& program, std::string_view name, SymbolKind kind) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == kind) return id;
+        return no_symbol;
+    };
+    // Applies the edit to every node of the program; reports whether any changed.
+    const auto edit = [](IrProgram& program, const std::function<bool(IrNode&)>& change) {
+        bool changed = false;
+        std::function<void(std::vector<IrNode>&)> walk = [&](std::vector<IrNode>& nodes) {
+            for (auto& node : nodes) {
+                changed = change(node) || changed;
+                walk(node.operands);
+                walk(node.body);
+                walk(node.alternative);
+            }
+        };
+        for (auto& body : program.bodies) walk(body.instructions);
+        return changed;
+    };
+    const auto refused = [&](IrProgram forged, std::string_view label, std::string_view expected) {
+        const auto file = read_nir(write_nir(forged), "forged.nir");
+        const auto issues = verify_ir(file);
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+        bool built = false;
+        try {
+            backend::build(file);
+            built = true;
+        } catch (const Diagnostic&) {
+        }
+        check(!built, std::string(label) + ": the build refuses it");
+    };
+    const auto is_construction = [](const IrNode& node) {
+        return node.op == IrOp::Allocate && node.type.kind == TypeKind::Record;
+    };
+
+    // A construction with a component too few.
+    auto short_construction = honest;
+    check(edit(short_construction, [&](IrNode& node) {
+              if (!is_construction(node) || node.operands.size() != 2) return false;
+              node.operands.pop_back();
+              return true;
+          }),
+          "the construction was found");
+    refused(short_construction, "a component too few", "has 1 component(s), expected 2");
+
+    // A construction whose second component has the first one's type.
+    auto swapped = honest;
+    check(edit(swapped, [&](IrNode& node) {
+              if (!is_construction(node) || node.operands.size() != 2) return false;
+              node.operands[1] = node.operands[0];
+              return true;
+          }),
+          "the construction was found again");
+    refused(swapped, "a component of another type", "component");
+
+    // A record type that names a class that is not a record.
+    auto renamed = honest;
+    const auto plain = find_symbol(renamed, "Plain", SymbolKind::Class);
+    check(plain != no_symbol, "the class Plain was found");
+    check(edit(renamed, [&](IrNode& node) {
+              if (node.type.kind != TypeKind::Record) return false;
+              node.type.symbol = plain;
+              return true;
+          }),
+          "a node of a record type was found");
+    refused(renamed, "a record type naming a class", "a record type must name a record declaration");
+
+    // A record declaration whose type is not the record kind.
+    auto object = honest;
+    const auto record = find_symbol(object, "P", SymbolKind::Class);
+    check(record != no_symbol, "the record P was found");
+    object.symbols[record].type.kind = TypeKind::Object;
+    // The reader or, failing that, the verifier refuses it.
+    bool refused_kind = false;
+    try {
+        refused_kind = !verify_ir(read_nir(write_nir(object), "forged.nir")).empty();
+    } catch (const Diagnostic&) {
+        refused_kind = true;
+    }
+    check(refused_kind, "a record without the record kind is refused");
+    fs::remove_all(directory);
+}
+
 } // namespace neura::testing

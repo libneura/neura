@@ -941,57 +941,66 @@ The body has accessors, so it is a class of its own: `code` and `non_zero` take 
 
 ### Records
 
-*Status: proposed in [the 0.3.0 records note](../design/Records030.md); implemented, including copy construction and eligible payload-enum fields.*
+*Status: implemented. Records became value types in 0.3.1; see [language status](Status.md).*
 
-A record is a nominal class that is final and deeply immutable, with a generated constructor and generated value members. It is declared by its components, written where `class` is: `let User = record (id: int64, name: string);`.
+A record is a nominal value type declared by its components: `const User = record (id: int64, name: string);`. It is stored in its words wherever it is held, as a tuple of its components is, and copying it copies those words. It is never `nil` and never allocated.
 
 ```text
-record    := "record" ["implements" type ("," type)*] "(" component ("," component)* [","] ")"
-component := tag* name ":" type
+record    := "record" [generics] "(" component ("," component)* [","] ")"
+             ["implements" type ("," type)*] ["(" member* ")"]
+component := tag* ["let"] name ":" type ["=" expression]
 ```
 
-`record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, and only when `implements`, or `(` followed by any tags and then a name and `:`, follows it; everywhere else `record` is a [reserved word](CoreLanguage.md#reserved-words) that names only a member, so `names.record()`, `names.record("B")` and `names.record < limit` keep their meaning, and a member named `record` called with a named argument is a call: `let x = names.record(count: limit);`.
+`record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, when `<`, `implements`, or `(` followed by any tags and then a name and `:`, follows it; elsewhere `record` is a [reserved word](CoreLanguage.md#reserved-words) that names only a member, so `names.record("B")` keeps its meaning.
 
-Each component becomes an `export last` field, in order, and the record has exactly one constructor, the one its header declares, as for a [class header](#class-headers), which evaluates the arguments and stores the components in order, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage.md#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](../diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
+The header is the record's one constructor. Each component becomes an exported field and a parameter, in order, and may have a default. A record is constructed by calling it by name, with the arguments in order, by [name](CoreLanguage.md#named-arguments), or left to their defaults: `User(7, "Ada")`, `User(name: "Ada", id: 7)`. `new` before a record is [E0585](../diagnostics/E0585.md), which `neura check --fix` removes. A generic record takes its type arguments where it is constructed, or from the expected type: `Box<int?>(nil)`.
 
-A record behaves as a class declared [`const`](CoreLanguage.md#closed-and-open-declarations) and tagged [`#Immutable`](#immutable-classes): extending it is [E0912](../diagnostics/E0912.md), its instances are shared between tasks, and writing the tag changes nothing. It is a reference type: `nil` is a value of every record type, `==` compares identity, `is` and `as` work as for classes, and `destroy` of a record is [E0514](../diagnostics/E0514.md), since copies share their children. A record may implement interfaces whose requirements its fields, its generated members or interface defaults satisfy.
+The optional body after the header holds methods and static members. A record has no other instance fields: its components are its fields ([E0570](../diagnostics/E0570.md)). A component is `last` unless written `let`; a `last` component is never assigned after construction. Assignment through a `let` component, `mut` methods and `&R` are not implemented yet (E0402). A record cannot be extended ([E0503](../diagnostics/E0503.md)) and cannot be destroyed ([E0514](../diagnostics/E0514.md)).
 
-A field's type must be one a record can hold ([E0571](../diagnostics/E0571.md)): `bool`, the integer and floating-point types, `char`, `string`, a record (including the record being declared), a tuple of eligible values, or an enum whose payloads are all eligible. This includes `Optional<Node>` when `Node` is a record.
+A component holds any value but a primitive reference such as `&int` ([E0571](../diagnostics/E0571.md)): a number, a `char`, a string, a tuple, an enum, `T?`, another record, a list or an array, or a class or interface reference. A record that holds itself inline, through its components, tuples, other records or `T?`, has no finite size and is [E0448](../diagnostics/E0448.md); link it through a list, a class, or an enum, whose recursive payload is boxed. A record of more than 64 value words is [E0449](../diagnostics/E0449.md). Neither is ever boxed to fit.
 
-Lowering generates three members, ordinary exported methods with bodies:
+A record implements interfaces, written after its components, with its own methods; an interface's default methods are not yet inherited by a record. An interface it implements is a bound that a type parameter can take, and generic code bound by it calls the record's own method. A record is not converted to `class`, a class or an interface ([E0596](../diagnostics/E0596.md)), and `any` does not hold one ([E0492](../diagnostics/E0492.md)).
+
+Every record has three value members, which it does not declare and which cannot be redeclared:
 
 | Member | Result |
 | --- | --- |
-| `equals(other: class) -> bool` | False when `other` is nil or not this record type; otherwise the fields compared in declaration order with the value equality of each field's type, stopping at the first unequal pair. An absent optional field equals only an absent one. |
-| `hash_code() -> uint32` | Start with 1; for each field in declaration order, 31 times the hash plus the field's hash, wrapping. A nil record field hashes to 0. |
-| `to_string() -> string` | The qualified name, `(`, each field as `name: text` separated by `, `, `)`, such as `App.User(id: 7, name: Ada)`. A nil record field prints `nil`. |
+| `equals(other: R) -> bool` | The components compared in declaration order, each with its own `equals`: a float by its bit pattern, so every NaN equals itself and `0.0` differs from `-0.0`; a class component with its `equals`; an absent optional equals only an absent one. |
+| `hash_code() -> uint32` | Start with 1; for each component in declaration order, 31 times the hash plus the component's hash, wrapping. |
+| `to_string() -> string` | The qualified name, `(`, each component as `name: text` separated by `, `, `)`, such as `App.User(id: 7, name: Ada)`. |
 
-Field equality, hashing and text are those of [the standard library](Stdlib.md#52-equality-hashing-and-text): a float is equal by bit pattern with every NaN equal to every NaN. The text and hash use no identity number and no image-local name, so they are the same in every build and without the `NAME` and `SMAP` sections.
+`==` and `!=` compare the components, each as `==` compares its type: a float by IEEE 754, so `0.0 == -0.0` and NaN is unequal to itself; a class or interface component by identity; an optional by its absence first. `==` on a record with a list, array, `any`, function or type-parameter component is [E0413](../diagnostics/E0413.md) in this release, a temporary limit: `equals` and `hash_code` compare and hash such a record. A record has no identity, so `===` and `!==` on a record or an optional record are [E0597](../diagnostics/E0597.md). Generic code that compares a type parameter with `===` calls `equals`, records included, so a record works as a map key, in a set, and in the search of a list. The text and hash use no identity number and no image-local name, so they are the same in every build and without the `NAME` and `SMAP` sections.
 
 <!-- example: check -->
 ```neura
-const Point = record (x: int, y: int);
-const Path = record (start: Point, end: Point, label: string);
+const Point = record (x: int, y: int = 0);
+const Path = record (start: Point, end: Point, label: string) (
+    export const length_squared = func() -> int {
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        return dx * dx + dy * dy;
+    };
+);
 
-let a = new Path(new Point(1, 2), new Point(3, 4), "diagonal");
-let b = new Path(new Point(1, 2), new Point(3, 4), "diagonal");
-let same = a === b;
-let identical = a == b;
+let a = Path(Point(1, 2), Point(4, 6), "diagonal");
+let b = Path(label: "diagonal", start: Point(1, 2), end: Point(4, 6));
+let same = a == b;
 let text = a.to_string();
+let size = a.length_squared();
 ```
 
-`same` is true and `identical` false. See [records.nra](../../examples/types/records.nra).
+`same` is true, and `size` is 25.
 
 #### Copy construction
 
-`with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](../diagnostics/E0572.md)); the form is never target-typed. The copy constructs a record of that type, so the type is held to what `new` holds it to ([E0911](../diagnostics/E0911.md), [E0525](../diagnostics/E0525.md)). Each replacement names a field of that record once ([E0305](../diagnostics/E0305.md), [E0303](../diagnostics/E0303.md)) with a value assignable to it ([E0403](../diagnostics/E0403.md)). The braces are required and may be empty: `with(user) { }` is a record `===` to `user` and not `==` to it. `with` is a reserved word: before `(` or a name it always begins a copy, and it names only a member. The spelling with `new`, `new with(source) { ... }`, is retired: it is [E0283](../diagnostics/E0283.md), and `neura check --fix` removes `new`.
+`with(source) { field: value, ... }` copies a record with some components replaced. Its type is the type of `source`, which must be a record type ([E0572](../diagnostics/E0572.md)); the form is never target-typed. Each replacement names a component of that record once ([E0305](../diagnostics/E0305.md), [E0303](../diagnostics/E0303.md)) with a value assignable to it ([E0403](../diagnostics/E0403.md)). The braces are required and may be empty: `with(user) { }` is a copy of `user`. `with` is a reserved word: before `(` or a name it always begins a copy, and it names only a member. The spelling with `new`, `new with(source) { ... }`, is retired: it is [E0283](../diagnostics/E0283.md), and `neura check --fix` removes `new`.
 
-The source is evaluated once. A nil source traps as a field read through nil does, before any replacement runs, even when every field is replaced. The replacements are then evaluated in written order, the fields without a replacement are read from the source, and the generated constructor receives the values in declaration order. The copy is exactly one allocation, made by the constructor; nothing is cloned, so the copy shares every child with its source.
+The source is evaluated once, then the replacements in written order; the components without a replacement are read from the source, and the record is constructed from the values in declaration order.
 
 <!-- example: check -->
 ```neura
 const User = record (id: int64, name: string, active: bool);
-let user = new User(7, "Ada", true);
+let user = User(7, "Ada", true);
 let renamed = with(user) { name: "Grace" };
 let unchanged = with(user) { };
 ```

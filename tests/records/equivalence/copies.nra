@@ -1,19 +1,18 @@
-// Copy construction (docs/design/Records030.md, edge cases 41, 42, 51 to
-// 54): one allocation sharing the source's children, the order of events,
-// and the trap of a nil source before any replacement runs.
+// Copy construction: the copy shares the source's children, the order of
+// events, and the trap of an absent source before any replacement runs.
 import Std.Io.Console as console;
 import Std.Program as program;
 
 const Team = record (name: string);
 const User = record (id: int64, name: string, active: bool, team: Team?);
-const Node = record (value: int, next: Node?);
+const Node = record (value: int, children: Node[list]);
 
 const trace = func(text: string) {
     console.print_line(text);
 };
 const make = func() -> User {
     trace("make");
-    return new User(7, "Ada", true, new Team("core"));
+    return User(7, "Ada", true, Team("core"));
 };
 const g = func() -> string {
     trace("g");
@@ -27,26 +26,26 @@ const h = func() -> int64 {
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let user = make();
-        // Case 41: the children are shared.
+        // The children are shared.
         let renamed = with(user) { name: "Grace" };
         console.print_line(renamed.to_string());
         console.print_line((renamed != user).to_string() + " " + (renamed.team == user.team).to_string());
-        // Case 42.
+        // A copy with no replacement equals its source.
         let same = with(user) { };
-        console.print_line((same === user).to_string() + " " + (same == user).to_string());
-        // Case 52: make once, then g, then h; the constructor receives h's,
+        console.print_line((same.equals(user)).to_string() + " " + (same == user).to_string());
+        // Make once, then g, then h; the constructor receives h's,
         // g's and the read values in declaration order.
         let ordered = with(make()) { name: g(), id: h() };
         console.print_line(ordered.to_string());
-        // Case 53.
+        // A copy of a copy.
         let twice = with(with(user) { id: 1 }) { name: "x" };
         console.print_line(twice.to_string());
-        // Case 54.
-        let node = new Node(1, nil);
-        let linked = with(node) { next: with(node) { } };
+        // A copy inside a replacement.
+        let node = Node(1, new);
+        let linked = with(node) { children: new([with(node) { }]) };
         console.print_line(linked.to_string());
-        // Case 51: the trap comes before `h` runs, also when every field is
-        // replaced.
+        // The unwrap of an absent optional traps before `h` runs, also when
+        // every field is replaced.
         let nobody: User? = nil;
         trace("before the nil copy");
         let trapped = with(nobody as User) { id: h(), name: g(), active: false, team: nil };

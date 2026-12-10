@@ -1,4 +1,5 @@
-// The record of module.record.nra, written out.
+// The class that module-record.nra declares as a record, written out. Its
+// value is a Describe reference, not a value type.
 import Std.Io.Console as console;
 import Std.Program as program;
 

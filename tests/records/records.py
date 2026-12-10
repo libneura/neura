@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Records, copies, properties and derivations across the NeuraIR boundary
-(docs/design/Records030.md).
 
 A record compiled to a `.nir` module is imported by a program that constructs,
 copies and compares it, with the same output as the program built from source;
@@ -32,13 +31,13 @@ import {source} as shapes;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
-        let a = new shapes.Point(1, 2);
-        let segment = new shapes.Segment(a, new shapes.Point(3, 4), "s");
-        let same = new shapes.Segment(new shapes.Point(1, 2), new shapes.Point(3, 4), "s");
+        let a = shapes.Point(1, 2);
+        let segment = shapes.Segment(a, shapes.Point(3, 4), "s");
+        let same = shapes.Segment(shapes.Point(1, 2), shapes.Point(3, 4), "s");
         console.print_line(segment.to_string());
         console.print_line(segment.hash_code().to_string());
-        console.print_line((segment === same).to_string() + " " + (segment == same).to_string());
-        let moved = with(segment) {{ label: "t", start: new shapes.Point(0, 0) }};
+        console.print_line((segment == same).to_string() + " " + (segment != same).to_string());
+        let moved = with(segment) {{ label: "t", start: shapes.Point(0, 0) }};
         console.print_line(moved.to_string() + " " + (moved.end == segment.end).to_string());
         return program.ExitCode.Ok;
     }};
@@ -96,10 +95,11 @@ class RecordBoundaryTests(unittest.TestCase):
         return result.stdout
 
     def test_the_decompiler_names_records_accessors_and_derivations(self):
-        # docs/design/Records030.md, Lowering and artifacts: with names, a
-        # record is a layout with its generated methods, a getter a method,
-        # and a derived module's functions carry its name; nothing claims
-        # the `record` or `derive` spelling. Without names none is shown.
+        # With names, a record is the generated comparison its `==` calls
+        # and no layout (it is a value, a tag and words, not an object), a
+        # getter a method, and a derived module's functions carry its name;
+        # nothing claims the `record` or `derive` spelling. Without names
+        # none is shown.
         (self.directory / 'decompiled.nra').write_text('''
 import Std.Io.Console as console;
 import Std.Encoding.Json as json;
@@ -110,21 +110,24 @@ let Named = interface (
     let name: string;
         | get;
 );
-const User = record implements Named (id: int64, name: string);
+const User = record (id: int64, name: string) implements Named;
 let Badge = class implements Named (
     export let name: string = "badge";
         | get: "badge " + name;
 );
-let UserJson = derive json.Codec<User>;
+const Mood = enum (Calm, Sharp { level: int });
+let MoodJson = derive json.Codec<Mood>;
+
+const show = func<T: Named>(item: T) {
+    console.print_line(item.name);
+};
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let named: Named[] = [new User(1 as int64, "ada"), new Badge()];
-        for (let item in named) {
-            console.print_line(item.name);
-        }
-        console.print_line((new User(2 as int64, "bo") === new User(2 as int64, "bo")).to_string());
-        match (UserJson.encode(new User(2 as int64, "bo"))) {
+        show(User(1 as int64, "ada"));
+        show(new Badge());
+        console.print_line((User(2 as int64, "bo") == User(2 as int64, "bo")).to_string());
+        match (MoodJson.encode(Mood.Sharp { level: 2 })) {
             Result.Ok(text) => { console.print_line(text); },
             Result.Err(_) => { return program.ExitCode.Failure; },
         }
@@ -132,19 +135,19 @@ export let Main = module : program.Entry (
     };
 );
 ''')
-        self.assertEqual(self.build_and_run('decompiled.nra'), 'ada\nbadge badge\ntrue\n{"id":2,"name":"bo"}\n')
+        self.assertEqual(self.build_and_run('decompiled.nra'), 'ada\nbadge badge\ntrue\n{"variant":"Sharp","payload":{"level":2}}\n')
         named = run('decompile', 'app.nvr', cwd=self.directory)
         self.assertEqual(named.returncode, 0, named.stderr)
-        for text in ('{ field0: int64, field1: text }  // provenance: User\n', '// provenance: User.init\n',
-                     '// provenance: User.equals\n', '// provenance: User.$get_name\n',
-                     '// provenance: Badge.$get_name\n', '// provenance: UserJson.encode\n'):
+        for text in ('// provenance: record ==\n', '// provenance: User.$get_name\n', '// provenance: show<User>\n',
+                     '// provenance: Badge.$get_name\n', '// provenance: MoodJson.encode\n'):
             self.assertIn(text, named.stdout)
+        self.assertNotRegex(named.stdout, r'// provenance: User(\.init|\.equals)?\n')
         for line in named.stdout.splitlines():
             code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line.split('//', 1)[0])
             self.assertNotRegex(code, r'\b(record|derive)\b|\bnew with\b', line)
         bare = run('decompile', '--no-provenance', 'app.nvr', cwd=self.directory)
         self.assertEqual(bare.returncode, 0, bare.stderr)
-        self.assertNotRegex(bare.stdout, r'User|Badge|UserJson|\$get_')
+        self.assertNotRegex(bare.stdout, r'User|Badge|MoodJson|\$get_')
 
     def test_a_record_from_a_nir_module_behaves_as_from_source(self):
         expected = EXPECTED.format(hash=segment_hash())
@@ -247,10 +250,14 @@ let Main = module:program.Entry (
         point = next(line for line in listing.stdout.splitlines() if 'class "Point"' in line)
         self.assertIn('@class.record(', point)
         self.assertIn('"Final"', point)
-        self.assertIn('"Immutable"', point)
+        # A record is a value, not an immutable object.
+        self.assertNotIn('"Immutable"', point)
         generated = [line for line in listing.stdout.splitlines() if '@generated(["record"' in line]
-        # init, equals, hash_code and to_string of each of the two records.
-        self.assertEqual(len(generated), 8)
+        # Only the init of each of the two records; equality, hash and text
+        # are generated where they are used.
+        self.assertEqual(len(generated), 2)
+        # A module that contains a record type is written as NeuraIR 1.23.
+        self.assertEqual((self.directory / 'shapes.nir').read_bytes()[4:8], bytes([1, 0, 23, 0]))
 
 
 PROPERTIES = '''

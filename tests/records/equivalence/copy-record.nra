@@ -1,29 +1,21 @@
-// The copies of copy.record.nra, written out: the source once, the read of
-// its first field as the nil check, the replacements in written order, the
-// other fields, and the constructor.
+// A copy builds the constructor call it stands for, written out in
+// copy-expanded.nra (Copy construction).
 import Std.Io.Console as console;
 import Std.Program as program;
 
 const User = record (id: int64, name: string, active: bool);
 
 const rename = func(user: User, name: string) -> User {
-    const source = user;
-    const check = source.id;
-    const replacement = name;
-    return new User(check, replacement, source.active);
+    return with(user) { name: name };
 };
 
 const reorder = func(user: User, id: int64, active: bool) -> User {
-    const source = user;
-    const check = source.id;
-    const first = active;
-    const second = id;
-    return new User(second, source.name, first);
+    return with(user) { active: active, id: id };
 };
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let user = new User(7, "Ada", true);
+        let user = User(7, "Ada", true);
         console.print_line(rename(user, "Grace").to_string());
         console.print_line(reorder(user, 8, false).to_string());
         return program.ExitCode.Ok;

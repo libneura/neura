@@ -1,4 +1,4 @@
-// The record of static.record.nra, written out.
+// The class that static-record.nra declares as a record, written out.
 import Std.Io.Console as console;
 import Std.Program as program;
 

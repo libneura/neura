@@ -1,4 +1,6 @@
-// The class that records.record.nra declares as a record, written out.
+// The class that a record used to declare, written out: a reference type
+// with generated equals, hash_code and to_string. records-record.nra is
+// the value-type record program.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -10,7 +12,7 @@ const Node = class (export value: int, export next: Node?) (
         }
         const that = other as Node;
         return instance.value.equals(that.value) &&
-            (if (instance.next == nil) that.next == nil else (instance.next as Node).equals(that.next));
+            (if (instance.next == nil) that.next == nil else (that.next != nil && (instance.next as Node).equals(that.next as Node)));
     };
     export override const hash_code = func() -> uint32 {
         let hash: uint32 = 1;
@@ -33,7 +35,7 @@ const User = class (export id: int64, export name: string, export score: float64
         const that = other as User;
         return instance.id.equals(that.id) && instance.name.equals(that.name) &&
             instance.score.equals(that.score) && instance.pair.equals(that.pair) &&
-            (if (instance.owner == nil) that.owner == nil else (instance.owner as Node).equals(that.owner));
+            (if (instance.owner == nil) that.owner == nil else (that.owner != nil && (instance.owner as Node).equals(that.owner as Node)));
     };
     export override const hash_code = func() -> uint32 {
         let hash: uint32 = 1;

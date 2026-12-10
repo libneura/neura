@@ -1,5 +1,6 @@
-// A record is shared between tasks as an #Immutable object is: passed to
-// `spawn` and sent on a channel, the same object arrives (edge case 36).
+// A record is a value but not yet a transferable type, so a task receives
+// the components of a record and builds it, and a record comes back from a
+// task through `join`, whose result is not restricted to transferable types.
 import Std.Concurrent.Channel as channels;
 import Std.Io.Console as console;
 import Std.Program as program;
@@ -9,27 +10,40 @@ const Path = record (start: Point, end: Point, label: string);
 
 const length = func(path: Path) -> int => path.end.x - path.start.x + path.end.y - path.start.y;
 
-const forward = func(paths: channels.Sender<Path>, path: Path) -> int {
-    paths.send(path);
+const build = func(a: int, b: int, c: int, d: int, label: string) -> Path =>
+    Path(Point(a, b), Point(c, d), label);
+
+const measure = func(a: int, b: int, c: int, d: int, label: string) -> int =>
+    length(build(a, b, c, d, label));
+
+const from_parts = func(parts: (int, int, int, int)) -> Path {
+    const (a, b, c, d) = parts;
+    return build(a, b, c, d, "diagonal");
+};
+
+const send_parts = func(paths: channels.Sender<(int, int, int, int)>, a: int, b: int, c: int, d: int) -> int {
+    paths.send((a, b, c, d));
     return 1;
 };
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let path = new Path(new Point(1, 2), new Point(4, 6), "diagonal");
-        const (sender, receiver, closer) = channels.open<Path>(1);
+        let path = build(1, 2, 4, 6, "diagonal");
+        const (sender, receiver, closer) = channels.open<(int, int, int, int)>(1);
         scope {
-            last measured = spawn length(path);
-            last sent = spawn forward(sender, path);
+            last measured = spawn measure(1, 2, 4, 6, "diagonal");
+            last built = spawn build(1, 2, 4, 6, "diagonal");
+            last sent = spawn send_parts(sender, 1, 2, 4, 6);
             last arrived: Path? = match (receiver.receive()) {
-                channels.Received.Value(value) => value,
+                channels.Received.Value(parts) => from_parts(parts),
                 _ => nil,
             };
-            if (!arrived) {
-                trap_with_message("the record did not arrive on the channel");
+            if (arrived == nil) {
+                trap_with_message("the parts did not arrive on the channel");
             }
             console.print_line(measured.join().to_string() + " " + sent.join().to_string());
             console.print_line((arrived == path).to_string() + " " + arrived.to_string());
+            console.print_line((built.join() == path).to_string());
         }
         return program.ExitCode.Ok;
     };

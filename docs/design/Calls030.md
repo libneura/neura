@@ -2,6 +2,8 @@
 
 This note fixes the design of the 0.3.0 calls milestone before it is implemented, as [the 0.3.0 baseline](Release030.md) requires: contextual inference of type arguments and lambda parameters, named arguments and constant defaults, explicit extension sets, interpolated strings, and `nameof`. It builds on [grouped parameters and the constructor shorthand](Parameters030.md) and on [storage and construction](Storage030.md), and it is a design note in their sense: rows move to [Core language](../lang/CoreLanguage.md), [Polymorphism](../lang/Polymorphism.md), [Modules](../lang/Modules.md) and [Types](../lang/Types.md) in the change that implements them.
 
+Class hooks were removed in 0.3.1 ([Removed in 0.3.1](Hooks030.md#removed-in-031)); the rules here that mention them describe 0.3.0.
+
 Status: *proposed* on 2026-11-17, and *implemented* on the milestone branch the same day, steps 2 to 12 of the [order of work](#order-of-work). The owner was away and had asked for autonomous work toward 0.3.0, so the rows are implemented as written by autonomous agents and await the owner's confirmation; a row marked "implemented, proposed" is in the compiler and still awaits it. Later changes to a row are made here, with the reason, under [Decisions taken in the implementation](#decisions-taken-in-the-implementation).
 
 No feature of this note adds a NeuraIR operation, an NVR record or a runtime primitive. Each lowers to operations NeuraIR 1.10 already has, and a program that uses none of them builds the image it builds today, byte for byte.

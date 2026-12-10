@@ -5777,8 +5777,12 @@ bool Lowering::stable_place(const IrNode& node, bool binding_root) const {
     case IrOp::Receiver:
         return true;
     case IrOp::Load: {
-        if (node.symbol == no_symbol || !node.operands.empty()) return false;
+        if (node.symbol == no_symbol) return false;
         const auto& item = symbol(node.symbol);
+        // A `const` or `last` member of a module, read through the module.
+        if (!node.operands.empty())
+            return item.kind == SymbolKind::Global && item.constant && node.operands.size() == 1 &&
+                   node.operands.front().type.kind == TypeKind::Module;
         if (item.kind == SymbolKind::Local || item.kind == SymbolKind::Parameter) return binding_root;
         return item.kind == SymbolKind::Global && item.constant;
     }

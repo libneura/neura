@@ -1,8 +1,8 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-// A `last` field read in a field initializer, and a `const` global read in a
-// global initializer, after a test that proves them present.
+// A `last` field read in a field initializer, and a `const` global or module
+// member read in a global initializer, after a test that proves them present.
 let Leaf = class (
     export last n: int;
 
@@ -15,6 +15,10 @@ const fallback: Leaf? = new Leaf(5);
 const size: int = if (fallback != nil) fallback.n else 0;
 
 let Main = module:program.Entry (
+    // A `const` member of a module, read in a later member's initializer.
+    const spare: Leaf? = new Leaf(2);
+    const twice: int = if (spare != nil) spare.n * 2 else 0;
+
     let Holder = class (
         export last name: string? = "abc";
         export last missing: string? = nil;
@@ -27,7 +31,7 @@ let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         const holder = new Holder();
         console.print_line(holder.shout + " " + holder.quiet + " " + holder.doubled.to_string());
-        console.print_line(size.to_string());
+        console.print_line(size.to_string() + " " + twice.to_string());
         return program.ExitCode.Ok;
     };
 );

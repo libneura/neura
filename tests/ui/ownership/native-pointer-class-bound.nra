@@ -1,0 +1,20 @@
+// E0403: a managed pointer is not a native value, and a type parameter bound by
+// class that is instantiated with one packs it for native code as an object. The
+// rule is checked at the instantiation.
+import * from Std.Core.Pointer;
+import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
+
+let native = func -> methods.MethodHandle {
+    return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
+};
+
+let invoke_generic = func<T: class>(value: T) {
+    native().invoke(value);
+};
+
+let reject = func(ptr: Pointer<int>) {
+    invoke_generic<Pointer<int>>(ptr);
+};

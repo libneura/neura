@@ -1,0 +1,33 @@
+// Generic arguments for native code that hold no managed pointer are accepted,
+// whatever bounds their type parameters.
+import * from Std.Core.Pointer;
+import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
+
+let native = func -> methods.MethodHandle {
+    return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
+};
+
+let Thing = class ();
+
+let Box = class<T> (
+    export let item: T;
+    export let init = func(item: T) => set;
+);
+
+let by_class = func<T: class>(value: T) { native().invoke(value); };
+let by_optional = func<T: class>(value: T?) { native().invoke(value); };
+let by_box = func<T>(value: Box<T>) { native().invoke(value); };
+let by_value = func<T>(value: T) { native().invoke(value); };
+
+let accept = func(segment: segments.MemorySegment, thing: Thing) {
+    by_class<segments.MemorySegment>(segment);
+    by_class<Thing>(thing);
+    by_optional<segments.MemorySegment>(segment);
+    by_optional<segments.MemorySegment>(nil);
+    by_box<int>(new Box<int>(1));
+    by_value<int64>(5);
+    by_value<segments.MemorySegment>(segment);
+};

@@ -1,0 +1,49 @@
+error[E0584]: an argument is not converted implicitly; write 'as (int64, string)'
+  --> $DIR/implicit-conversion-types.nra:23:21
+   |
+23 |     let text = pair(source);
+   |                     ^^^^^^ converts to (int64, string) only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as (int64, string)'
+   |
+23 |     let text = pair(source as (int64, string));
+   |                           +++++++++++++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as int32[list]'
+  --> $DIR/implicit-conversion-types.nra:24:18
+   |
+24 |     return count(source) + apply(source) + small(source);
+   |                  ^^^^^^ converts to int32[list] only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int32[list]'
+   |
+24 |     return count(source as int32[list]) + apply(source) + small(source);
+   |                        +++++++++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as func(int32) -> int32'
+  --> $DIR/implicit-conversion-types.nra:24:34
+   |
+24 |     return count(source) + apply(source) + small(source);
+   |                                  ^^^^^^ converts to func(int32) -> int32 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as func(int32) -> int32'
+   |
+24 |     return count(source) + apply(source as func(int32) -> int32) + small(source);
+   |                                        ++++++++++++++++++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as int'
+  --> $DIR/implicit-conversion-types.nra:24:50
+   |
+24 |     return count(source) + apply(source) + small(source);
+   |                                                  ^^^^^^ converts to int only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int'
+   |
+24 |     return count(source) + apply(source) + small(source as int);
+   |                                                        +++++++
+
+For more information about this error, try `neura explain E0584`.

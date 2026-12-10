@@ -184,7 +184,6 @@ bool hidden(const Declaration& declaration) {
 
 std::string_view kind_name(const Declaration& declaration, bool variant) {
     if (variant) return "variant";
-    if (declaration.cast_target) return "cast";
     if (declaration.singleton) return "singleton";
     if (declaration.record) return "record";
     switch (declaration.kind) {
@@ -234,7 +233,7 @@ private:
             result += '(';
             bool first = true;
             for (const auto& member : body.members) {
-                if (member.kind != DeclKind::Binding || member.static_member || member.cast_target) continue;
+                if (member.kind != DeclKind::Binding || member.static_member) continue;
                 result += std::string(first ? "" : ", ") +
                           (member.last ? "last " : member.constant ? "const " : "") + member.name;
                 if (member.type) result += ": " + type_text(*member.type);
@@ -283,10 +282,6 @@ private:
         std::string result;
         if (kind == "variant") {
             result = declaration.name;
-        } else if (kind == "cast") {
-            result = "let.as ";
-            result += type_text(*declaration.cast_target);
-            result += " = func";
         } else if (declaration.kind == DeclKind::Binding) {
             result = declaration.last ? "last " : declaration.constant ? "const " : "let ";
             result += declaration.name;
@@ -669,11 +664,7 @@ private:
         }
         if (decl.kind == DeclKind::Function) {
             if (decl.static_member) stub += "static ";
-            if (decl.cast_target) {
-                stub += "operator " + doxygen_type(*decl.cast_target);
-            } else {
-                stub += doxygen_type(*decl.type) + ' ' + decl.name;
-            }
+            stub += doxygen_type(*decl.type) + ' ' + decl.name;
             append(line, stub + doxygen_parameters(decl) + ';');
             for (const auto& overload : decl.overloads) declaration(overload, in_class);
             return;

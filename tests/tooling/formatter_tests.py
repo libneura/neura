@@ -913,9 +913,9 @@ const g = func(first: int,
         second
     );
 };
-let C = class (
-    export let.as int16 = func -> int16 => value as int16
-        or as int64 = func -> int64 => value;
+let C = class implements Convertible<int16>, Convertible<int64> (
+    export let convert = func -> int16 => value as int16
+        or func -> int64 => value;
 );
 const h = func(values: List<int>) -> int {
     return values.length
@@ -935,9 +935,9 @@ const g = func(first: int,
         second
     );
 };
-let C = class (
-    export let.as int16 = func -> int16 => value as int16
-        or as int64 = func -> int64 => value;
+let C = class implements Convertible<int16>, Convertible<int64> (
+    export let convert = func -> int16 => value as int16
+        or func -> int64 => value;
 );
 const h = func(values: List<int>) -> int {
     return values.length

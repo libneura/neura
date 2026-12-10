@@ -565,7 +565,7 @@ void Lowering::prepare_nil_defaults(SymbolId method) {
     const auto& decl = *entries_[method].declaration;
     const auto owner = symbol(method).owner;
     const auto kind = symbol(owner).kind;
-    if (decl.cast_target || decl.static_member || decl.name == "init" || decl.name == "deinit" ||
+    if (decl.static_member || decl.name == "init" || decl.name == "deinit" ||
         (!class_or_interface(kind) && kind != SymbolKind::Module) ||
         std::ranges::none_of(symbol(method).parameters, [&](SymbolId parameter) {
             return inherits_nil_default(parameter);
@@ -939,8 +939,9 @@ IrNode Lowering::argument_value(const Expr& expr, std::size_t index, const IrTyp
         // receiver: the conversion to it is checked here (E0466, E0605).
         reject_erasure(lowered.type, expected, expr.operands[index].span);
         if (!assignable(lowered.type, expected)) {
-            if (const auto method = cast_method(lowered.type, expected, context); method != no_symbol)
-                return cast_call(method, std::move(lowered), expected, expr.operands[index].span);
+            if (const auto method = cast_method(lowered.type, expected); method != no_symbol)
+                return implicit_conversion(method, std::move(lowered), expr.operands[index], expected, context,
+                                           origin ? origin->syntax : nullptr);
         }
         if (expected.kind == TypeKind::Any) return pack_any(std::move(lowered), expr.operands[index].span);
         // Lowered before inference chose `T`: a parameter `T?` lifts it now.

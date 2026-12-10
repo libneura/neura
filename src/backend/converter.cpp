@@ -13,6 +13,7 @@
 #include "neura-ir/aggregate.hpp"
 #include "neura-ir/any.hpp"
 #include "neura-ir/attributes.hpp"
+#include "neura-ir/conversion.hpp"
 #include "neura-ir/dispatch.hpp"
 #include "neura-ir/float.hpp"
 #include "neura-ir/host_binding.hpp"
@@ -597,6 +598,9 @@ private:
 
     // Members by owner and name, in symbol order; a name can repeat (member_for).
     std::multimap<std::pair<SymbolId, std::string>, SymbolId> members_;
+    // The functions of each class that implement a Convertible<T>
+    // conformance, one for each T (member_for).
+    std::map<SymbolId, std::vector<SymbolId>> conversions_;
     std::map<SymbolId, std::vector<SymbolId>> constructors_;
     std::map<SymbolId, const std::vector<IrNode>*> bodies_;
     std::map<SymbolId, std::vector<const IrNode*>> field_initializers_;
@@ -1161,6 +1165,15 @@ SymbolId Converter::member(SymbolId owner, const std::string& name) const {
 }
 
 SymbolId Converter::member_for(SymbolId scope, SymbolId declared) const {
+    // A conversion (neura-ir/conversion.hpp): the alternative of the
+    // scope's `convert` with the declared result type, or none, so that the
+    // walk goes on to the base class.
+    if (const auto group = conversions_.find(scope);
+        group != conversions_.end() && conversion_member(program_, declared)) {
+        for (const auto id : group->second)
+            if (symbol(id).type == symbol(declared).type) return id;
+        return no_symbol;
+    }
     const auto [first, last] = members_.equal_range({scope, symbol(declared).name});
     // Only the members the call may run (neura-ir/dispatch.hpp): a private
     // declared member runs itself, and no call selects a private namesake.
@@ -1290,6 +1303,9 @@ void Converter::index_program() {
             (item.kind == SymbolKind::Function || item.kind == SymbolKind::Global || item.kind == SymbolKind::Field)) {
             members_.emplace(std::make_pair(item.owner, item.name), id);
         }
+        if (item.kind == SymbolKind::Function && item.owner != no_symbol &&
+            symbol(item.owner).kind == SymbolKind::Class && conversion_member(program_, id))
+            conversions_[item.owner].push_back(id);
         if (item.kind == SymbolKind::Function && item.name == "init" && item.has_body &&
             item.owner != no_symbol && symbol(item.owner).kind == SymbolKind::Class) {
             constructors_[item.owner].push_back(id);

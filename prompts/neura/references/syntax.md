@@ -24,7 +24,7 @@ The complete language as of Neura 0.2.0, in the order you need it. The specifica
 - [Interfaces](#interfaces)
 - [Generics](#generics)
 - [The umbrella `class` type, `nil`, `is`, and `as`](#the-umbrella-class-type-nil-is-and-as)
-- [Object casts](#object-casts)
+- [Conversions](#conversions)
 - [Primitive references](#primitive-references)
 - [Primitive companions](#primitive-companions)
 - [Object lifecycle](#object-lifecycle)
@@ -148,7 +148,7 @@ const write = func(text: string) {
 };
 ```
 
-Resolution filters by arity, then ranks each argument: exact type, then assignable (a more specific class wins), then binding a primitive reference, then a literal that fits, then one visible object cast. The unique best candidate wins; otherwise the call is ambiguous. Alternatives must differ in resolved parameter types (`int` and `int32` are the same type). Overloads cannot be generic themselves. Constructors (`init`) overload the same way.
+Resolution filters by arity, then ranks each argument: exact type, then assignable (a more specific class wins), then binding a primitive reference, then a literal that fits, then a `Convertible` conversion (which only names the alternative in the E0584 error: write `as T`). The unique best candidate wins; otherwise the call is ambiguous. Alternatives must differ in resolved parameter types (`int` and `int32` are the same type), except the `convert` alternatives of a class's `Convertible` conformances. Overloads cannot be generic themselves. Constructors (`init`) overload the same way.
 
 ### Variadic parameters
 
@@ -736,33 +736,34 @@ const use = func {
 - A member of a `C?` is read through `?.`, a test that narrows it (`if (x != nil)`, `if (x)`), or `as C`, which traps when it is absent (status 139).
 - Every class has `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`; the defaults use identity and a name such as `Shapes.Circle#3`.
 
-## Object casts
+## Conversions
 
-A class can declare conversions to other types with `let.as Target = func -> Target`:
+A class converts to another type by conforming to `Convertible<T>` and declaring `convert`; a class may list it for several types, and its `convert` alternatives then differ by result alone:
 
 <!-- example: check -->
 ```neura
-let Reading = class (
+import { Convertible } from Std.Core.Convertible;
+
+let Reading = class implements Convertible<int16>, Convertible<int64>, Convertible<string> (
     let value: int16 = 0;
 
     export let init = func(initial: int16) {
         instance.value = initial;
     };
 
-    export let.as int16 = func -> int16 => value
-        or as int64 = func -> int64 => value as int64;
-
-    export let.as string = func -> string => value.to_string();
+    export let convert = func -> int16 => value
+        or func -> int64 => value as int64
+        or func -> string => value.to_string();
 );
 
 const accept = func(value: int64) -> int64 => value;
 let reading = new Reading(7);
-let explicit = reading as int64;       // explicit conversion
-let implicit = accept(reading);        // one cast may apply to an argument
+let wide = reading as int64;            // calls convert
+let passed = accept(reading as int64);  // an argument is converted only with 'as'
 let text = reading as string;
 ```
 
-Arguments may use one visible cast implicitly; assignments and returns need explicit `as`. `is` always tests the reference type, never a cast.
+Nothing is converted implicitly: an argument, an assignment and a return need `as T` (an argument without it is E0584). `let.as T = func` is retired (E0223). `is` always tests the reference type, never a conversion.
 
 ## Primitive references
 

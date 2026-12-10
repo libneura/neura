@@ -51,6 +51,7 @@ Errors about the grammar.
 | [E0220](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0220.md) | malformed using statement |
 | [E0221](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0221.md) | malformed generator or yield |
 | [E0222](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0222.md) | yield outside a generator |
+| [E0223](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0223.md) | retired conversion declaration |
 | [E0225](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0225.md) | positional argument after a named argument |
 | [E0226](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0226.md) | default value on a parameter that takes none |
 | [E0227](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0227.md) | malformed interpolated string |
@@ -304,6 +305,8 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md) | let on a declaration that is closed |
 | [E0583](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0583.md) | const on an interface |
 | [E0589](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0589.md) | declaration takes a built-in type name |
+| [E0584](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0584.md) | argument relies on an implicit conversion |
+| [E0588](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0588.md) | conversion to a type the value already has |
 
 ## E06xx: Concurrency
 

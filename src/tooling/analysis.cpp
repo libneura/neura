@@ -4,6 +4,7 @@
 #include "lexer/modifier_words.hpp"
 #include "cli/module_path.hpp"
 #include "neura-ir/attributes.hpp"
+#include "neura-ir/conversion.hpp"
 #include "neura-ir/float.hpp"
 #include "neura-ir/nominal.hpp"
 #include "neura-ir/tags.hpp"
@@ -1547,6 +1548,20 @@ void AnalysisSession::index_compiler() {
                 }
             }
         }
+        // `value as T` calls the `convert` alternative of the conformance it
+        // uses (Types.md, Conversions) without writing its name: the `as`
+        // of the cast, the last one its span holds, refers to it.
+        if (!hit && (node.op == IrOp::VirtualCall || node.op == IrOp::Call) &&
+            conversion_member(*program, symbol))
+            for (auto it = first; it != tokens.end(); ++it) {
+                if (it->span.offset + it->span.length > node.span.offset + node.span.length)
+                    break;
+                if (it->text == "as") {
+                    selection = it->span;
+                    hit = true;
+                    type = 14; // The `as` stays a keyword.
+                }
+            }
         if (!hit)
             return;
         if (selection.file == s.file && selection.offset == s.selection.offset)
@@ -1880,7 +1895,9 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             put(s.selection, s.token_type, s.modifiers, 3);
         }
     for (const auto &r : references)
-        if (r.span.file == doc.path)
+        if (r.span.file == doc.path && r.token_type == 14)
+            put(r.span, 14, 0, 4);
+        else if (r.span.file == doc.path)
             put(r.span, r.token_type >= 0 ? r.token_type : symbols[r.symbol].token_type,
                 (symbols[r.symbol].modifiers & ~(modifier("declaration") | modifier("definition"))) |
                     (r.write ? modifier("modification") : 0),
@@ -2951,16 +2968,11 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         return target;
     };
     Target enclosing;
-    bool in_function = false;
     for (const auto &symbol : symbols)
         if (symbol.file == doc.path && symbol.declaration && contains(symbol.span, offset) &&
             (symbol.kind == 2 || symbol.kind == 5 || symbol.kind == 11) &&
             (!enclosing.declaration || symbol.span.length < enclosing.declaration->span.length))
             enclosing = {symbol.declaration, &doc};
-    for (const auto &symbol : symbols)
-        if (symbol.file == doc.path && symbol.declaration && symbol.declaration->kind == Declaration::Kind::Function &&
-            contains(symbol.span, offset) && (!enclosing.declaration || symbol.span.length < enclosing.declaration->span.length))
-            in_function = true;
     // Token context distinguishes declaration modifiers from ordinary members.
     std::vector<const Token *> preceding;
     for (const auto &token : doc.tokens)
@@ -2970,13 +2982,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         return preceding.size() > reverse ? preceding[preceding.size() - 1 - reverse]->text : std::string_view{};
     };
     const bool modifier_context = text_before(0) == "." && (text_before(1) == "let" || text_before(1) == "const");
-    if (modifier_context) {
-        if (text_before(1) == "let" && !in_function) {
-            if (enclosing.declaration && enclosing.declaration->kind == Declaration::Kind::Class)
-                add("as", 14, "Declare a class cast");
-        }
-        return Json{{"isIncomplete", false}, {"items", items}};
-    }
+    if (modifier_context) return Json{{"isIncomplete", false}, {"items", items}};
     std::vector<std::string_view> head;
     for (const auto *token : preceding) head.push_back(token->text);
     const bool overriding = after_override_modifier(head);
@@ -3045,7 +3051,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                 // preserve that identity and remain valid override candidates.
                 if ((candidate.kind != Declaration::Kind::Binding && candidate.kind != Declaration::Kind::Function) ||
                     !exported(target) || candidate.static_member || !candidate.generics.empty() ||
-                    !candidate.overloads.empty() || candidate.cast_target || candidate.name == "init" || candidate.name == "deinit" ||
+                    !candidate.overloads.empty() || candidate.name == "init" || candidate.name == "deinit" ||
                     std::any_of(container.members.begin(), container.members.end(), [&](const Declaration &own) {
                         return own.name == candidate.name;
                     }) || (candidate.kind == Declaration::Kind::Function && candidate.constant && !candidate.last)) continue;

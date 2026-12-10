@@ -132,7 +132,6 @@ struct IrSymbol {
     // Source-level signatures needed when another compilation imports this IR.
     SymbolId overload_group = no_symbol;
     VariadicKind variadic = VariadicKind::None;
-    bool user_cast = false;
     SymbolId singleton_instance = no_symbol;
     // NeuraIR 1.10. Registered attributes in the order they were attached.
     std::vector<IrAttribute> attributes{};

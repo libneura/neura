@@ -1655,6 +1655,17 @@ bool PurityAnalysis::total(SymbolId function) const {
     return result;
 }
 
+namespace {
+
+// A function as its source names it: an overload alternative by the name of
+// its group, not the name lowering gives it.
+std::string written_name(const IrProgram& program, SymbolId id) {
+    const auto& item = program.symbols[id];
+    return item.overload_group < program.symbols.size() ? program.symbols[item.overload_group].name : item.name;
+}
+
+} // namespace
+
 void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId)>& opaque, bool specialized) {
     bool any = false;
     for (const auto& item : program.symbols) {
@@ -1706,11 +1717,11 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
         }
         auto text = ".Pure " + std::string(method ? "method" : "function") + " '" + item.name + "' is not pure: ";
         text += hops.empty() ? "it " + reason->operation
-                             : "it reaches '" + program.symbols[hops.back().first].name + "', which " +
+                             : "it reaches '" + written_name(program, hops.back().first) + "', which " +
                                    reason->operation;
         const auto at = tag_span(item, TagId::Pure).value_or(item.span);
         auto error = Diagnostic(at, std::move(text)).with_code("E0917").label("the function is marked .Pure here");
-        for (const auto& [callee, span] : hops) error.label(span, "calls '" + program.symbols[callee].name + "'");
+        for (const auto& [callee, span] : hops) error.label(span, "calls '" + written_name(program, callee) + "'");
         error.label(reason->span, reason->operation + " here");
         if (const auto name = specialized ? specialization(id) : std::nullopt) {
             error.note("in the specialization '" + *name + "': a generic function is checked with the type "
@@ -1799,13 +1810,13 @@ void check_render_factories(const IrProgram& program, const std::function<bool(S
         const auto at = hops.empty() ? effect->span : hops.front().second;
         auto text = std::string("effect not allowed while rendering: ");
         text += hops.empty() ? "the template " + effect->operation
-                             : "it reaches '" + program.symbols[hops.back().first].name + "', which " +
+                             : "it reaches '" + written_name(program, hops.back().first) + "', which " +
                                    effect->operation;
         auto error = Diagnostic(at, std::move(text)).with_code("E1010");
         for (std::size_t i = 0; i < hops.size(); ++i) {
             const auto& [callee, span] = hops[i];
-            if (i == 0) error.label("calls '" + program.symbols[callee].name + "' while the view is built");
-            else error.label(span, "calls '" + program.symbols[callee].name + "'");
+            if (i == 0) error.label("calls '" + written_name(program, callee) + "' while the view is built");
+            else error.label(span, "calls '" + written_name(program, callee) + "'");
         }
         if (!hops.empty()) error.label(effect->span, effect->operation + " here");
         error.note("a template may allocate and read, but it may not write what it did not create, assign a "

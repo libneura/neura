@@ -384,7 +384,7 @@ public:
         std::size_t named_variants = 0;
         for (const auto& item : program.symbols) {
             if (!item.payload_names.empty()) ++named_variants;
-            if (item.variadic != VariadicKind::None || item.user_cast ||
+            if (item.variadic != VariadicKind::None ||
                 item.overload_group != no_symbol || item.singleton_instance != no_symbol) {
                 version = std::max<std::uint16_t>(version, 6);
             }
@@ -719,7 +719,6 @@ private:
         }
         if (version >= 6) {
             u8(static_cast<std::uint8_t>(static_cast<std::uint8_t>(value.variadic) |
-                (value.user_cast ? UserCast : 0) |
                 (value.overload_group != no_symbol ? OverloadBranch : 0) |
                 (value.singleton_instance != no_symbol ? Singleton : 0) |
                 (value.attributes.empty() ? 0 : HasAttributes)));
@@ -1202,8 +1201,12 @@ private:
                 (linkage & VariadicMask) == VariadicMask) {
                 fail("invalid source linkage flags");
             }
+            // Bit 2 marked a user-defined object cast, a declaration that
+            // Convertible conformances replace: such a file is refused.
+            if ((linkage & UserCast) != 0)
+                fail("a user-defined object cast ('let.as') is no longer supported; rebuild the library, whose "
+                     "conversions are now Convertible conformances");
             value.variadic = static_cast<VariadicKind>(linkage & VariadicMask);
-            value.user_cast = (linkage & UserCast) != 0;
             if ((linkage & OverloadBranch) != 0) value.overload_group = required_reference();
             if ((linkage & Singleton) != 0) value.singleton_instance = required_reference();
             if ((linkage & HasAttributes) != 0) {

@@ -1368,7 +1368,49 @@ class LanguageServerTests(unittest.TestCase):
                          ');\n')
         with self.assertRaises(AssertionError) as refused:
             self.client.request('textDocument/rename', {**params(library, 4, 15), 'newName': 'shut'})
-        self.assertIn('Rename would modify a library declaration', str(refused.exception))
+        self.assertIn("'close' implements a requirement of Closeable from the standard library",
+                      str(refused.exception))
+
+    def test_conversion_sites_reach_their_convert(self):
+        # docs/lang/Types.md, Conversions: `value as T` calls the `convert`
+        # alternative of the conformance it uses, so hover, definition and
+        # references treat its `as` as a use of that `convert`; a rename of
+        # `convert` is refused, since Convertible<T> fixes its name.
+        path = self.root / 'converted.nra'
+        source = ('import { Convertible } from Std.Core.Convertible;\n'
+                  'let Meters = class implements Convertible<int64>, Convertible<string> (\n'
+                  '    export let convert = func() -> int64 => 3\n'
+                  '        or func() -> string => "three";\n'
+                  ');\n'
+                  'let number = func(m: Meters) -> int64 => m as int64;\n'
+                  'let text = func(m: Meters) -> string => (m as string) + "!";\n')
+        self.client.open(path, source)
+        self.assertEqual(self.published(path), [])
+        number, text = self.at(source, 5, 'as'), self.at(source, 6, 'as')
+        hover = self.client.request('textDocument/hover', params(path, *number))
+        self.assertIn('convert', hover['contents']['value'])
+        # Each `as` goes to the alternative it calls; the alternatives are
+        # one overload group, whose references hold every `as` site.
+        for site, line in ((number, 2), (text, 3)):
+            definition = self.client.request('textDocument/definition', params(path, *site))
+            self.assertEqual((definition['uri'], definition['range']['start']['line']), (path.as_uri(), line))
+        for site in (number, text, self.at(source, 2, 'convert')):
+            found = self.client.request('textDocument/references', {
+                **params(path, *site), 'context': {'includeDeclaration': False}})
+            self.assertEqual(sorted((item['range']['start']['line'], item['range']['start']['character'])
+                                    for item in found), [number, text])
+        tokens = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        line = column = 0
+        kinds = {}
+        for index in range(0, len(tokens), 5):
+            line += tokens[index]
+            column = tokens[index + 1] if tokens[index] else column + tokens[index + 1]
+            kinds[(line, column)] = tokens[index + 3]
+        self.assertEqual(kinds.get(number), 14)
+        refusal = self.rename_refusal(path, source, 2, 'convert', 'to_value')
+        self.assertIn("'convert' implements a requirement of Convertible from the standard library", refusal)
+        refusal = self.rename_refusal(path, source, 5, 'as', 'to_value')
+        self.assertIn("implements a requirement of Convertible", refusal)
 
     def test_record_completion_paths(self):
         # docs/design/Records030.md, Language server: `override let` offers

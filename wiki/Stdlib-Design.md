@@ -116,7 +116,7 @@ The language has no hexadecimal integer literals, no inference of type arguments
 
 | Module | Contents | Section |
 | --- | --- | --- |
-| `Std.Core` | `Failure`, `Ordering`, `Hash`, `Error`, `Optional`, `Result`, `Unit`, `IntRange`, the primitive companion modules, `StringBuilder`, `Character`, `UnicodeScript`, `UnicodeBlock` | [5](#5-core-contracts), [6](#6-stdcore-types), [7](#7-primitive-companion-modules), [8.5](#85-character) |
+| `Std.Core` | `Failure`, `Ordering`, `Hash`, `Error`, `Optional`, `Result`, `Unit`, `IntRange`, `Convertible`, the primitive companion modules, `StringBuilder`, `Character`, `UnicodeScript`, `UnicodeBlock` | [5](#5-core-contracts), [6](#6-stdcore-types), [7](#7-primitive-companion-modules), [8.5](#85-character) |
 | `Std.Text` | `Strings`, `Scalars`, `Regex` | [8](#8-stdtext) |
 | `Std.Collections` | `ArrayList`, `ArrayDeque`, `LinkedList`, `Map`, `Set`, `TreeMap`, `TreeSet`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `Sequence`, `Sorting`, the interfaces | [9](#9-stdcollections) |
 | `Std.Math` | `Math`, `BigInteger`, `BigDecimal` | [10](#10-stdmath) |
@@ -305,6 +305,7 @@ A class's hash starts from 17 and combines each field's hash in declaration orde
 
 - The module **`Comparators`** uses generic function values (G1) for `reversed<T>(c)`, `by_key<T, K>(key: (T) → K, c: (K, K) → Ordering)`, and `then<T>(first, second)`.
 - **`Comparable<T>`**, an interface with `compare_to(other: T) → Ordering`, arrives with G4. Nothing in the library requires it: sorted structures always take a comparator.
+- **`Convertible<T>`** (`Std.Core.Convertible`, 0.3.1) is an interface with `convert() → T`, which `value as T` calls ([Conversions](Types#conversions)). A class may implement it for several `T`. No library class implements it yet.
 
 ### 5.4 Iteration
 

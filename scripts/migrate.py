@@ -415,6 +415,21 @@ CATEGORIES = {
         # lowering reports it, after the file's other errors (E0297.md).
         late=(r"\btypeof\s*\([^;\n]*\[\s*list\s*\]", "a '[list]' inside typeof(...)"),
     ),
+    # The retired conversion declaration `let.as T = func ...` (E0223), with
+    # its `or as U = func ...` alternatives, becomes a Convertible<T>
+    # conformance in the class header and a `convert` overload group, and
+    # `Convertible` is imported: a parser fix. An argument that was
+    # converted implicitly (E0584) gets `as T`: a typed fix. Their own tests
+    # keep the old text. The import the first fix adds is not on the retired
+    # spelling, so a literal that holds one is listed, not edited.
+    "conversions": Category(
+        codes=("E0223", "E0584"),
+        skip=HISTORY + ("tests/ui/*/retired-conversion*", "tests/ui/*/implicit-conversion*",
+                        "docs/diagnostics/E0223.md", "docs/diagnostics/E0584.md", "docs/diagnostics/E0512.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\blet\.as\b[^`\n]*`",
+        spelling=r"\blet\.as\b|\bor\s+as\b[^=;]*=",
+    ),
 }
 
 def combined(names: list[str]) -> Category:

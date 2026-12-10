@@ -37,6 +37,7 @@ lift-corpus 339
 stdlib-console 328
 nesting-limits 326
 diagnostics-fix-scale 20
+diagnostics-conversion-scale 10
 stdlib-net-tls 324
 lifecycle-doctor 303
 stdlib-dynamic-foreign 291

@@ -24,6 +24,7 @@
 #include "nil_narrowing.hpp"
 #include "nil_table.hpp"
 #include "presence.hpp"
+#include "conversion.hpp"
 #include "nominal.hpp"
 #include "purity.hpp"
 #include "reference_initialization.hpp"
@@ -354,7 +355,6 @@ private:
         SymbolId static_scope = no_symbol;
         SymbolId singleton_instance = no_symbol;
         std::vector<SymbolId> overloads{};
-        std::vector<SymbolId> casts{};
     };
     struct GlobalDestructure {
         std::vector<SymbolId> bindings;
@@ -548,6 +548,18 @@ private:
     void lower_declaration(SymbolId id);
     void check_override(SymbolId id, const Declaration& decl);
     void check_interfaces(SymbolId id);
+    void check_conversions(SymbolId id, const std::vector<IrType>& targets);
+    // The alternatives of the member of `scope` itself that implements its
+    // Convertible<T> conformances, that member first; none where it
+    // declares none.
+    std::vector<SymbolId> own_conversions(SymbolId scope);
+    // The alternative that converts a value of type `receiver` to `result`:
+    // the one `scope` declares, or else the nearest base's.
+    SymbolId inherited_conversion(SymbolId scope, const IrType& receiver, const IrType& result);
+    // Links an alternative of a class's conversions to what it implements:
+    // the base class's alternative with its result type, which it
+    // overrides, or else the requirement of its Convertible<T>.
+    void link_conversion(SymbolId id, SymbolId owner);
     void check_constructor(SymbolId id, const Declaration& decl);
     // The base constructor that a class without one calls with no
     // arguments, or no_symbol when no base declares one: E0506 when it takes
@@ -651,12 +663,32 @@ private:
         Span block;
     };
     std::vector<ChainStatement> chain_statements_;
+    // The expected type of the call being lowered (call()).
+    const IrType* call_result_ = nullptr;
     IrNode conditional(const Expr& expr, Context& context, const IrType* expected, bool call_argument, ValueUse use);
     IrNode update(const Expr& expr, Context& context);
     IrNode number(const Expr& expr, const IrType* expected, const Span* signed_span = nullptr);
-    SymbolId cast_method(const IrType& source, const IrType& target, const Context& context,
-                         bool diagnose_ambiguity = true);
+    // Std.Core.Convertible (Types.md, Conversions): whether `id` is that
+    // interface, and the `convert` that `source as target` calls.
+    bool convertible_interface(SymbolId id) const;
+    bool convertible_view(const IrType& view) const;
+    // Whether `group` is the member of a class or interface that implements
+    // Convertible's requirement for each of its Convertible<T>: its
+    // alternatives differ by result alone.
+    bool conversion_group(SymbolId group) const;
+    // The instance of Convertible<T> through which a call of its
+    // requirement on `receiver` goes: the receiver's view of `owner` whose
+    // requirement returns `wanted`, where it has several views of it.
+    std::optional<IrType> conversion_view(const IrType& receiver, SymbolId requirement, const IrType* wanted,
+                                          const Span& span) const;
+    IrNode through_view(IrNode receiver, const IrType& view, const Span& span);
+    SymbolId cast_method(const IrType& source, const IrType& target);
     IrNode cast_call(SymbolId target, IrNode source, const IrType& type, const Span& span);
+    // An argument that converts to its parameter's type only through a
+    // conformance (E0584): a note with the fix that writes `as T`.
+    IrNode implicit_conversion(SymbolId method, IrNode argument, const Expr& input, const IrType& target,
+                               const Context& context, const TypeSyntax* declared = nullptr);
+    std::optional<std::string> written_type(const IrType& type, const Context& context, const Span& span);
     SymbolId select_overload(SymbolId group, const Expr& expr, std::size_t first,
                              const Substitution& replacements, Context& context, IrNode& call,
                              const IrType* wrapped_receiver = nullptr);
@@ -1277,7 +1309,6 @@ SymbolId Lowering::function_branch(const Declaration& decl, SymbolId owner, std:
     symbol(id).constant = decl.constant;
     symbol(id).exported = decl.exported || symbol(owner).kind == SymbolKind::Interface;
     symbol(id).has_body = decl.has_body;
-    symbol(id).user_cast = decl.cast_target.has_value();
     return id;
 }
 
@@ -1373,17 +1404,6 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type, module or alias",
                           decl.kind == DeclKind::Class || decl.kind == DeclKind::Interface ||
                               decl.kind == DeclKind::Enum);
-    if (decl.cast_target) {
-        if (symbol(owner).kind != SymbolKind::Class || decl.static_member || decl.override_member ||
-            !decl.has_body || !decl.generics.empty() || !decl.parameters.empty()) {
-            throw Diagnostic(decl.span, "a cast requires a class instance method with a body and no parameters")
-                .with_code("E0512");
-        }
-        const auto id = function_branch(decl, owner, "$as$" + std::to_string(entries_.size()));
-        entries_[owner].casts.push_back(id);
-        attach_tags(program_, id, TagTarget::Method, decl.tags, decl.name_span.value_or(decl.span));
-        return id;
-    }
     const auto lexical = owner;
     if (decl.static_member) {
         if (!class_or_interface(symbol(owner).kind) || decl.override_member || decl.promote_import ||
@@ -1418,8 +1438,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
             return branch.has_body && !branch.host_binding && branch.generics.empty() &&
                 std::ranges::none_of(branch.parameters, &Parameter::variadic);
         };
-        if (decl.override_member || symbol(lexical).kind == SymbolKind::Interface ||
-            !valid_branch(decl)) {
+        // A class's conversions may override (check_override).
+        if ((decl.override_member && symbol(lexical).kind != SymbolKind::Class) ||
+            symbol(lexical).kind == SymbolKind::Interface || !valid_branch(decl)) {
             throw Diagnostic(decl.span, "overloads require implemented, non-generic, fixed-arity functions without .override")
                 .with_code("E0433");
         }
@@ -1622,9 +1643,7 @@ void Lowering::prepare_promotions(const Declaration& decl, SymbolId owner) {
     }
     if (!decl.members.empty()) {
         const auto id = own_member(owner, decl.name);
-        for (const auto& child : decl.members) {
-            if (!child.cast_target) prepare_promotions(child, id);
-        }
+        for (const auto& child : decl.members) prepare_promotions(child, id);
     }
 }
 
@@ -2197,8 +2216,6 @@ std::string Lowering::closure_owner_name(SymbolId owner) const {
         const auto& branches = entries_[item.overload_group].overloads;
         const auto index = std::ranges::find(branches, owner) - branches.begin();
         name = closure_name_component(symbol(item.overload_group).name) + "#" + std::to_string(index + 1);
-    } else if (item.user_cast) {
-        name = "$as#" + closure_name_component(canonical_type(item.type, true));
     }
     if (item.owner == no_symbol) return name;
     const auto separator = symbol(item.owner).kind == SymbolKind::File ? "::" : "/";
@@ -2649,8 +2666,13 @@ void Lowering::resolve(SymbolId id) {
             if (std::ranges::find(views, id, &IrType::symbol) != views.end()) {
                 throw Diagnostic(syntax.span, "cyclic interface inheritance").with_code("E0503");
             }
-            if (std::ranges::find(symbol(id).interfaces, interface.symbol, &IrType::symbol) !=
-                symbol(id).interfaces.end()) {
+            // Convertible is the one interface a class may list for several
+            // type arguments, each once (Types.md, Conversions).
+            const bool listed = convertible_interface(interface.symbol)
+                ? std::ranges::find(symbol(id).interfaces, interface) != symbol(id).interfaces.end()
+                : std::ranges::find(symbol(id).interfaces, interface.symbol, &IrType::symbol) !=
+                      symbol(id).interfaces.end();
+            if (listed) {
                 throw Diagnostic(syntax.span, "interface is listed more than once").with_code("E0503");
             }
             symbol(id).interfaces.push_back(std::move(interface));
@@ -2689,15 +2711,6 @@ void Lowering::resolve(SymbolId id) {
     } else if (decl.kind == DeclKind::Function) {
         resolve_generics(id, decl, ctx);
         symbol(id).type = type(*decl.type, ctx);
-        if (decl.cast_target) {
-            const auto target = type(*decl.cast_target, ctx);
-            if (is_primitive_reference(target))
-                throw Diagnostic(decl.cast_target->span, "a cast cannot create a primitive reference")
-                    .with_code("E0428");
-            if (target.kind == TypeKind::Void || target != symbol(id).type)
-                throw Diagnostic(decl.type->span, "cast must return its declared target type " + describe(target))
-                    .with_code("E0512");
-        }
         for (const auto& parameter : decl.parameters) {
             auto argument_type = parameter_type(parameter, ctx);
             if (argument_type.kind == TypeKind::Void)
@@ -2840,24 +2853,90 @@ void Lowering::resolve(SymbolId id) {
     if (decl.kind == DeclKind::Function) prepare_nil_defaults(id);
 }
 
+bool Lowering::conversion_group(SymbolId group) const {
+    const auto owner = symbol(group).owner;
+    if (owner >= program_.symbols.size() || !class_or_interface(symbol(owner).kind)) return false;
+    return std::ranges::any_of(nominal_views(program_, symbol(owner).type), [&](const IrType& view) {
+        return convertible_view(view) && own_member(view.symbol, symbol(group).name) != no_symbol;
+    });
+}
+
+std::optional<IrType> Lowering::conversion_view(const IrType& receiver, SymbolId requirement,
+                                                const IrType* wanted, const Span& span) const {
+    const auto owner = symbol(requirement).owner;
+    if (!convertible_interface(owner)) return std::nullopt;
+    std::vector<IrType> views;
+    for (auto& view : nominal_views(program_, receiver))
+        if (view.symbol == owner && std::ranges::find(views, view) == views.end()) views.push_back(std::move(view));
+    if (views.size() < 2) return std::nullopt;
+    for (const auto& view : views)
+        if (wanted && substitute(symbol(requirement).type, receiver_arguments(view, owner)) == *wanted) return view;
+    std::string targets;
+    for (std::size_t i = 0; i < views.size(); ++i)
+        targets += (i == 0 ? "" : i + 1 == views.size() ? " and " : ", ") + describe(views[i].arguments.front());
+    throw Diagnostic(span, "ambiguous call of '" + symbol(requirement).name + "'")
+        .with_code("E0409")
+        .label(describe(receiver) + " conforms to Convertible<T> for " + targets)
+        .note("the requirement of each Convertible<T> returns its T: write 'value as T', or call it where a T is "
+              "expected");
+}
+
+// The receiver of a call of Convertible's requirement, as the instance
+// `view` it goes through: a cast that always holds, which states the
+// instance the call's type comes from.
+IrNode Lowering::through_view(IrNode receiver, const IrType& view, const Span& span) {
+    auto result = node(IrOp::ClassCast, span, view);
+    result.operands.push_back(std::move(receiver));
+    return result;
+}
+
+// A text that names a type exactly, for keying types in a map.
+static void type_key(const IrType& type, std::string& key) {
+    key += std::to_string(static_cast<int>(type.kind));
+    key += ':';
+    key += type.name;
+    key += ':';
+    key += std::to_string(type.symbol);
+    key += '<';
+    for (const auto& argument : type.arguments) {
+        type_key(argument, key);
+        key += ',';
+    }
+    key += '>';
+}
+
+static std::string type_key(const IrType& type) {
+    std::string key;
+    type_key(type, key);
+    return key;
+}
+
 void Lowering::check_overloads(SymbolId id) {
     const auto branches = entries_[id].overloads;
     if (branches.empty()) return;
+    const bool conversions = conversion_group(id);
     std::vector<SymbolId> seen{id};
     for (const auto branch : branches) {
         resolve(branch);
         const auto equal_type = [&](SymbolId a, SymbolId b) { return symbol(a).type == symbol(b).type; };
         for (const auto previous : seen) {
-            if (std::ranges::equal(symbol(previous).parameters, symbol(branch).parameters, equal_type))
-                throw Diagnostic(symbol(branch).span, "duplicate overload parameter signature for '" +
-                                                       symbol(id).name + "'").with_code("E0433");
+            // The alternatives of a class's `convert` differ by result
+            // alone, one for each of its Convertible<T>: check_conversions
+            // checks them.
+            if (conversions && symbol(previous).parameters.empty() && symbol(branch).parameters.empty()) continue;
+            if (!std::ranges::equal(symbol(previous).parameters, symbol(branch).parameters, equal_type)) continue;
+            auto error = Diagnostic(symbol(branch).span, "duplicate overload parameter signature for '" +
+                                                         symbol(id).name + "'").with_code("E0433");
+            if (symbol(previous).type != symbol(branch).type)
+                error.note("alternatives that differ by result alone are allowed only for 'convert', one for each "
+                           "Convertible<T> that its class lists");
+            throw error;
         }
         seen.push_back(branch);
     }
 }
 
 void Lowering::check_override(SymbolId id, const Declaration& decl) {
-    if (decl.cast_target) return;
     auto owner = decl.static_member ? symbol(symbol(id).owner).owner : symbol(id).owner;
     auto base = symbol(owner).base;
     auto inherited = base == no_symbol ? no_symbol : member(base, decl.name, true);
@@ -2865,6 +2944,24 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
         throw Diagnostic(decl.name_span.value_or(decl.span), "inherited law '" + decl.name +
                          "' cannot be overridden or shadowed").with_code("E1405")
             .label(name_span(inherited), "inherited law declaration").help("supply a proof with 'proof let'");
+    // The alternatives of a class's conversions, where its base's member
+    // of that name converts too or there is none (Types.md, Conversions):
+    // each one overrides the base's alternative with its result type, or
+    // implements a conformance of its own; check_conversions checks them.
+    const auto group = symbol(id).overload_group != no_symbol ? symbol(id).overload_group : id;
+    if (symbol(id).kind == SymbolKind::Function && !decl.static_member && symbol(owner).kind == SymbolKind::Class &&
+        conversion_group(group)) {
+        const auto inherited_group = inherited == no_symbol || symbol(inherited).overload_group == no_symbol
+            ? inherited : symbol(inherited).overload_group;
+        if (inherited == no_symbol ||
+            (symbol(inherited).kind == SymbolKind::Function && conversion_group(inherited_group))) {
+            link_conversion(id, owner);
+            return;
+        }
+    }
+    if (decl.override_member && !decl.overloads.empty())
+        throw Diagnostic(decl.span, "overloads require implemented, non-generic, fixed-arity functions without .override")
+            .with_code("E0433");
     if (symbol(owner).kind != SymbolKind::Class || decl.name != "init") {
         for (auto scope = base; scope != no_symbol; scope = symbol(scope).base) {
             const auto ancestor = own_member(scope, decl.name);
@@ -2984,8 +3081,17 @@ void Lowering::check_interfaces(SymbolId id) {
         SymbolId method;
     };
     std::map<std::string, std::vector<Requirement>> requirements;
+    // The Convertible<T> conformances: each T needs a `convert`
+    // alternative of its own, so they are checked apart from the others.
+    std::vector<IrType> conversions;
+    std::set<std::string> converted;
     for (const auto& view : nominal_views(program_, nominal)) {
         if (symbol(view.symbol).kind != SymbolKind::Interface) continue;
+        if (convertible_view(view)) {
+            if (converted.insert(type_key(view.arguments.front())).second)
+                conversions.push_back(view.arguments.front());
+            continue;
+        }
         const auto [previous, added] = seen.emplace(view.symbol, view);
         if (!added && previous->second != view) {
             throw Diagnostic(symbol(id).span, "cannot inherit different instances of interface '" + view.name + "'")
@@ -3052,6 +3158,179 @@ void Lowering::check_interfaces(SymbolId id) {
             throw Diagnostic(symbol(id).span, "class must declare interface method '" + name + "'").with_code("E0504");
         }
     }
+    if (!conversions.empty()) check_conversions(id, conversions);
+}
+
+// A class's `convert` implements each of its Convertible<T> conformances
+// with an alternative of its own: an exported instance method without
+// parameters that returns T. Its alternatives differ by their results only,
+// which is allowed for this member alone (check_overloads), and each one
+// implements one conformance. A derived class inherits its base's
+// alternatives: it declares only those it adds, and those it overrides,
+// with 'override'. An interface's default `convert` implements its
+// conformance as any default does. An interface conforms through its
+// members' classes, so only a class is checked.
+void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets) {
+    if (symbol(id).kind != SymbolKind::Class) return;
+    const auto describe_targets = [&] {
+        std::string text;
+        for (std::size_t i = 0; i < targets.size(); ++i)
+            text += (i == 0 ? "" : i + 1 == targets.size() ? " and " : ", ") + describe(targets[i]);
+        return text;
+    };
+    if (record_class(id))
+        throw Diagnostic(symbol(id).span, "a record cannot conform to Convertible<T>")
+            .with_code("E0504")
+            .label("conforms to Convertible<T> for " + describe_targets())
+            .note("a record has no methods to declare 'convert' with; only a class conforms to Convertible<T>");
+    const auto nominal = symbol(id).type;
+    // `as` reaches the class itself, its bases and its interfaces without
+    // calling user code, so none of them is a conversion's target.
+    const auto views = nominal_views(program_, nominal);
+    for (const auto& target : targets)
+        if (std::ranges::find(views, target) != views.end())
+            throw Diagnostic(symbol(id).span, "'" + symbol(id).name + "' converts to " + describe(target) +
+                                                  ", which it already is")
+                .with_code("E0588")
+                .label("conforms to Convertible<" + describe(target) + ">, and " + describe(target) +
+                       (target == nominal ? " is the class itself" : " is a base or an interface of the class"))
+                .note("'as' reaches the class itself, its bases and its interfaces without calling user code");
+    const auto own_head = own_member(id, "convert");
+    if (own_head != no_symbol && (symbol(own_head).kind != SymbolKind::Function || static_member(own_head)))
+        throw Diagnostic(symbol(own_head).span, "'convert' does not implement a Convertible conformance")
+            .with_code("E0504")
+            .label("an instance method implements Convertible's requirement");
+    const auto own = own_conversions(id);
+    std::set<std::string> wanted;
+    for (const auto& target : targets) wanted.insert(type_key(target));
+    std::map<std::string, SymbolId> covered;
+    for (const auto branch : own) {
+        const auto result = substitute(symbol(branch).type, receiver_arguments(nominal, symbol(branch).owner));
+        const auto key = type_key(result);
+        const bool fits = symbol(branch).exported && symbol(branch).generics.empty() &&
+                          symbol(branch).parameters.empty() && wanted.contains(key);
+        if (!fits) {
+            throw Diagnostic(symbol(branch).span, "'convert' does not implement a Convertible conformance")
+                .with_code("E0504")
+                .label("each alternative of 'convert' is exported, takes no parameters, and returns the T of one of "
+                       "the class's Convertible<T>: " + describe_targets());
+        }
+        if (!covered.emplace(key, branch).second)
+            throw Diagnostic(symbol(branch).span, "duplicate overload parameter signature for 'convert'")
+                .with_code("E0433")
+                .label("a second alternative that returns " + describe(result))
+                .label(symbol(covered.at(key)).span, "the first");
+    }
+    // Each alternative that returns what a base's alternative returns
+    // overrides it, and is written with 'override'; one that overrides
+    // nothing is not. A base's 'convert' that implements no conformance is
+    // an ordinary method, which check_override matches.
+    const auto inherited = symbol(id).base == no_symbol ? no_symbol : member(symbol(id).base, "convert", true);
+    const bool plain_base = inherited != no_symbol &&
+        (symbol(inherited).kind != SymbolKind::Function ||
+         !conversion_group(symbol(inherited).overload_group != no_symbol ? symbol(inherited).overload_group
+                                                                         : inherited));
+    if (!own.empty() && !plain_base) {
+        const auto& written = *entries_[own.front()].declaration;
+        bool overrides = false;
+        for (const auto branch : own) {
+            const auto result = substitute(symbol(branch).type, receiver_arguments(nominal, symbol(branch).owner));
+            const auto base = symbol(id).base == no_symbol ? no_symbol
+                : inherited_conversion(symbol(id).base, nominal, result);
+            if (base == no_symbol) continue;
+            overrides = true;
+            if (!written.override_member) {
+                auto error = Diagnostic(symbol(branch).span, "inherited conversion to " + describe(result) +
+                                                                 " requires 'override'")
+                    .with_code("E0502")
+                    .label("replaces the inherited conversion to " + describe(result))
+                    .label(name_span(base), "inherited from '" + symbol(symbol(base).owner).name + "' here");
+                if (written.override_place && user_source(written.span.file))
+                    error.suggest("declare it as an override", *written.override_place, "override ",
+                                  Applicability::MaybeIncorrect);
+                throw error;
+            }
+        }
+        if (written.override_member && !overrides) {
+            auto error = Diagnostic(written.override_word.value_or(written.span),
+                                    "'convert' overrides no conversion of a base class")
+                .with_code("E0502")
+                .label("no alternative returns a type that a base class converts to")
+                .note("an alternative that returns a type of its own adds a conversion, without 'override'");
+            if (written.override_removal)
+                error.suggest("remove 'override'", *written.override_removal, "", Applicability::MachineApplicable);
+            throw error;
+        }
+    }
+    for (auto scope = symbol(id).base; scope != no_symbol; scope = symbol(scope).base)
+        for (const auto branch : own_conversions(scope))
+            covered.emplace(type_key(substitute(symbol(branch).type, receiver_arguments(nominal, symbol(branch).owner))),
+                            branch);
+    // An interface's default.
+    for (const auto& view : nominal_views(program_, nominal)) {
+        if (symbol(view.symbol).kind != SymbolKind::Interface || convertible_view(view)) continue;
+        const auto fallback = own_member(view.symbol, "convert");
+        if (fallback == no_symbol || symbol(fallback).kind != SymbolKind::Function || !symbol(fallback).has_body)
+            continue;
+        resolve(fallback);
+        if (!symbol(fallback).parameters.empty() || !symbol(fallback).generics.empty()) continue;
+        covered.emplace(type_key(substitute(symbol(fallback).type, receiver_arguments(view, view.symbol))), fallback);
+    }
+    for (const auto& target : targets) {
+        if (covered.contains(type_key(target))) continue;
+        if (own.empty() && covered.empty())
+            throw Diagnostic(symbol(id).span, "class must declare 'convert' for its Convertible conformances")
+                .with_code("E0504")
+                .label("conforms to Convertible<T> for " + describe_targets())
+                .help("declare 'export let convert = func() -> T => ...', with an 'or func() -> U => ...' alternative "
+                      "for each further type");
+        throw Diagnostic(own.empty() ? symbol(id).span : symbol(own.front()).span,
+                         "'convert' has no alternative that returns " + describe(target))
+            .with_code("E0504")
+            .label("the class conforms to Convertible<" + describe(target) + ">")
+            .help("add 'or func() -> " + describe(target) + " => ...'");
+    }
+}
+
+std::vector<SymbolId> Lowering::own_conversions(SymbolId scope) {
+    const auto head = own_member(scope, "convert");
+    if (head == no_symbol || symbol(head).kind != SymbolKind::Function || static_member(head) ||
+        !conversion_group(head))
+        return {};
+    resolve(head);
+    auto branches = entries_[head].overloads;
+    branches.insert(branches.begin(), head);
+    for (const auto branch : branches) resolve(branch);
+    return branches;
+}
+
+SymbolId Lowering::inherited_conversion(SymbolId scope, const IrType& receiver, const IrType& result) {
+    for (; scope != no_symbol; scope = symbol(scope).base)
+        for (const auto branch : own_conversions(scope))
+            if (symbol(branch).parameters.empty() && symbol(branch).generics.empty() &&
+                substitute(symbol(branch).type, receiver_arguments(receiver, symbol(branch).owner)) == result)
+                return branch;
+    return no_symbol;
+}
+
+void Lowering::link_conversion(SymbolId id, SymbolId owner) {
+    resolve(id);
+    if (!symbol(id).parameters.empty() || !symbol(id).generics.empty()) return;
+    const auto nominal = symbol(owner).type;
+    const auto result = symbol(id).type;
+    if (symbol(owner).base != no_symbol)
+        if (const auto base = inherited_conversion(symbol(owner).base, nominal, result); base != no_symbol) {
+            symbol(id).overrides = base;
+            return;
+        }
+    for (const auto& view : nominal_views(program_, nominal))
+        if (convertible_view(view) && view.arguments.front() == result) {
+            const auto requirement = own_member(view.symbol, "convert");
+            if (requirement == no_symbol) return;
+            resolve(requirement);
+            symbol(id).overrides = requirement;
+            return;
+        }
 }
 
 IrNode Lowering::reference(SymbolId id, const Span& span, Context& context, bool implicit_receiver) {
@@ -3363,32 +3642,42 @@ void Lowering::arguments(IrNode& call, const Expr& expr, std::size_t first, Symb
     call.operands.push_back(std::move(pack));
 }
 
-SymbolId Lowering::cast_method(const IrType& source, const IrType& target, const Context& context,
-                               bool diagnose_ambiguity) {
-    const auto view = receiver_type(source);
-    if (view.kind != TypeKind::Object || symbol(view.symbol).kind != SymbolKind::Class)
-        return no_symbol;
-    for (auto scope = view.symbol; scope != no_symbol; scope = symbol(scope).base) {
-        const auto casts = entries_[scope].casts;
-        const auto replacements = receiver_arguments(source, scope);
-        auto found = no_symbol;
-        for (const auto method : casts) {
-            if (!symbol(method).exported && !inside(lexical_owner(context), scope)) continue;
-            resolve(method);
-            if (substitute(symbol(method).type, replacements) != target) continue;
-            if (found != no_symbol) {
-                if (diagnose_ambiguity)
-                    throw Diagnostic(symbol(method).span, "ambiguous cast to " + describe(target)).with_code("E0409");
-                return no_symbol;
-            }
-            found = method;
-        }
-        if (found != no_symbol) return found;
-    }
-    return no_symbol;
+// The interface Std.Core.Convertible.Convertible<T>, which the trusted
+// library declares in its own module file.
+bool Lowering::convertible_interface(SymbolId id) const {
+    return neura::convertible_interface(program_, id) && symbol(id).generics.size() == 1;
+}
+
+bool Lowering::convertible_view(const IrType& view) const {
+    return view.kind == TypeKind::Object && view.arguments.size() == 1 && convertible_interface(view.symbol);
+}
+
+// `source as target` on a class, interface or bounded type parameter that
+// conforms to Convertible<target> (Types.md, Conversions): the `convert`
+// alternative of the class, its base or an interface that returns `target`,
+// or else the interface's requirement, which dispatch selects by the
+// result type. No symbol where the source does not conform.
+SymbolId Lowering::cast_method(const IrType& source, const IrType& target) {
+    if (source.kind != TypeKind::Object && source.kind != TypeKind::TypeParameter) return no_symbol;
+    const auto views = nominal_views(program_, source);
+    const auto conformance = std::ranges::find_if(views, [&](const IrType& view) {
+        return convertible_view(view) && view.arguments.front() == target;
+    });
+    if (conformance == views.end()) return no_symbol;
+    const auto requirement = own_member(conformance->symbol, "convert");
+    // A class's own alternative or its nearest base's: dispatch runs the
+    // most derived one.
+    if (source.kind == TypeKind::Object && symbol(source.symbol).kind == SymbolKind::Class)
+        if (const auto found = inherited_conversion(source.symbol, source, target); found != no_symbol)
+            return found;
+    if (requirement == no_symbol) return no_symbol;
+    resolve(requirement);
+    return requirement;
 }
 
 IrNode Lowering::cast_call(SymbolId target, IrNode source, const IrType& type, const Span& span) {
+    if (const auto view = conversion_view(source.type, target, &type, span))
+        source = through_view(std::move(source), *view, span);
     auto result = node(IrOp::VirtualCall, span, type);
     result.symbol = target;
     result.operands.push_back(std::move(source));
@@ -3414,6 +3703,178 @@ std::optional<IrNode> Lowering::optional_variadic(IrNode& input, SymbolId object
     throw Diagnostic(span, "cannot pack " + describe(input.type) + " as a variadic argument").with_code("E0403")
         .label("this has type " + describe(input.type) + ", which may be absent")
         .help("give a value for absence with '?" "?', or test it first so that it is present");
+}
+
+// Whether `as T` can follow `expr` without parentheses: `as` takes a unary
+// operand, so an operand of a binary operator, a range, a conditional, a
+// lambda or a test needs them. A parenthesised expression has its own.
+bool casts_without_parentheses(const Expr& expr) {
+    if (const auto text = source_text(expr.span); text && text->size() >= 2 && text->front() == '(' &&
+                                                  text->back() == ')') {
+        int depth = 0;
+        for (std::size_t i = 0; i < text->size(); ++i) {
+            if ((*text)[i] == '(') ++depth;
+            else if ((*text)[i] == ')' && --depth == 0) return i + 1 == text->size();
+        }
+    }
+    switch (expr.kind) {
+    case ExprKind::Name:
+    case ExprKind::Integer:
+    case ExprKind::Float:
+    case ExprKind::String:
+    case ExprKind::Boolean:
+    case ExprKind::Unary:
+    case ExprKind::Member:
+    case ExprKind::Call:
+    case ExprKind::Index:
+    case ExprKind::Cast:
+    case ExprKind::NamedVariant:
+    case ExprKind::Nil:
+    case ExprKind::TypeApplication:
+        return true;
+    case ExprKind::New: {
+        const auto text = source_text(expr.span);
+        return text && text->ends_with(')');
+    }
+    default:
+        return false;
+    }
+}
+
+// `type` as source can write it where `span` stands: a primitive by its
+// name, a declared type by the name or the qualified path that reaches it
+// there, with its type arguments; nothing where no written name reaches it.
+std::optional<std::string> Lowering::written_type(const IrType& type, const Context& context, const Span& span) {
+    // `T?` for an optional, whether or not `Optional` is imported here. A
+    // function type before `?` would need parentheses the fix does not
+    // write, so it is not named.
+    if (const auto* payload = optional_payload(type)) {
+        if (payload->kind == TypeKind::Callable) return std::nullopt;
+        if (auto inner = written_type(*payload, context, span)) return *inner + "?";
+        return std::nullopt;
+    }
+    switch (type.kind) {
+    case TypeKind::Bool:
+    case TypeKind::String:
+    case TypeKind::Integer:
+    case TypeKind::Float:
+        return type.name;
+    case TypeKind::Array:
+    case TypeKind::List:
+        if (auto element = written_type(type.arguments.front(), context, span))
+            return type.kind == TypeKind::Array ? *element + "[]" : "List<" + *element + ">";
+        return std::nullopt;
+    case TypeKind::Tuple: {
+        if (type.arguments.empty()) return std::nullopt;
+        std::string text = "(";
+        for (std::size_t i = 0; i < type.arguments.size(); ++i) {
+            auto element = written_type(type.arguments[i], context, span);
+            if (!element) return std::nullopt;
+            text += (i ? ", " : "") + *element;
+        }
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
+    }
+    case TypeKind::Callable: {
+        // A function value's type: `func(A, B) -> R`.
+        if (!is_function_value(type)) return std::nullopt;
+        std::string text = "func(";
+        for (std::size_t i = 0; i + 1 < type.arguments.size(); ++i) {
+            auto parameter = written_type(type.arguments[i], context, span);
+            if (!parameter) return std::nullopt;
+            text += (i ? ", " : "") + *parameter;
+        }
+        text += ")";
+        if (type.arguments.back().kind == TypeKind::Void) return text;
+        auto result = written_type(type.arguments.back(), context, span);
+        if (!result) return std::nullopt;
+        return text + " -> " + *result;
+    }
+    case TypeKind::Object:
+    case TypeKind::Enum:
+        break;
+    default:
+        return std::nullopt;
+    }
+    if (type.symbol == no_symbol || type.symbol >= program_.symbols.size()) return std::nullopt;
+    const auto target = type.symbol;
+    const auto reaches = [&](const std::string& head, SymbolId expected) {
+        SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+        try {
+            auto found = find_unrecorded(head, context, span);
+            if (found != no_symbol && (symbol(found).kind == SymbolKind::Import || symbol(found).kind == SymbolKind::Alias)) {
+                resolve(found);
+                found = symbol(found).type.symbol;
+            }
+            return found == expected;
+        } catch (const Diagnostic&) {
+            return false;
+        }
+    };
+    std::string name;
+    if (reaches(symbol(target).name, target)) {
+        name = symbol(target).name;
+    } else {
+        // The path through an enclosing module that a written name reaches,
+        // as an import alias reaches the module it imports.
+        std::string suffix = "." + symbol(target).name;
+        for (auto owner = symbol(target).owner; owner != no_symbol && name.empty(); owner = symbol(owner).owner) {
+            if (symbol(owner).kind == SymbolKind::File) break;
+            for (auto scope = context.owner; scope != no_symbol && name.empty(); scope = symbol(scope).owner) {
+                const auto names = entries_[scope].names;
+                for (const auto& [written, id] : names) {
+                    if (written.empty() || written.front() == '$') continue;
+                    auto visible = id;
+                    if (symbol(id).kind == SymbolKind::Import || symbol(id).kind == SymbolKind::Alias) {
+                        resolve(id);
+                        visible = symbol(id).type.symbol;
+                    }
+                    if (visible == owner && reaches(written, owner)) {
+                        name = written + suffix;
+                        break;
+                    }
+                }
+            }
+            suffix = "." + symbol(owner).name + suffix;
+        }
+    }
+    if (name.empty()) return std::nullopt;
+    if (type.arguments.empty()) return name;
+    name += "<";
+    for (const auto& argument : type.arguments) {
+        auto written = written_type(argument, context, span);
+        if (!written) return std::nullopt;
+        name += (name.back() == '<' ? "" : ", ") + *written;
+    }
+    return name + ">";
+}
+
+IrNode Lowering::implicit_conversion(SymbolId method, IrNode argument, const Expr& input, const IrType& target,
+                                     const Context& context, const TypeSyntax* declared) {
+    // The type as the parameter declares it, where that spelling names it
+    // at the argument too, or else as written_type spells it.
+    std::optional<std::string> written;
+    if (declared && declared->span.file == input.span.file) {
+        SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+        try {
+            if (type(*declared, context) == target) written = source_text(declared->span);
+        } catch (const Diagnostic&) {
+        }
+    }
+    if (!written) written = written_type(target, context, input.span);
+    const auto shown = written ? *written : describe(target);
+    auto typing = Diagnostic(input.span, "an argument is not converted implicitly; write 'as " + shown + "'")
+                      .with_code("E0584");
+    typing.arg("target", shown);
+    if (written) {
+        typing.arg("written", *written);
+        if (!casts_without_parentheses(input)) typing.arg("parentheses", "yes");
+    } else {
+        typing.arg("declined", "the type " + describe(target) + " has no name that reaches it here");
+    }
+    auto* sink = DiagnosticSink::current();
+    if (!sink) throw typing.label("converts to " + shown + " only through its Convertible conformance");
+    report_typing(*sink, std::move(typing));
+    return cast_call(method, std::move(argument), target, input.span);
 }
 
 IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context& context, bool native) {
@@ -3561,6 +4022,13 @@ std::optional<IrNode> Lowering::primitive_call(const Expr& expr, Context& contex
 }
 
 IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected) {
+    // The type the call is expected to have, which selects among the
+    // alternatives of a `convert` (select_overload); every call sets its own.
+    struct ExpectedResult {
+        const IrType*& slot;
+        const IrType* saved;
+        ~ExpectedResult() { slot = saved; }
+    } expected_result{call_result_, std::exchange(call_result_, expected)};
     if (!expr.operands.empty() && expr.operands.front().kind == ExprKind::Name &&
         expr.operands.front().text == "retain_cell_storage" &&
         trusted_pointer_declaration(program_, lexical_owner(context))) {
@@ -3745,6 +4213,11 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     if (!callee.operands.empty() && symbol(target).owner != callee.operands.front().type.symbol)
         inherit_interface_nil_defaults(target, callee.operands.front().type);
     auto qualifier = static_qualifier(callee);
+    // A receiver with several instances of Convertible<T> calls the
+    // requirement of the one whose T is expected.
+    if (!callee.operands.empty())
+        if (const auto view = conversion_view(callee.operands.front().type, target, expected, expr.span))
+            callee.operands.front() = through_view(std::move(callee.operands.front()), *view, expr.span);
     auto replacements = callee.operands.empty() ? Substitution{}
         : receiver_arguments(callee.operands.front().type, symbol(target).owner);
     auto generics = symbol(target).generics;
@@ -4011,7 +4484,19 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         return !wrapped_receiver || (!symbol(method).parameters.empty() &&
             symbol(symbol(method).parameters.front()).type == *wrapped_receiver);
     };
-    if (group == no_symbol || entries_[group].overloads.empty()) {
+    // A class's conversions include those it inherits and does not
+    // override (Types.md, Conversions).
+    std::vector<SymbolId> inherited;
+    if (group != no_symbol && conversion_group(group) && symbol(symbol(group).owner).kind == SymbolKind::Class) {
+        const auto owner = symbol(group).owner;
+        std::set<std::string> results{type_key(symbol(group).type)};
+        for (const auto branch : entries_[group].overloads) results.insert(type_key(symbol(branch).type));
+        for (auto scope = symbol(owner).base; scope != no_symbol && symbol(scope).generics.empty();
+             scope = symbol(scope).base)
+            for (const auto branch : own_conversions(scope))
+                if (results.insert(type_key(symbol(branch).type)).second) inherited.push_back(branch);
+    }
+    if (group == no_symbol || (entries_[group].overloads.empty() && inherited.empty())) {
         if (!usable_receiver(group))
             throw Diagnostic(expr.span, "primitive method '" + symbol(group).name +
                                         "' requires a matching receiver parameter").with_code("E0899");
@@ -4022,6 +4507,7 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         throw Diagnostic(expr.span, "overloaded functions take no type arguments").with_code("E0417");
     auto branches = entries_[group].overloads;
     branches.insert(branches.begin(), group);
+    branches.insert(branches.end(), inherited.begin(), inherited.end());
     check_label_order(expr, first, no_symbol);
     std::vector<SymbolId> candidates;
     // Each alternative maps the arguments to its parameters by position and
@@ -4094,7 +4580,7 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
     // A lift into `T?` ranks below an exact match, a subclass-to-base
     // conversion and a contextual literal, and above packing into `any`
     // (Types.md, Optional types); two lifts of one argument are not ordered.
-    enum class Rank { Exact, Assignable, ReferenceBinding, Contextual, Lift, Cast, Packed };
+    enum class Rank { Exact, Assignable, ReferenceBinding, Contextual, Lift, Packed };
     const auto lifts = [&](const IrType& actual, const IrType& expected) {
         const auto* payload = optional_payload(expected);
         if (!payload || actual == expected) return false;
@@ -4142,8 +4628,11 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                     rank = Rank::Lift;
                 } else if (optional_upcast(argument.type, expected)) {
                     rank = Rank::Assignable;
-                } else if ((conversion = cast_method(argument.type, expected, context, false)) != no_symbol) {
-                    rank = Rank::Cast;
+                } else if ((conversion = cast_method(argument.type, expected)) != no_symbol) {
+                    // A conversion has no rank of its own: an alternative
+                    // that needs one is chosen only where none applies
+                    // without (below), and then ranks it last.
+                    rank = Rank::Packed;
                 } else if (expected.kind == TypeKind::Any &&
                            (any_holdable(argument.type) || argument.type.kind == TypeKind::TypeParameter)) {
                     rank = Rank::Packed;
@@ -4224,13 +4713,37 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         }
         return strictly_better;
     };
-    const Match* selected = nullptr;
+    // An argument is converted only where no alternative takes the
+    // arguments as written (Types.md, Conversions): an alternative that
+    // needs no conversion wins, and one that needs one is chosen, with
+    // E0584, only where none applies without.
+    const auto converts = [](const Match& match) {
+        return std::ranges::any_of(match.casts, [](SymbolId cast) { return cast != no_symbol; });
+    };
+    if (std::ranges::any_of(matches, [&](const Match& match) { return !converts(match); }))
+        std::erase_if(matches, converts);
+    std::vector<const Match*> best;
     for (const auto& match : matches) {
-        if (std::ranges::any_of(matches, [&](const Match& other) { return better(other, match); }))
-            continue;
-        if (selected) throw ambiguous_overload(expr, first, group, selected->branch, match.branch, maps);
-        selected = &match;
+        if (std::ranges::none_of(matches, [&](const Match& other) { return better(other, match); }))
+            best.push_back(&match);
     }
+    // The alternatives of a class's `convert` differ by result alone: the
+    // type the call is expected to have selects one (Types.md, Conversions).
+    const bool conversion = conversion_group(group);
+    if (best.size() > 1 && conversion && call_result_) {
+        std::vector<const Match*> fitting;
+        for (const auto* match : best)
+            if (substitute(symbol(match->branch).type, replacements) == *call_result_) fitting.push_back(match);
+        if (fitting.size() == 1) best = std::move(fitting);
+    }
+    if (best.size() > 1) {
+        auto error = ambiguous_overload(expr, first, group, best[0]->branch, best[1]->branch, maps);
+        if (conversion)
+            error.note("the alternatives of 'convert' differ by result: write 'value as T', or call it where a T "
+                       "is expected");
+        throw error;
+    }
+    const Match* selected = best.empty() ? nullptr : best.front();
     if (!selected) {
         if (matches.empty() && missing_new) throw *missing_new;
         throw no_match();
@@ -4246,9 +4759,15 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         reject_erasure(argument.type, selected->types[i], input.span);
         if (is_primitive_reference(selected->types[i]))
             argument = bind_written_reference(input, std::move(argument), selected->types[i]);
-        else if (selected->casts[i] != no_symbol)
-            argument = cast_call(selected->casts[i], std::move(argument), selected->types[i], input.span);
-        else if (selected->types[i].kind == TypeKind::Any)
+        else if (selected->casts[i] != no_symbol) {
+            // The parameter as its declaration writes it.
+            const auto* declaration = entries_[selected->branch].declaration;
+            const auto index = maps.at(selected->branch).parameter[i];
+            const auto* declared = declaration && !leading && index < declaration->parameters.size()
+                ? &declaration->parameters[index].type : nullptr;
+            argument = implicit_conversion(selected->casts[i], std::move(argument), input, selected->types[i], context,
+                                           declared);
+        } else if (selected->types[i].kind == TypeKind::Any)
             argument = pack_any(std::move(argument), input.span);
         else
             argument = fit_optional(std::move(argument), selected->types[i], input.span, context);
@@ -5441,7 +5960,7 @@ IrNode Lowering::plain_cast(const Expr& expr, IrNode source, IrType target, Cont
                  contains_native_type(program_, source.type))))
                 throw Diagnostic(expr.span, "managed pointers cannot convert to or from native addresses or values")
                     .with_code("E0415");
-            if (const auto method = cast_method(source.type, target, context); method != no_symbol)
+            if (const auto method = cast_method(source.type, target); method != no_symbol)
                 return cast_call(method, std::move(source), target, expr.span);
         }
         if (class_reference(source.type) && class_reference(target)) {
@@ -5540,8 +6059,9 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     }
     if (expected) reject_erasure(result.type, *expected, expr.span);
     if (expected && call_argument && !assignable(result.type, *expected)) {
-        if (const auto method = cast_method(result.type, *expected, context); method != no_symbol)
-            return cast_call(method, std::move(result), *expected, expr.span);
+        if (const auto method = cast_method(result.type, *expected); method != no_symbol)
+            return implicit_conversion(method, std::move(result), expr, *expected, context,
+                                       origin ? origin->syntax : nullptr);
     }
     if (expected && expr.byte_literal && expected->kind == TypeKind::Integer && !assignable(result.type, *expected)) {
         // A byte literal is a `byte` whatever the context; another integer
@@ -7433,7 +7953,7 @@ void Lowering::lower_declaration(SymbolId id) {
         if (symbol(id).kind == SymbolKind::Interface) {
             for (const auto& member : declaration.members) {
                 if (member.static_member || property_requirement_syntax(member)) continue;
-                if (member.kind == DeclKind::Binding && !member.cast_target) reject_clauseless_property(member);
+                if (member.kind == DeclKind::Binding) reject_clauseless_property(member);
                 if (member.kind != DeclKind::Function || !member.generics.empty() ||
                     member.name == "init" || member.name == "deinit") {
                     throw Diagnostic(member.span, "interfaces may declare only non-generic methods").with_code("E0504");
@@ -7444,16 +7964,6 @@ void Lowering::lower_declaration(SymbolId id) {
             check_interfaces(id);
             check_property_requirements(id);
             check_static_requirements(id);
-        }
-        const auto casts = entries_[id].casts;
-        std::vector<IrType> cast_types;
-        for (const auto cast : casts) {
-            resolve(cast);
-            const auto target = symbol(cast).type;
-            if (std::ranges::find(cast_types, target) != cast_types.end())
-                throw Diagnostic(symbol(cast).span, "duplicate cast to " + describe(target)).with_code("E0512");
-            cast_types.push_back(target);
-            lower_declaration(cast);
         }
         std::vector<IrNode> initializers;
         std::vector<IrNode> static_initializers;
@@ -7467,7 +7977,7 @@ void Lowering::lower_declaration(SymbolId id) {
                 lower_declaration(header_constructors_.at(id));
                 header_lowered = true;
             }
-            if (member.kind == DeclKind::LawProof || member.cast_target ||
+            if (member.kind == DeclKind::LawProof ||
                 (symbol(id).kind == SymbolKind::Class && accessor_override_syntax(member)))
                 continue;
             if (member.name == "_") {
@@ -7578,10 +8088,6 @@ void Lowering::seed(LinkedImports linked) {
         }
         if (item.overload_group != no_symbol) {
             entries_[item.overload_group].overloads.push_back(id);
-            continue;
-        }
-        if (item.user_cast || (item.kind == SymbolKind::Function && item.name.starts_with("$as$"))) {
-            entries_[item.owner].casts.push_back(id);
             continue;
         }
         if (item.name.starts_with('$') || item.kind == SymbolKind::Local ||
@@ -7875,7 +8381,7 @@ bool fields_only(const Declaration& body) {
     return std::ranges::all_of(body.members, [](const Declaration& member) {
         return member.kind == DeclKind::Binding && !member.static_member && !member.override_member &&
                !member.constant && member.accessors.empty() && member.tags.empty() &&
-               !member.promote_import && !member.cast_target && member.overloads.empty() &&
+               !member.promote_import && member.overloads.empty() &&
                member.name != "_" && member.name != "init" && member.name != "deinit" &&
                !(member.initializer && member.initializer->kind == ExprKind::Import);
     });
@@ -7984,7 +8490,7 @@ IrType Lowering::anonymous_class(const TypeSyntax& syntax, const Context& contex
     std::string key;
     std::vector<std::pair<const Declaration*, IrType>> resolved;
     for (const auto& member : body.members) {
-        if (member.kind != DeclKind::Binding || member.static_member || member.cast_target) continue;
+        if (member.kind != DeclKind::Binding || member.static_member) continue;
         const auto at = member.name_span.value_or(member.span);
         if (structural) {
             if (!member.type)
@@ -8097,9 +8603,7 @@ IrType Lowering::anonymous_class(const TypeSyntax& syntax, const Context& contex
     const auto ordinal = ++anonymous_ordinals_[lexical];
     anonymous_owners_.emplace(id, closure_owner_name(lexical) + "/$class" + std::to_string(ordinal));
     add_attribute(symbol(id), AttributeId::ClassAnonymous, anonymous_class_payload(false, name, body.span));
-    for (const auto& member : body.members) {
-        if (!member.cast_target) prepare_promotions(member, id);
-    }
+    for (const auto& member : body.members) prepare_promotions(member, id);
     resolve(id);
     pending_anonymous_.push_back(id);
     return symbol(id).type;
@@ -8510,6 +9014,62 @@ std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_
     return result;
 }
 
+// Every argument that lowering converted through a Convertible
+// conformance at or after `mark` (E0584), once per position. Its fix writes
+// `as T`, in parentheses around the argument where `as` would bind to a
+// part of it. A position typed in different ways, one whose type has no
+// name there, or one in a statement that lowering left at an error, has
+// none; the last is not reported.
+std::vector<Diagnostic> implicit_conversions(DiagnosticSink* sink, std::size_t mark) {
+    struct Typings {
+        Span span;
+        bool left{};
+        std::set<std::tuple<std::string, std::string, bool>> fixes;
+        std::string declined;
+        std::string target;
+    };
+    std::map<std::pair<std::string, std::size_t>, Typings> found;
+    if (sink)
+        for (const auto& note : sink->take_notes(mark, "E0584")) {
+            auto& typings = found[{note.span.file, note.span.offset}];
+            typings.span = note.span;
+            if (abandoned(note)) typings.left = true;
+            const auto* target = note.argument("target");
+            if (target) typings.target = *target;
+            if (const auto* declined = note.argument("declined")) typings.declined = *declined;
+            else if (const auto* written = note.argument("written"))
+                typings.fixes.emplace(target ? *target : "", *written, note.argument("parentheses") != nullptr);
+        }
+    std::vector<Diagnostic> result;
+    for (const auto& [position, typings] : found) {
+        if (typings.left) continue;
+        const auto& span = typings.span;
+        auto error = Diagnostic(span, "an argument is not converted implicitly; write 'as " + typings.target + "'")
+                         .with_code("E0584")
+                         .label("converts to " + typings.target + " only through its Convertible conformance")
+                         .note("'as T' converts a value whose class conforms to 'Convertible<T>'; an argument "
+                               "is converted only where it is written");
+        std::string reason = typings.declined;
+        if (reason.empty() && typings.fixes.size() != 1)
+            reason = "lowering converts this argument in more than one way";
+        const auto start = source_span(span.file, span.offset, 0);
+        const auto end = source_span(span.file, span.offset + span.length, 0);
+        if (reason.empty() && (!start || !end)) reason = "the argument's file is not known here";
+        if (!reason.empty()) {
+            error.note("no fix: " + reason).arg("no-fix", reason)
+                .help("write 'as " + typings.target + "' after the argument");
+        } else {
+            const auto& [target, written, parentheses] = *typings.fixes.begin();
+            std::vector<DiagnosticEdit> edits;
+            if (parentheses) edits.push_back({*start, "("});
+            edits.push_back({*end, (parentheses ? ") as " : " as ") + written});
+            error.suggest("write 'as " + written + "'", std::move(edits), Applicability::MachineApplicable);
+        }
+        result.push_back(std::move(error));
+    }
+    return result;
+}
+
 // Every '&' whose expression lowered at or after `mark` and that lowering
 // never bound as a reference (E0293), once per position. Its fix removes
 // the '&' and the spaces after it; before a computed value it has none.
@@ -8808,6 +9368,9 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         auto tuples = retired_bracket_tuples(sink, mark);
         auto marks = unbound_reference_marks(sink, mark, lowering_reached_end);
         auto missing = missing_reference_marks(sink, mark);
+        auto conversions = implicit_conversions(sink, mark);
+        missing.insert(missing.end(), std::make_move_iterator(conversions.begin()),
+                       std::make_move_iterator(conversions.end()));
         auto strings = retired_string_chains(sink, mark);
         missing.insert(missing.end(), std::make_move_iterator(strings.begin()), std::make_move_iterator(strings.end()));
         marks.insert(marks.end(), std::make_move_iterator(missing.begin()), std::make_move_iterator(missing.end()));

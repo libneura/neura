@@ -10,6 +10,7 @@
 #include "attributes.hpp"
 #include "type_of.hpp"
 #include "reflect.hpp"
+#include "conversion.hpp"
 #include "linker.hpp"
 
 #include "monitors.hpp"
@@ -386,6 +387,56 @@ private:
         }
     }
 
+    // The Convertible<T> conformances of a class instance (Types.md,
+    // Conversions): its type arguments make no two of them one, and none
+    // converts to the instance itself, a base or an interface it
+    // implements, which `as` reaches without calling a conversion.
+    void check_conversions(SymbolId instance, const Span& where, const Origin& origin) {
+        if (symbol(instance).kind != SymbolKind::Class) return;
+        const auto name = bounded(symbol(instance).name);
+        const auto start = [&](Diagnostic& error) {
+            if (!origin.name.empty() && origin.span.file != where.file && origin.span.offset != where.offset)
+                error.label(origin.span, "in this instantiation of '" + bounded(origin.name) + "'");
+        };
+        const auto symbol_of = [&](const IrType& type) {
+            if (type.arguments.empty()) return type.symbol;
+            const auto found = instances_.find(key(IrType{type.kind, "", type.symbol, type.arguments}));
+            return found == instances_.end() ? type.symbol : found->second;
+        };
+        const auto views = nominal_views(program_, symbol(instance).type);
+        std::vector<SymbolId> seen;
+        for (const auto& interface : symbol(instance).interfaces) {
+            const auto conformance = symbol_of(interface);
+            const auto generic = instance_of_.find(conformance);
+            if (!convertible_interface(program_, conformance) || generic == instance_of_.end() ||
+                generic->second.second.size() != 1)
+                continue;
+            const auto& target = generic->second.second.front();
+            if (std::ranges::find(seen, conformance) != seen.end()) {
+                auto error = Diagnostic(where, "'" + name + "' conforms to Convertible<" + display(target) +
+                                                   "> more than once")
+                    .with_code("E0503")
+                    .label("its type arguments make two of its Convertible<T> conformances one");
+                start(error);
+                error.note("a class conforms to each Convertible<T> once, with one 'convert' alternative for it");
+                throw error;
+            }
+            seen.push_back(conformance);
+            const auto converted = symbol_of(target);
+            if (target.kind == TypeKind::Object && converted != no_symbol &&
+                std::ranges::any_of(views, [&](const IrType& view) { return symbol_of(view) == converted; })) {
+                auto error = Diagnostic(where, "'" + name + "' converts to " + display(target) +
+                                                   ", which it already is")
+                    .with_code("E0588")
+                    .label("its type arguments make a Convertible<T> conformance convert to the class, a base or "
+                           "an interface it implements");
+                start(error);
+                error.note("'as' reaches the class itself, its bases and its interfaces without calling user code");
+                throw error;
+            }
+        }
+    }
+
     void check_limits(const std::string& full_name, std::size_t nesting, const Span& where, const Origin& origin) {
         const auto name = bounded(full_name);
         // The instantiation that the program wrote, where the chain starts.
@@ -664,6 +715,7 @@ private:
             auto concrete_interface = type(interfaces[interface], inner, where);
             symbol(instance).interfaces[interface] = std::move(concrete_interface);
         }
+        check_conversions(instance, where, origin);
         // Variants, fields and the non-generic methods that dispatch can reach
         // are copied now so that variant remapping and dispatch can find
         // them. Other methods of a class are copied when first referenced, so
@@ -1134,12 +1186,26 @@ private:
             SymbolId owner = program_.symbols[target].owner;
             if (owned_by_generic_class(target) && node.op == IrOp::VirtualCall && !result.operands.empty()) {
                 if (symbol(owner).kind == SymbolKind::Interface) {
-                    const auto views = nominal_views(program_, result.operands.front().type);
-                    const auto match = std::ranges::find_if(views, [&](const IrType& view) {
+                    // The receiver's instance of the interface. A class may
+                    // conform to several instances of Convertible<T>, whose
+                    // requirements differ by result: the call's type selects
+                    // one.
+                    std::vector<SymbolId> instances;
+                    for (const auto& view : nominal_views(program_, result.operands.front().type)) {
                         const auto instance = instance_of_.find(view.symbol);
-                        return instance != instance_of_.end() && instance->second.first == owner;
-                    });
-                    if (match != views.end()) owner = match->symbol;
+                        if (instance != instance_of_.end() && instance->second.first == owner &&
+                            std::ranges::find(instances, view.symbol) == instances.end())
+                            instances.push_back(view.symbol);
+                    }
+                    if (!instances.empty()) owner = instances.front();
+                    if (instances.size() > 1 && program_.symbols[target].generics.empty()) {
+                        for (const auto instance : instances) {
+                            if (symbol(member_of(target, instance)).type == result.type) {
+                                owner = instance;
+                                break;
+                            }
+                        }
+                    }
                 } else {
                     owner = result.operands.front().type.symbol;
                 }

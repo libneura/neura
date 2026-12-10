@@ -1,0 +1,13 @@
+error[E0223]: the conversion declaration 'let.as' is retired; a class conforms to 'Convertible<T>' and declares 'convert'
+ --> $DIR/retired-conversion-comment.nra:6:15
+  |
+6 |     export let.as int64 = func -> int64 => value;
+  |               ^^^^^^^^^ retired conversion declaration
+...
+9 |     export let.as string = func -> string => "reading " + value.to_string();
+  |               ---------- a conversion to string is retired too
+  |
+  = note: 'value as T' calls the 'convert' of the class's 'Convertible<T>' conformance (Std.Core.Convertible), and an argument is never converted implicitly
+help: conform to Convertible and declare 'convert'
+
+For more information about this error, try `neura explain E0223`.

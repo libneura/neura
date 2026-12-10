@@ -2393,6 +2393,13 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME class-headers COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/class_headers.py" "$<TARGET_FILE:neura>")
     set_tests_properties(class-headers PROPERTIES TIMEOUT 300)
+    # Conformances, the retired 'let.as' (E0223) and arguments that relied on
+    # the implicit conversion (E0584) check and fix in time linear in their
+    # sites; an argument past the nesting limit and every prefix of a short
+    # file end normally.
+    add_test(NAME diagnostics-conversion-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/conversion_scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(diagnostics-conversion-scale PROPERTIES TIMEOUT 900)
     # Whether value members support an enum is decided once per enum. On
     # these 42 enums held by value in layers, following each path took
     # minutes in `neura build`.

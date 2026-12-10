@@ -1,0 +1,9 @@
+// A value that reaches two instances of Convertible<T> through one
+// interface calls the requirement only where its T is known.
+import { Convertible } from Std.Core.Convertible;
+
+let Both = interface:Convertible<int64>, Convertible<string> ();
+
+let show = func(both: Both) {
+    let value = both.convert();
+};

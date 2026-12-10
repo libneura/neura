@@ -269,7 +269,7 @@ void retired_set_shorthands(const Declaration& owner, const ShorthandPlace& plac
 
 static bool written_shorthand(const Declaration& constructor) {
     if (constructor.kind != Declaration::Kind::Function || constructor.name != "init" || constructor.generated ||
-        constructor.static_member || constructor.cast_target || !constructor.expression_body ||
+        constructor.static_member || !constructor.expression_body ||
         constructor.body.size() != 1)
         return false;
     const auto& only = constructor.body.front();

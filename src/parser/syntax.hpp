@@ -600,8 +600,6 @@ struct Declaration {
     std::vector<TypeSyntax> interfaces{};
     // Additional signatures in an `or func` declaration.
     std::vector<Declaration> overloads{};
-    // The target of a class `let.as` declaration. Each `or as` is its own member.
-    std::optional<TypeSyntax> cast_target{};
     std::shared_ptr<const DocComment> documentation{};
     std::optional<Span> name_span{};
     // Accessor clauses after the member's ';', in source order.

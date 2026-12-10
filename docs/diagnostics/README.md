@@ -48,6 +48,7 @@ Errors about the grammar.
 | [E0220](E0220.md) | malformed using statement |
 | [E0221](E0221.md) | malformed generator or yield |
 | [E0222](E0222.md) | yield outside a generator |
+| [E0223](E0223.md) | retired conversion declaration |
 | [E0225](E0225.md) | positional argument after a named argument |
 | [E0226](E0226.md) | default value on a parameter that takes none |
 | [E0227](E0227.md) | malformed interpolated string |
@@ -301,6 +302,8 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0582](E0582.md) | let on a declaration that is closed |
 | [E0583](E0583.md) | const on an interface |
 | [E0589](E0589.md) | declaration takes a built-in type name |
+| [E0584](E0584.md) | argument relies on an implicit conversion |
+| [E0588](E0588.md) | conversion to a type the value already has |
 
 ## E06xx: Concurrency
 

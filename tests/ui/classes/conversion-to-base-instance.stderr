@@ -1,0 +1,9 @@
+error[E0588]: 'Wrapper<Shape>' converts to Shape, which it already is
+  --> $DIR/conversion-to-base-instance.nra:19:1
+   |
+19 | let shapes = new Wrapper<Shape>(new Shape());
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ its type arguments make a Convertible<T> conformance convert to the class, a base or an interface it implements
+   |
+   = note: 'as' reaches the class itself, its bases and its interfaces without calling user code
+
+For more information about this error, try `neura explain E0588`.

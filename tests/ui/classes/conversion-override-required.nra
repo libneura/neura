@@ -1,0 +1,11 @@
+// A derived class's conversion to a type that its base converts to
+// replaces the base's, and is written with 'override'.
+import { Convertible } from Std.Core.Convertible;
+
+let Number = class implements Convertible<int64> (
+    export let convert = func() -> int64 => 1;
+);
+
+let Counted = class:Number (
+    export let convert = func() -> int64 => 2;
+);

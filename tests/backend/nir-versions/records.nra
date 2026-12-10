@@ -41,7 +41,7 @@ let Records = module:program.Entry (
     let twice = func<T: Additive<T>>(value: T) -> T => T.add(value, T.add(value, T.zero()));
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let point = with(new Point(1, 2)) { y: 5 };
+        let point = with(Point(1, 2)) { y: 5 };
         let names: Named[] = [new Circle(), new Label()];
         console.print_line(point.to_string() + " " + names[0].name + " " + names[1].name + " " +
                            twice<Money>(new Money(21)).cents.to_string());

@@ -586,15 +586,23 @@ bool names_never_absent(const IrType& type) {
     return std::ranges::any_of(type.arguments, names_never_absent);
 }
 
+// Whether `type` names a record, which NeuraIR 1.23 writes.
+bool names_record(const IrType& type) {
+    return type.kind == TypeKind::Record || std::ranges::any_of(type.arguments, names_record);
+}
+
 int expected_minor(const IrProgram& program, int feature_minor) {
     auto minor = feature_minor;
+    const auto typed = [&](const IrType& type) {
+        if (names_never_absent(type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
+        if (names_record(type)) minor = std::max(minor, static_cast<int>(nir_value_records_minor));
+    };
     for_each_node(program, [&](const IrNode& item) {
         if (item.op == IrOp::ConcatText || item.op == IrOp::TypeOf)
             minor = std::max(minor, static_cast<int>(nir_expressions_minor));
-        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
+        typed(item.type);
     });
-    for (const auto& item : program.symbols)
-        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
+    for (const auto& item : program.symbols) typed(item.type);
     return minor;
 }
 
@@ -4356,13 +4364,17 @@ std::uint16_t written_minor(const IrProgram& program) {
 }
 
 // A verifier refusal with the program's own names and numbers taken out, so
-// that one reason stands for every symbol it is given for.
+// that one reason stands for every symbol it is given for. The linker's own
+// E0706 refusals of a malformed symbol table count as the verifier's.
 std::string verifier_reason(const std::string& message) {
-    const std::string_view prefix = "E0706: invalid imported NeuraIR: ";
-    if (!message.starts_with(prefix)) return {};
+    const std::string_view code = "E0706: ";
+    const std::string_view verifier = "invalid imported NeuraIR: ";
+    if (!message.starts_with(code)) return {};
+    const auto start = message.compare(code.size(), verifier.size(), verifier) == 0 ? code.size() + verifier.size()
+                                                                                      : code.size();
     std::string reason;
     bool quoted = false;
-    for (std::size_t i = prefix.size(); i < message.size(); ++i) {
+    for (std::size_t i = start; i < message.size(); ++i) {
         const char c = message[i];
         if (c == '\'') {
             if (!quoted) reason += "'_'";
@@ -4389,6 +4401,8 @@ const std::map<std::string, std::set<std::string>>& verifier_reasons() {
         {"accessor.get", {"accessor %N '_' serves %N '_', which does not name it"}},
         {"accessor.set", {"accessor %N '_' serves %N '_', which does not name it"}},
         {"accessor.of", {"field %N '_' names %N '_' as an accessor that does not serve it"}},
+        // A record keeps the record type kind, which only a class.record has.
+        {"class.record", {"invalid type of '_' in .nir"}},
     };
     return reasons;
 }

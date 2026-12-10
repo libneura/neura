@@ -26,8 +26,8 @@ error[E0917]: .Pure function 'label' is not pure: it reaches 'to_string', which 
 444 |         return cursor.render(args);
     |                ------------------- calls 'render'
 ...
-467 |         return if (value == nil) "nil" else value.to_string();
-    |                                             ----------------- calls 'to_string'
+467 |         return if (value == nil) "nil" else (value as class).to_string();
+    |                                             ---------------------------- calls 'to_string'
    ::: <class>:1:1
     = <class>:1:1: uses an object's identity here
     |

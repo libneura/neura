@@ -393,12 +393,11 @@ private:
     bool present_reference(const IrType& type, SymbolId variant) const {
         if (type.kind != TypeKind::Enum || !valid(type.symbol) || !valid(variant) || symbol(variant).name != "Some")
             return false;
-        // Before specialization the type is the generic Optional with its
-        // argument; after, an instance of it.
-        if (is_library_optional(program_, type.symbol) && type.arguments.size() == 1)
-            return type.arguments.front().kind == TypeKind::Object;
-        const auto payload = library_optional_payload(program_, type.symbol);
-        return payload && payload->kind == TypeKind::Object;
+        // The rule runs on lowered NeuraIR, before specialization (every
+        // caller is require_valid_lowered_ir), where the type is the generic
+        // Optional with its argument; an instance of it is not admitted.
+        return is_library_optional(program_, type.symbol) && type.arguments.size() == 1 &&
+               type.arguments.front().kind == TypeKind::Object;
     }
 
     // A local that holds one value for as long as it is in scope: constant,

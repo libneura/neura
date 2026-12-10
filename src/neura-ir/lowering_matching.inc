@@ -1196,6 +1196,13 @@ Lowering::CoverPattern Lowering::is_pattern(const PatternSyntax& pattern, const 
     }
     reject_owner_test(subject, pattern.span);
     reject_owner_target(subject, tested, pattern.span);
+    // A type parameter with a class bound matches a pattern of its own type,
+    // `x: T`, with every value, as one without a bound does: the pattern
+    // tests nothing and covers the column.
+    if (subject.kind == TypeKind::TypeParameter && tested == subject) {
+        bind(value);
+        return {};
+    }
     const bool reference = class_reference(tested) && tested.kind == TypeKind::Object;
     if (scalar_subject(subject)) {
         if (tested != subject) throw never(article(describe(tested)));

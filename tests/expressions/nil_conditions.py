@@ -2,6 +2,7 @@
 """Check nil-test lowering, runtime behavior, && type diagnostics."""
 
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -26,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix="nil-conditions-", dir=Path.cwd()) as di
             assert result.stdout.splitlines() == [b"50", b"3"], result.stdout
 
     template = """let Item = class ( export let value: int = 7; );
-let read = func(val: Item) -> int {
+let read = func(val: Item?) -> int {
     if (CONDITION) {
         return val.value;
     }
@@ -87,7 +88,7 @@ import Std.Program as program;
 let Item = class ( export let value: int = 7; );
 
 let Holder = class (
-    export let item: Item = new Item();
+    export let item: Item? = new Item();
 
     export let clear = func() {
         item = nil;
@@ -95,7 +96,7 @@ let Holder = class (
 );
 
 let State = module (
-    export let item: Item = new Item();
+    export let item: Item? = new Item();
 
     export let clear = func() {
         item = nil;
@@ -110,22 +111,29 @@ BODY
 );
 """
     for name, body in (
-        ("local", """        let item = new Item();
+        ("local", """        let item: Item? = new Item();
         if (item) {
             item = nil;
-            console.print_line(item.value.to_string());
+            console.print_line(READ(item).value.to_string());
         }"""),
         ("field", """        let holder = new Holder();
         if (holder.item) {
             holder.clear();
-            console.print_line(holder.item.value.to_string());
+            console.print_line(READ(holder.item).value.to_string());
         }"""),
         ("module", """        if (State.item) {
             State.clear();
-            console.print_line(State.item.value.to_string());
+            console.print_line(READ(State.item).value.to_string());
         }"""),
     ):
-        source.write_text(program.replace("BODY", body), encoding="utf-8")
+        # The test does not narrow a read that an assignment or a call can
+        # change, so the plain read is E0592; the unwrap traps as a nil read did.
+        bare = re.sub(r"READ\((.*?)\)\.value", r"\1.value", body)
+        source.write_text(program.replace("BODY", bare), encoding="utf-8")
+        rejected = neura("check", "--error-format=json", source.name, success=False)
+        assert json.loads(rejected.stderr.splitlines()[0])["code"] == "E0592", (name, rejected.stderr)
+        unwrapped = re.sub(r"READ\((.*?)\)\.value", r"(\1 as Item).value", body)
+        source.write_text(program.replace("BODY", unwrapped), encoding="utf-8")
         for flags in ((), ("--no-optimize",)):
             neura("build", *flags, source.name, "-o", "conditions.nvr")
             result = neura("run", "--runtime=off", "--tier=0", "conditions.nvr", success=False)

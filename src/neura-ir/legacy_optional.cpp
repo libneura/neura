@@ -7,6 +7,7 @@
 #include "reference_storage.hpp"
 
 #include <functional>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -93,11 +94,19 @@ public:
     void run() {
         // A `using` binding and its token keep the class: acquiring nil
         // failed with the nil-reference trap, as the unwrap of the
-        // acquisition does.
+        // acquisition does. Only a local of the token's own function is
+        // kept, as lowering writes it; every value that reaches a local
+        // passes through its initialization or a store, which unwrap.
+        const auto own_local = [&](SymbolId id, SymbolId owner) {
+            return id < program_.symbols.size() && program_.symbols[id].kind == SymbolKind::Local &&
+                   program_.symbols[id].owner == owner;
+        };
         const std::function<void(const IrNode&)> resources = [&](const IrNode& node) {
             if (node.op == IrOp::Initialize && node.symbol < program_.symbols.size() &&
                 program_.symbols[node.symbol].name.starts_with("$using") && node.operands.size() == 1 &&
-                node.operands.front().op == IrOp::Load) {
+                node.operands.front().op == IrOp::Load &&
+                own_local(node.symbol, program_.symbols[node.symbol].owner) &&
+                own_local(node.operands.front().symbol, program_.symbols[node.symbol].owner)) {
                 kept_.insert(node.symbol);
                 kept_.insert(node.operands.front().symbol);
             }
@@ -265,14 +274,60 @@ private:
         return false;
     }
 
+    // Whether the class or interface `from` names `face`, an application of
+    // a generic interface, among its own interfaces or those of its bases.
+    bool implements(SymbolId from, const IrType& face, unsigned depth = 0) const {
+        if (from >= program_.symbols.size() || depth > 64) return false;
+        const auto& item = program_.symbols[from];
+        for (const auto& interface : item.interfaces) {
+            if (interface == face) return true;
+            if (interface.arguments.empty() && implements(interface.symbol, face, depth + 1)) return true;
+        }
+        return item.base != no_symbol && implements(item.base, face, depth + 1);
+    }
+
+    // The type arguments of the class that declares `member`, as the
+    // receiver's type gives them: its own, or those of the application of
+    // a generic interface that the receiver's class implements, as a
+    // `Numbers` that implements `Iterable<int>` gives `int` to `iterator()`,
+    // lifted as every type a body reads.
+    std::vector<IrType> receiver_arguments(const IrType& receiver, SymbolId member) const {
+        if (member >= program_.symbols.size() || receiver.kind != TypeKind::Object) return receiver.arguments;
+        const auto owner = program_.symbols[member].owner;
+        if (receiver.symbol == owner || !receiver.arguments.empty()) return receiver.arguments;
+        const std::function<std::optional<std::vector<IrType>>(SymbolId, unsigned)> find =
+            [&](SymbolId from, unsigned depth) -> std::optional<std::vector<IrType>> {
+            if (from >= program_.symbols.size() || depth > 64) return std::nullopt;
+            const auto& item = program_.symbols[from];
+            for (const auto& interface : item.interfaces) {
+                if (interface.symbol == owner) return interface.arguments;
+                if (interface.arguments.empty())
+                    if (auto found = find(interface.symbol, depth + 1)) return found;
+            }
+            return item.base != no_symbol ? find(item.base, depth + 1) : std::nullopt;
+        };
+        auto found = find(receiver.symbol, 0);
+        if (!found) return receiver.arguments;
+        // The declaration writes them as the file does; a use reads them lifted.
+        for (auto& argument : *found) argument = lift(argument);
+        return *found;
+    }
+
     // A value of `actual` where `expected` stands, as the class rules allow.
+    // An application of a generic interface is matched as written, when its
+    // arguments name no type that held nil.
     bool assignable(const IrType& actual, const IrType& expected) const {
         if (actual == expected) return true;
         if (actual.kind != TypeKind::Object || expected.kind != TypeKind::Object || !nullable(actual) ||
             !nullable(expected))
             return false;
         if (program_.symbols[expected.symbol].name == "$class") return true;
-        return expected.arguments.empty() && actual.arguments.empty() && derives(actual.symbol, expected.symbol);
+        if (!actual.arguments.empty()) return false;
+        if (expected.arguments.empty()) return derives(actual.symbol, expected.symbol);
+        for (const auto& argument : expected.arguments) {
+            if (names_nullable(argument)) return false;
+        }
+        return implements(actual.symbol, expected);
     }
 
     SymbolId hidden(const std::string& name, const IrType& type, const Span& span) {
@@ -398,6 +453,9 @@ private:
             rewrap(value, expected);
             return;
         }
+        // An upcast where the place keeps its class, as the result of a
+        // method that overrides one the artifact does not declare.
+        if (!has && !wants && assignable(value.type, expected)) return;
         if (value.type.kind == TypeKind::Tuple && expected.kind == TypeKind::Tuple &&
             value.type.arguments.size() == expected.arguments.size()) {
             // Element by element.
@@ -597,7 +655,7 @@ private:
                 for (auto& argument : node.type.arguments) argument = lift(argument);
             }
             const auto receiver = node.op == IrOp::Allocate ? node.type.arguments
-                                  : received && !node.operands.empty() ? node.operands.front().type.arguments
+                                  : received && !node.operands.empty() ? receiver_arguments(node.operands.front().type, node.symbol)
                                                                        : std::vector<IrType>{};
             const Substitution substitution{{&own, &node.type_arguments}, {&owner, &receiver}};
             arguments(node, node.symbol, received ? 1 : 0, operands, substitution);

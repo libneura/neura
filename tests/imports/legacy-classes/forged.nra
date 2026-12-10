@@ -1,0 +1,135 @@
+// The source of a NeuraIR file that legacy-classes.py forges as one before
+// 1.21: each `return spare;` becomes `return nil;`, which an older compiler
+// wrote for a class result, and the file is marked 1.20. The first argument
+// picks the construct that meets the nil; the second, "yes", gives a value.
+// What it prints is what the release compiler printed for this program with
+// `return nil;` in place of each spare.
+import Std.Collections.Iterable as iterables;
+import Std.Collections.Iterator as iterators;
+import Std.Io.Closeable as closeable;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let Resource = class implements closeable.Closeable (
+    export let name: string = "r";
+    export let close = func -> Result<Unit> {
+        console.print_line("close");
+        return Result<Unit>.Ok(Unit.Value);
+    };
+);
+
+let Counter = class implements iterators.Iterator<int> (
+    export let left: int = 2;
+    export let has_next = func -> bool => left > 0;
+    export let next = func -> int {
+        left = left - 1;
+        return left;
+    };
+);
+
+let Numbers = class implements iterables.Iterable<int> (
+    export let iterator = func -> iterators.Iterator<int> => new Counter();
+);
+
+let Probe = class (
+    export let name: string = "p";
+    export let note = func(text: string) -> void {
+        console.print_line(text + " " + name);
+    };
+);
+
+let resource = func(give: bool) -> Resource {
+    if (give) {
+        return new Resource();
+    }
+    let spare = new Resource();
+    return spare;
+};
+
+let numbers = func(give: bool) -> Numbers {
+    if (give) {
+        return new Numbers();
+    }
+    let spare = new Numbers();
+    return spare;
+};
+
+let probe = func(give: bool) -> Probe {
+    if (give) {
+        return new Probe();
+    }
+    let spare = new Probe();
+    return spare;
+};
+
+let acquire = func(give: bool) -> Result<int> {
+    console.print_line("acquire");
+    using (const source = resource(give)) {
+        console.print_line("body " + source.name);
+        return Result<int>.Ok(1);
+    }
+};
+
+// legacy-classes.py also forges the file with this `using` token reading
+// the parameter instead of the binding, which the build refuses.
+let hold = func(given: Resource) -> Result<int> {
+    console.print_line("hold");
+    using (const source = given) {
+        console.print_line("body " + source.name);
+        return Result<int>.Ok(1);
+    }
+};
+
+let walk = func(give: bool) -> void {
+    console.print_line("walk");
+    for (let item in numbers(give)) {
+        console.print_line(item.to_string());
+    }
+};
+
+let later = func(give: bool) -> void {
+    console.print_line("later");
+    defer probe(give).note("deferred");
+    console.print_line("after defer");
+};
+
+let compute = func(give: bool) -> int => if (give) 3 else 4;
+
+let started = func(give: bool) -> void {
+    console.print_line("started");
+    scope {
+        let task = spawn compute(give);
+        console.print_line(task.join().to_string());
+    }
+};
+
+let matched = func(give: bool) -> void {
+    let text = match.is (probe(give)) {
+        found: Probe => "probe " + found.name,
+        _ => "other",
+    };
+    console.print_line(text);
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const give = args[1] == "yes";
+        if (args[0] == "using") {
+            acquire(give);
+        } else if (args[0] == "hold") {
+            hold(resource(give));
+        } else if (args[0] == "for") {
+            walk(give);
+        } else if (args[0] == "defer") {
+            later(give);
+        } else if (args[0] == "spawn") {
+            started(give);
+        } else if (args[0] == "match") {
+            matched(give);
+        }
+        console.print_line("end");
+        return program.ExitCode.Ok;
+    };
+);

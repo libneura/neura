@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   The four-letter ISO 15924 code, such as `Ital`. Tagged `.Pure`, `.ThreadSafe`.
 - **UnicodeScript** · [`export let for_name = func(text: string) -> UnicodeScript?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/unicode-script.nra#L117)
   The UnicodeScript with this name, compared with UAX #44 loose matching: ASCII case, spaces, underscores, and hyphens are ignored. None for any other name. Tagged `.Pure`, `.ThreadSafe`.
-- **UnicodeScript** · [`export let all = func() -> UnicodeScript[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/unicode-script.nra#L125)
+- **UnicodeScript** · [`export let all = func() -> List<UnicodeScript>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/unicode-script.nra#L125)
   Every variant in declaration order. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

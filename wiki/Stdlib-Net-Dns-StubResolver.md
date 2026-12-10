@@ -40,21 +40,21 @@ The following public declarations are taken from the module source; each links t
   The question finally answered (the last search candidate tried).
 - **StubResolver.Answer** · [`export last canonical_name: names.DnsName`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L87)
   The name the records belong to after following CNAMEs.
-- **StubResolver.Answer** · [`export last aliases: names.DnsName[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L89)
+- **StubResolver.Answer** · [`export last aliases: List<names.DnsName>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L89)
   The aliases followed, in order.
-- **StubResolver.Answer** · [`export last records: messages.ResourceRecord[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L91)
+- **StubResolver.Answer** · [`export last records: List<messages.ResourceRecord>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L91)
   The records of the type asked (empty for NXDOMAIN or NODATA).
 - **StubResolver.Answer** · [`export last rcode: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L93)
   NOERROR or NXDOMAIN.
 - **StubResolver.Answer** · [`export last source: Source`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L95)
   Where it came from.
-- **StubResolver.Answer** · [`export const init = func(asked: messages.Question, canonical: names.DnsName, alias_list: names.DnsName[list], found: messages.ResourceRecord[list], code: int, origin: Source)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L98)
+- **StubResolver.Answer** · [`export const init = func(asked: messages.Question, canonical: names.DnsName, alias_list: List<names.DnsName>, found: List<messages.ResourceRecord>, code: int, origin: Source)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L98)
   An answer.
 - **StubResolver.Answer** · [`export const is_name_error = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L110)
   Whether the name does not exist. Tagged `.NoDiscard`.
 - **StubResolver.Answer** · [`export const is_no_data = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L114)
   Whether the name exists without records of the type. Tagged `.NoDiscard`.
-- **StubResolver.Answer** · [`export const addresses = func -> ips.IpAddr[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L118)
+- **StubResolver.Answer** · [`export const addresses = func -> List<ips.IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L118)
   The addresses among the records (A and AAAA). Tagged `.NoDiscard`.
 - **StubResolver.Answer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L136)
   Text such as "Answer(www.example.com. IN A, 2 records, Network)".
@@ -66,23 +66,23 @@ The following public declarations are taken from the module source; each links t
   The hosts table.
 - **StubResolver.StubResolver** · [`export last cache: caches.DnsCache`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L165)
   The answer cache.
-- **StubResolver.StubResolver** · [`export const init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, upstreams: Upstream[list], random: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L176)
+- **StubResolver.StubResolver** · [`export const init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, upstreams: List<Upstream>, random: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L176)
   A resolver. With no servers every network lookup fails with `dns.no_servers`.
-- **StubResolver.StubResolver** · [`export const add_route = func(suffix: string, upstreams: Upstream[list]) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L186)
+- **StubResolver.StubResolver** · [`export const add_route = func(suffix: string, upstreams: List<Upstream>) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L186)
   Sends names within `suffix` to `upstreams` (split horizon). Err when the suffix does not parse.
-- **StubResolver.StubResolver** · [`export const servers_for = func(name: names.DnsName) -> Upstream[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L194)
+- **StubResolver.StubResolver** · [`export const servers_for = func(name: names.DnsName) -> List<Upstream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L194)
   The servers for a name: the longest matching route, else the defaults. Tagged `.NoDiscard`.
-- **StubResolver.StubResolver** · [`export const candidates = func(name: string) -> Result<names.DnsName[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L215)
+- **StubResolver.StubResolver** · [`export const candidates = func(name: string) -> Result<List<names.DnsName>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L215)
   The candidate names for `name` after search-list expansion. Tagged `.NoDiscard`.
 - **StubResolver.StubResolver** · [`export const lookup = func(name: string, qtype: int) -> Result<Answer>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L256)
   Looks up records of `qtype` for `name`: the hosts table for the name as given (A and AAAA), then each search-list candidate. Tagged `.NoDiscard`.
-- **StubResolver.StubResolver** · [`export const resolve = func(host: string) -> Result<ips.IpAddr[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L294)
+- **StubResolver.StubResolver** · [`export const resolve = func(host: string) -> Result<List<ips.IpAddr>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L294)
   The addresses of `host`: an address literal as itself; else the hosts table; else A and AAAA lookups (A first). Err (Io NotFound) when there are none. Tagged `.NoDiscard`.
 - **StubResolver.StubResolver** · [`export const lookup_name = func(name: names.DnsName, qtype: int) -> Result<Answer>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L324)
   Looks up one absolute name (no search list): hosts, cache, then the network with CNAME chasing. Tagged `.NoDiscard`.
 - **StubResolver.StubResolver** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L350)
   Text such as "StubResolver(2 servers, 1 routes)".
-- **StubResolver** · [`export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> Upstream[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L528)
+- **StubResolver** · [`export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> List<Upstream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L528)
   One `Upstream` per name server of `settings` (`effective_nameservers`, port 53): UDP first, TCP for truncated answers, each waiting `timeout_seconds`. The UDP half needs the `neura.net.udp.*` services. Tagged `.NoDiscard`.
 - **StubResolver** · [`export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, random: RandomSource) -> StubResolver`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L540)
   A resolver whose servers come from `settings` through `upstreams_for`. Tagged `.NoDiscard`.

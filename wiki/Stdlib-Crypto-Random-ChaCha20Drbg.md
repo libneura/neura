@@ -19,13 +19,13 @@ The following public declarations are taken from the module source; each links t
 
 - **ChaCha20Drbg** · [`export const ChaCha20Drbg = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L37)
   A ChaCha20 generator. Seeded from caller bytes it is reproducible; `from_entropy` seeds it from the operating system. A fork-safe generator (`fork_safe`) checks Entropy.fork_generation before every output and reseeds from the operating system when it changes. It traps on a failed observation or reseed before producing output. Tagged `.NotThreadSafe`. Since 0.3.0.
-- **ChaCha20Drbg.ChaCha20Drbg** · [`export const init = func(seed: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L46)
+- **ChaCha20Drbg.ChaCha20Drbg** · [`export const init = func(seed: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L46)
   A generator seeded with the bytes; a seed shorter than 32 bytes traps with "invalid argument: seed must be at least 32 bytes".
-- **ChaCha20Drbg.ChaCha20Drbg** · [`export const reseed = func(material: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L55)
+- **ChaCha20Drbg.ChaCha20Drbg** · [`export const reseed = func(material: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L55)
   Mixes more material into the key. Traps with "invalid state: generator wiped" after `wipe`.
 - **ChaCha20Drbg.ChaCha20Drbg** · [`export const reseed_from_entropy = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L64)
   Mixes 32 bytes from the operating system into the key. Traps after `wipe`. Tagged `.NoDiscard`.
-- **ChaCha20Drbg.ChaCha20Drbg** · [`export const fill = func(count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L87)
+- **ChaCha20Drbg.ChaCha20Drbg** · [`export const fill = func(count: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L87)
   `count` random bytes. A negative count traps, and so does every call after `wipe`.
 - **ChaCha20Drbg.ChaCha20Drbg** · [`export const next_uint32 = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/random/cha-cha20-drbg.nra#L114)
   Four random bytes, little-endian.

@@ -24,11 +24,11 @@ The following public declarations are taken from the module source; each links t
   One connected Unix-domain sequenced-packet socket. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export let truncated: bool = false { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L49)
   Whether the last record received was longer than the limit and came back cut. Read-only.
-- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export const receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L63)
+- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export const receive = func -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L63)
   The next record, at most `MaxRecord` bytes, or `None` at the end of the connection. Tagged `.NoDiscard`.
-- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export const receive_record = func(max: int) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L69)
+- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export const receive_record = func(max: int) -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L69)
   The next record, cut at `max` bytes when longer (then `truncated` is true), or `None` at the end of the connection. Fails with TimedOut when no record arrives within the read timeout, and with Cancelled when the task's scope is cancelled first. A maximum below 1 traps with "invalid argument: max". Tagged `.NoDiscard`.
-- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export const send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L84)
+- **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export const send = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L84)
   Sends `data` as one record. Fails with InvalidInput for an empty record, which a peer could not tell from the end of the connection. Tagged `.NoDiscard`.
 - **UnixSeqPacketSocket.UnixSeqPacketSocket** · [`export const read_timeout = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-socket.nra#L98)
   The longest a receive waits; zero waits without limit.

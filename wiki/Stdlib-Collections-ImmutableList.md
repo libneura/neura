@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
 
 - **ImmutableList** · [`export const ImmutableList = class<T> implements ListView<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L14)
   A positional collection with its own shallow copy of the supplied list. Tagged `.NoDiscard`.
-- **ImmutableList.ImmutableList** · [`export const init = func(values: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L19)
+- **ImmutableList.ImmutableList** · [`export const init = func(values: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L19)
   Copies `values`.
 - **ImmutableList.ImmutableList** · [`export const size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L31)
   Returns the number of elements.
@@ -49,7 +49,7 @@ The following public declarations are taken from the module source; each links t
   A new ImmutableList with the elements from `start` inclusive to `end` exclusive. Traps with "invalid argument: range" unless 0 <= start <= end <= size().
 - **ImmutableList.ImmutableList** · [`export const binary_search = func(value: T, c: func(T, T) -> ordering.Ordering) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L142)
   Returns the first comparator-equal index, or `-insertion_point - 1` when absent. The list is already sorted by `c`.
-- **ImmutableList.ImmutableList** · [`export const to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L146)
+- **ImmutableList.ImmutableList** · [`export const to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L146)
   A new built-in list in order.
 - **ImmutableList.ImmutableList** · [`export const iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L158)
   Returns an iterator over the stable list in index order.
@@ -59,7 +59,7 @@ The following public declarations are taken from the module source; each links t
   Folds the element hashes in list order from 1, multiplying by 31 before each addition with 32-bit wraparound.
 - **ImmutableList.ImmutableList** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L183)
   `[a, b, c]`. The elements exist before the list, so it can never contain itself.
-- **ImmutableList** · [`export let of = func<T>(items: T[list]) -> ImmutableList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L217)
+- **ImmutableList** · [`export let of = func<T>(items: List<T>) -> ImmutableList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-list.nra#L217)
   Copies `items`.
 <!-- END SOURCE API -->
 

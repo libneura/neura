@@ -6,7 +6,7 @@ import Std.Net.Http.Status as statuses;
 /// @brief The protocol-agnostic HTTP message model: `HttpRequest<Body>` and `HttpResponse<Body>` over any body
 /// type, the same for HTTP/1.1, HTTP/2 and HTTP/3 (RFC 9110 section 6).
 ///
-/// A message is a method or status, a header map and a body of the caller's choosing: `uint8[list]` for a
+/// A message is a method or status, a header map and a body of the caller's choosing: `List<uint8>` for a
 /// whole body, or a reader type for a streamed one. A response also has a trailer map, empty unless the
 /// protocol carried trailers. `Version` records which protocol carried it; `of_alpn` maps an ALPN protocol id
 /// (`Std.Net.Http.Alpn`) to it. `Std.Net.Http` converts between these messages and its server-side `Request`

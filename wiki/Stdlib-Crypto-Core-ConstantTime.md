@@ -23,9 +23,9 @@ The following public declarations are taken from the module source; each links t
   1 when `a` is below `b`, otherwise 0, as a uint32. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **ConstantTime** · [`export let ct_select = func(choice: uint32, a: uint32, b: uint32) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/constant-time.nra#L29)
   `a` when `choice` is 1 and `b` when it is 0. Any other choice traps with "invalid argument: choice must be 0 or 1", a check on the caller's public contract rather than on secret data. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **ConstantTime** · [`export let ct_select_bytes = func(choice: uint32, a: uint8[list], b: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/constant-time.nra#L40)
+- **ConstantTime** · [`export let ct_select_bytes = func(choice: uint32, a: List<uint8>, b: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/constant-time.nra#L40)
   A new list holding `a` when `choice` is 1 and `b` when it is 0, byte by byte. The lists must have one length; otherwise, or for a choice other than 0 or 1, it traps. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **ConstantTime** · [`export let ct_eq = func(a: uint8[list], b: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/constant-time.nra#L58)
+- **ConstantTime** · [`export let ct_eq = func(a: List<uint8>, b: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/constant-time.nra#L58)
   Whether the two lists hold the same bytes. Lists of different lengths are unequal at once: the length is treated as public. Otherwise every byte is read, whatever the first difference. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

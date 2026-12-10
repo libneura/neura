@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   The last code point of the block. Traps as `first` does for NoBlock. Tagged `.Pure`, `.ThreadSafe`.
 - **UnicodeBlock** · [`export let for_name = func(text: string) -> UnicodeBlock?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/unicode-block.nra#L173)
   The UnicodeBlock with this name, compared with UAX #44 loose matching: ASCII case, spaces, underscores, and hyphens are ignored. None for any other name. Tagged `.Pure`, `.ThreadSafe`.
-- **UnicodeBlock** · [`export let all = func() -> UnicodeBlock[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/unicode-block.nra#L181)
+- **UnicodeBlock** · [`export let all = func() -> List<UnicodeBlock>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/unicode-block.nra#L181)
   Every variant in declaration order. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

@@ -7,7 +7,7 @@ import * from Std.Crypto.StreamingDigest;
 .Since("0.3.0")
 export let ExtendableOutput = module (
     /// @brief A digest whose output is a stream. `finish` returns the first `output_length` bytes; `squeeze`
-    /// continues the stream. `read` has the reader shape of Std.Io (`func(int) -> Result<uint8[list]>`), so
+    /// continues the stream. `read` has the reader shape of Std.Io (`func(int) -> Result<List<uint8>>`), so
     /// `reader()` can feed Std.Io.BufferedReader.
     .Since("0.3.0")
     export let ExtendableOutput = interface<D>:StreamingDigest<D> (

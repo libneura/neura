@@ -1651,7 +1651,7 @@ private:
         return result;
     }
 
-    // A new uint8[list] of `bytes`, of type `type`.
+    // A new List<uint8> of `bytes`, of type `type`.
     Value byte_list(const std::vector<unsigned char>& bytes, const IrType& type, const IrNode& node) {
         if (type.kind != TypeKind::List || type.arguments.size() != 1) {
             unsupported(node, "a kernel bytes result that is not a list");

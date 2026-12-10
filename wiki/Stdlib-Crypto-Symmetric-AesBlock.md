@@ -19,13 +19,13 @@ The following public declarations are taken from the module source; each links t
 
 - **AesBlock** · [`export const AesBlock = class implements CryptographicPrimitive<AesBlock>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L17)
   An expanded AES-128, AES-192 or AES-256 key. Since 0.3.0.
-- **AesBlock.AesBlock** · [`export const init = func(key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L23)
+- **AesBlock.AesBlock** · [`export const init = func(key: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L23)
   Expands a 16-, 24- or 32-byte key; another length traps. Checks the policy for Aes128, Aes192 or Aes256.
 - **AesBlock.AesBlock** · [`export const algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L34)
   `Aes128`, `Aes192` or `Aes256`.
-- **AesBlock.AesBlock** · [`export const encrypt_block = func(block: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L37)
+- **AesBlock.AesBlock** · [`export const encrypt_block = func(block: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L37)
   The encryption of one 16-byte block; another length traps.
-- **AesBlock.AesBlock** · [`export const decrypt_block = func(block: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L43)
+- **AesBlock.AesBlock** · [`export const decrypt_block = func(block: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L43)
   The decryption of one 16-byte block; another length traps.
 - **AesBlock.AesBlock** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-block.nra#L54)
 <!-- END SOURCE API -->

@@ -36,7 +36,7 @@ enum class ResultShape : std::uint8_t {
     Void,     // nothing: a status-only kernel
     Scalar,   // value_kind: the scalar kind (I8 ... F64, Bool)
     Text,     // a string from a text output
-    Bytes,    // a uint8[list] from a bytes output
+    Bytes,    // a List<uint8> from a bytes output
     // A tuple [uint32 status, int64 error offset] followed by the value, if
     // the kernel has one (value_kind Status when it has none): status 0 and
     // offset 0 for success, the NEURA_ERR_* code and the kernel's offset for

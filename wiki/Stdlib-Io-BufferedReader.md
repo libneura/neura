@@ -23,19 +23,19 @@ The following public declarations are taken from the module source; each links t
   The smallest supported buffer capacity in bytes.
 - **BufferedReader** · [`export const BufferedReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L19)
   Wraps a byte source and retains unread bytes between reads. Tagged `.NotThreadSafe`.
-- **BufferedReader.BufferedReader** · [`export const init = func(input: func(int) -> Result<uint8[list]>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L30)
+- **BufferedReader.BufferedReader** · [`export const init = func(input: func(int) -> Result<List<uint8>>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L30)
   Use create or with_capacity.
-- **BufferedReader.BufferedReader** · [`export const read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L40)
+- **BufferedReader.BufferedReader** · [`export const read = func(max: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L40)
   Up to `max` bytes, at least one unless the source has ended. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **BufferedReader.BufferedReader** · [`export const read_exact = func(count: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L71)
+- **BufferedReader.BufferedReader** · [`export const read_exact = func(count: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L71)
   Exactly `count` bytes; the source ending first fails with UnexpectedEnd. A negative count traps. Tagged `.NoDiscard`.
-- **BufferedReader.BufferedReader** · [`export const read_all = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L94)
+- **BufferedReader.BufferedReader** · [`export const read_all = func -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L94)
   Every remaining byte. Tagged `.NoDiscard`.
 - **BufferedReader.BufferedReader** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L116)
   Names the reader and its buffer capacity.
-- **BufferedReader** · [`export let create = func(source: func(int) -> Result<uint8[list]>) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L121)
+- **BufferedReader** · [`export let create = func(source: func(int) -> Result<List<uint8>>) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L121)
   A reader holding up to 8,192 bytes. Tagged `.Pure`, `.ThreadSafe`.
-- **BufferedReader** · [`export let with_capacity = func(source: func(int) -> Result<uint8[list]>, capacity: int) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L126)
+- **BufferedReader** · [`export let with_capacity = func(source: func(int) -> Result<List<uint8>>, capacity: int) -> BufferedReader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-reader.nra#L126)
   A capacity below 16 traps with "invalid argument: capacity below 16". Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

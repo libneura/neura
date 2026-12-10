@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
   Inserts `value` at the front.
 - **LinkedList.LinkedList** · [`export let add_at = func(index: int, value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L210)
   Inserts before `index` or appends if the index equals the size. Traps with "invalid argument: index out of range" otherwise.
-- **LinkedList.LinkedList** · [`export let add_all = func(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L221)
+- **LinkedList.LinkedList** · [`export let add_all = func(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L221)
   Appends each element in order, reading by position up to the starting length.
 - **LinkedList.LinkedList** · [`export let remove_at = func(index: int) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L231)
   Unlinks and returns the element at `index`. Traps with `invalid argument: index out of range` for an invalid index.
@@ -71,7 +71,7 @@ The following public declarations are taken from the module source; each links t
   Clears every node's links, so iterators that still hold a node keep nothing else reachable.
 - **LinkedList.LinkedList** · [`export let slice = func(start: int, end: int) -> LinkedList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L338)
   A new LinkedList with the elements from `start` inclusive to `end` exclusive. Traps with "invalid argument: range" unless 0 <= start <= end <= size().
-- **LinkedList.LinkedList** · [`export let to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L360)
+- **LinkedList.LinkedList** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L360)
   A new built-in list in order.
 - **LinkedList.LinkedList** · [`export let iterator = func -> iterators.Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L371)
   Returns a fail-fast iterator from the first node to the last.
@@ -107,7 +107,7 @@ The following public declarations are taken from the module source; each links t
   Formats the list as `[a, b, c]`. The list prints "(this collection)" where its own text reaches it again.
 - **LinkedList** · [`export let create = func<T> -> LinkedList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L638)
   Creates an empty linked list.
-- **LinkedList** · [`export let of = func<T>(items: T[list]) -> LinkedList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L641)
+- **LinkedList** · [`export let of = func<T>(items: List<T>) -> LinkedList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L641)
   Copies `items`.
 <!-- END SOURCE API -->
 

@@ -130,7 +130,7 @@ C names are kept; a name that is a Neura keyword, reserved word or [built-in typ
 
 <!-- example: fragment: continues the previous examples: linker, qsort, numbers, arena, values, and layouts are not defined here -->
 ```neura
-let compare = func(arguments: values.ForeignValue[list]) -> values.ForeignValue {
+let compare = func(arguments: List<values.ForeignValue>) -> values.ForeignValue {
     let left = values.as_segment(arguments[0]).reinterpret(4).get_int32(0);
     let right = values.as_segment(arguments[1]).reinterpret(4).get_int32(0);
     return values.ForeignValue.Int32(if (left < right) -1 else if (left > right) 1 else 0);

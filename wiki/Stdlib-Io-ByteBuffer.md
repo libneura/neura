@@ -21,9 +21,9 @@ The following public declarations are taken from the module source; each links t
   A growable in-memory byte sink that can create independent readers. Tagged `.NotThreadSafe`.
 - **ByteBuffer.ByteBuffer** · [`export let size: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L18)
   The current number of bytes. Read-only. Since 0.2.0.
-- **ByteBuffer.ByteBuffer** · [`export const write = func(input: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L22)
+- **ByteBuffer.ByteBuffer** · [`export const write = func(input: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L22)
   Appends every byte; never fails.
-- **ByteBuffer.ByteBuffer** · [`export const to_list = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L29)
+- **ByteBuffer.ByteBuffer** · [`export const to_list = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L29)
   A copy of the bytes written so far. Tagged `.Pure`.
 - **ByteBuffer.ByteBuffer** · [`export const clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L32)
   Discards all accumulated bytes.
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
   Hashes the current byte sequence. Tagged `.Pure`.
 - **ByteBuffer.ByteBuffer** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L53)
   Returns the built-in list representation of the bytes. Tagged `.Pure`.
-- **ByteBuffer.ByteBuffer** · [`export const reader = func -> func(int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L57)
+- **ByteBuffer.ByteBuffer** · [`export const reader = func -> func(int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L57)
   A byte source over a copy of the current contents. A maximum count below 1 traps. Tagged `.NoDiscard`, `.Pure`.
 - **ByteBuffer** · [`export let create = func -> ByteBuffer`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L75)
   Creates an empty byte buffer. Tagged `.Pure`, `.ThreadSafe`.

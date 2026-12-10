@@ -272,9 +272,9 @@ expect(1 "" "error\\[E0911\\]: module 'TaggedKernels' is internal to its library
 # A binding's signature must be the one its kernel's kinds give (E0781), and
 # the kernel must exist at that ABI version (E0782).
 foreach(case IN ITEMS
-        "wrong|uint8[list]) -> uint64 kernel(\"neura.digest.crc32\", 1)|E0781.*needs the signature func\\(bytes: List<uint8>\\) -> uint32"
-        "unknown|uint8[list]) -> uint32 kernel(\"neura.digest.md5\", 1)|E0782.*no kernel is named 'neura.digest.md5'"
-        "version|uint8[list]) -> uint32 kernel(\"neura.digest.crc32\", 9)|E0782.*has no version 9 of kernel 'neura.digest.crc32'")
+        "wrong|List<uint8>) -> uint64 kernel(\"neura.digest.crc32\", 1)|E0781.*needs the signature func\\(bytes: List<uint8>\\) -> uint32"
+        "unknown|List<uint8>) -> uint32 kernel(\"neura.digest.md5\", 1)|E0782.*no kernel is named 'neura.digest.md5'"
+        "version|List<uint8>) -> uint32 kernel(\"neura.digest.crc32\", 9)|E0782.*has no version 9 of kernel 'neura.digest.crc32'")
     string(REPLACE "|" ";" parts "${case}")
     list(GET parts 0 name)
     list(GET parts 1 signature)

@@ -364,7 +364,7 @@ NEURA_TEST(format, assembly_rejects_non_nil_receiver_for_non_object_values) {
 }
 
 NEURA_TEST(format, kernel_exits_and_table) {
-    // Types: 0 void, 1 bool, 2 int32, 3 text, 4 text[], 5 uint8, 6 uint8[list], 7 uint32, 8 uint64.
+    // Types: 0 void, 1 bool, 2 int32, 3 text, 4 text[], 5 uint8, 6 List<uint8>, 7 uint32, 8 uint64.
     // The entry allocates an empty byte list, calls neura.digest.crc32 on it, and returns 0.
     nvr::Image image;
     image.types = {{nvr::TypeKind::Void}, {nvr::TypeKind::Bool}, {nvr::TypeKind::Signed, 32},
@@ -1424,7 +1424,7 @@ NEURA_TEST(format, aggregate_elements_round_trip_through_the_assembly_text) {
     // The decompiled source shows the element types and the components.
     const auto source = decompiler::decompile(image).text;
     check(source.find("(int64, float64)[]") != std::string::npos, "the array's element type is listed: " + source);
-    check(source.find("(int64, float64, int64)[list]") != std::string::npos, "the list's element type is listed");
+    check(source.find("List<(int64, float64, int64)>") != std::string::npos, "the list's element type is listed");
     check(source.find("[uint64 0].c2") != std::string::npos || source.find("].c2") != std::string::npos,
           "the component read is listed: " + source);
     check(source.find("].c1 = ") != std::string::npos, "the component write is listed");

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
   An immutable 128-bit identifier ordered by its unsigned big-endian bytes. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **Uuid.Uuid** · [`export const init = func(high_bits: uint64, low_bits: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L22)
   Constructs an identifier from its big-endian halves.
-- **Uuid.Uuid** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L29)
+- **Uuid.Uuid** · [`export const to_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L29)
   The 16 bytes in order, as a new list. Tagged `.Pure`.
 - **Uuid.Uuid** · [`export const compare_to = func(other: Uuid) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/random/uuid.nra#L38)
   Lexicographic over the bytes, each unsigned. Tagged `.Pure`.

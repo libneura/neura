@@ -55,11 +55,11 @@ public:
 // The value encoding of parameters and rows. A host call cannot carry a list
 // of tuples (E0801), so the values of a parameter list or of a page of rows
 // cross as four parallel lists:
-//   kinds  uint8[list]   one kind per value
-//   bits   uint64[list]  Bool 0 or 1, Int the int64 bits, Float the float64
+//   kinds  List<uint8>   one kind per value
+//   bits   List<uint64>  Bool 0 or 1, Int the int64 bits, Float the float64
 //                        bits, Text and Bytes the index into texts or blobs
-//   texts  string[list]  the Text values, in order
-//   blobs  uint8[list][list] the Bytes values, in order
+//   texts  List<string>  the Text values, in order
+//   blobs  List<List<uint8>> the Bytes values, in order
 // A page of rows lists its values row by row; the row count is the value
 // count divided by the column count.
 namespace sql_kind {
@@ -77,8 +77,8 @@ inline constexpr std::uint8_t bytes = 5;
 // neura.sql.begin / commit / rollback(int64 connection) -> void
 // neura.sql.execute(int64 connection, string sql, values) -> int64 affected rows
 // neura.sql.query(int64 connection, string sql, values, int32 limit)
-//     -> [string[list] columns, values, bool more]
-// neura.sql.open_cursor(int64 connection, string sql, values) -> [int64 cursor, string[list] columns]
+//     -> [List<string> columns, values, bool more]
+// neura.sql.open_cursor(int64 connection, string sql, values) -> [int64 cursor, List<string> columns]
 // neura.sql.fetch(int64 cursor, int32 max) -> [values, bool more]
 // neura.sql.close_cursor(int64 cursor) -> void
 // neura.sql.detail() -> string                                 the detail of the last failed call

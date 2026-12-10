@@ -23,9 +23,9 @@ The following public declarations are taken from the module source; each links t
   Selects the start, current position, or end as the reference point for seeking.
 - **File** · [`export const File = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L44)
   An unbuffered host file with an explicit, idempotent close operation. Made by `open` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "an open file must be closed")`, `.NotThreadSafe`.
-- **File.File** · [`export const read = func(max: int) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L59)
+- **File.File** · [`export const read = func(max: int) -> result.Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L59)
   Up to `max` bytes from the current position; an empty list at the end of the file. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **File.File** · [`export const write = func(data: uint8[list]) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L70)
+- **File.File** · [`export const write = func(data: List<uint8>) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L70)
   Writes every byte, repeating partial host writes. Tagged `.NoDiscard`.
 - **File.File** · [`export const seek = func(offset: int64, origin: SeekOrigin) -> result.Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L94)
   Moves the position and returns it, counted from the start. Tagged `.NoDiscard`.

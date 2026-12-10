@@ -1,7 +1,7 @@
 /// @brief Fixed-width multiprecision arithmetic for the public-key code of Std.Crypto. Internal: only library
 /// source may import it.
 ///
-/// A number is a `uint32[list]` of limbs, least significant first, whose length is fixed by its use (the limb
+/// A number is a `List<uint32>` of limbs, least significant first, whose length is fixed by its use (the limb
 /// count of a modulus, or a public size), never by its value. Every intermediate is a uint64 by the limb row of
 /// Stdlib.md section 7.2, so no operation can overflow, and every operation runs the same steps for every value
 /// of its operands: loops run over public lengths and choices are made with masks. That makes the code

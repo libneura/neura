@@ -28,13 +28,13 @@ The following public declarations are taken from the module source; each links t
   An HTTP response: the status, the header pairs the host exposes (in a browser, lowercase names, and for a cross-origin response only those CORS exposes), and the body bytes. Since 0.3.0.
 - **Fetch.Response** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L62)
   The HTTP status code.
-- **Fetch.Response** · [`export last body: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L64)
+- **Fetch.Response** · [`export last body: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L64)
   The response body.
-- **Fetch.Response** · [`export const init = func(code: int, header_pairs: (string, string)[list], bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L68)
+- **Fetch.Response** · [`export const init = func(code: int, header_pairs: List<(string, string)>, bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L68)
   Creates a response from its parts.
 - **Fetch.Response** · [`export const ok = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L76)
   Whether the status is 200 to 299. Tagged `.Pure`.
-- **Fetch.Response** · [`export const headers = func -> (string, string)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L80)
+- **Fetch.Response** · [`export const headers = func -> List<(string, string)>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L80)
   The header pairs in the host's order. Tagged `.Pure`.
 - **Fetch.Response** · [`export const header = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L90)
   The value of the first header with this name, compared without regard to ASCII case. Tagged `.Pure`.
@@ -48,19 +48,19 @@ The following public declarations are taken from the module source; each links t
   The method, such as GET or POST.
 - **Fetch.Request** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L116)
   The URL.
-- **Fetch.Request** · [`export last body: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L118)
+- **Fetch.Request** · [`export last body: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L118)
   The body; empty for none.
 - **Fetch.Request** · [`export last timeout: Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L120)
   The longest the exchange may take. Zero or less uses the host's default.
 - **Fetch.Request** · [`export last credentials: Credentials`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L122)
   The credentials mode.
-- **Fetch.Request** · [`export const init = func(verb: string, target: string, header_pairs: (string, string)[list], bytes: uint8[list], limit: Duration, mode: Credentials)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L126)
+- **Fetch.Request** · [`export const init = func(verb: string, target: string, header_pairs: List<(string, string)>, bytes: List<uint8>, limit: Duration, mode: Credentials)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L126)
   Creates a request from all of its parts.
-- **Fetch.Request** · [`export const headers = func -> (string, string)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L138)
+- **Fetch.Request** · [`export const headers = func -> List<(string, string)>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L138)
   The header pairs in the order they were added. Tagged `.Pure`.
 - **Fetch.Request** · [`export const with_header = func(name: string, value: string) -> Request`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L142)
   The same request with one more header. Tagged `.Pure`.
-- **Fetch.Request** · [`export const with_body = func(bytes: uint8[list]) -> Request`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L150)
+- **Fetch.Request** · [`export const with_body = func(bytes: List<uint8>) -> Request`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L150)
   The same request with this body. Tagged `.Pure`.
 - **Fetch.Request** · [`export const with_text = func(content_type: string, text: string) -> Request`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L155)
   The same request with a text body and a Content-Type header. Tagged `.Pure`.

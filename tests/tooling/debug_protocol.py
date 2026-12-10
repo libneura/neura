@@ -458,7 +458,7 @@ let App = module:program.Entry (
         let box: Box = new;
         box.item = object;
         global = "line\n\"quoted\"é";
-        let items: any?[list] = new([truth, empty]);
+        let items: List<any?> = new([truth, empty]);
         let checkpoint = counter;
         counter += 1;
         return if (counter == checkpoint + 1) program.ExitCode.Ok else program.ExitCode.Failure;

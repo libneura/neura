@@ -256,7 +256,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export const Commit = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1006)
   The renders of one turn, parents before children, sent to the host as one request. A host that reconciles builds the root's tree from `top`: the components that did not render keep their views. Tagged `.NotThreadSafe`.
 - **Ui.Commit** · [`export last sequence: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1007)
-- **Ui.Commit** · [`export last rendered: Rendered[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1008)
+- **Ui.Commit** · [`export last rendered: List<Rendered>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1008)
 - **Ui.Commit** · [`export last top: Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1010)
   The component the root was mounted with.
 - **Ui.Commit** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1020)

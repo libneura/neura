@@ -19,9 +19,9 @@ The following public declarations are taken from the module source; each links t
 
 - **ArrayList** · [`export let ArrayList = class<T> implements MutableList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L15)
   A resizable list whose backing storage can be shared with callers. Tagged `.NotThreadSafe`.
-- **ArrayList.ArrayList** · [`export let init = func(values: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L22)
+- **ArrayList.ArrayList** · [`export let init = func(values: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L22)
   Adopts `values` without copying, as `wrap` does.
-- **ArrayList.ArrayList** · [`export let items = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L27)
+- **ArrayList.ArrayList** · [`export let items = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L27)
   Returns the live backing list shared with this wrapper. A built-in for-each over it traps with reason 5 on structural changes.
 - **ArrayList.ArrayList** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L30)
   Returns the number of elements.
@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
   Appends `value` and returns true.
 - **ArrayList.ArrayList** · [`export let add_at = func(index: int, value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L84)
   Inserts before `index`, or appends when it equals the size. Other invalid indices cause a bounds trap.
-- **ArrayList.ArrayList** · [`export let add_all = func(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L104)
+- **ArrayList.ArrayList** · [`export let add_all = func(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L104)
   Appends each element in order. Reads by position up to the starting length, so adding the list's own items() doubles it.
 - **ArrayList.ArrayList** · [`export let remove_at = func(index: int) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L114)
   Removes and returns the element at zero-based `index`. An invalid index causes a bounds trap.
@@ -63,7 +63,7 @@ The following public declarations are taken from the module source; each links t
   Removes every element from the end of the same backing list.
 - **ArrayList.ArrayList** · [`export let slice = func(start: int, end: int) -> ArrayList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L196)
   A new ArrayList with the elements from `start` inclusive to `end` exclusive. Traps with "invalid argument: range" unless 0 <= start <= end <= size().
-- **ArrayList.ArrayList** · [`export let to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L210)
+- **ArrayList.ArrayList** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L210)
   A new built-in list in order.
 - **ArrayList.ArrayList** · [`export let iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L222)
   A fail-fast iterator over the backing list.
@@ -97,11 +97,11 @@ The following public declarations are taken from the module source; each links t
   Formats the list as `[a, b, c]`. The list prints "(this collection)" where its own text reaches it again.
 - **ArrayList** · [`export let create = func<T> -> ArrayList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L413)
   Creates an empty list with independent backing storage.
-- **ArrayList** · [`export let of = func<T>(items: T[list]) -> ArrayList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L419)
+- **ArrayList** · [`export let of = func<T>(items: List<T>) -> ArrayList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L419)
   Copies `items`.
 - **ArrayList** · [`export let filled = func<T>(count: int, value: T) -> ArrayList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L431)
   `count` copies of `value`. Traps with "invalid argument: negative count".
-- **ArrayList** · [`export let wrap = func<T>(items: T[list]) -> ArrayList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L445)
+- **ArrayList** · [`export let wrap = func<T>(items: List<T>) -> ArrayList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-list.nra#L445)
   Adopts `items` as the live backing list shared with the wrapper.
 <!-- END SOURCE API -->
 

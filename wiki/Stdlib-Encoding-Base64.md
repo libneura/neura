@@ -17,21 +17,21 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Base64** · [`export let encode = func(bytes: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L33)
+- **Base64** · [`export let encode = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L33)
   Encodes bytes with the standard alphabet and padding. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Base64** · [`export let encode_unpadded = func(bytes: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L37)
+- **Base64** · [`export let encode_unpadded = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L37)
   Encodes bytes with the standard alphabet and omits padding. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Base64** · [`export let encode_url = func(bytes: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L41)
+- **Base64** · [`export let encode_url = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L41)
   Encodes bytes with the URL-safe alphabet and padding. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Base64** · [`export let encode_url_unpadded = func(bytes: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L45)
+- **Base64** · [`export let encode_url_unpadded = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L45)
   Encodes bytes with the URL-safe alphabet and omits padding. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Base64** · [`export let decode = func(text: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L50)
+- **Base64** · [`export let decode = func(text: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L50)
   Strict decoding of padded standard text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Base64** · [`export let decode_unpadded = func(text: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L54)
+- **Base64** · [`export let decode_unpadded = func(text: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L54)
   Strict decoding of unpadded standard text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Base64** · [`export let decode_url = func(text: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L58)
+- **Base64** · [`export let decode_url = func(text: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L58)
   Strict decoding of padded URL-safe text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Base64** · [`export let decode_url_unpadded = func(text: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L62)
+- **Base64** · [`export let decode_url_unpadded = func(text: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L62)
   Strict decoding of unpadded URL-safe text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

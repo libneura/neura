@@ -247,21 +247,21 @@ The following public declarations are taken from the module source; each links t
   The low surrogate of a supplementary code point (Java's lowSurrogate). Traps as high_surrogate. Tagged `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let char_count = func(code_point: uint32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L733)
   The number of UTF-16 code units of a code point: 2 from U+10000, otherwise 1. Like Java's charCount it does not validate the value. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let to_chars = func(code_point: uint32) -> uint16[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L739)
+- **Character** · [`export let to_chars = func(code_point: uint32) -> List<uint16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L739)
   The UTF-16 code units of a code point, one for a BMP code point (a surrogate code point gives itself) and a surrogate pair from U+10000 (Java's toChars). A value above 0x10FFFF traps with "invalid argument: not a Unicode code point". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let utf8_length = func(code_point: uint32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L755)
   The number of UTF-8 bytes of a scalar value, 1 through 4. Traps as `of` does. Tagged `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let utf16_length = func(code_point: uint32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L762)
   The number of UTF-16 code units of a scalar value, 1 or 2. Traps as `of` does. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let to_utf8 = func(code_point: uint32) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L769)
+- **Character** · [`export let to_utf8 = func(code_point: uint32) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L769)
   The UTF-8 bytes of a scalar value. Traps as `of` does. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let code_point_at = func(units: uint16[list], index: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L775)
+- **Character** · [`export let code_point_at = func(units: List<uint16>, index: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L775)
   The code point at a UTF-16 index: a surrogate pair's code point when a high surrogate there is followed by a low surrogate, otherwise the unit itself (Java's codePointAt). An index outside the list traps as a list read does. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let code_point_before = func(units: uint16[list], index: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L789)
+- **Character** · [`export let code_point_before = func(units: List<uint16>, index: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L789)
   The code point that ends before a UTF-16 index (Java's codePointBefore): a surrogate pair's code point when the units at index - 2 and index - 1 form one, otherwise the unit at index - 1. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let code_point_count = func(units: uint16[list], start: int, end: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L804)
+- **Character** · [`export let code_point_count = func(units: List<uint16>, start: int, end: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L804)
   The number of code points in units start through end - 1, a surrogate pair counting once and an unpaired surrogate counting as one code point (Java's codePointCount). Traps with "invalid argument: range outside the list" unless 0 <= start <= end <= the length. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let offset_by_code_points = func(units: uint16[list], index: int, offset: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L826)
+- **Character** · [`export let offset_by_code_points = func(units: List<uint16>, index: int, offset: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L826)
   The UTF-16 index `offset` code points away from `index`, forward for a positive offset and backward for a negative one (Java's offsetByCodePoints). Traps with "invalid argument: offset outside the list" when the move leaves the list. Tagged `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let reverse_bytes = func(unit: uint16) -> uint16`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L851)
   The unit with its two bytes swapped (Java's reverseBytes(char)). Tagged `.Pure`, `.ThreadSafe`.

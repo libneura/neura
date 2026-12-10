@@ -1326,7 +1326,7 @@ import Std.Program as program;
                 "        linker.canonical_layout(\"int\");\n"
                 "        linker.downcall_handle(linker.default_lookup().find_or_trap(\"abs\"),\n"
                 "            descriptors.of(layouts.Int32, layouts.Int32)).invoke(1);\n"
-                "        linker.upcall_stub(func(values: values_module.ForeignValue[list]) -> values_module.ForeignValue\n"
+                "        linker.upcall_stub(func(values: List<values_module.ForeignValue>) -> values_module.ForeignValue\n"
                 "            => values[0], descriptors.of(layouts.Int32, layouts.Int32), arena);\n"
                 "        arena.close();\n";
     }

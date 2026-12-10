@@ -82,9 +82,9 @@ The following public declarations are taken from the module source; each links t
   A Custom error holding a `ProtocolFailure`. Tagged `.NoDiscard`.
 - **CloseStatus** · [`export let status_of = func(problem: errors.Error) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L135)
   The close status a failure maps to: its `ProtocolFailure` status, otherwise 1011 for any other error. Tagged `.NoDiscard`.
-- **CloseStatus** · [`export let encode_body = func(code: int, reason: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L143)
+- **CloseStatus** · [`export let encode_body = func(code: int, reason: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L143)
   The body of a close frame with the status and reason. Fails when the code is not valid on the wire or the reason is longer than 123 bytes. Tagged `.NoDiscard`.
-- **CloseStatus** · [`export let decode_body = func(body: uint8[list]) -> Result<CloseReason>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L164)
+- **CloseStatus** · [`export let decode_body = func(body: List<uint8>) -> Result<CloseReason>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/close-status.nra#L164)
   Reads a received close frame body (RFC 6455 section 5.5.1). An empty body gives status 1005; a one-byte body, a status not valid on the wire, or a reason that is not UTF-8 fails with status 1002 (1007 for the reason). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

@@ -79,7 +79,7 @@ The following public declarations are taken from the module source; each links t
   Formats an error with its category and context.
 - **Error** · [`export let root_cause = func(e: Error) -> Error`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L197)
   Follows Context causes to the end. Tagged `.Pure`, `.ThreadSafe`.
-- **Error** · [`export let chain = func(e: Error) -> Error[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L213)
+- **Error** · [`export let chain = func(e: Error) -> List<Error>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L213)
   The error, then each cause in order. Tagged `.Pure`, `.ThreadSafe`.
 - **Error** · [`export let equals = func(a: Error, b: Error) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L232)
   Structural equality. Custom details compare with their equals member.

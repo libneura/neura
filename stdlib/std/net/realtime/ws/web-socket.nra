@@ -23,7 +23,7 @@ import * from Std.Core.Unit;
 /// `Std.Net.FramedTransport<Message>`.
 ///
 /// `connect` runs the client opening handshake and `accept` the server's over a
-/// `Std.Net.Transport<uint8[list], uint8[list]>`; `over_upgraded` wraps a transport whose handshake already
+/// `Std.Net.Transport<List<uint8>, List<uint8>>`; `over_upgraded` wraps a transport whose handshake already
 /// happened elsewhere (an HTTP/2 or HTTP/3 extended CONNECT stream, RFC 8441 and RFC 9220). `StreamTransport`
 /// adapts read and write functions, such as those of a `Std.Net.TcpStream`, to a byte transport.
 ///

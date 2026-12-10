@@ -43,11 +43,11 @@ The following public declarations are taken from the module source; each links t
   Removes the entry for `key`. Returns true if an entry was present.
 - **IntMap.IntMap** · [`export let remove = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L114)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **IntMap.IntMap** · [`export let keys = func -> int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L125)
+- **IntMap.IntMap** · [`export let keys = func -> List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L125)
   Copies the keys to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L140)
+- **IntMap.IntMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L140)
   Copies the values to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let entries = func -> (int, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L155)
+- **IntMap.IntMap** · [`export let entries = func -> List<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L155)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
 - **IntMap.IntMap** · [`export let iterator = func -> Iterator<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L171)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.

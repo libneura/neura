@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   Tests the bit representing `value`. A negative value traps with `invalid argument: negative element`. Tagged `.Pure`.
 - **BitSet.BitSet** · [`export let add = func(value: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L111)
   Adds the value and returns false if it was already present. Appends zero words as needed.
-- **BitSet.BitSet** · [`export let add_all = func(items: int[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L126)
+- **BitSet.BitSet** · [`export let add_all = func(items: List<int>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L126)
   Adds the members of `items`, ignoring duplicates. A negative item traps with `invalid argument: negative element`.
 - **BitSet.BitSet** · [`export let remove = func(value: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L136)
   Removes the value and returns false if it was absent.
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   Removes all members and releases the stored words.
 - **BitSet.BitSet** · [`export let next_set = func(from: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L174)
   The least member at or after `from`, or -1. Tagged `.Pure`.
-- **BitSet.BitSet** · [`export let to_list = func -> int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L181)
+- **BitSet.BitSet** · [`export let to_list = func -> List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L181)
   A new built-in list of the members in ascending order. Tagged `.Pure`.
 - **BitSet.BitSet** · [`export let iterator = func -> iterators.Iterator<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L196)
   Returns a fail-fast iterator over the members in ascending order. Tagged `.Pure`.
@@ -73,7 +73,7 @@ The following public declarations are taken from the module source; each links t
   `{a, b, c}` in ascending order. Tagged `.Pure`.
 - **BitSet** · [`export let create = func -> BitSet`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L461)
   Creates an empty set. Tagged `.Pure`, `.ThreadSafe`.
-- **BitSet** · [`export let of = func(items: int[list]) -> BitSet`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L465)
+- **BitSet** · [`export let of = func(items: List<int>) -> BitSet`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/bit-set.nra#L465)
   A set of the values in `items`. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

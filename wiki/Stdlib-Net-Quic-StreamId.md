@@ -62,7 +62,7 @@ The following public declarations are taken from the module source; each links t
   True when the local endpoint is the client (so the peer is the server).
 - **StreamId.PeerStreams** · [`export const init = func(is_client: bool, max_bidirectional: int64, max_unidirectional: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L172)
   A tracker with the limits this endpoint advertised. A limit outside 0 through 2^60 traps.
-- **StreamId.PeerStreams** · [`export const receive = func(id: int64) -> Result<int64[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L184)
+- **StreamId.PeerStreams** · [`export const receive = func(id: int64) -> Result<List<int64>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L184)
   Records a frame on stream `id` from the peer and returns the IDs it newly opens, in increasing order (empty when the stream was already open). Err `quic.stream_state` when `id` is of a type the local endpoint opens, and `quic.stream_limit` when it exceeds the advertised limit. Tagged `.NoDiscard`.
 - **StreamId.PeerStreams** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L214)
   Text such as "PeerStreams(2 bidirectional, 0 unidirectional)".

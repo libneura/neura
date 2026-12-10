@@ -14,7 +14,7 @@ const swap = func(pair: (int32,
 };
 let apply: func((int32, string)) -> (string, int32) = swap;
 
-// Before the suffixes [] and [list].
+// Before the suffix [] and inside List<T>.
 let rows: (int32, string)[] = [(1, "a"), (2, "b")];
 let more: List<(int32, string)> = new;
 

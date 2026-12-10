@@ -244,7 +244,7 @@ export let OnlineCipher = module (
 
     /// @brief A keyed stream under a key derived from `key` and a salt of 32 bytes from the operating system,
     /// sealing with the AEAD that `make` builds from key bytes (such as
-    /// `func(k: uint8[list]) -> AeadCipher<...> => new AesGcm(k)`). Send `header()` before the segments. Fails as
+    /// `func(k: List<uint8>) -> AeadCipher<...> => new AesGcm(k)`). Send `header()` before the segments. Fails as
     /// Entropy.os_bytes does; a `make` that rejects the key's length traps as the AEAD does.
     .[NoDiscard, Since("0.3.1")]
     export let keyed_encryptor = func<K>(key: List<uint8>, make: func(List<uint8>) -> AeadCipher<K, List<uint8>,

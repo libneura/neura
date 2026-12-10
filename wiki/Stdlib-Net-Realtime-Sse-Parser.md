@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
   A parser with the limits whose ID buffer starts as `initial_id` (empty for a new source). A limit below 1 traps with "invalid argument: limit below 1".
 - **Parser.EventStreamParser** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L87)
   `EventStreamParser(max line N bytes, max event M bytes)`; the buffered text is not shown.
-- **Parser.EventStreamParser** · [`export const feed = func(chunk: uint8[list]) -> Result<SseEvent[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L93)
+- **Parser.EventStreamParser** · [`export const feed = func(chunk: List<uint8>) -> Result<List<SseEvent>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L93)
   Parses the chunk and returns the events it completes, in order, or a `sse.limit` error. Tagged `.NoDiscard`.
 - **Parser.EventStreamParser** · [`export const finish = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L115)
   Ends the stream: the unfinished line and the undispatched block are discarded, and the parser is ready for a new stream with the same last event ID.

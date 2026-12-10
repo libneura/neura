@@ -31,11 +31,11 @@ The following public declarations are taken from the module source; each links t
   Reports whether an element compares equal to `value`.
 - **TreeSet.TreeSet** · [`export let add = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L52)
   False when the set already holds an element the comparator calls Equal. The set keeps the element it holds.
-- **TreeSet.TreeSet** · [`export let add_all = func(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L59)
+- **TreeSet.TreeSet** · [`export let add_all = func(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L59)
   Adds each element in order.
 - **TreeSet.TreeSet** · [`export let remove = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L69)
   Removes an element that compares equal to `value`. Returns false when absent.
-- **TreeSet.TreeSet** · [`export let to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L72)
+- **TreeSet.TreeSet** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L72)
   A new built-in list in ascending order.
 - **TreeSet.TreeSet** · [`export let iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L75)
   Returns a fail-fast iterator over the elements in ascending order.
@@ -53,9 +53,9 @@ The following public declarations are taken from the module source; each links t
   Removes and returns the least element. Traps with "no such element" when empty.
 - **TreeSet.TreeSet** · [`export let remove_last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L123)
   Removes and returns the greatest element. Traps with `no such element` when empty.
-- **TreeSet.TreeSet** · [`export let range = func(from: T, to: T) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L130)
+- **TreeSet.TreeSet** · [`export let range = func(from: T, to: T) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L130)
   Returns a new list in ascending order from `from` inclusive to `to` exclusive. Returns an empty list when `to` is at or below `from`.
-- **TreeSet.TreeSet** · [`export let descending = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L133)
+- **TreeSet.TreeSet** · [`export let descending = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L133)
   Copies the elements into a new list in descending order.
 - **TreeSet.TreeSet** · [`export let floor = func(value: T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L137)
   Returns the greatest element at most `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.

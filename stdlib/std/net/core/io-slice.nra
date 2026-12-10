@@ -3,7 +3,7 @@ import * from Std.Core.Result;
 
 /// @brief Byte views (`IoSlice`) and gather lists (`IoSliceList`) for parsing and for writev-style output.
 ///
-/// An `IoSlice` is a window (offset and length) over one backing `uint8[list]`: `slice` makes a narrower view
+/// An `IoSlice` is a window (offset and length) over one backing `List<uint8>`: `slice` makes a narrower view
 /// of the same list without copying, and only `to_list`, `append_to` and `gather` copy bytes. A view does not
 /// own its bytes: a change to the backing list shows through every view of it, and a view whose range no
 /// longer fits the list traps when read. Views are ordinary heap objects reclaimed by the tracing

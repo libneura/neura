@@ -36,7 +36,7 @@ The following public declarations are taken from the module source; each links t
   One DoH exchange.
 - **DohTransport.DohTransport** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L75)
   Text such as "DohTransport(POST https://dns.example/dns-query)".
-- **DohTransport** · [`export let wire_query = func(query: messages.Message) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L81)
+- **DohTransport** · [`export let wire_query = func(query: messages.Message) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L81)
   The query's wire form with DNS ID 0 (RFC 8484 section 4.1). Tagged `.NoDiscard`.
 - **DohTransport** · [`export let get_url = func(endpoint: string, query: messages.Message) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doh-transport.nra#L90)
   The GET URL: `endpoint` plus `?dns=` (or `&dns=` when it has a query) and the base64url text. Tagged `.NoDiscard`.

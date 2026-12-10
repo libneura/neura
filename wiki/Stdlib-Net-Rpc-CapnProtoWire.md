@@ -30,9 +30,9 @@ The following public declarations are taken from the module source; each links t
   An empty message with its root pointer word.
 - **CapnProtoWire.CapnpBuilder** · [`export const init_root = func(data_words: int, pointer_count: int) -> CapnpStructBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L52)
   The root struct, with `data_words` words of data and `pointer_count` pointers. Setting the root again traps with "invalid argument: root".
-- **CapnProtoWire.CapnpBuilder** · [`export const to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L61)
+- **CapnProtoWire.CapnpBuilder** · [`export const to_bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L61)
   The message framed for a stream: the segment table and the segment. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpBuilder** · [`export const to_segment = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L73)
+- **CapnProtoWire.CapnpBuilder** · [`export const to_segment = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L73)
   The segment alone, without the table (the form of Cap'n Proto's `flat` test data). Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpBuilder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L82)
   `CapnpBuilder(N words)`.
@@ -42,7 +42,7 @@ The following public declarations are taken from the module source; each links t
   The data section's size in words.
 - **CapnProtoWire.CapnpStructBuilder** · [`export last pointer_count: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L96)
   The pointer section's size.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const init = func(owner: uint8[list], first: int, words: int, pointers: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L99)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const init = func(owner: List<uint8>, first: int, words: int, pointers: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L99)
   Use a builder's `init_root` or `init_struct`; the positions come from the message.
 - **CapnProtoWire.CapnpStructBuilder** · [`export const set_bool = func(bit: int, value: bool, default_value: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L107)
   Sets the `Bool` at data bit `bit`.
@@ -68,7 +68,7 @@ The following public declarations are taken from the module source; each links t
   Sets the `Float64` at `offset` in 64-bit units.
 - **CapnProtoWire.CapnpStructBuilder** · [`export const set_text = func(index: int, value: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L158)
   Sets the `Text` in pointer `index`: its UTF-8 bytes and a NUL.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_data = func(index: int, value: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L167)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_data = func(index: int, value: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L167)
   Sets the `Data` in pointer `index`.
 - **CapnProtoWire.CapnpStructBuilder** · [`export const init_struct = func(index: int, words: int, pointers: int) -> CapnpStructBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L175)
   A new struct in pointer `index`.
@@ -76,31 +76,31 @@ The following public declarations are taken from the module source; each links t
   A new list of `count` structs in pointer `index` (a composite list with its tag word).
 - **CapnProtoWire.CapnpStructBuilder** · [`export const set_void_list = func(index: int, count: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L192)
   A list of `count` `Void` values in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_bool_list = func(index: int, values: bool[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L197)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_bool_list = func(index: int, values: List<bool>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L197)
   A `List(Bool)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_int8_list = func(index: int, values: int8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L208)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_int8_list = func(index: int, values: List<int8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L208)
   A `List(Int8)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_uint8_list = func(index: int, values: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L217)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_uint8_list = func(index: int, values: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L217)
   A `List(UInt8)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_int16_list = func(index: int, values: int16[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L226)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_int16_list = func(index: int, values: List<int16>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L226)
   A `List(Int16)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_uint16_list = func(index: int, values: uint16[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L235)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_uint16_list = func(index: int, values: List<uint16>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L235)
   A `List(UInt16)` (or a list of an enum) in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_int32_list = func(index: int, values: int32[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L244)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_int32_list = func(index: int, values: List<int32>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L244)
   A `List(Int32)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_uint32_list = func(index: int, values: uint32[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L253)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_uint32_list = func(index: int, values: List<uint32>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L253)
   A `List(UInt32)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_int64_list = func(index: int, values: int64[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L262)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_int64_list = func(index: int, values: List<int64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L262)
   A `List(Int64)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_uint64_list = func(index: int, values: uint64[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L271)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_uint64_list = func(index: int, values: List<uint64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L271)
   A `List(UInt64)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_float32_list = func(index: int, values: float32[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L274)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_float32_list = func(index: int, values: List<float32>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L274)
   A `List(Float32)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_float64_list = func(index: int, values: float64[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L283)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_float64_list = func(index: int, values: List<float64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L283)
   A `List(Float64)` in pointer `index`.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_text_list = func(index: int, values: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L292)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_text_list = func(index: int, values: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L292)
   A `List(Text)` in pointer `index`: the pointer list, then each text in order.
-- **CapnProtoWire.CapnpStructBuilder** · [`export const set_data_list = func(index: int, values: uint8[list][list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L304)
+- **CapnProtoWire.CapnpStructBuilder** · [`export const set_data_list = func(index: int, values: List<List<uint8>>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L304)
   A `List(Data)` in pointer `index`: the pointer list, then each blob in order.
 - **CapnProtoWire.CapnpStructBuilder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L315)
   `CapnpStructBuilder(W data words, P pointers)`.
@@ -108,19 +108,19 @@ The following public declarations are taken from the module source; each links t
   A list of structs being built. Tagged `.NotThreadSafe`.
 - **CapnProtoWire.CapnpListBuilder** · [`export last length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L354)
   The number of elements.
-- **CapnProtoWire.CapnpListBuilder** · [`export const init = func(owner: uint8[list], first: int, count: int, data_words: int, pointer_count: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L361)
+- **CapnProtoWire.CapnpListBuilder** · [`export const init = func(owner: List<uint8>, first: int, count: int, data_words: int, pointer_count: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L361)
   Use `init_struct_list`.
 - **CapnProtoWire.CapnpListBuilder** · [`export const get = func(index: int) -> CapnpStructBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L370)
   Element `index`; one outside the list traps with "invalid argument: index".
 - **CapnProtoWire.CapnpListBuilder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L378)
   `CapnpListBuilder(N structs)`.
-- **CapnProtoWire** · [`export let read = func(bytes: uint8[list]) -> Result<CapnpStruct>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L383)
+- **CapnProtoWire** · [`export let read = func(bytes: List<uint8>) -> Result<CapnpStruct>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L383)
   The root struct of a framed message, with the default traversal limit. Tagged `.NoDiscard`.
-- **CapnProtoWire** · [`export let read_with_limit = func(bytes: uint8[list], traversal_words: int64) -> Result<CapnpStruct>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L387)
+- **CapnProtoWire** · [`export let read_with_limit = func(bytes: List<uint8>, traversal_words: int64) -> Result<CapnpStruct>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L387)
   The root struct of a framed message whose reader visits at most `traversal_words` words. Tagged `.NoDiscard`.
 - **CapnProtoWire** · [`export const CapnpMessage = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L424)
   A framed message being read: its segments and what is left of its traversal limit. Tagged `.NotThreadSafe`.
-- **CapnProtoWire.CapnpMessage** · [`export const init = func(message: uint8[list], first_bytes: int[list], words: int[list], limit: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L435)
+- **CapnProtoWire.CapnpMessage** · [`export const init = func(message: List<uint8>, first_bytes: List<int>, words: List<int>, limit: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L435)
   Use `read`; the segments come from a checked table.
 - **CapnProtoWire.CapnpMessage** · [`export const bits = func(at: int, width: int) -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L443)
   The bits of `width` bytes at byte `at` of the message, which the caller has checked.
@@ -130,7 +130,7 @@ The following public declarations are taken from the module source; each links t
   The byte offset of word `word` of segment `segment`.
 - **CapnProtoWire.CapnpMessage** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L452)
   `CapnpMessage(N segments)`.
-- **CapnProtoWire.CapnpMessage** · [`export const resolve = func(segment: int, word: int) -> Result<int64[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L456)
+- **CapnProtoWire.CapnpMessage** · [`export const resolve = func(segment: int, word: int) -> Result<List<int64>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L456)
   The segment, first word and tag of what the pointer at `word` points at, after far pointers; an empty list for a null pointer.
 - **CapnProtoWire.CapnpMessage** · [`export const within = func(segment: int64, target: int64, words: int64, at: int) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L505)
   An object of `words` words at `target` must lie inside `segment`.
@@ -168,7 +168,7 @@ The following public declarations are taken from the module source; each links t
   The `Float64` at `offset` in 64-bit units. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export const text_at = func(index: int) -> Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L612)
   The `Text` in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpStruct** · [`export const data_at = func(index: int) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L621)
+- **CapnProtoWire.CapnpStruct** · [`export const data_at = func(index: int) -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L621)
   The `Data` in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpStruct** · [`export const struct_at = func(index: int) -> Result<CapnpStruct?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L630)
   The struct in pointer `index`, or `None` when null or outside the pointer section. Tagged `.NoDiscard`.
@@ -208,11 +208,11 @@ The following public declarations are taken from the module source; each links t
   Element `index` of a `List(Float64)`. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export const text_at = func(index: int) -> Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L741)
   Element `index` of a `List(Text)`, or `None` when null. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpList** · [`export const data_at = func(index: int) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L751)
+- **CapnProtoWire.CapnpList** · [`export const data_at = func(index: int) -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L751)
   Element `index` of a `List(Data)`, or `None` when null. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export const struct_at = func(index: int) -> Result<CapnpStruct>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L761)
   Element `index` of a list of structs. Tagged `.NoDiscard`.
-- **CapnProtoWire.CapnpList** · [`export const to_bytes = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L770)
+- **CapnProtoWire.CapnpList** · [`export const to_bytes = func -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L770)
   The elements of a byte list as bytes. Tagged `.NoDiscard`.
 - **CapnProtoWire.CapnpList** · [`export const to_text = func -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L784)
   The text of a byte list that ends with a NUL and is UTF-8 before it. Tagged `.NoDiscard`.

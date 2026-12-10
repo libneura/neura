@@ -20,36 +20,36 @@ export const Request = class (
   export last target: string
   export last path: string
   export last query: string
-  export last headers: (string, string)[list]
-  export last body: uint8[list]
+  export last headers: List<(string, string)>
+  export last body: List<uint8>
   export last client: string
   export last scheme: string
   export last request_id: string
-  export const init = func(method_value: string, target_value: string, header_list: (string, string)[list], body_bytes: uint8[list], client_value: string, scheme_value: string, id: string)
+  export const init = func(method_value: string, target_value: string, header_list: List<(string, string)>, body_bytes: List<uint8>, client_value: string, scheme_value: string, id: string)
   .NoDiscard export const header = func(name: string) -> string?
   .NoDiscard export const body_text = func -> Result<string>
   export override const to_string = func -> string
 .NotThreadSafe export const BodyReader = class (
   export const init = func()
-  .NoDiscard export const read = func(max: int) -> Result<uint8[list]>
-  .NoDiscard export const read_all = func -> Result<uint8[list]>
+  .NoDiscard export const read = func(max: int) -> Result<List<uint8>>
+  .NoDiscard export const read_all = func -> Result<List<uint8>>
   export override const to_string = func -> string
 .NotThreadSafe export const BodyWriter = class (
   export const init = func()
-  .NoDiscard export const write = func(content: uint8[list]) -> Result<Unit>
+  .NoDiscard export const write = func(content: List<uint8>) -> Result<Unit>
   .NoDiscard export const write_text = func(content: string) -> Result<Unit>
   export override const to_string = func -> string
 export const Response = class (
   export last status: int
-  export last headers: (string, string)[list]
-  export last body: uint8[list]
-  export const init = func(code: int, fields: (string, string)[list], content: uint8[list])
+  export last headers: List<(string, string)>
+  export last body: List<uint8>
+  export const init = func(code: int, fields: List<(string, string)>, content: List<uint8>)
   .NoDiscard export const with_header = func(name: string, value: string) -> Response
   .NoDiscard export const with_stream = func(function: func(BodyWriter) -> Result<Unit>) -> Response
   .NoDiscard export const is_streamed = func -> bool
   .NoDiscard export const write_stream = func(writer: BodyWriter) -> Result<Unit>
   export override const to_string = func -> string
-.NoDiscard export let stream = func(status: int, fields: (string, string)[list], producer: func(BodyWriter) -> Result<Unit>)
+.NoDiscard export let stream = func(status: int, fields: List<(string, string)>, producer: func(BodyWriter) -> Result<Unit>)
 export let StreamingHandler = interface (
   let handle = func(request: Request, body: BodyReader) -> Result<Response>
 export const FunctionStreamingHandler = class implements StreamingHandler (
@@ -101,18 +101,18 @@ export const FunctionHandler = class implements Handler (
   export let try_dequeue = func -> T?
   export let clear = func
   export let contains = func(value: T) -> bool
-  export let to_list = func -> T[list]
+  export let to_list = func -> List<T>
   export let iterator = func -> iterators.Iterator<T>
   export let for_each = func(action: func(T) -> void)
   export let validate = func
   export override let to_string = func -> string
 let ArrayDequeIterator = class<T> implements iterators.Iterator<T> (
-  export let init = func(first_part: T[list], rest: T[list], count: cell.Cell<uint64>)
+  export let init = func(first_part: List<T>, rest: List<T>, count: cell.Cell<uint64>)
   export let has_next = func -> bool
   export let next = func -> T
   export override let to_string = func -> string
 export let create = func<T> -> ArrayDeque<T>
-export let of = func<T>(items: T[list]) -> ArrayDeque<T>
+export let of = func<T>(items: List<T>) -> ArrayDeque<T>
 ```
 
 ## `Std.Collections.ArrayList`
@@ -120,8 +120,8 @@ export let of = func<T>(items: T[list]) -> ArrayDeque<T>
 ```text
 .Since("0.1.0") export let ArrayList = module (
 .NotThreadSafe export let ArrayList = class<T> implements MutableList<T> (
-  export let init = func(values: T[list])
-  export let items = func -> T[list]
+  export let init = func(values: List<T>)
+  export let items = func -> List<T>
   export let size = func -> int
   export let is_empty = func -> bool
   export let get = func(index: int) -> T
@@ -132,7 +132,7 @@ export let of = func<T>(items: T[list]) -> ArrayDeque<T>
   .NoDiscard export let last_or_none = func -> T?
   export let add = func(value: T) -> bool
   export let add_at = func(index: int, value: T)
-  export let add_all = func(items: T[list])
+  export let add_all = func(items: List<T>)
   export let remove_at = func(index: int) -> T
   export let remove_first = func -> T
   export let remove_last = func -> T
@@ -142,7 +142,7 @@ export let of = func<T>(items: T[list]) -> ArrayDeque<T>
   export let truncate = func(size: int)
   export let clear = func
   export let slice = func(start: int, end: int) -> ArrayList<T>
-  export let to_list = func -> T[list]
+  export let to_list = func -> List<T>
   export let iterator = func -> Iterator<T>
   export let sequence = func -> sequences.Sequence<T>
   export let for_each = func(action: func(T) -> void)
@@ -159,14 +159,14 @@ export let of = func<T>(items: T[list]) -> ArrayDeque<T>
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let ArrayListIterator = class<T> implements Iterator<T> (
-  export let init = func(values: T[list])
+  export let init = func(values: List<T>)
   export let has_next = func -> bool
   export let next = func -> T
   export override let to_string = func -> string
 export let create = func<T> -> ArrayList<T>
-export let of = func<T>(items: T[list]) -> ArrayList<T>
+export let of = func<T>(items: List<T>) -> ArrayList<T>
 export let filled = func<T>(count: int, value: T) -> ArrayList<T>
-export let wrap = func<T>(items: T[list]) -> ArrayList<T>
+export let wrap = func<T>(items: List<T>) -> ArrayList<T>
 ```
 
 ## `Std.Collections.BitSet`
@@ -178,12 +178,12 @@ export let wrap = func<T>(items: T[list]) -> ArrayList<T>
   .Pure export let is_empty = func -> bool
   .Pure export let contains = func(value: int) -> bool
   export let add = func(value: int) -> bool
-  export let add_all = func(items: int[list])
+  export let add_all = func(items: List<int>)
   export let remove = func(value: int) -> bool
   export let flip = func(value: int)
   export let clear = func
   .Pure export let next_set = func(from: int) -> int
-  .Pure export let to_list = func -> int[list]
+  .Pure export let to_list = func -> List<int>
   .Pure export let iterator = func -> iterators.Iterator<int>
   export let for_each = func(action: func(int) -> void)
   export let remove_if = func(drop: func(int) -> bool) -> int
@@ -201,12 +201,12 @@ export let wrap = func<T>(items: T[list]) -> ArrayList<T>
   .Pure export override let hash_code = func -> uint32
   .Pure export override let to_string = func -> string
 let BitSetIterator = class implements iterators.Iterator<int> (
-  export let init = func(source: uint32[list], counter: cell.Cell<uint64>)
+  export let init = func(source: List<uint32>, counter: cell.Cell<uint64>)
   .Pure export let has_next = func -> bool
   export let next = func -> int
   export override let to_string = func -> string
 .[Pure, ThreadSafe] export let create = func -> BitSet
-.[Pure, ThreadSafe] export let of = func(items: int[list]) -> BitSet
+.[Pure, ThreadSafe] export let of = func(items: List<int>) -> BitSet
 ```
 
 ## `Std.Collections.Collection`
@@ -216,9 +216,9 @@ let BitSetIterator = class implements iterators.Iterator<int> (
 export let Collection = interface<T>:Iterable<T> (
   let size = func -> int
   let contains = func(value: T) -> bool
-  let to_list = func -> T[list]
+  let to_list = func -> List<T>
   let is_empty = func -> bool
-  let contains_all = func(items: T[list]) -> bool
+  let contains_all = func(items: List<T>) -> bool
   let for_each = func(action: func(T) -> void)
 ```
 
@@ -240,7 +240,7 @@ export let Deque = interface<T>:Queue<T> (
 ```text
 .Since("0.3.0") export let Frozen = module (
 .[Immutable, NoDiscard] export const FrozenList = class<T> implements Iterable<T> (
-  export const init = func(values: T[list])
+  export const init = func(values: List<T>)
   export const length = func -> int
   export const is_empty = func -> bool
   export const get = func(index: int) -> T
@@ -250,7 +250,7 @@ export let Deque = interface<T>:Queue<T> (
   export const index_of = func(value: T) -> int
   export const for_each = func(action: func(T) -> void)
   export const slice = func(start: int, end: int) -> FrozenList<T>
-  export const to_list = func -> T[list]
+  export const to_list = func -> List<T>
   export const appended = func(value: T) -> FrozenList<T>
   export const replaced = func(index: int, value: T) -> FrozenList<T>
   export const removed = func(index: int) -> FrozenList<T>
@@ -264,7 +264,7 @@ export let Deque = interface<T>:Queue<T> (
   export const next = func -> T
   export override const to_string = func -> string
 export let copy_of = func<T>(source: T[]) -> FrozenList<T>
-export let copy_of_list = func<T>(source: T[list]) -> FrozenList<T>
+export let copy_of_list = func<T>(source: List<T>) -> FrozenList<T>
 export let empty = func<T>() -> FrozenList<T>
 export let of = func<T>(items: ...T) -> FrozenList<T>
 ```
@@ -274,7 +274,7 @@ export let of = func<T>(items: ...T) -> FrozenList<T>
 ```text
 .Since("0.1.0") export let ImmutableList = module (
 .NoDiscard export const ImmutableList = class<T> implements ListView<T> (
-  export const init = func(values: T[list])
+  export const init = func(values: List<T>)
   export const size = func -> int
   export const is_empty = func -> bool
   export const get = func(index: int) -> T
@@ -289,17 +289,17 @@ export let of = func<T>(items: ...T) -> FrozenList<T>
   export const for_each = func(action: func(T) -> void)
   export const slice = func(start: int, end: int) -> ImmutableList<T>
   export const binary_search = func(value: T, c: func(T, T) -> ordering.Ordering) -> int
-  export const to_list = func -> T[list]
+  export const to_list = func -> List<T>
   export const iterator = func -> Iterator<T>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 let ImmutableListIterator = class<T> implements Iterator<T> (
-  export let init = func(values: T[list])
+  export let init = func(values: List<T>)
   export let has_next = func -> bool
   export let next = func -> T
   export override let to_string = func -> string
-export let of = func<T>(items: T[list]) -> ImmutableList<T>
+export let of = func<T>(items: List<T>) -> ImmutableList<T>
 ```
 
 ## `Std.Collections.ImmutableMap`
@@ -314,16 +314,16 @@ export let of = func<T>(items: T[list]) -> ImmutableList<T>
   .NoDiscard export const get = func(key: K) -> V?
   export const get_or = func(key: K, fallback: V) -> V
   export const require = func(key: K) -> V
-  export const keys = func -> K[list]
-  export const values = func -> V[list]
-  export const entries = func -> (K, V)[list]
+  export const keys = func -> List<K>
+  export const values = func -> List<V>
+  export const entries = func -> List<(K, V)>
   export const contains_value = func(value: V) -> bool
   export const for_each = func(action: func(K, V) -> void)
   export const iterator = func -> Iterator<(K, V)>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-export let of = func<K, V>(entries: (K, V)[list]) -> ImmutableMap<K, V>
+export let of = func<K, V>(entries: List<(K, V)>) -> ImmutableMap<K, V>
 ```
 
 ## `Std.Collections.ImmutableSet`
@@ -331,17 +331,17 @@ export let of = func<K, V>(entries: (K, V)[list]) -> ImmutableMap<K, V>
 ```text
 .Since("0.1.0") export let ImmutableSet = module (
 .NoDiscard export const ImmutableSet = class<T> implements SetView<T> (
-  export const init = func(seal: Seal, values: T[list])
+  export const init = func(seal: Seal, values: List<T>)
   export const size = func -> int
   export const is_empty = func -> bool
   export const contains = func(value: T) -> bool
-  export const to_list = func -> T[list]
+  export const to_list = func -> List<T>
   export const iterator = func -> Iterator<T>
   export const for_each = func(action: func(T) -> void)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-export let of = func<T>(items: T[list]) -> ImmutableSet<T>
+export let of = func<T>(items: List<T>) -> ImmutableSet<T>
 ```
 
 ## `Std.Collections.IntMap`
@@ -361,9 +361,9 @@ export let of = func<T>(items: T[list]) -> ImmutableSet<T>
   export let put = func(key: int, value: V) -> V?
   export let delete = func(key: int) -> bool
   export let remove = func(key: int) -> V?
-  export let keys = func -> int[list]
-  export let values = func -> V[list]
-  export let entries = func -> (int, V)[list]
+  export let keys = func -> List<int>
+  export let values = func -> List<V>
+  export let entries = func -> List<(int, V)>
   export let iterator = func -> Iterator<(int, V)>
   export let put_all = func(other: IntMap<V>)
   export let for_each = func(action: func(int, V) -> void)
@@ -378,7 +378,7 @@ export let of = func<T>(items: T[list]) -> ImmutableSet<T>
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let IntMapIterator = class<V> implements Iterator<(int, V)> (
-  export let init = func(table: hash_core.HashCore, keys: int[list], values: V[list])
+  export let init = func(table: hash_core.HashCore, keys: List<int>, values: List<V>)
   export let has_next = func -> bool
   export let next = func -> (int, V)
   export override let to_string = func -> string
@@ -428,7 +428,7 @@ let Node = class<T> (
   export let enqueue = func(value: T)
   export let add_first = func(value: T)
   export let add_at = func(index: int, value: T)
-  export let add_all = func(items: T[list])
+  export let add_all = func(items: List<T>)
   export let remove_at = func(index: int) -> T
   export let remove_first = func -> T
   export let remove_last = func -> T
@@ -440,7 +440,7 @@ let Node = class<T> (
   export let truncate = func(size: int)
   export let clear = func
   export let slice = func(start: int, end: int) -> LinkedList<T>
-  export let to_list = func -> T[list]
+  export let to_list = func -> List<T>
   export let iterator = func -> iterators.Iterator<T>
   export let sequence = func -> sequences.Sequence<T>
   export let for_each = func(action: func(T) -> void)
@@ -463,7 +463,7 @@ let LinkedListIterator = class<T> implements iterators.Iterator<T> (
   export let next = func -> T
   export override let to_string = func -> string
 export let create = func<T> -> LinkedList<T>
-export let of = func<T>(items: T[list]) -> LinkedList<T>
+export let of = func<T>(items: List<T>) -> LinkedList<T>
 ```
 
 ## `Std.Collections.ListView`
@@ -485,16 +485,16 @@ export let ListView = interface<T>:Collection<T> (
 
 ```text
 .Since("0.1.0") export let Lists = module (
-export let copy = func<T>(items: T[list]) -> T[list]
-export let concat = func<T>(a: T[list], b: T[list]) -> T[list]
-export let reverse = func<T>(items: T[list])
-export let swap = func<T>(items: T[list], i: int, j: int)
-export let fill = func<T>(items: T[list], value: T)
-export let insert_at = func<T>(items: T[list], index: int, value: T)
-export let truncate = func<T>(items: T[list], length: int)
-export let clear = func<T>(items: T[list])
-export let filled = func<T>(count: int, value: T) -> T[list]
-export let from_array = func<T>(items: T[]) -> T[list]
+export let copy = func<T>(items: List<T>) -> List<T>
+export let concat = func<T>(a: List<T>, b: List<T>) -> List<T>
+export let reverse = func<T>(items: List<T>)
+export let swap = func<T>(items: List<T>, i: int, j: int)
+export let fill = func<T>(items: List<T>, value: T)
+export let insert_at = func<T>(items: List<T>, index: int, value: T)
+export let truncate = func<T>(items: List<T>, length: int)
+export let clear = func<T>(items: List<T>)
+export let filled = func<T>(count: int, value: T) -> List<T>
+export let from_array = func<T>(items: T[]) -> List<T>
 export let same_elements = func<T>(a: list.ListView<T>, b: list.ListView<T>) -> bool
 ```
 
@@ -515,9 +515,9 @@ export let same_elements = func<T>(a: list.ListView<T>, b: list.ListView<T>) -> 
   export let put = func(key: K, value: V) -> V?
   export let delete = func(key: K) -> bool
   export let remove = func(key: K) -> V?
-  export let keys = func -> K[list]
-  export let values = func -> V[list]
-  export let entries = func -> (K, V)[list]
+  export let keys = func -> List<K>
+  export let values = func -> List<V>
+  export let entries = func -> List<(K, V)>
   export let iterator = func -> Iterator<(K, V)>
   export let put_all = func(other: Map<K, V>)
   export let for_each = func(action: func(K, V) -> void)
@@ -532,7 +532,7 @@ export let same_elements = func<T>(a: list.ListView<T>, b: list.ListView<T>) -> 
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let MapIterator = class<K, V> implements Iterator<(K, V)> (
-  export let init = func(table: hash_core.HashCore, keys: K[list], values: V[list])
+  export let init = func(table: hash_core.HashCore, keys: List<K>, values: List<V>)
   export let has_next = func -> bool
   export let next = func -> (K, V)
   export override let to_string = func -> string
@@ -552,9 +552,9 @@ export let MapView = interface<K, V>:Iterable<(K, V)> (
   .NoDiscard let get = func(key: K) -> V?
   let get_or = func(key: K, fallback: V) -> V
   let require = func(key: K) -> V
-  let keys = func -> K[list]
-  let values = func -> V[list]
-  let entries = func -> (K, V)[list]
+  let keys = func -> List<K>
+  let values = func -> List<V>
+  let entries = func -> List<(K, V)>
   let contains_value = func(value: V) -> bool
   let for_each = func(action: func(K, V) -> void)
   let is_empty = func -> bool
@@ -577,7 +577,7 @@ export let MutableCollection = interface<T>:Collection<T> (
   let clear = func
   let remove_if = func(drop: func(T) -> bool) -> int
   let retain_if = func(keep: func(T) -> bool) -> int
-  let add_all = func(items: T[list])
+  let add_all = func(items: List<T>)
 ```
 
 ## `Std.Collections.MutableList`
@@ -637,9 +637,9 @@ export let MutableSet = interface<T>:SetView<T>, MutableCollection<T> ()
   export let delete = func(key: int) -> bool
   export let put = func(key: int, value: V) -> V?
   export let remove = func(key: int) -> V?
-  export let keys = func -> int[list]
-  export let values = func -> V[list]
-  export let entries = func -> (int, V)[list]
+  export let keys = func -> List<int>
+  export let values = func -> List<V>
+  export let entries = func -> List<(int, V)>
   export let iterator = func -> iterators.Iterator<(int, V)>
   export let put_all = func(other: OrdinalMap<V>)
   export let contains_value = func(value: V) -> bool
@@ -652,7 +652,7 @@ export let MutableSet = interface<T>:SetView<T>, MutableCollection<T> ()
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let OrdinalMapIterator = class<V> implements iterators.Iterator<(int, V)> (
-  export let init = func(slots: int[list], values: V[list], counter: cell.Cell<uint64>)
+  export let init = func(slots: List<int>, values: List<V>, counter: cell.Cell<uint64>)
   export let has_next = func -> bool
   export let next = func -> (int, V)
   export override let to_string = func -> string
@@ -664,7 +664,7 @@ export let create = func<V>(size: int) -> OrdinalMap<V>
 ```text
 .Since("0.1.0") export let PriorityQueue = module (
 .NotThreadSafe export let PriorityQueue = class<T> implements Queue<T> (
-  export let init = func(items: T[list], c: func(T, T) -> ordering.Ordering)
+  export let init = func(items: List<T>, c: func(T, T) -> ordering.Ordering)
   export let size = func -> int
   export let is_empty = func -> bool
   export let enqueue = func(value: T)
@@ -672,20 +672,20 @@ export let create = func<V>(size: int) -> OrdinalMap<V>
   .NoDiscard export let peek = func -> T?
   export let try_dequeue = func -> T?
   export let clear = func
-  export let drain_sorted = func -> T[list]
+  export let drain_sorted = func -> List<T>
   export let contains = func(value: T) -> bool
-  export let to_list = func -> T[list]
+  export let to_list = func -> List<T>
   export let iterator = func -> iterators.Iterator<T>
   export let for_each = func(action: func(T) -> void)
   export let validate = func
   export override let to_string = func -> string
 let PriorityQueueIterator = class<T> implements iterators.Iterator<T> (
-  export let init = func(values: T[list], counter: cell.Cell<uint64>)
+  export let init = func(values: List<T>, counter: cell.Cell<uint64>)
   export let has_next = func -> bool
   export let next = func -> T
   export override let to_string = func -> string
 export let create = func<T>(c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>
-export let from_list = func<T>(items: T[list], c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>
+export let from_list = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T>
 ```
 
 ## `Std.Collections.Queue`
@@ -709,7 +709,7 @@ export let Queue = interface<T>:Collection<T> (
   export const iterator = func -> Iterator<T>
   export const map = func<U>(f: func(T) -> U) -> Sequence<U>
   export const filter = func(keep: func(T) -> bool) -> Sequence<T>
-  export const flat_map = func<U>(f: func(T) -> U[list]) -> Sequence<U>
+  export const flat_map = func<U>(f: func(T) -> List<U>) -> Sequence<U>
   export const take = func(n: int) -> Sequence<T>
   export const skip = func(n: int) -> Sequence<T>
   export const take_while = func(test: func(T) -> bool) -> Sequence<T>
@@ -718,12 +718,12 @@ export let Queue = interface<T>:Collection<T> (
   export const zip = func<U>(other: Sequence<U>) -> Sequence<(T, U)>
   export const chain = func(other: Sequence<T>) -> Sequence<T>
   export const peek = func(action: func(T) -> void) -> Sequence<T>
-  export const chunked = func(n: int) -> Sequence<T[list]>
-  export const windowed = func(n: int) -> Sequence<T[list]>
+  export const chunked = func(n: int) -> Sequence<List<T>>
+  export const windowed = func(n: int) -> Sequence<List<T>>
   export const sorted = func(c: func(T, T) -> ordering.Ordering) -> Sequence<T>
   export const reversed = func -> Sequence<T>
   export const distinct = func -> Sequence<T>
-  export const to_list = func -> T[list]
+  export const to_list = func -> List<T>
   export const to_array_list = func -> array_list.ArrayList<T>
   export const partition = func(test: func(T) -> bool) -> (array_list.ArrayList<T>, array_list.ArrayList<T>)
   export const fold = func<A>(initial: A, f: func(A, T) -> A) -> A
@@ -747,7 +747,7 @@ let SequenceIterator = class<T> implements Iterator<T> (
   export let has_next = func -> bool
   export let next = func -> T
   export override let to_string = func -> string
-export let from_list = func<T>(items: T[list]) -> Sequence<T>
+export let from_list = func<T>(items: List<T>) -> Sequence<T>
 export let from_iterator = func<T>(items: Iterator<T>) -> Sequence<T>
 export let empty = func<T> -> Sequence<T>
 export let generate = func<T>(make: func() -> T) -> Sequence<T>
@@ -770,9 +770,9 @@ export let sum_float64 = func(s: Sequence<float64>) -> float64
   export let clear = func
   export let contains = func(value: T) -> bool
   export let add = func(value: T) -> bool
-  export let add_all = func(items: T[list])
+  export let add_all = func(items: List<T>)
   export let remove = func(value: T) -> bool
-  export let to_list = func -> T[list]
+  export let to_list = func -> List<T>
   export let iterator = func -> Iterator<T>
   export let for_each = func(action: func(T) -> void)
   export let remove_if = func(drop: func(T) -> bool) -> int
@@ -788,7 +788,7 @@ export let sum_float64 = func(s: Sequence<float64>) -> float64
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let SetIterator = class<T> implements Iterator<T> (
-  export let init = func(table: hash_core.HashCore, values: T[list])
+  export let init = func(table: hash_core.HashCore, values: List<T>)
   export let has_next = func -> bool
   export let next = func -> T
   export override let to_string = func -> string
@@ -819,8 +819,8 @@ export let same_elements = func<T>(a: SetView<T>, b: SetView<T>) -> bool
 export let SortedMap = interface<K, V>:MapView<K, V> (
   let first = func -> (K, V)
   let last = func -> (K, V)
-  let range = func(from: K, to: K) -> (K, V)[list]
-  let descending = func -> (K, V)[list]
+  let range = func(from: K, to: K) -> List<(K, V)>
+  let descending = func -> List<(K, V)>
   .NoDiscard let floor = func(key: K) -> K?
   .NoDiscard let ceiling = func(key: K) -> K?
   .NoDiscard let lower = func(key: K) -> K?
@@ -838,8 +838,8 @@ export let SortedMap = interface<K, V>:MapView<K, V> (
 export let SortedSet = interface<T>:SetView<T> (
   let first = func -> T
   let last = func -> T
-  let range = func(from: T, to: T) -> T[list]
-  let descending = func -> T[list]
+  let range = func(from: T, to: T) -> List<T>
+  let descending = func -> List<T>
   .NoDiscard let floor = func(value: T) -> T?
   .NoDiscard let ceiling = func(value: T) -> T?
   .NoDiscard let lower = func(value: T) -> T?
@@ -850,10 +850,10 @@ export let SortedSet = interface<T>:SetView<T> (
 
 ```text
 .Since("0.1.0") export let Sorting = module (
-export let sort_range = func<T>(items: T[list], start: int, end: int, c: func(T, T) -> ordering.Ordering)
-export let sort = func<T>(items: T[list], c: func(T, T) -> ordering.Ordering)
-.Since("0.2.0") export let sort_ascending = func(items: int64[list])
-export let binary_search = func<T>(items: T[list], value: T, c: func(T, T) -> ordering.Ordering) -> int
+export let sort_range = func<T>(items: List<T>, start: int, end: int, c: func(T, T) -> ordering.Ordering)
+export let sort = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering)
+.Since("0.2.0") export let sort_ascending = func(items: List<int64>)
+export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> ordering.Ordering) -> int
 ```
 
 ## `Std.Collections.StringMap`
@@ -873,9 +873,9 @@ export let binary_search = func<T>(items: T[list], value: T, c: func(T, T) -> or
   export let put = func(key: string, value: V) -> V?
   export let delete = func(key: string) -> bool
   export let remove = func(key: string) -> V?
-  export let keys = func -> string[list]
-  export let values = func -> V[list]
-  export let entries = func -> (string, V)[list]
+  export let keys = func -> List<string>
+  export let values = func -> List<V>
+  export let entries = func -> List<(string, V)>
   export let iterator = func -> Iterator<(string, V)>
   export let put_all = func(other: StringMap<V>)
   export let for_each = func(action: func(string, V) -> void)
@@ -890,7 +890,7 @@ export let binary_search = func<T>(items: T[list], value: T, c: func(T, T) -> or
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let StringMapIterator = class<V> implements Iterator<(string, V)> (
-  export let init = func(table: hash_core.HashCore, keys: string[list], values: V[list])
+  export let init = func(table: hash_core.HashCore, keys: List<string>, values: List<V>)
   export let has_next = func -> bool
   export let next = func -> (string, V)
   export override let to_string = func -> string
@@ -924,9 +924,9 @@ let Node = class<K, V> (
   export let put = func(key: K, value: V) -> V?
   export let delete = func(key: K) -> bool
   export let remove = func(key: K) -> V?
-  export let keys = func -> K[list]
-  export let values = func -> V[list]
-  export let entries = func -> (K, V)[list]
+  export let keys = func -> List<K>
+  export let values = func -> List<V>
+  export let entries = func -> List<(K, V)>
   export let iterator = func -> iterators.Iterator<(K, V)>
   export let key_iterator = func -> iterators.Iterator<K>
   export let put_all = func(other: TreeMap<K, V>)
@@ -940,10 +940,10 @@ let Node = class<K, V> (
   export let last = func -> (K, V)
   export let remove_first = func -> (K, V)
   export let remove_last = func -> (K, V)
-  export let range = func(from: K, to: K) -> (K, V)[list]
-  export let key_range = func(from: K, to: K) -> K[list]
-  export let descending = func -> (K, V)[list]
-  export let descending_keys = func -> K[list]
+  export let range = func(from: K, to: K) -> List<(K, V)>
+  export let key_range = func(from: K, to: K) -> List<K>
+  export let descending = func -> List<(K, V)>
+  export let descending_keys = func -> List<K>
   .NoDiscard export let floor = func(key: K) -> K?
   .NoDiscard export let ceiling = func(key: K) -> K?
   .NoDiscard export let lower = func(key: K) -> K?
@@ -980,9 +980,9 @@ export let create = func<K, V>(comparator: func(K, K) -> ordering.Ordering) -> T
   export let clear = func
   export let contains = func(value: T) -> bool
   export let add = func(value: T) -> bool
-  export let add_all = func(items: T[list])
+  export let add_all = func(items: List<T>)
   export let remove = func(value: T) -> bool
-  export let to_list = func -> T[list]
+  export let to_list = func -> List<T>
   export let iterator = func -> Iterator<T>
   export let for_each = func(action: func(T) -> void)
   export let remove_if = func(drop: func(T) -> bool) -> int
@@ -991,8 +991,8 @@ export let create = func<K, V>(comparator: func(K, K) -> ordering.Ordering) -> T
   export let last = func -> T
   export let remove_first = func -> T
   export let remove_last = func -> T
-  export let range = func(from: T, to: T) -> T[list]
-  export let descending = func -> T[list]
+  export let range = func(from: T, to: T) -> List<T>
+  export let descending = func -> List<T>
   .NoDiscard export let floor = func(value: T) -> T?
   .NoDiscard export let ceiling = func(value: T) -> T?
   .NoDiscard export let lower = func(value: T) -> T?
@@ -1137,9 +1137,9 @@ export const Task = class<T> (
 
 ```text
 .Since("0.1.0") export let Tasks = module (
-export let all = func<T>(calls: (func() -> T)[list]) -> T[list]
-export let all_ok = func<T>(calls: (func() -> result.Result<T>)[list]) -> result.Result<T[list]>
-export let first_ok = func<T>(calls: (func() -> result.Result<T>)[list]) -> result.Result<T>
+export let all = func<T>(calls: List<(func() -> T)>) -> List<T>
+export let all_ok = func<T>(calls: List<(func() -> result.Result<T>)>) -> result.Result<List<T>>
+export let first_ok = func<T>(calls: List<(func() -> result.Result<T>)>) -> result.Result<T>
 ```
 
 ## `Std.Concurrent.Timer`
@@ -1370,14 +1370,14 @@ export const BidiClass = enum (LeftToRight, RightToLeft, ArabicLetter, EuropeanN
 .[Pure, ThreadSafe] export let high_surrogate = func(code_point: uint32) -> uint16
 .[Pure, ThreadSafe] export let low_surrogate = func(code_point: uint32) -> uint16
 .[Pure, ThreadSafe] export let char_count = func(code_point: uint32) -> int
-.[NoDiscard, Pure, ThreadSafe] export let to_chars = func(code_point: uint32) -> uint16[list]
+.[NoDiscard, Pure, ThreadSafe] export let to_chars = func(code_point: uint32) -> List<uint16>
 .[Pure, ThreadSafe] export let utf8_length = func(code_point: uint32) -> int
 .[Pure, ThreadSafe] export let utf16_length = func(code_point: uint32) -> int
-.[NoDiscard, Pure, ThreadSafe] export let to_utf8 = func(code_point: uint32) -> uint8[list]
-.[Pure, ThreadSafe] export let code_point_at = func(units: uint16[list], index: int) -> uint32
-.[Pure, ThreadSafe] export let code_point_before = func(units: uint16[list], index: int) -> uint32
-.[Pure, ThreadSafe] export let code_point_count = func(units: uint16[list], start: int, end: int) -> int
-.[Pure, ThreadSafe] export let offset_by_code_points = func(units: uint16[list], index: int, offset: int) -> int
+.[NoDiscard, Pure, ThreadSafe] export let to_utf8 = func(code_point: uint32) -> List<uint8>
+.[Pure, ThreadSafe] export let code_point_at = func(units: List<uint16>, index: int) -> uint32
+.[Pure, ThreadSafe] export let code_point_before = func(units: List<uint16>, index: int) -> uint32
+.[Pure, ThreadSafe] export let code_point_count = func(units: List<uint16>, start: int, end: int) -> int
+.[Pure, ThreadSafe] export let offset_by_code_points = func(units: List<uint16>, index: int, offset: int) -> int
 .[Pure, ThreadSafe] export let reverse_bytes = func(unit: uint16) -> uint16
 ```
 
@@ -1433,7 +1433,7 @@ export let to_portable = func(e: Error) -> PortableError
 .[Pure, ThreadSafe] export let parse_kind_name = func(kind: ParseErrorKind) -> string
 export let message = func(e: Error) -> string
 .[Pure, ThreadSafe] export let root_cause = func(e: Error) -> Error
-.[Pure, ThreadSafe] export let chain = func(e: Error) -> Error[list]
+.[Pure, ThreadSafe] export let chain = func(e: Error) -> List<Error>
 export let equals = func(a: Error, b: Error) -> bool
 export let hash = func(e: Error) -> uint32
 export let to_string = func(e: Error) -> string
@@ -1785,7 +1785,7 @@ export const Bits: int = 8
   .Pure export const is_empty = func -> bool
   .Pure export const contains = func(value: int) -> bool
   .Pure export const get = func(index: int) -> int
-  .Pure export const to_list = func -> int[list]
+  .Pure export const to_list = func -> List<int>
   .Pure export const iterator = func -> iterators.Iterator<int>
   export const init = func(start_value: int, end_value: int, step_value: int)
   .Pure export const has_next = func -> bool
@@ -1960,40 +1960,40 @@ export let region_matches_ignore_case = func(s: string, start: int, other: strin
 .[Pure, ThreadSafe] export let code_point_at = func(s: string, offset: int) -> uint32
 .[Pure, ThreadSafe] export let code_point_before = func(s: string, offset: int) -> uint32
 .[Pure, ThreadSafe] export let code_point_count = func(s: string, start: int, end: int) -> int
-.[Pure, ThreadSafe] export let code_points = func(s: string) -> uint32[list]
-export let get_bytes = func(s: string) -> uint8[list]
-  or func(s: string, charset: Charset) -> uint8[list]
-  or func(s: string, charset_name: string) -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<uint8[list]>
-  or func(s: string, charset_name: string) -> result.Result<uint8[list]>
-export let decode_bytes = func(bytes: uint8[list]) -> string
-  or func(bytes: uint8[list], charset: Charset) -> string
-  or func(bytes: uint8[list], charset_name: string) -> string
-.[NoDiscard, Pure, ThreadSafe] export let try_decode_bytes = func(bytes: uint8[list]) -> result.Result<string>
-  or func(bytes: uint8[list], charset: Charset) -> result.Result<string>
-  or func(bytes: uint8[list], charset_name: string) -> result.Result<string>
+.[Pure, ThreadSafe] export let code_points = func(s: string) -> List<uint32>
+export let get_bytes = func(s: string) -> List<uint8>
+  or func(s: string, charset: Charset) -> List<uint8>
+  or func(s: string, charset_name: string) -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<List<uint8>>
+  or func(s: string, charset_name: string) -> result.Result<List<uint8>>
+export let decode_bytes = func(bytes: List<uint8>) -> string
+  or func(bytes: List<uint8>, charset: Charset) -> string
+  or func(bytes: List<uint8>, charset_name: string) -> string
+.[NoDiscard, Pure, ThreadSafe] export let try_decode_bytes = func(bytes: List<uint8>) -> result.Result<string>
+  or func(bytes: List<uint8>, charset: Charset) -> result.Result<string>
+  or func(bytes: List<uint8>, charset_name: string) -> result.Result<string>
 .[Pure, ThreadSafe] export let utf16_length = func(s: string) -> int
 .[Pure, ThreadSafe] export let char_at = func(s: string, index: int) -> uint16
-.[Pure, ThreadSafe] export let to_char_array = func(s: string) -> uint16[list]
-.[Pure, ThreadSafe] export let chars = func(s: string) -> uint16[list]
+.[Pure, ThreadSafe] export let to_char_array = func(s: string) -> List<uint16>
+.[Pure, ThreadSafe] export let chars = func(s: string) -> List<uint16>
 export let get_chars = func(s: string, start: int, end: int, destination: uint16[], destination_start: int)
-.[Pure, ThreadSafe] export let from_char_array = func(units: uint16[list]) -> string
+.[Pure, ThreadSafe] export let from_char_array = func(units: List<uint16>) -> string
 .[Pure, ThreadSafe] export let offset_by_code_points = func(s: string, offset: int, count: int) -> int
 .[NoDiscard, Pure, ThreadSafe] export override let trim = func(s: string) -> string
 .[Pure, ThreadSafe] export let is_blank = func(s: string) -> bool
 .[NoDiscard, Pure, ThreadSafe] export let strip = func(s: string) -> string
 .[NoDiscard, Pure, ThreadSafe] export let strip_leading = func(s: string) -> string
 .[NoDiscard, Pure, ThreadSafe] export let strip_trailing = func(s: string) -> string
-.[Pure, ThreadSafe] export override let lines = func(s: string) -> string[list]
+.[Pure, ThreadSafe] export override let lines = func(s: string) -> List<string>
 .[NoDiscard, Pure, ThreadSafe] export let indent = func(s: string, count: int) -> string
 .[NoDiscard, Pure, ThreadSafe] export let strip_indent = func(s: string) -> string
 export let matches = func(s: string, pattern: string) -> bool
 .[NoDiscard, Pure, ThreadSafe] export let replace_code_point = func(s: string, target: uint32, replacement: uint32) -> string
 .NoDiscard export let replace_all = func(s: string, pattern: string, replacement: string) -> string
 .NoDiscard export let replace_first_regex = func(s: string, pattern: string, replacement: string) -> string
-export let split_regex = func(s: string, pattern: string) -> string[list]
-export let split_regex_limit = func(s: string, pattern: string, limit: int) -> string[list]
-export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> string[list]
+export let split_regex = func(s: string, pattern: string) -> List<string>
+export let split_regex_limit = func(s: string, pattern: string, limit: int) -> List<string>
+export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> List<string>
 export let formatted = func(s: string, args: ...) -> string
 export let vformatted = func(s: string, args: variadic.Argument[]) -> string
 export let value_of = func<T>(value: T) -> string
@@ -2224,7 +2224,7 @@ export const UnicodeBlock = enum (NoBlock, BasicLatin, Latin1Supplement, LatinEx
 .[Pure, ThreadSafe] export let first = func(block: UnicodeBlock) -> uint32
 .[Pure, ThreadSafe] export let last = func(block: UnicodeBlock) -> uint32
 .[Pure, ThreadSafe] export let for_name = func(text: string) -> UnicodeBlock?
-.[Pure, ThreadSafe] export let all = func() -> UnicodeBlock[list]
+.[Pure, ThreadSafe] export let all = func() -> List<UnicodeBlock>
 ```
 
 ## `Std.Core.UnicodeScript`
@@ -2236,7 +2236,7 @@ export const UnicodeScript = enum (Adlam, Ahom, AnatolianHieroglyphs, Arabic, Ar
 .[Pure, ThreadSafe] export let name = func(script: UnicodeScript) -> string
 .[Pure, ThreadSafe] export let code = func(script: UnicodeScript) -> string
 .[Pure, ThreadSafe] export let for_name = func(text: string) -> UnicodeScript?
-.[Pure, ThreadSafe] export let all = func() -> UnicodeScript[list]
+.[Pure, ThreadSafe] export let all = func() -> List<UnicodeScript>
 ```
 
 ## `Std.Core.Unit`
@@ -2270,16 +2270,16 @@ let Generators = class (
   export last group: ristretto.Group
   export last base: edwards.Point
   export last blinding: edwards.Point
-  export last g: edwards.Point[list]
-  export last h: edwards.Point[list]
+  export last g: List<edwards.Point>
+  export last h: List<edwards.Point>
   export let init = func(bits, blocks: int)
   export override let to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let prove_with = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list], random: uint8[list]) -> Result<(uint8[list], uint8[list])>
-.[NoDiscard, Since("0.3.0")] export let prove = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list])
-.[NoDiscard, Since("0.3.0")] export let verify = func(transcript: merlin.Transcript, bits: int, commitment: uint8[list], proof: uint8[list]) -> bool
-.[NoDiscard, Since("0.3.0")] export let prove_aggregate_with = func(transcript: merlin.Transcript, bits: int, values: uint64[list], blindings: uint8[list][list], random: uint8[list]) -> Result<(uint8[list][list], uint8[list])>
-.[NoDiscard, Since("0.3.0")] export let prove_aggregate = func(transcript: merlin.Transcript, bits: int, values: uint64[list], blindings: uint8[list][list]) -> Result<(uint8[list][list], uint8[list])>
-.[NoDiscard, Since("0.3.0")] export let verify_aggregate = func(transcript: merlin.Transcript, bits: int, commitments: uint8[list][list], proof: uint8[list]) -> bool
+.[NoDiscard, Since("0.3.0")] export let prove_with = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: List<uint8>, random: List<uint8>) -> Result<(List<uint8>, List<uint8>)>
+.[NoDiscard, Since("0.3.0")] export let prove = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: List<uint8>)
+.[NoDiscard, Since("0.3.0")] export let verify = func(transcript: merlin.Transcript, bits: int, commitment: List<uint8>, proof: List<uint8>) -> bool
+.[NoDiscard, Since("0.3.0")] export let prove_aggregate_with = func(transcript: merlin.Transcript, bits: int, values: List<uint64>, blindings: List<List<uint8>>, random: List<uint8>) -> Result<(List<List<uint8>>, List<uint8>)>
+.[NoDiscard, Since("0.3.0")] export let prove_aggregate = func(transcript: merlin.Transcript, bits: int, values: List<uint64>, blindings: List<List<uint8>>) -> Result<(List<List<uint8>>, List<uint8>)>
+.[NoDiscard, Since("0.3.0")] export let verify_aggregate = func(transcript: merlin.Transcript, bits: int, commitments: List<List<uint8>>, proof: List<uint8>) -> bool
 ```
 
 ## `Std.Crypto.Advanced.Frost`
@@ -2290,34 +2290,34 @@ let Generators = class (
   export override const to_string = func -> string
 .Since("0.3.0") export const Member = class (
   .Since("0.3.0") export last suite: Suite
-  .[NoDiscard, Since("0.3.0")] export const identifier = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const public_key = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const identifier = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const public_key = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const Commitment = class (
   .Since("0.3.0") export last suite: Suite
-  .[NoDiscard, Since("0.3.0")] export const identifier = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const identifier = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const SignatureShare = class (
   .Since("0.3.0") export last suite: Suite
-  .[NoDiscard, Since("0.3.0")] export const identifier = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const scalar = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const identifier = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const scalar = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
-.Since("0.3.0") export const SigningGroup = class implements Verifier<uint8[list], uint8[list]> (
+.Since("0.3.0") export const SigningGroup = class implements Verifier<List<uint8>, List<uint8>> (
   .Since("0.3.0") export last suite: Suite
   .Since("0.3.0") export last threshold: int
   .Since("0.3.0") export const algorithm = func -> Algorithm
-  .[NoDiscard, Since("0.3.0")] export const public_key = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const public_key = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const member_count = func -> int
   .[NoDiscard, Since("0.3.0")] export const member_at = func(index: int) -> Member
-  .[NoDiscard, Since("0.3.0")] export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
+  .[NoDiscard, Since("0.3.0")] export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
@@ -2328,27 +2328,27 @@ let Generators = class (
   .Since("0.3.0") export override const to_string = func -> string
 .[NotThreadSafe, Since("0.3.0")] export const SigningShare = class (
   .[NoDiscard, Since("0.3.0")] export const verification_share = func -> Member
-  .[NoDiscard, Since("0.3.0")] export const export_share = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const export_share = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const is_wiped = func -> bool
   .Since("0.3.0") export const wipe = func
   .[NoDiscard, Since("0.3.0")] export const commit = func -> Result<NonceState>
   .[NoDiscard, Since("0.3.0")] export const commit_with_drbg = func(generator: drbg.ChaCha20Drbg) -> Result<NonceState>
-  .[NoDiscard, Since("0.3.0")] export const commit_with_randomness = func(randomness: uint8[list]) -> Result<NonceState>
-  .[NoDiscard, Since("0.3.0")] export const sign_share = func(nonce: NonceState, round: SigningRound, approved_message: uint8[list])
+  .[NoDiscard, Since("0.3.0")] export const commit_with_randomness = func(randomness: List<uint8>) -> Result<NonceState>
+  .[NoDiscard, Since("0.3.0")] export const sign_share = func(nonce: NonceState, round: SigningRound, approved_message: List<uint8>)
   .Since("0.3.0") export override const to_string = func -> string
   export last commitment: Commitment
   export last verification_key: core.Point
   export last point: core.Point
-  export last rho: uint32[list]
-  export last challenge_weight: uint32[list]
-  export const init = func(value: Commitment, key: core.Point, nonce_point: core.Point, binding: uint32[list], weight: uint32[list])
+  export last rho: List<uint32>
+  export last challenge_weight: List<uint32>
+  export const init = func(value: Commitment, key: core.Point, nonce_point: core.Point, binding: List<uint32>, weight: List<uint32>)
   export override const to_string = func -> string
 .Since("0.3.0") export const SigningRound = class (
   .[NoDiscard, Since("0.3.0")] export const signer_count = func -> int
-  .[NoDiscard, Since("0.3.0")] export const group_commitment = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const group_commitment = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const verify_share = func(share: SignatureShare) -> bool
-  .[NoDiscard, Since("0.3.0")] export const aggregate = func(shares: SignatureShare[list]) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const message = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const aggregate = func(shares: List<SignatureShare>) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const message = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
@@ -2357,40 +2357,40 @@ let Generators = class (
   .[NoDiscard, Since("0.3.0")] export const share_at = func(index: int) -> SigningShare
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let identifier = func(index: uint32) -> uint8[list]
-  or func(suite: Suite, index: uint32) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let parse_member = func(bytes: uint8[list]) -> Result<Member>
-  or func(suite: Suite, bytes: uint8[list]) -> Result<Member>
-.[NoDiscard, Since("0.3.0")] export let signing_group = func(public_key: uint8[list], threshold: int, members: Member[list])
-  or func(suite: Suite, public_key: uint8[list], threshold: int, members: Member[list])
-.[NoDiscard, Since("0.3.0")] export let signing_share = func(group: SigningGroup, id: uint8[list], scalar: uint8[list])
-.[NoDiscard, Since("0.3.0")] export let parse_commitment = func(bytes: uint8[list]) -> Result<Commitment>
-  or func(suite: Suite, bytes: uint8[list]) -> Result<Commitment>
-.[NoDiscard, Since("0.3.0")] export let parse_signature_share = func(id: uint8[list], scalar: uint8[list]) -> Result<SignatureShare>
-  or func(suite: Suite, id: uint8[list], scalar: uint8[list]) -> Result<SignatureShare>
-.[NoDiscard, Since("0.3.0")] export let start_round = func(group: SigningGroup, message: uint8[list], commitments: Commitment[list])
-.[NoDiscard, Since("0.3.0")] export let verify_signature = func(public_key: uint8[list], message: uint8[list], signature: uint8[list]) -> bool
-  or func(suite: Suite, public_key: uint8[list], message: uint8[list], signature: uint8[list]) -> bool
+.[NoDiscard, Since("0.3.0")] export let identifier = func(index: uint32) -> List<uint8>
+  or func(suite: Suite, index: uint32) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let parse_member = func(bytes: List<uint8>) -> Result<Member>
+  or func(suite: Suite, bytes: List<uint8>) -> Result<Member>
+.[NoDiscard, Since("0.3.0")] export let signing_group = func(public_key: List<uint8>, threshold: int, members: List<Member>)
+  or func(suite: Suite, public_key: List<uint8>, threshold: int, members: List<Member>)
+.[NoDiscard, Since("0.3.0")] export let signing_share = func(group: SigningGroup, id: List<uint8>, scalar: List<uint8>)
+.[NoDiscard, Since("0.3.0")] export let parse_commitment = func(bytes: List<uint8>) -> Result<Commitment>
+  or func(suite: Suite, bytes: List<uint8>) -> Result<Commitment>
+.[NoDiscard, Since("0.3.0")] export let parse_signature_share = func(id: List<uint8>, scalar: List<uint8>) -> Result<SignatureShare>
+  or func(suite: Suite, id: List<uint8>, scalar: List<uint8>) -> Result<SignatureShare>
+.[NoDiscard, Since("0.3.0")] export let start_round = func(group: SigningGroup, message: List<uint8>, commitments: List<Commitment>)
+.[NoDiscard, Since("0.3.0")] export let verify_signature = func(public_key: List<uint8>, message: List<uint8>, signature: List<uint8>) -> bool
+  or func(suite: Suite, public_key: List<uint8>, message: List<uint8>, signature: List<uint8>) -> bool
 .[NoDiscard, Since("0.3.0")] export let deal = func(threshold: int, participants: int) -> Result<DealerPackage>
   or func(suite: Suite, threshold: int, participants: int) -> Result<DealerPackage>
 .[NoDiscard, Since("0.3.0")] export let deal_with_drbg = func(threshold: int, participants: int, generator: drbg.ChaCha20Drbg)
   or func(suite: Suite, threshold: int, participants: int, generator: drbg.ChaCha20Drbg)
-.[NoDiscard, Since("0.3.0")] export let deal_with_coefficients = func(coefficients: uint8[list][list], participants: int)
-  or func(suite: Suite, coefficients: uint8[list][list], participants: int)
+.[NoDiscard, Since("0.3.0")] export let deal_with_coefficients = func(coefficients: List<List<uint8>>, participants: int)
+  or func(suite: Suite, coefficients: List<List<uint8>>, participants: int)
 ```
 
 ## `Std.Crypto.Advanced.HashToCurve`
 
 ```text
 .Since("0.3.0") export let HashToCurve = module (
-.[NoDiscard, Since("0.3.0")] export let expand_message_xmd_sha512 = func(message: uint8[list], dst: uint8[list], length: int) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let hash_to_ristretto255 = func(message: uint8[list], dst: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let hash_to_p256 = func(message: uint8[list], dst: uint8[list]) -> uint8[list]
-  or func(message: uint8[list], dst: uint8[list], compressed: bool) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let hash_to_p384 = func(message: uint8[list], dst: uint8[list]) -> uint8[list]
-  or func(message: uint8[list], dst: uint8[list], compressed: bool) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let hash_to_p521 = func(message: uint8[list], dst: uint8[list]) -> uint8[list]
-  or func(message: uint8[list], dst: uint8[list], compressed: bool) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let expand_message_xmd_sha512 = func(message: List<uint8>, dst: List<uint8>, length: int) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let hash_to_ristretto255 = func(message: List<uint8>, dst: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let hash_to_p256 = func(message: List<uint8>, dst: List<uint8>) -> List<uint8>
+  or func(message: List<uint8>, dst: List<uint8>, compressed: bool) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let hash_to_p384 = func(message: List<uint8>, dst: List<uint8>) -> List<uint8>
+  or func(message: List<uint8>, dst: List<uint8>, compressed: bool) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let hash_to_p521 = func(message: List<uint8>, dst: List<uint8>) -> List<uint8>
+  or func(message: List<uint8>, dst: List<uint8>, compressed: bool) -> List<uint8>
 ```
 
 ## `Std.Crypto.Advanced.Merlin`
@@ -2398,10 +2398,10 @@ let Generators = class (
 ```text
 .Since("0.3.0") export let Merlin = module (
 .Since("0.3.0") export const Transcript = class (
-  .Since("0.3.0") export const init = func(application: uint8[list])
-  .Since("0.3.0") export const append_message = func(label: uint8[list], message: uint8[list])
-  .Since("0.3.0") export const append_u64 = func(label: uint8[list], value: uint64)
-  .[NoDiscard, Since("0.3.0")] export const challenge_bytes = func(label: uint8[list], length: int) -> uint8[list]
+  .Since("0.3.0") export const init = func(application: List<uint8>)
+  .Since("0.3.0") export const append_message = func(label: List<uint8>, message: List<uint8>)
+  .Since("0.3.0") export const append_u64 = func(label: List<uint8>, value: uint64)
+  .[NoDiscard, Since("0.3.0")] export const challenge_bytes = func(label: List<uint8>, length: int) -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const fork = func -> Transcript
   .Since("0.3.0") export override const to_string = func -> string
 ```
@@ -2413,43 +2413,43 @@ let Generators = class (
 .Since("0.3.0") export const Mode = enum (Base, Verifiable, Partial)
 .Since("0.3.0") export let Suite = groups.Suite
 .Since("0.3.0") export const Evaluation = class (
-  export const init = func(evaluated: uint8[list][list], encoded_proof: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const evaluated_element = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const evaluated_elements = func -> uint8[list][list]
-  .[NoDiscard, Since("0.3.0")] export const encoded_proof = func -> uint8[list]
+  export const init = func(evaluated: List<List<uint8>>, encoded_proof: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const evaluated_element = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const evaluated_elements = func -> List<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const encoded_proof = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .[NotThreadSafe, Since("0.3.0")] export const BlindState = class (
-  export const init = func(curve: groups.Group, selected: Mode, private_inputs, nonces: uint8[list][list], metadata: uint8[list], blinded: class [list], verifier_key: class)
-  .[NoDiscard, Since("0.3.0")] export const blinded_element = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const blinded_elements = func -> uint8[list][list]
+  export const init = func(curve: groups.Group, selected: Mode, private_inputs, nonces: List<List<uint8>>, metadata: List<uint8>, blinded: List<class>, verifier_key: class)
+  .[NoDiscard, Since("0.3.0")] export const blinded_element = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const blinded_elements = func -> List<List<uint8>>
   .Since("0.3.0") export const discard = func
   .[NoDiscard, Since("0.3.0")] export const is_spent = func -> bool
-  .[NoDiscard, Since("0.3.0")] export const finalize = func(evaluated_element, proof: uint8[list]) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const finalize_batch = func(evaluated_elements: uint8[list][list], proof: uint8[list]) -> Result<uint8[list][list]>
+  .[NoDiscard, Since("0.3.0")] export const finalize = func(evaluated_element, proof: List<uint8>) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const finalize_batch = func(evaluated_elements: List<List<uint8>>, proof: List<uint8>) -> Result<List<List<uint8>>>
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const Client = class (
-  .Since("0.3.0") export const init = func(selected: Mode, server_key: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const blind_with = func(input, info, nonce: uint8[list]) -> Result<BlindState>
-  .[NoDiscard, Since("0.3.0")] export const blind_batch_with = func(inputs: uint8[list][list], info: uint8[list], nonces: uint8[list][list]) -> Result<BlindState>
-  .[NoDiscard, Since("0.3.0")] export const blind = func(input, info: uint8[list]) -> Result<BlindState>
-  .[NoDiscard, Since("0.3.0")] export const blind_batch = func(inputs: uint8[list][list], info: uint8[list]) -> Result<BlindState>
+  .Since("0.3.0") export const init = func(selected: Mode, server_key: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const blind_with = func(input, info, nonce: List<uint8>) -> Result<BlindState>
+  .[NoDiscard, Since("0.3.0")] export const blind_batch_with = func(inputs: List<List<uint8>>, info: List<uint8>, nonces: List<List<uint8>>) -> Result<BlindState>
+  .[NoDiscard, Since("0.3.0")] export const blind = func(input, info: List<uint8>) -> Result<BlindState>
+  .[NoDiscard, Since("0.3.0")] export const blind_batch = func(inputs: List<List<uint8>>, info: List<uint8>) -> Result<BlindState>
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const Server = class implements PrivateKey<Server> (
-  .Since("0.3.0") export const init = func(selected: Mode, scalar: uint8[list])
-  .Since("0.3.0") export const expose = func -> uint8[list]
+  .Since("0.3.0") export const init = func(selected: Mode, scalar: List<uint8>)
+  .Since("0.3.0") export const expose = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export const is_wiped = func -> bool
   .Since("0.3.0") export const lock = func
-  .Since("0.3.0") export const public_key_bytes = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const evaluate_with = func(encoded, info, proof_nonce: uint8[list]) -> Result<Evaluation>
-  .[NoDiscard, Since("0.3.0")] export const evaluate_batch_with = func(encoded: uint8[list][list], info, proof_nonce: uint8[list]) -> Result<Evaluation>
-  .[NoDiscard, Since("0.3.0")] export const evaluate = func(encoded, info: uint8[list]) -> Result<Evaluation>
-  .[NoDiscard, Since("0.3.0")] export const evaluate_batch = func(encoded: uint8[list][list], info: uint8[list]) -> Result<Evaluation>
-  .[NoDiscard, Since("0.3.0")] export const full_evaluate = func(input, info: uint8[list]) -> Result<uint8[list]>
+  .Since("0.3.0") export const public_key_bytes = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const evaluate_with = func(encoded, info, proof_nonce: List<uint8>) -> Result<Evaluation>
+  .[NoDiscard, Since("0.3.0")] export const evaluate_batch_with = func(encoded: List<List<uint8>>, info, proof_nonce: List<uint8>) -> Result<Evaluation>
+  .[NoDiscard, Since("0.3.0")] export const evaluate = func(encoded, info: List<uint8>) -> Result<Evaluation>
+  .[NoDiscard, Since("0.3.0")] export const evaluate_batch = func(encoded: List<List<uint8>>, info: List<uint8>) -> Result<Evaluation>
+  .[NoDiscard, Since("0.3.0")] export const full_evaluate = func(input, info: List<uint8>) -> Result<List<uint8>>
   .Since("0.3.0") export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let derive_key_pair = func(mode: Mode, seed, info: uint8[list]) -> Result<Server>
+.[NoDiscard, Since("0.3.0")] export let derive_key_pair = func(mode: Mode, seed, info: List<uint8>) -> Result<Server>
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(mode: Mode) -> Result<Server>
 ```
 
@@ -2457,20 +2457,20 @@ let Generators = class (
 
 ```text
 .Since("0.3.0") export let Ristretto255 = module (
-.[NoDiscard, Since("0.3.0")] export let identity = func -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let generator = func -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let parse_element = func(bytes: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let is_identity = func(bytes: uint8[list]) -> Result<bool>
-.[NoDiscard, Since("0.3.0")] export let add = func(left: uint8[list], right: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let subtract = func(left: uint8[list], right: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let multiply = func(scalar: uint8[list], point: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let multiply_base = func(scalar: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let from_uniform = func(bytes: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let scalar_reduce = func(bytes: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let scalar_add = func(left: uint8[list], right: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let scalar_subtract = func(left: uint8[list], right: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let scalar_multiply = func(left: uint8[list], right: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let scalar_invert = func(scalar: uint8[list]) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let identity = func -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let generator = func -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let parse_element = func(bytes: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let is_identity = func(bytes: List<uint8>) -> Result<bool>
+.[NoDiscard, Since("0.3.0")] export let add = func(left: List<uint8>, right: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let subtract = func(left: List<uint8>, right: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let multiply = func(scalar: List<uint8>, point: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let multiply_base = func(scalar: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let from_uniform = func(bytes: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let scalar_reduce = func(bytes: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let scalar_add = func(left: List<uint8>, right: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let scalar_subtract = func(left: List<uint8>, right: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let scalar_multiply = func(left: List<uint8>, right: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let scalar_invert = func(scalar: List<uint8>) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Advanced.RsaBlindSignature`
@@ -2479,33 +2479,33 @@ let Generators = class (
 .Since("0.3.0") export let RsaBlindSignature = module (
 .Since("0.3.0") export const Variant = enum (PssRandomized, PssZeroRandomized, PssDeterministic, PssZeroDeterministic)
 .[NotThreadSafe, Since("0.3.0")] export const BlindRequest = class (
-  export const init = func(message: uint8[list], factor_inverse: uint8[list], issuer: rsa.RsaPublicKey, variant: Variant)
-  .[NoDiscard, Since("0.3.0")] export const message = func -> uint8[list]
+  export const init = func(message: List<uint8>, factor_inverse: List<uint8>, issuer: rsa.RsaPublicKey, variant: Variant)
+  .[NoDiscard, Since("0.3.0")] export const message = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const is_wiped = func -> bool
   .Since("0.3.0") export const wipe = func
   export const matches = func(issuer: rsa.RsaPublicKey, variant: Variant) -> bool
-  export const consume = func(limbs: int) -> uint32[list]
+  export const consume = func(limbs: int) -> List<uint32>
   .Since("0.3.0") export override const to_string = func -> string
-.[NotThreadSafe, Since("0.3.0")] export const Client = class implements Verifier<rsa.RsaPublicKey, uint8[list]> (
+.[NotThreadSafe, Since("0.3.0")] export const Client = class implements Verifier<rsa.RsaPublicKey, List<uint8>> (
   .Since("0.3.0") export const init = func(server_key: rsa.RsaPublicKey, variant: Variant)
   .Since("0.3.0") export const algorithm = func -> Algorithm
   .Since("0.3.0") export const public_key = func -> rsa.RsaPublicKey
-  .[NoDiscard, Since("0.3.0")] export const prepare = func(message: uint8[list]) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const prepare_with_drbg = func(message: uint8[list], generator: drbg.ChaCha20Drbg) -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const prepare_with_prefix = func(message: uint8[list], prefix: uint8[list]) -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const blind = func(prepared: uint8[list]) -> Result<BlindRequest>
-  .[NoDiscard, Since("0.3.0")] export const blind_with_drbg = func(prepared: uint8[list], generator: drbg.ChaCha20Drbg)
-  .[NoDiscard, Since("0.3.0")] export const blind_with_factor = func(prepared: uint8[list], salt: uint8[list], factor: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const finalize = func(prepared: uint8[list], response: uint8[list], request: BlindRequest)
-  .[NoDiscard, Since("0.3.0")] export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
+  .[NoDiscard, Since("0.3.0")] export const prepare = func(message: List<uint8>) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const prepare_with_drbg = func(message: List<uint8>, generator: drbg.ChaCha20Drbg) -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const prepare_with_prefix = func(message: List<uint8>, prefix: List<uint8>) -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const blind = func(prepared: List<uint8>) -> Result<BlindRequest>
+  .[NoDiscard, Since("0.3.0")] export const blind_with_drbg = func(prepared: List<uint8>, generator: drbg.ChaCha20Drbg)
+  .[NoDiscard, Since("0.3.0")] export const blind_with_factor = func(prepared: List<uint8>, salt: List<uint8>, factor: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const finalize = func(prepared: List<uint8>, response: List<uint8>, request: BlindRequest)
+  .[NoDiscard, Since("0.3.0")] export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
   .Since("0.3.0") export override const to_string = func -> string
-.[NotThreadSafe, Since("0.3.0")] export const BlindSigner = class implements Signer<rsa.RsaPrivateKey, Result<uint8[list]>> (
+.[NotThreadSafe, Since("0.3.0")] export const BlindSigner = class implements Signer<rsa.RsaPrivateKey, Result<List<uint8>>> (
   .Since("0.3.0") export last variant: Variant
   .Since("0.3.0") export const init = func(private_key: rsa.RsaPrivateKey, suite: Variant)
   .Since("0.3.0") export const algorithm = func -> Algorithm
-  .[NoDiscard, Since("0.3.0")] export const sign = func(message: uint8[list]) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const sign_with_drbg = func(message: uint8[list], generator: drbg.ChaCha20Drbg) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const sign_with_factor = func(message: uint8[list], factor: uint8[list]) -> Result<uint8[list]>
+  .[NoDiscard, Since("0.3.0")] export const sign = func(message: List<uint8>) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const sign_with_drbg = func(message: List<uint8>, generator: drbg.ChaCha20Drbg) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const sign_with_factor = func(message: List<uint8>, factor: List<uint8>) -> Result<List<uint8>>
   .Since("0.3.0") export override const to_string = func -> string
 ```
 
@@ -2518,29 +2518,29 @@ let Generators = class (
 .Since("0.3.0") export const PrimeMaxSecretBytes = 65
 .Since("0.3.0") export const Gf256Share = class (
   .Since("0.3.0") export last x: uint8
-  .Since("0.3.0") export const init = func(share_x: uint8, y: uint8[list])
+  .Since("0.3.0") export const init = func(share_x: uint8, y: List<uint8>)
   .Since("0.3.0") export const length = func -> int
-  .[NoDiscard, Since("0.3.0")] export const expose = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const expose = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const PrimeShare = class (
   .Since("0.3.0") export last x: int
-  .Since("0.3.0") export const init = func(share_x: int, y: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const expose = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
+  .Since("0.3.0") export const init = func(share_x: int, y: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const expose = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let split_with_coefficients = func(secret: uint8[list], parts: int, threshold: int, coefficients: uint8[list]) -> Gf256Share[list]
-.[NoDiscard, Since("0.3.0")] export let split = func(secret: uint8[list], parts: int, threshold: int) -> Result<Gf256Share[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_share = func(bytes: uint8[list]) -> Result<Gf256Share>
-.[NoDiscard, Since("0.3.0")] export let combine = func(shares: Gf256Share[list]) -> Result<SecretBytes>
-  or func(shares: Gf256Share[list], threshold: int) -> Result<SecretBytes>
-.[NoDiscard, Since("0.3.0")] export let split_prime_with_coefficients = func(secret: uint8[list], parts: int, threshold: int, random: uint8[list]) -> PrimeShare[list]
-.[NoDiscard, Since("0.3.0")] export let split_prime = func(secret: uint8[list], parts: int, threshold: int) -> Result<PrimeShare[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_prime_share = func(bytes: uint8[list]) -> Result<PrimeShare>
-.[NoDiscard, Since("0.3.0")] export let combine_prime = func(shares: PrimeShare[list], secret_length: int) -> Result<SecretBytes>
-  or func(shares: PrimeShare[list], secret_length: int, threshold: int) -> Result<SecretBytes>
+.[NoDiscard, Since("0.3.0")] export let split_with_coefficients = func(secret: List<uint8>, parts: int, threshold: int, coefficients: List<uint8>) -> List<Gf256Share>
+.[NoDiscard, Since("0.3.0")] export let split = func(secret: List<uint8>, parts: int, threshold: int) -> Result<List<Gf256Share>>
+.[NoDiscard, Since("0.3.0")] export let parse_share = func(bytes: List<uint8>) -> Result<Gf256Share>
+.[NoDiscard, Since("0.3.0")] export let combine = func(shares: List<Gf256Share>) -> Result<SecretBytes>
+  or func(shares: List<Gf256Share>, threshold: int) -> Result<SecretBytes>
+.[NoDiscard, Since("0.3.0")] export let split_prime_with_coefficients = func(secret: List<uint8>, parts: int, threshold: int, random: List<uint8>) -> List<PrimeShare>
+.[NoDiscard, Since("0.3.0")] export let split_prime = func(secret: List<uint8>, parts: int, threshold: int) -> Result<List<PrimeShare>>
+.[NoDiscard, Since("0.3.0")] export let parse_prime_share = func(bytes: List<uint8>) -> Result<PrimeShare>
+.[NoDiscard, Since("0.3.0")] export let combine_prime = func(shares: List<PrimeShare>, secret_length: int) -> Result<SecretBytes>
+  or func(shares: List<PrimeShare>, secret_length: int, threshold: int) -> Result<SecretBytes>
 ```
 
 ## `Std.Crypto.AeadCipher`
@@ -2550,8 +2550,8 @@ let Generators = class (
 .Since("0.3.0") export let AeadCipher = interface<Key, Nonce, Tag>:CryptographicPrimitive<Key> (
   let nonce_length = func -> int
   let tag_length = func -> int
-  let seal = func(nonce: Nonce, plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
-  let open = func(nonce: Nonce, sealed_bytes: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>
+  let seal = func(nonce: Nonce, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>
+  let open = func(nonce: Nonce, sealed_bytes: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Algorithm`
@@ -2585,46 +2585,46 @@ let Generators = class (
 .NoDiscard export let group = func(curve: Curve) -> weierstrass.Curve
 .Since("0.3.0") export const EcPublicKey = class (
   export last curve: Curve
-  export const init = func(key_curve: Curve, sec1: uint8[list])
-  .NoDiscard export const to_sec1 = func(compressed: bool) -> uint8[list]
+  export const init = func(key_curve: Curve, sec1: List<uint8>)
+  .NoDiscard export const to_sec1 = func(compressed: bool) -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const EcPrivateKey = class implements PrivateKey<EcdsaSigner> (
   export last curve: Curve
-  export const init = func(key_curve: Curve, bytes: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(key_curve: Curve, bytes: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   .NoDiscard export const public_key = func -> EcPublicKey
   export override const to_string = func -> string
-.Since("0.3.0") export const EcdsaSigner = class implements Signer<EcPrivateKey, uint8[list]>, Verifier<EcPublicKey, uint8[list]> (
+.Since("0.3.0") export const EcdsaSigner = class implements Signer<EcPrivateKey, List<uint8>>, Verifier<EcPublicKey, List<uint8>> (
   export last hash: Algorithm
   export last low_s: bool
   export const init = func(private_key: EcPrivateKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> EcPublicKey
-  export const sign = func(message: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_raw = func(message: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_digest = func(digest: uint8[list]) -> uint8[list]
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
+  export const sign = func(message: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_raw = func(message: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_digest = func(digest: List<uint8>) -> List<uint8>
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
   export override const to_string = func -> string
-.Since("0.3.0") export const EcdsaVerifier = class implements Verifier<EcPublicKey, uint8[list]> (
+.Since("0.3.0") export const EcdsaVerifier = class implements Verifier<EcPublicKey, List<uint8>> (
   export last hash: Algorithm
   export last require_low_s: bool
   export const init = func(public_key: EcPublicKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> EcPublicKey
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  .NoDiscard export const verify_raw = func(message: uint8[list], signature: uint8[list]) -> bool
-  .NoDiscard export const verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
+  .NoDiscard export const verify_raw = func(message: List<uint8>, signature: List<uint8>) -> bool
+  .NoDiscard export const verify_digest = func(digest: List<uint8>, signature: List<uint8>) -> bool
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let der_to_raw = func(curve: Curve, der: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let raw_to_der = func(curve: Curve, raw: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(curve: Curve, sec1: uint8[list]) -> Result<EcPublicKey>
-.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(curve: Curve, bytes: uint8[list]) -> Result<EcPrivateKey>
+.[NoDiscard, Since("0.3.0")] export let der_to_raw = func(curve: Curve, der: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let raw_to_der = func(curve: Curve, raw: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(curve: Curve, sec1: List<uint8>) -> Result<EcPublicKey>
+.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(curve: Curve, bytes: List<uint8>) -> Result<EcPrivateKey>
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(curve: Curve) -> Result<EcPrivateKey>
 ```
 
@@ -2633,39 +2633,39 @@ let Generators = class (
 ```text
 .Since("0.3.0") export let Ed25519 = module (
 .Since("0.3.0") export const Ed25519PublicKey = class (
-  export const init = func(bytes: uint8[list])
-  .NoDiscard export const to_bytes = func -> uint8[list]
+  export const init = func(bytes: List<uint8>)
+  .NoDiscard export const to_bytes = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const Ed25519PrivateKey = class implements PrivateKey<Ed25519Signer> (
-  export const init = func(seed: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(seed: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   .NoDiscard export const public_key = func -> Ed25519PublicKey
   export override const to_string = func -> string
-.Since("0.3.0") export const Ed25519Signer = class implements Signer<Ed25519PrivateKey, uint8[list]>, Verifier<Ed25519PublicKey, uint8[list]> (
+.Since("0.3.0") export const Ed25519Signer = class implements Signer<Ed25519PrivateKey, List<uint8>>, Verifier<Ed25519PublicKey, List<uint8>> (
   export const init = func(private_key: Ed25519PrivateKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> Ed25519PublicKey
-  export const sign = func(message: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_with_context = func(message: uint8[list], context: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_prehashed = func(message: uint8[list], context: uint8[list]) -> uint8[list]
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
+  export const sign = func(message: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_with_context = func(message: List<uint8>, context: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_prehashed = func(message: List<uint8>, context: List<uint8>) -> List<uint8>
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
   export override const to_string = func -> string
-.Since("0.3.0") export const Ed25519Verifier = class implements Verifier<Ed25519PublicKey, uint8[list]> (
+.Since("0.3.0") export const Ed25519Verifier = class implements Verifier<Ed25519PublicKey, List<uint8>> (
   export const init = func(public_key: Ed25519PublicKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> Ed25519PublicKey
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  .NoDiscard export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list])
-  .NoDiscard export const verify_prehashed = func(message: uint8[list], signature: uint8[list], context: uint8[list])
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
+  .NoDiscard export const verify_with_context = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>)
+  .NoDiscard export const verify_prehashed = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>)
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<Ed25519PrivateKey>
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<Ed25519PublicKey>
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: List<uint8>) -> Result<Ed25519PublicKey>
 ```
 
 ## `Std.Crypto.Asymmetric.Ed448`
@@ -2673,39 +2673,39 @@ let Generators = class (
 ```text
 .Since("0.3.0") export let Ed448 = module (
 .Since("0.3.0") export const Ed448PublicKey = class (
-  export const init = func(bytes: uint8[list])
-  .NoDiscard export const to_bytes = func -> uint8[list]
+  export const init = func(bytes: List<uint8>)
+  .NoDiscard export const to_bytes = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const Ed448PrivateKey = class implements PrivateKey<Ed448Signer> (
-  export const init = func(seed: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(seed: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   .NoDiscard export const public_key = func -> Ed448PublicKey
   export override const to_string = func -> string
-.Since("0.3.0") export const Ed448Signer = class implements Signer<Ed448PrivateKey, uint8[list]>, Verifier<Ed448PublicKey, uint8[list]> (
+.Since("0.3.0") export const Ed448Signer = class implements Signer<Ed448PrivateKey, List<uint8>>, Verifier<Ed448PublicKey, List<uint8>> (
   export const init = func(private_key: Ed448PrivateKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> Ed448PublicKey
-  export const sign = func(message: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_with_context = func(message: uint8[list], context: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_prehashed = func(message: uint8[list], context: uint8[list]) -> uint8[list]
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
+  export const sign = func(message: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_with_context = func(message: List<uint8>, context: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_prehashed = func(message: List<uint8>, context: List<uint8>) -> List<uint8>
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
   export override const to_string = func -> string
-.Since("0.3.0") export const Ed448Verifier = class implements Verifier<Ed448PublicKey, uint8[list]> (
+.Since("0.3.0") export const Ed448Verifier = class implements Verifier<Ed448PublicKey, List<uint8>> (
   export const init = func(public_key: Ed448PublicKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> Ed448PublicKey
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  .NoDiscard export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list])
-  .NoDiscard export const verify_prehashed = func(message: uint8[list], signature: uint8[list], context: uint8[list])
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
+  .NoDiscard export const verify_with_context = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>)
+  .NoDiscard export const verify_prehashed = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>)
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<Ed448PrivateKey>
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<Ed448PublicKey>
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: List<uint8>) -> Result<Ed448PublicKey>
 ```
 
 ## `Std.Crypto.Asymmetric.Hpke`
@@ -2723,67 +2723,67 @@ let Generators = class (
 .[NoDiscard, Since("0.3.0")] export let private_key_length = func(kem: Kem) -> int
 .Since("0.3.0") export const HpkePublicKey = class (
   export last kem: Kem
-  export const init = func(key_kem: Kem, bytes: uint8[list])
-  .NoDiscard export const to_bytes = func -> uint8[list]
+  export const init = func(key_kem: Kem, bytes: List<uint8>)
+  .NoDiscard export const to_bytes = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const HpkePrivateKey = class implements PrivateKey<DhKem> (
   export last kem: Kem
-  export const init = func(key_kem: Kem, bytes: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(key_kem: Kem, bytes: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   .NoDiscard export const public_key = func -> HpkePublicKey
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let derive_key_pair = func(kem: Kem, ikm: uint8[list]) -> HpkePrivateKey
+.[NoDiscard, Since("0.3.0")] export let derive_key_pair = func(kem: Kem, ikm: List<uint8>) -> HpkePrivateKey
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(kem: Kem) -> Result<HpkePrivateKey>
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePublicKey>
-.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePrivateKey>
-.Since("0.3.0") export const DhKem = class implements KeyEncapsulation<HpkePublicKey, HpkePrivateKey, SecretBytes, uint8[list]> (
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(kem: Kem, bytes: List<uint8>) -> Result<HpkePublicKey>
+.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(kem: Kem, bytes: List<uint8>) -> Result<HpkePrivateKey>
+.Since("0.3.0") export const DhKem = class implements KeyEncapsulation<HpkePublicKey, HpkePrivateKey, SecretBytes, List<uint8>> (
   export last kem: Kem
   export const init = func(key_kem: Kem)
   export const algorithm = func -> Algorithm
   .NoDiscard export const ephemeral_key = func -> Result<HpkePrivateKey>
   .NoDiscard export const encapsulate_with = func(public_key: HpkePublicKey, ephemeral: HpkePrivateKey)
-  .NoDiscard export const auth_encapsulate_with = func(public_key: HpkePublicKey, sender: HpkePrivateKey, ephemeral: HpkePrivateKey) -> Result<Encapsulation<SecretBytes, uint8[list]>>
-  .NoDiscard export const try_encapsulate = func(public_key: HpkePublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>>
+  .NoDiscard export const auth_encapsulate_with = func(public_key: HpkePublicKey, sender: HpkePrivateKey, ephemeral: HpkePrivateKey) -> Result<Encapsulation<SecretBytes, List<uint8>>>
+  .NoDiscard export const try_encapsulate = func(public_key: HpkePublicKey) -> Result<Encapsulation<SecretBytes, List<uint8>>>
   .NoDiscard export const try_auth_encapsulate = func(public_key: HpkePublicKey, sender: HpkePrivateKey)
-  export const encapsulate = func(public_key: HpkePublicKey) -> Encapsulation<SecretBytes, uint8[list]>
-  export const decapsulate = func(private_key: HpkePrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>
-  .NoDiscard export const auth_decapsulate = func(private_key: HpkePrivateKey, ciphertext: uint8[list], sender: HpkePublicKey)
+  export const encapsulate = func(public_key: HpkePublicKey) -> Encapsulation<SecretBytes, List<uint8>>
+  export const decapsulate = func(private_key: HpkePrivateKey, ciphertext: List<uint8>) -> Result<SecretBytes>
+  .NoDiscard export const auth_decapsulate = func(private_key: HpkePrivateKey, ciphertext: List<uint8>, sender: HpkePublicKey)
   export override const to_string = func -> string
-  export last suite_id: uint8[list]
+  export last suite_id: List<uint8>
   export last kdf: Kdf
   export last aead: Aead
-  export last key: uint8[list]
-  export last base_nonce: uint8[list]
-  export last exporter_secret: uint8[list]
-  export const init = func(suite: uint8[list], schedule_kdf: Kdf, schedule_aead: Aead, aead_key: uint8[list], nonce: uint8[list], exporter: uint8[list])
-  export const nonce = func(sequence: int64) -> uint8[list]
-  export const seal = func(sequence: int64, aad: uint8[list], plaintext: uint8[list]) -> uint8[list]
-  export const open = func(sequence: int64, aad: uint8[list], ciphertext: uint8[list]) -> Result<uint8[list]>
-  export const export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list]
+  export last key: List<uint8>
+  export last base_nonce: List<uint8>
+  export last exporter_secret: List<uint8>
+  export const init = func(suite: List<uint8>, schedule_kdf: Kdf, schedule_aead: Aead, aead_key: List<uint8>, nonce: List<uint8>, exporter: List<uint8>)
+  export const nonce = func(sequence: int64) -> List<uint8>
+  export const seal = func(sequence: int64, aad: List<uint8>, plaintext: List<uint8>) -> List<uint8>
+  export const open = func(sequence: int64, aad: List<uint8>, ciphertext: List<uint8>) -> Result<List<uint8>>
+  export const export_secret = func(exporter_context: List<uint8>, length: int) -> List<uint8>
   export override const to_string = func -> string
 .Since("0.3.0") export const SenderContext = class (
-  export last enc: uint8[list]
+  export last enc: List<uint8>
   export let sequence: int64 = 0 { get }
-  export const init = func(encapsulated: uint8[list], keys: Schedule)
-  .NoDiscard export const seal = func(aad: uint8[list], plaintext: uint8[list]) -> uint8[list]
-  .NoDiscard export const export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list]
+  export const init = func(encapsulated: List<uint8>, keys: Schedule)
+  .NoDiscard export const seal = func(aad: List<uint8>, plaintext: List<uint8>) -> List<uint8>
+  .NoDiscard export const export_secret = func(exporter_context: List<uint8>, length: int) -> List<uint8>
   export override const to_string = func -> string
 .Since("0.3.0") export const ReceiverContext = class (
   export let sequence: int64 = 0 { get }
   export const init = func(keys: Schedule)
-  .NoDiscard export const open = func(aad: uint8[list], ciphertext: uint8[list]) -> Result<uint8[list]>
-  .NoDiscard export const export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list]
+  .NoDiscard export const open = func(aad: List<uint8>, ciphertext: List<uint8>) -> Result<List<uint8>>
+  .NoDiscard export const export_secret = func(exporter_context: List<uint8>, length: int) -> List<uint8>
   export override const to_string = func -> string
 .Since("0.3.0") export const SealedMessage = class (
-  export last enc: uint8[list]
-  export last ciphertext: uint8[list]
-  export const init = func(encapsulated: uint8[list], sealed_bytes: uint8[list])
+  export last enc: List<uint8>
+  export last ciphertext: List<uint8>
+  export const init = func(encapsulated: List<uint8>, sealed_bytes: List<uint8>)
   .[NoDiscard, Since("0.3.0")] export override const equals = func(other: class) -> bool
   .[NoDiscard, Since("0.3.0")] export override const hash_code = func -> uint32
   export override const to_string = func -> string
@@ -2793,19 +2793,19 @@ let Generators = class (
   export last aead: Aead
   export const init = func(suite_kem: Kem, suite_kdf: Kdf, suite_aead: Aead)
   .NoDiscard export const key_encapsulation = func -> DhKem
-  .NoDiscard export const setup_sender_with = func(mode: Mode, public_key: HpkePublicKey, info: uint8[list], psk: uint8[list], psk_id: uint8[list], sender: HpkePrivateKey[list], ephemeral: HpkePrivateKey) -> Result<SenderContext>
-  .NoDiscard export const setup_sender = func(mode: Mode, public_key: HpkePublicKey, info: uint8[list], psk: uint8[list], psk_id: uint8[list], sender: HpkePrivateKey[list]) -> Result<SenderContext>
-  .NoDiscard export const setup_base_sender = func(public_key: HpkePublicKey, info: uint8[list]) -> Result<SenderContext>
-  .NoDiscard export const setup_psk_sender = func(public_key: HpkePublicKey, info: uint8[list], psk: uint8[list], psk_id: uint8[list]) -> Result<SenderContext>
-  .NoDiscard export const setup_auth_sender = func(public_key: HpkePublicKey, info: uint8[list], sender: HpkePrivateKey)
-  .NoDiscard export const setup_auth_psk_sender = func(public_key: HpkePublicKey, info: uint8[list], psk: uint8[list], psk_id: uint8[list], sender: HpkePrivateKey) -> Result<SenderContext>
-  .NoDiscard export const setup_receiver = func(mode: Mode, enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list], psk: uint8[list], psk_id: uint8[list], sender: HpkePublicKey[list]) -> Result<ReceiverContext>
-  .NoDiscard export const setup_base_receiver = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list])
-  .NoDiscard export const setup_psk_receiver = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list], psk: uint8[list], psk_id: uint8[list]) -> Result<ReceiverContext>
-  .NoDiscard export const setup_auth_receiver = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list], sender: HpkePublicKey) -> Result<ReceiverContext>
-  .NoDiscard export const setup_auth_psk_receiver = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list], psk: uint8[list], psk_id: uint8[list], sender: HpkePublicKey) -> Result<ReceiverContext>
-  .NoDiscard export const seal = func(public_key: HpkePublicKey, info: uint8[list], aad: uint8[list], plaintext: uint8[list])
-  .NoDiscard export const open = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list], aad: uint8[list], ciphertext: uint8[list]) -> Result<uint8[list]>
+  .NoDiscard export const setup_sender_with = func(mode: Mode, public_key: HpkePublicKey, info: List<uint8>, psk: List<uint8>, psk_id: List<uint8>, sender: List<HpkePrivateKey>, ephemeral: HpkePrivateKey) -> Result<SenderContext>
+  .NoDiscard export const setup_sender = func(mode: Mode, public_key: HpkePublicKey, info: List<uint8>, psk: List<uint8>, psk_id: List<uint8>, sender: List<HpkePrivateKey>) -> Result<SenderContext>
+  .NoDiscard export const setup_base_sender = func(public_key: HpkePublicKey, info: List<uint8>) -> Result<SenderContext>
+  .NoDiscard export const setup_psk_sender = func(public_key: HpkePublicKey, info: List<uint8>, psk: List<uint8>, psk_id: List<uint8>) -> Result<SenderContext>
+  .NoDiscard export const setup_auth_sender = func(public_key: HpkePublicKey, info: List<uint8>, sender: HpkePrivateKey)
+  .NoDiscard export const setup_auth_psk_sender = func(public_key: HpkePublicKey, info: List<uint8>, psk: List<uint8>, psk_id: List<uint8>, sender: HpkePrivateKey) -> Result<SenderContext>
+  .NoDiscard export const setup_receiver = func(mode: Mode, enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>, psk: List<uint8>, psk_id: List<uint8>, sender: List<HpkePublicKey>) -> Result<ReceiverContext>
+  .NoDiscard export const setup_base_receiver = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>)
+  .NoDiscard export const setup_psk_receiver = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>, psk: List<uint8>, psk_id: List<uint8>) -> Result<ReceiverContext>
+  .NoDiscard export const setup_auth_receiver = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>, sender: HpkePublicKey) -> Result<ReceiverContext>
+  .NoDiscard export const setup_auth_psk_receiver = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>, psk: List<uint8>, psk_id: List<uint8>, sender: HpkePublicKey) -> Result<ReceiverContext>
+  .NoDiscard export const seal = func(public_key: HpkePublicKey, info: List<uint8>, aad: List<uint8>, plaintext: List<uint8>)
+  .NoDiscard export const open = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>, aad: List<uint8>, ciphertext: List<uint8>) -> Result<List<uint8>>
   export override const to_string = func -> string
 ```
 
@@ -2816,28 +2816,28 @@ let Generators = class (
 .Since("0.3.1") export const MaxExponentBits: int = 33
 .Since("0.3.0") export const RsaPublicKey = class (
   export last core: rsa_core.PublicCore
-  export const init = func(modulus: uint8[list], exponent: uint8[list])
+  export const init = func(modulus: List<uint8>, exponent: List<uint8>)
   export const bits = func -> int
-  .NoDiscard export const modulus = func -> uint8[list]
-  .NoDiscard export const exponent = func -> uint8[list]
+  .NoDiscard export const modulus = func -> List<uint8>
+  .NoDiscard export const exponent = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const RsaPrivateKey = class implements PrivateKey<RsaPrivateKey> (
   export last public_key: RsaPublicKey
   export last core: rsa_core.PrivateCore
-  export const init = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(modulus: List<uint8>, exponent: List<uint8>, private_exponent: List<uint8>, prime_p: List<uint8>, prime_q: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   export const bits = func -> int
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(modulus: uint8[list], exponent: uint8[list]) -> Result<RsaPublicKey>
-.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list], prime_p: uint8[list], prime_q: uint8[list], exponent_p: uint8[list], exponent_q: uint8[list], coefficient: uint8[list]) -> Result<RsaPrivateKey>
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(modulus: List<uint8>, exponent: List<uint8>) -> Result<RsaPublicKey>
+.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(modulus: List<uint8>, exponent: List<uint8>, private_exponent: List<uint8>, prime_p: List<uint8>, prime_q: List<uint8>, exponent_p: List<uint8>, exponent_q: List<uint8>, coefficient: List<uint8>) -> Result<RsaPrivateKey>
   export const init = func
-  export const take = func(count: int) -> Result<uint8[list]>
+  export const take = func(count: int) -> Result<List<uint8>>
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(bits: int) -> Result<RsaPrivateKey>
   or func(bits: int, random: drbg.ChaCha20Drbg) -> Result<RsaPrivateKey>
@@ -2852,9 +2852,9 @@ let Generators = class (
   export const init = func
   export const algorithm = func -> Algorithm
   .NoDiscard export const max_message_length = func(key: rsa.RsaPublicKey) -> int
-  .NoDiscard export const encrypt_with_seed = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list], seed: uint8[list]) -> uint8[list]
-  .NoDiscard export const encrypt = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list]) -> Result<uint8[list]>
-  .NoDiscard export const decrypt = func(key: rsa.RsaPrivateKey, ciphertext: uint8[list], label: uint8[list])
+  .NoDiscard export const encrypt_with_seed = func(key: rsa.RsaPublicKey, message: List<uint8>, label: List<uint8>, seed: List<uint8>) -> List<uint8>
+  .NoDiscard export const encrypt = func(key: rsa.RsaPublicKey, message: List<uint8>, label: List<uint8>) -> Result<List<uint8>>
+  .NoDiscard export const decrypt = func(key: rsa.RsaPrivateKey, ciphertext: List<uint8>, label: List<uint8>)
   export override const to_string = func -> string
 ```
 
@@ -2862,13 +2862,13 @@ let Generators = class (
 
 ```text
 .Since("0.3.0") export let RsaPkcs1v15 = module (
-.Since("0.3.0") export const RsaPkcs1v15Verifier = class implements Verifier<rsa.RsaPublicKey, uint8[list]> (
+.Since("0.3.0") export const RsaPkcs1v15Verifier = class implements Verifier<rsa.RsaPublicKey, List<uint8>> (
   export last hash: Algorithm
   export const init = func(public_key: rsa.RsaPublicKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> rsa.RsaPublicKey
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  .NoDiscard export const verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
+  .NoDiscard export const verify_digest = func(digest: List<uint8>, signature: List<uint8>) -> bool
   export override const to_string = func -> string
 ```
 
@@ -2876,26 +2876,26 @@ let Generators = class (
 
 ```text
 .Since("0.3.0") export let RsaPss = module (
-.Since("0.3.0") export const RsaPssSigner = class implements Signer<rsa.RsaPrivateKey, uint8[list]>, Verifier<rsa.RsaPublicKey, uint8[list]> (
+.Since("0.3.0") export const RsaPssSigner = class implements Signer<rsa.RsaPrivateKey, List<uint8>>, Verifier<rsa.RsaPublicKey, List<uint8>> (
   export last hash: Algorithm
   export last salt_length: int
   export const init = func(private_key: rsa.RsaPrivateKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> rsa.RsaPublicKey
-  .NoDiscard export const sign_with_salt = func(message: uint8[list], salt: uint8[list]) -> Result<uint8[list]>
-  .NoDiscard export const try_sign = func(message: uint8[list]) -> Result<uint8[list]>
-  export const sign = func(message: uint8[list]) -> uint8[list]
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
+  .NoDiscard export const sign_with_salt = func(message: List<uint8>, salt: List<uint8>) -> Result<List<uint8>>
+  .NoDiscard export const try_sign = func(message: List<uint8>) -> Result<List<uint8>>
+  export const sign = func(message: List<uint8>) -> List<uint8>
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
   export override const to_string = func -> string
-.Since("0.3.0") export const RsaPssVerifier = class implements Verifier<rsa.RsaPublicKey, uint8[list]> (
+.Since("0.3.0") export const RsaPssVerifier = class implements Verifier<rsa.RsaPublicKey, List<uint8>> (
   export last hash: Algorithm
   .Since("0.3.0") export last mask_hash: Algorithm
   export last salt_length: int
   .Since("0.3.0") export const init = func(public_key: rsa.RsaPublicKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> rsa.RsaPublicKey
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  .NoDiscard export const verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
+  .NoDiscard export const verify_digest = func(digest: List<uint8>, signature: List<uint8>) -> bool
   export override const to_string = func -> string
 ```
 
@@ -2909,24 +2909,24 @@ let Generators = class (
   .NoDiscard export const diffie_hellman = func(private_key: X25519PrivateKey, peer: X25519PublicKey) -> Result<SecretBytes>
   export override const to_string = func -> string
 .Since("0.3.0") export const X25519PublicKey = class (
-  export const init = func(bytes: uint8[list])
-  .NoDiscard export const to_bytes = func -> uint8[list]
+  export const init = func(bytes: List<uint8>)
+  .NoDiscard export const to_bytes = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const X25519PrivateKey = class implements PrivateKey<X25519> (
-  export const init = func(bytes: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(bytes: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   .NoDiscard export const public_key = func -> X25519PublicKey
   .NoDiscard export const diffie_hellman = func(peer: X25519PublicKey) -> Result<SecretBytes>
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<X25519PrivateKey>
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<X25519PublicKey>
-.[NoDiscard, Since("0.3.0")] export let x25519 = func(scalar: uint8[list], u: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: List<uint8>) -> Result<X25519PublicKey>
+.[NoDiscard, Since("0.3.0")] export let x25519 = func(scalar: List<uint8>, u: List<uint8>) -> List<uint8>
 ```
 
 ## `Std.Crypto.Asymmetric.X448`
@@ -2939,24 +2939,24 @@ let Generators = class (
   .NoDiscard export const diffie_hellman = func(private_key: X448PrivateKey, peer: X448PublicKey) -> Result<SecretBytes>
   export override const to_string = func -> string
 .Since("0.3.0") export const X448PublicKey = class (
-  export const init = func(bytes: uint8[list])
-  .NoDiscard export const to_bytes = func -> uint8[list]
+  export const init = func(bytes: List<uint8>)
+  .NoDiscard export const to_bytes = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const X448PrivateKey = class implements PrivateKey<X448> (
-  export const init = func(bytes: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(bytes: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   .NoDiscard export const public_key = func -> X448PublicKey
   .NoDiscard export const diffie_hellman = func(peer: X448PublicKey) -> Result<SecretBytes>
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<X448PrivateKey>
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<X448PublicKey>
-.[NoDiscard, Since("0.3.0")] export let x448 = func(scalar: uint8[list], u: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: List<uint8>) -> Result<X448PublicKey>
+.[NoDiscard, Since("0.3.0")] export let x448 = func(scalar: List<uint8>, u: List<uint8>) -> List<uint8>
 ```
 
 ## `Std.Crypto.Core.ConstantTime`
@@ -2966,8 +2966,8 @@ let Generators = class (
 .[NoDiscard, Pure, ThreadSafe] export let ct_eq_uint32 = func(a: uint32, b: uint32) -> uint32
 .[NoDiscard, Pure, ThreadSafe] export let ct_less = func(a: uint32, b: uint32) -> uint32
 .[NoDiscard, Pure, ThreadSafe] export let ct_select = func(choice: uint32, a: uint32, b: uint32) -> uint32
-.[NoDiscard, Pure, ThreadSafe] export let ct_select_bytes = func(choice: uint32, a: uint8[list], b: uint8[list]) -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let ct_eq = func(a: uint8[list], b: uint8[list]) -> bool
+.[NoDiscard, Pure, ThreadSafe] export let ct_select_bytes = func(choice: uint32, a: List<uint8>, b: List<uint8>) -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let ct_eq = func(a: List<uint8>, b: List<uint8>) -> bool
 ```
 
 ## `Std.Crypto.Core.CryptoPolicy`
@@ -2987,29 +2987,29 @@ let Generators = class (
 ```text
 .Since("0.3.0") export let Secret = module (
 let Codec = class<T> (
-  export last encode: func(T) -> uint8[list]
-  export last decode: func(uint8[list]) -> T
-  export let init = func(pack: func(T) -> uint8[list], unpack: func(uint8[list]) -> T)
+  export last encode: func(T) -> List<uint8>
+  export last decode: func(List<uint8>) -> T
+  export let init = func(pack: func(T) -> List<uint8>, unpack: func(List<uint8>) -> T)
 .Since("0.3.0") export const Secret = class<T> implements SecretMemory<T> (
   export const init = func(secret: T, erase: func(T) -> void)
   export const expose = func -> T
   export const wipe = func
   export const is_wiped = func -> bool
-  .Since("0.3.1") export const set_lock_codec = func(encode: func(T) -> uint8[list], decode: func(uint8[list]) -> T)
+  .Since("0.3.1") export const set_lock_codec = func(encode: func(T) -> List<uint8>, decode: func(List<uint8>) -> T)
   .[NoDiscard, Since("0.3.1")] export const try_lock = func -> Result<Unit>
   .Since("0.3.0") export const lock = func
   export override const to_string = func -> string
-.Since("0.3.0") export let zero_bytes = func(bytes: uint8[list])
+.Since("0.3.0") export let zero_bytes = func(bytes: List<uint8>)
 ```
 
 ## `Std.Crypto.Core.SecretBytes`
 
 ```text
 .Since("0.3.0") export let SecretBytes = module (
-.Since("0.3.0") export const SecretBytes = class implements SecretMemory<uint8[list]> (
-  .Since("0.3.0") export const init = func(material: uint8[list])
+.Since("0.3.0") export const SecretBytes = class implements SecretMemory<List<uint8>> (
+  .Since("0.3.0") export const init = func(material: List<uint8>)
   .Since("0.3.0") export const length = func -> int
-  .Since("0.3.0") export const expose = func -> uint8[list]
+  .Since("0.3.0") export const expose = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export const is_wiped = func -> bool
   .[NoDiscard, Since("0.3.0")] export const try_lock = func -> Result<Unit>
@@ -3023,8 +3023,8 @@ let Codec = class<T> (
 ```text
 .Since("0.3.0") export let SecretKey = module (
 .Since("0.3.0") export const SecretKey = class<Alg> implements SymmetricKey<Alg> (
-  export const init = func(key: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(key: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
@@ -3046,7 +3046,7 @@ let Codec = class<T> (
 ```text
 .Since("0.3.0") export let AttestationProvider = module (
 .Since("0.3.0") export let AttestationProvider = interface (
-  .Since("0.3.0") let request = func(report_data: uint8[list]) -> Result<uint8[list]>
+  .Since("0.3.0") let request = func(report_data: List<uint8>) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Enclave.CloudKms`
@@ -3061,11 +3061,11 @@ let Codec = class<T> (
 
 ```text
 .Since("0.3.0") export let CryptoSigner = module (
-.Since("0.3.0") export const CryptoSigner = class<Handle> implements Signer<Handle, uint8[list]> (
+.Since("0.3.0") export const CryptoSigner = class<Handle> implements Signer<Handle, List<uint8>> (
   .Since("0.3.0") export const init = func(provider: KeyStoreProvider<Handle>, handle: Handle, selected: Algorithm)
   .Since("0.3.0") export const algorithm = func -> Algorithm
-  .[NoDiscard, Since("0.3.0")] export const try_sign = func(message: uint8[list]) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const sign = func(message: uint8[list]) -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const try_sign = func(message: List<uint8>) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const sign = func(message: List<uint8>) -> List<uint8>
   .Since("0.3.0") export override const to_string = func -> string
 ```
 
@@ -3077,32 +3077,32 @@ let Codec = class<T> (
 .Since("0.3.0") export const Quote = class (
   .Since("0.3.0") export last platform: Platform
   .Since("0.3.0") export last certification_type: int
-  .Since("0.3.0") export const init = func(tee: Platform, kind: int, original, report, qe_bytes, cert_bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const report_body = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const qe_report = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const certification_data = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const report_data = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const measurement = func -> uint8[list]
+  .Since("0.3.0") export const init = func(tee: Platform, kind: int, original, report, qe_bytes, cert_bytes: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const report_body = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const qe_report = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const certification_data = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const report_data = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const measurement = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const debug = func -> bool
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 let Evidence = class (
   export last quote: Quote
-  export last signed_bytes: uint8[list]
-  export last signature: uint8[list]
-  export last attestation_key: uint8[list]
-  export last qe_signature: uint8[list]
-  export last qe_authentication: uint8[list]
-  export let init = func(value: Quote, body, sig, key, qe_sig, qe_auth: uint8[list])
+  export last signed_bytes: List<uint8>
+  export last signature: List<uint8>
+  export last attestation_key: List<uint8>
+  export last qe_signature: List<uint8>
+  export last qe_authentication: List<uint8>
+  export let init = func(value: Quote, body, sig, key, qe_sig, qe_auth: List<uint8>)
   export override let to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse = func(quote: uint8[list]) -> Result<Quote>
-.[NoDiscard, Since("0.3.0")] export let verify_signed = func(quote: uint8[list], trusted_root_der: uint8[list], at: instant.Instant)
+.[NoDiscard, Since("0.3.0")] export let parse = func(quote: List<uint8>) -> Result<Quote>
+.[NoDiscard, Since("0.3.0")] export let verify_signed = func(quote: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant)
 .Since("0.3.0") export let CollateralVerifier = interface (
-  let verify = func(quote: Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant) -> Result<Unit>
-.[NoDiscard, Since("0.3.0")] export let verify = func(quote: uint8[list], trusted_root_der: uint8[list], at: instant.Instant, expected_platform: Platform, expected_measurement, expected_report_data: uint8[list], collateral: CollateralVerifier) -> Result<Quote>
-.[NoDiscard, Since("0.3.0")] export let request_quote = func(platform: Platform, report_data: uint8[list]) -> Result<uint8[list]>
+  let verify = func(quote: Quote, pck_der: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant) -> Result<Unit>
+.[NoDiscard, Since("0.3.0")] export let verify = func(quote: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant, expected_platform: Platform, expected_measurement, expected_report_data: List<uint8>, collateral: CollateralVerifier) -> Result<Quote>
+.[NoDiscard, Since("0.3.0")] export let request_quote = func(platform: Platform, report_data: List<uint8>) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Enclave.DcapCollateral`
@@ -3112,30 +3112,30 @@ let Evidence = class (
 .Since("0.3.0") export const TcbStatus = enum (UpToDate, SwHardeningNeeded, ConfigurationNeeded, ConfigurationAndSwHardeningNeeded, OutOfDate, OutOfDateConfigurationNeeded)
 .Since("0.3.0") export const SignedJson = class (
   .Since("0.3.0") export last body: string
-  .Since("0.3.0") export const init = func(payload: string, signature_bytes, signer_certificate: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const signature_bytes = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const certificate_der = func -> uint8[list]
+  .Since("0.3.0") export const init = func(payload: string, signature_bytes, signer_certificate: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const signature_bytes = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const certificate_der = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 let PckTcb = class (
-  export last svns: uint8[list]
+  export last svns: List<uint8>
   export last pce_svn: int
-  export last pce_id: uint8[list]
-  export last fmspc: uint8[list]
-  export let init = func(components: uint8[list], svn: int, pce, family: uint8[list])
+  export last pce_id: List<uint8>
+  export last fmspc: List<uint8>
+  export let init = func(components: List<uint8>, svn: int, pce, family: List<uint8>)
   export override let to_string = func -> string
 let Collateral = class (
-  export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list], statuses: TcbStatus[list])
-  export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant, expected: dcap.Platform) -> Result<Unit>
+  export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: List<uint8>, statuses: List<TcbStatus>)
+  export let verify = func(quote: dcap.Quote, pck_der: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant, expected: dcap.Platform) -> Result<Unit>
   export override let to_string = func -> string
 .Since("0.3.0") export const SgxCollateralVerifier = class implements dcap.CollateralVerifier (
-  .Since("0.3.0") export const init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant) -> Result<Unit>
+  .Since("0.3.0") export const init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const verify = func(quote: dcap.Quote, pck_der: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant) -> Result<Unit>
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const TdxCollateralVerifier = class implements dcap.CollateralVerifier (
-  .Since("0.3.0") export const init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant) -> Result<Unit>
+  .Since("0.3.0") export const init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const verify = func(quote: dcap.Quote, pck_der: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant) -> Result<Unit>
   .Since("0.3.0") export override const to_string = func -> string
 ```
 
@@ -3144,30 +3144,30 @@ let Collateral = class (
 ```text
 .Since("0.3.0") export let Envelope = module (
 .Since("0.3.0") export let EnvelopeCrypter = interface (
-  .Since("0.3.0") let seal = func(plaintext: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>
-  .Since("0.3.0") let open = func(envelope: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>
+  .Since("0.3.0") let seal = func(plaintext: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>
+  .Since("0.3.0") let open = func(envelope: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>
   export last dek: secret.SecretBytes
-  export last prefix: uint8[list]
-  export last metadata: uint8[list]
-  export last wrapped: uint8[list]
+  export last prefix: List<uint8>
+  export last metadata: List<uint8>
+  export last wrapped: List<uint8>
   export let uses: uint32 = 0
-  export const init = func(key: uint8[list], nonce_prefix: uint8[list], header_metadata: uint8[list], wrapped_key: uint8[list])
+  export const init = func(key: List<uint8>, nonce_prefix: List<uint8>, header_metadata: List<uint8>, wrapped_key: List<uint8>)
   export override const to_string = func -> string
   export last version: uint32
-  export last nonce: uint8[list]
-  export last metadata: uint8[list]
-  export last wrapped: uint8[list]
-  export last encoded: uint8[list]
-  export const init = func(key_version: uint32, data_nonce: uint8[list], wrap_metadata: uint8[list], wrapped_key: uint8[list], header_bytes: uint8[list])
+  export last nonce: List<uint8>
+  export last metadata: List<uint8>
+  export last wrapped: List<uint8>
+  export last encoded: List<uint8>
+  export const init = func(key_version: uint32, data_nonce: List<uint8>, wrap_metadata: List<uint8>, wrapped_key: List<uint8>, header_bytes: List<uint8>)
   export override const to_string = func -> string
 .[NotThreadSafe, Since("0.3.0")] export const Envelope = class<Handle> implements EnvelopeCrypter (
   .Since("0.3.0") export const init = func(provider: VersionedKeyStore<Handle>, key_label: string, version: uint32, uses_per_dek: int)
   .[NoDiscard, Since("0.3.0")] export const rotate_kek = func(version: uint32) -> Result<Unit>
   .Since("0.3.0") export const forget_dek = func
-  .[NoDiscard, Since("0.3.0")] export const seal = func(plaintext: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const seal_with_drbg = func(plaintext: uint8[list], associated_data: uint8[list], generator: drbg.ChaCha20Drbg) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const seal_with_material = func(plaintext: uint8[list], associated_data: uint8[list], material: uint8[list]) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const open = func(envelope: uint8[list], associated_data: uint8[list]) -> Result<uint8[list]>
+  .[NoDiscard, Since("0.3.0")] export const seal = func(plaintext: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const seal_with_drbg = func(plaintext: List<uint8>, associated_data: List<uint8>, generator: drbg.ChaCha20Drbg) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const seal_with_material = func(plaintext: List<uint8>, associated_data: List<uint8>, material: List<uint8>) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const open = func(envelope: List<uint8>, associated_data: List<uint8>) -> Result<List<uint8>>
   .Since("0.3.0") export override const to_string = func -> string
 ```
 
@@ -3186,7 +3186,7 @@ let Collateral = class (
   .Since("0.3.0") export override const to_string = func -> string
   export last handle: MemoryKeyHandle
   export last material: secret.SecretBytes
-  export const init = func(reference: MemoryKeyHandle, bytes: uint8[list])
+  export const init = func(reference: MemoryKeyHandle, bytes: List<uint8>)
   export override const to_string = func -> string
   export last label: string
   export last algorithm: Algorithm
@@ -3197,11 +3197,11 @@ let Collateral = class (
   .[NoDiscard, Since("0.3.0")] export const provider_name = func -> string
   .[NoDiscard, Since("0.3.0")] export const generate_key = func(algorithm: Algorithm, label: string) -> Result<MemoryKeyHandle>
   .[NoDiscard, Since("0.3.0")] export const generate_key_with_drbg = func(algorithm: Algorithm, label: string, generator: drbg.ChaCha20Drbg)
-  .[NoDiscard, Since("0.3.0")] export const import_key = func(algorithm: Algorithm, label: string, material: uint8[list])
+  .[NoDiscard, Since("0.3.0")] export const import_key = func(algorithm: Algorithm, label: string, material: List<uint8>)
   .[NoDiscard, Since("0.3.0")] export const resolve = func(label: string, version: uint32) -> Result<MemoryKeyHandle>
-  .[NoDiscard, Since("0.3.0")] export const sign = func(key: MemoryKeyHandle, message: uint8[list]) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const wrap_key = func(key: MemoryKeyHandle, data_key: uint8[list], associated_data: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const unwrap_key = func(key: MemoryKeyHandle, wrapped: uint8[list], associated_data: uint8[list])
+  .[NoDiscard, Since("0.3.0")] export const sign = func(key: MemoryKeyHandle, message: List<uint8>) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const wrap_key = func(key: MemoryKeyHandle, data_key: List<uint8>, associated_data: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const unwrap_key = func(key: MemoryKeyHandle, wrapped: List<uint8>, associated_data: List<uint8>)
   .[NoDiscard, Since("0.3.0")] export const delete_key = func(key: MemoryKeyHandle) -> Result<Unit>
   .Since("0.3.0") export override const to_string = func -> string
 ```
@@ -3212,59 +3212,59 @@ let Collateral = class (
 .Since("0.3.0") export let Nitro = module (
 .Since("0.3.0") export const Measurement = class (
   .Since("0.3.0") export last index: int
-  .Since("0.3.0") export const init = func(register: int, bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
+  .Since("0.3.0") export const init = func(register: int, bytes: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const Document = class (
   .Since("0.3.0") export last module_id: string
   .Since("0.3.0") export last timestamp_millis: uint64
-  .Since("0.3.0") export const init = func(module_name: string, timestamp: uint64, pcrs: Measurement[list], nonce_bytes, user_bytes, key_bytes: uint8[list]?, cert, report: uint8[list])
+  .Since("0.3.0") export const init = func(module_name: string, timestamp: uint64, pcrs: List<Measurement>, nonce_bytes, user_bytes, key_bytes: List<uint8>?, cert, report: List<uint8>)
   .[NoDiscard, Since("0.3.0")] export const pcr = func(index: int) -> Measurement?
-  .[NoDiscard, Since("0.3.0")] export const pcrs = func -> Measurement[list]
-  .[NoDiscard, Since("0.3.0")] export const nonce = func -> uint8[list]?
-  .[NoDiscard, Since("0.3.0")] export const user_data = func -> uint8[list]?
-  .[NoDiscard, Since("0.3.0")] export const public_key = func -> uint8[list]?
-  .[NoDiscard, Since("0.3.0")] export const certificate_der = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const pcrs = func -> List<Measurement>
+  .[NoDiscard, Since("0.3.0")] export const nonce = func -> List<uint8>?
+  .[NoDiscard, Since("0.3.0")] export const user_data = func -> List<uint8>?
+  .[NoDiscard, Since("0.3.0")] export const public_key = func -> List<uint8>?
+  .[NoDiscard, Since("0.3.0")] export const certificate_der = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 let Reader = class (
-  export let init = func(bytes: uint8[list])
+  export let init = func(bytes: List<uint8>)
   export let peek = func -> int
   export let take_marker = func(marker: int) -> bool
   export let read_arg = func(major: int) -> Result<uint64>
   export let count = func(major: int, maximum: int) -> Result<int>
-  export let blob = func(major: int, maximum: int) -> Result<uint8[list]>
+  export let blob = func(major: int, maximum: int) -> Result<List<uint8>>
   export let text = func(maximum: int) -> Result<string>
-  export let optional_bytes = func -> Result<uint8[list]?>
+  export let optional_bytes = func -> Result<List<uint8>?>
   export let finish = func -> Result<Unit>
   export override let to_string = func -> string
 let SignedReport = class (
   export last document: Document
-  export last bundle: uint8[list][list]
-  export last protected: uint8[list]
-  export last payload: uint8[list]
-  export last signature: uint8[list]
-  export let init = func(claims: Document, ca: uint8[list][list], header, signed, sig: uint8[list])
+  export last bundle: List<List<uint8>>
+  export last protected: List<uint8>
+  export last payload: List<uint8>
+  export last signature: List<uint8>
+  export let init = func(claims: Document, ca: List<List<uint8>>, header, signed, sig: List<uint8>)
   export override let to_string = func -> string
 let Payload = class (
   export let module_id: string = ""
   export let sha384: bool = false
   export let timestamp: uint64 = 0
-  export let pcrs: Measurement[list] = new
-  export let cert: uint8[list] = new
-  export let bundle: uint8[list][list] = new
-  export let nonce: uint8[list]? = Optional<uint8[list]>.None
-  export let user_data: uint8[list]? = Optional<uint8[list]>.None
-  export let key: uint8[list]? = Optional<uint8[list]>.None
+  export let pcrs: List<Measurement> = new
+  export let cert: List<uint8> = new
+  export let bundle: List<List<uint8>> = new
+  export let nonce: List<uint8>? = Optional<List<uint8>>.None
+  export let user_data: List<uint8>? = Optional<List<uint8>>.None
+  export let key: List<uint8>? = Optional<List<uint8>>.None
   export override let to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse = func(report: uint8[list]) -> Result<Document>
-.[NoDiscard, Since("0.3.0")] export let verify_signed = func(report: uint8[list], trusted_root_der: uint8[list], at: instant.Instant)
-.[NoDiscard, Since("0.3.0")] export let verify = func(report: uint8[list], trusted_root_der: uint8[list], at: instant.Instant, expected_nonce: uint8[list], expected_pcrs: Measurement[list], max_age_millis: int64) -> Result<Document>
-.[NoDiscard, Since("0.3.0")] export let request_attestation = func(nonce, user_data, public_key: uint8[list]) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let parse = func(report: List<uint8>) -> Result<Document>
+.[NoDiscard, Since("0.3.0")] export let verify_signed = func(report: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant)
+.[NoDiscard, Since("0.3.0")] export let verify = func(report: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant, expected_nonce: List<uint8>, expected_pcrs: List<Measurement>, max_age_millis: int64) -> Result<Document>
+.[NoDiscard, Since("0.3.0")] export let request_attestation = func(nonce, user_data, public_key: List<uint8>) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Enclave.Pkcs11`
@@ -3280,20 +3280,20 @@ let Payload = class (
 ```text
 .Since("0.3.0") export let SevSnp = module (
 .Since("0.3.0") export const Report = class (
-  .Since("0.3.0") export const init = func(bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const report_data = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const measurement = func -> uint8[list]
+  .Since("0.3.0") export const init = func(bytes: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const report_data = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const measurement = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const reported_tcb = func -> uint64
   .[NoDiscard, Since("0.3.0")] export const vmpl = func -> uint32
   .[NoDiscard, Since("0.3.0")] export const debug_allowed = func -> bool
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<Report>
-.[NoDiscard, Since("0.3.0")] export let verify = func(bytes: uint8[list], vcek_der, ask_der, trusted_ark_der: uint8[list], at: time.Instant, expected_data, expected_measurement: uint8[list], minimum_tcb: uint64, allow_debug: bool = false) -> Result<Report>
-.[NoDiscard, Since("0.3.0")] export let parse_milan_ca = func(bytes: uint8[list]) -> Result<certs.Certificate>
-.[NoDiscard, Since("0.3.0")] export let request_report = func(report_data: uint8[list]) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: List<uint8>) -> Result<Report>
+.[NoDiscard, Since("0.3.0")] export let verify = func(bytes: List<uint8>, vcek_der, ask_der, trusted_ark_der: List<uint8>, at: time.Instant, expected_data, expected_measurement: List<uint8>, minimum_tcb: uint64, allow_debug: bool = false) -> Result<Report>
+.[NoDiscard, Since("0.3.0")] export let parse_milan_ca = func(bytes: List<uint8>) -> Result<certs.Certificate>
+.[NoDiscard, Since("0.3.0")] export let request_report = func(report_data: List<uint8>) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Enclave.Tpm`
@@ -3317,9 +3317,9 @@ let Payload = class (
 ```text
 .Since("0.3.0") export let ExtendableOutput = module (
 .Since("0.3.0") export let ExtendableOutput = interface<D>:StreamingDigest<D> (
-  let squeeze = func(count: int) -> uint8[list]
-  let read = func(max: int) -> Result<uint8[list]>
-  let reader = func -> func(int) -> Result<uint8[list]>
+  let squeeze = func(count: int) -> List<uint8>
+  let read = func(max: int) -> Result<List<uint8>>
+  let reader = func -> func(int) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Hash.Blake3`
@@ -3327,49 +3327,49 @@ let Payload = class (
 ```text
 .Since("0.3.0") export let Blake3 = module (
 let Node = class (
-  export last cv: uint32[list]
-  export last block: uint32[list]
+  export last cv: List<uint32>
+  export last block: List<uint32>
   export last counter: uint64
   export last length: int
   export last flags: int
-  export let init = func(input_cv: uint32[list], block_words: uint32[list], block_counter: uint64, block_length: int, node_flags: int)
-  export let chaining_value = func -> uint32[list]
-  export let root_block = func(index: uint64) -> uint8[list]
+  export let init = func(input_cv: List<uint32>, block_words: List<uint32>, block_counter: uint64, block_length: int, node_flags: int)
+  export let chaining_value = func -> List<uint32>
+  export let root_block = func(index: uint64) -> List<uint8>
   export override let to_string = func -> string
 .Since("0.3.0") export const Blake3 = class implements ExtendableOutput<Blake3> (
   export const init = func
-  export const start = func(key_value: uint32[list], mode: int)
+  export const start = func(key_value: List<uint32>, mode: int)
   export static const create = func() -> Blake3
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let hash = func(bytes: uint8[list], length: int) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let keyed_hash = func(key: uint8[list], bytes: uint8[list], length: int) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let derive_key = func(context: string, material: uint8[list], length: int) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let hash = func(bytes: List<uint8>, length: int) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let keyed_hash = func(key: List<uint8>, bytes: List<uint8>, length: int) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let derive_key = func(context: string, material: List<uint8>, length: int) -> List<uint8>
 ```
 
 ## `Std.Crypto.Hash.MerkleTree`
 
 ```text
 .Since("0.3.0") export let MerkleTree = module (
-.[NoDiscard, Since("0.3.0")] export let leaf_hash = func<H: StreamingDigest<H>>(data: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let node_hash = func<H: StreamingDigest<H>>(left: uint8[list], right: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let leaf_hash = func<H: StreamingDigest<H>>(data: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let node_hash = func<H: StreamingDigest<H>>(left: List<uint8>, right: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const MerkleTree = class<H: StreamingDigest<H>> (
   export const init = func
   export const size = func -> int
-  export const append = func(data: uint8[list]) -> int
-  export const leaf = func(index: int) -> uint8[list]
-  export const root = func -> uint8[list]
-  export const root_at = func(tree_size: int) -> uint8[list]
-  export const inclusion_proof = func(index: int, tree_size: int) -> uint8[list][list]
-  export const consistency_proof = func(old_size: int, new_size: int) -> uint8[list][list]
+  export const append = func(data: List<uint8>) -> int
+  export const leaf = func(index: int) -> List<uint8>
+  export const root = func -> List<uint8>
+  export const root_at = func(tree_size: int) -> List<uint8>
+  export const inclusion_proof = func(index: int, tree_size: int) -> List<List<uint8>>
+  export const consistency_proof = func(old_size: int, new_size: int) -> List<List<uint8>>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let verify_inclusion = func<H: StreamingDigest<H>>(leaf: uint8[list], index: int, tree_size: int, proof: uint8[list][list], root: uint8[list]) -> bool
-.[NoDiscard, Since("0.3.0")] export let verify_consistency = func<H: StreamingDigest<H>>(old_size: int, new_size: int, old_root: uint8[list], new_root: uint8[list], proof: uint8[list][list]) -> bool
+.[NoDiscard, Since("0.3.0")] export let verify_inclusion = func<H: StreamingDigest<H>>(leaf: List<uint8>, index: int, tree_size: int, proof: List<List<uint8>>, root: List<uint8>) -> bool
+.[NoDiscard, Since("0.3.0")] export let verify_consistency = func<H: StreamingDigest<H>>(old_size: int, new_size: int, old_root: List<uint8>, new_root: List<uint8>, proof: List<List<uint8>>) -> bool
 ```
 
 ## `Std.Crypto.Hash.Sha2`
@@ -3382,50 +3382,50 @@ let Node = class (
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let sha224 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let sha224 = func(bytes: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const Sha256 = class implements StreamingDigest<Sha256> (
   export const init = func
   export static const create = func() -> Sha256
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let sha256 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let sha256 = func(bytes: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const Sha384 = class implements StreamingDigest<Sha384> (
   export const init = func
   export static const create = func() -> Sha384
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let sha384 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let sha384 = func(bytes: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const Sha512 = class implements StreamingDigest<Sha512> (
   export const init = func
   export static const create = func() -> Sha512
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let sha512 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let sha512 = func(bytes: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const Sha512_256 = class implements StreamingDigest<Sha512_256> (
   export const init = func
   export static const create = func() -> Sha512_256
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let sha512_256 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let sha512_256 = func(bytes: List<uint8>) -> List<uint8>
 ```
 
 ## `Std.Crypto.Hash.Sha3`
@@ -3438,94 +3438,94 @@ let Node = class (
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let sha3_224 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let sha3_224 = func(bytes: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const Sha3_256 = class implements StreamingDigest<Sha3_256> (
   export const init = func
   export static const create = func() -> Sha3_256
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let sha3_256 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let sha3_256 = func(bytes: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const Sha3_384 = class implements StreamingDigest<Sha3_384> (
   export const init = func
   export static const create = func() -> Sha3_384
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let sha3_384 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let sha3_384 = func(bytes: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const Sha3_512 = class implements StreamingDigest<Sha3_512> (
   export const init = func
   export static const create = func() -> Sha3_512
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let sha3_512 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let sha3_512 = func(bytes: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const Shake128 = class implements ExtendableOutput<Shake128> (
   export const init = func
   export static const create = func() -> Shake128
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let shake128 = func(bytes: uint8[list], length: int) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let shake128 = func(bytes: List<uint8>, length: int) -> List<uint8>
 .Since("0.3.0") export const Shake256 = class implements ExtendableOutput<Shake256> (
   export const init = func
   export static const create = func() -> Shake256
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let shake256 = func(bytes: uint8[list], length: int) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let shake256 = func(bytes: List<uint8>, length: int) -> List<uint8>
 .Since("0.3.0") export const CShake128 = class implements ExtendableOutput<CShake128> (
   export const init = func
   export static const create = func() -> CShake128
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let cshake128 = func(bytes: uint8[list], length: int, function_name: uint8[list], customization: uint8[list])
+.[NoDiscard, Since("0.3.0")] export let cshake128 = func(bytes: List<uint8>, length: int, function_name: List<uint8>, customization: List<uint8>)
 .Since("0.3.0") export const CShake256 = class implements ExtendableOutput<CShake256> (
   export const init = func
   export static const create = func() -> CShake256
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let cshake256 = func(bytes: uint8[list], length: int, function_name: uint8[list], customization: uint8[list])
-.Since("0.3.0") export let start = func(rate: int, function_name: uint8[list], customization: uint8[list]) -> keccak.Sponge
+.[NoDiscard, Since("0.3.0")] export let cshake256 = func(bytes: List<uint8>, length: int, function_name: List<uint8>, customization: List<uint8>)
+.Since("0.3.0") export let start = func(rate: int, function_name: List<uint8>, customization: List<uint8>) -> keccak.Sponge
 .Since("0.3.0") export const TurboShake128 = class implements ExtendableOutput<TurboShake128> (
   export const init = func
   export static const create = func() -> TurboShake128
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
   export override const to_string = func -> string
 .Since("0.3.0") export const TurboShake256 = class implements ExtendableOutput<TurboShake256> (
   export const init = func
@@ -3533,9 +3533,9 @@ let Node = class (
   export static const output_length = func() -> int
   export static const block_length = func() -> int
   export const algorithm = func -> Algorithm
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
   export override const to_string = func -> string
 ```
 
@@ -3544,25 +3544,25 @@ let Node = class (
 ```text
 .Since("0.3.0") export let TupleHash = module (
 .Since("0.3.0") export const TupleHash128 = class (
-  export const init = func(customization: uint8[list])
+  export const init = func(customization: List<uint8>)
   export const algorithm = func -> Algorithm
-  export const add = func(item: uint8[list])
-  export const finish = func(length: int) -> uint8[list]
-  export const finish_xof = func(length: int) -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
+  export const add = func(item: List<uint8>)
+  export const finish = func(length: int) -> List<uint8>
+  export const finish_xof = func(length: int) -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let tuple_hash128 = func(items: uint8[list][list], length: int, customization: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let tuple_hash128_xof = func(items: uint8[list][list], length: int, customization: uint8[list])
+.[NoDiscard, Since("0.3.0")] export let tuple_hash128 = func(items: List<List<uint8>>, length: int, customization: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let tuple_hash128_xof = func(items: List<List<uint8>>, length: int, customization: List<uint8>)
 .Since("0.3.0") export const TupleHash256 = class (
-  export const init = func(customization: uint8[list])
+  export const init = func(customization: List<uint8>)
   export const algorithm = func -> Algorithm
-  export const add = func(item: uint8[list])
-  export const finish = func(length: int) -> uint8[list]
-  export const finish_xof = func(length: int) -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
+  export const add = func(item: List<uint8>)
+  export const finish = func(length: int) -> List<uint8>
+  export const finish_xof = func(length: int) -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let tuple_hash256 = func(items: uint8[list][list], length: int, customization: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let tuple_hash256_xof = func(items: uint8[list][list], length: int, customization: uint8[list])
+.[NoDiscard, Since("0.3.0")] export let tuple_hash256 = func(items: List<List<uint8>>, length: int, customization: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let tuple_hash256_xof = func(items: List<List<uint8>>, length: int, customization: List<uint8>)
 ```
 
 ## `Std.Crypto.Kdf.Argon2`
@@ -3578,11 +3578,11 @@ let Node = class (
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let argon2id = func(password: uint8[list], salt: uint8[list], params: Argon2Params) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let argon2id_with = func(password: uint8[list], salt: uint8[list], secret: uint8[list], associated_data: uint8[list], params: Argon2Params) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let argon2id = func(password: List<uint8>, salt: List<uint8>, params: Argon2Params) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let argon2id_with = func(password: List<uint8>, salt: List<uint8>, secret: List<uint8>, associated_data: List<uint8>, params: Argon2Params) -> List<uint8>
 let Filler = class (
   export let init = func(params: Argon2Params)
-  export let run = func(password: uint8[list], salt: uint8[list], secret: uint8[list], associated_data: uint8[list]) -> uint8[list]
+  export let run = func(password: List<uint8>, salt: List<uint8>, secret: List<uint8>, associated_data: List<uint8>) -> List<uint8>
   export override let to_string = func -> string
 ```
 
@@ -3590,7 +3590,7 @@ let Filler = class (
 
 ```text
 .Since("0.3.0") export let Balloon = module (
-.[NoDiscard, Since("0.3.0")] export let derive = func<H: StreamingDigest<H>>(password: uint8[list], salt: uint8[list], space_cost: int, time_cost: int) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let derive = func<H: StreamingDigest<H>>(password: List<uint8>, salt: List<uint8>, space_cost: int, time_cost: int) -> List<uint8>
 ```
 
 ## `Std.Crypto.Kdf.Calibration`
@@ -3604,18 +3604,18 @@ let Filler = class (
 
 ```text
 .Since("0.3.0") export let Hkdf = module (
-.[NoDiscard, Since("0.3.0")] export let extract = func<H: StreamingDigest<H>>(salt: uint8[list], input_key: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let expand = func<H: StreamingDigest<H>>(prk: uint8[list], info: uint8[list], length: int) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let derive = func<H: StreamingDigest<H>>(salt: uint8[list], input_key: uint8[list], info: uint8[list], length: int) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let expand_label = func<H: StreamingDigest<H>>(prk: uint8[list], label: string, length: int) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let extract = func<H: StreamingDigest<H>>(salt: List<uint8>, input_key: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let expand = func<H: StreamingDigest<H>>(prk: List<uint8>, info: List<uint8>, length: int) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let derive = func<H: StreamingDigest<H>>(salt: List<uint8>, input_key: List<uint8>, info: List<uint8>, length: int) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let expand_label = func<H: StreamingDigest<H>>(prk: List<uint8>, label: string, length: int) -> List<uint8>
 ```
 
 ## `Std.Crypto.Kdf.PasswordHash`
 
 ```text
 .Since("0.3.0") export let PasswordHash = module (
-.[NoDiscard, Since("0.3.0")] export let hash_password = func(password: uint8[list], salt: uint8[list], params: argon2.Argon2Params) -> string
-.[NoDiscard, Since("0.3.0")] export let hash_password_scrypt = func(password: uint8[list], salt: uint8[list], log2_n: int, r: int, p: int, length: int) -> string
+.[NoDiscard, Since("0.3.0")] export let hash_password = func(password: List<uint8>, salt: List<uint8>, params: argon2.Argon2Params) -> string
+.[NoDiscard, Since("0.3.0")] export let hash_password_scrypt = func(password: List<uint8>, salt: List<uint8>, log2_n: int, r: int, p: int, length: int) -> string
 .Since("0.3.1") export const VerifyLimits = class (
   export let max_encoded_length: int = 512
   export let max_salt_length: int = 64
@@ -3627,7 +3627,7 @@ let Filler = class (
   export let max_scrypt_parallelism: int = 16
   export const init = func {}
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let verify_password = func(password: uint8[list], encoded: string) -> Result<bool>
+.[NoDiscard, Since("0.3.0")] export let verify_password = func(password: List<uint8>, encoded: string) -> Result<bool>
 .[NoDiscard, Since("0.3.0")] export let needs_rehash = func(encoded: string, wanted: argon2.Argon2Params) -> bool
 ```
 
@@ -3635,7 +3635,7 @@ let Filler = class (
 
 ```text
 .Since("0.3.0") export let Pbkdf2 = module (
-.[NoDiscard, Since("0.3.0")] export let derive = func<H: StreamingDigest<H>>(password: uint8[list], salt: uint8[list], iterations: int, length: int) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let derive = func<H: StreamingDigest<H>>(password: List<uint8>, salt: List<uint8>, iterations: int, length: int) -> List<uint8>
 ```
 
 ## `Std.Crypto.Kdf.Phc`
@@ -3645,11 +3645,11 @@ let Filler = class (
 .Since("0.3.0") export const PhcString = class (
   export last algorithm: string
   export last version: int
-  export last salt: uint8[list]
-  export last hash: uint8[list]
-  export const init = func(id: string, version_number: int, parameter_names: string[list], parameter_values: string[list], salt_bytes: uint8[list], hash_bytes: uint8[list])
+  export last salt: List<uint8>
+  export last hash: List<uint8>
+  export const init = func(id: string, version_number: int, parameter_names: List<string>, parameter_values: List<string>, salt_bytes: List<uint8>, hash_bytes: List<uint8>)
   export const parameter = func(name: string) -> string?
-  export const parameter_names = func -> string[list]
+  export const parameter_names = func -> List<string>
   export override const to_string = func -> string
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -3660,7 +3660,7 @@ let Filler = class (
 
 ```text
 .Since("0.3.0") export let Scrypt = module (
-.[NoDiscard, Since("0.3.0")] export let derive = func(password: uint8[list], salt: uint8[list], n: int, r: int, p: int, length: int)
+.[NoDiscard, Since("0.3.0")] export let derive = func(password: List<uint8>, salt: List<uint8>, n: int, r: int, p: int, length: int)
 ```
 
 ## `Std.Crypto.KeyEncapsulation`
@@ -3684,9 +3684,9 @@ let Filler = class (
 .Since("0.3.0") export let KeyStoreProvider = interface<KeyHandle> (
   let provider_name = func -> string
   let generate_key = func(algorithm: Algorithm, label: string) -> Result<KeyHandle>
-  let sign = func(key: KeyHandle, message: uint8[list]) -> Result<uint8[list]>
-  let wrap_key = func(key: KeyHandle, data_key: uint8[list], associated_data: uint8[list])
-  let unwrap_key = func(key: KeyHandle, wrapped: uint8[list], associated_data: uint8[list])
+  let sign = func(key: KeyHandle, message: List<uint8>) -> Result<List<uint8>>
+  let wrap_key = func(key: KeyHandle, data_key: List<uint8>, associated_data: List<uint8>)
+  let unwrap_key = func(key: KeyHandle, wrapped: List<uint8>, associated_data: List<uint8>)
   let delete_key = func(key: KeyHandle) -> Result<Unit>
 ```
 
@@ -3694,16 +3694,16 @@ let Filler = class (
 
 ```text
 .Since("0.3.0") export let AesCmac = module (
-.Since("0.3.0") export let double = func(block: uint8[list]) -> uint8[list]
+.Since("0.3.0") export let double = func(block: List<uint8>) -> List<uint8>
 .Since("0.3.0") export const AesCmac = class implements Authenticator (
-  export const init = func(key: uint8[list])
+  export const init = func(key: List<uint8>)
   export const algorithm = func -> Algorithm
   export const tag_length = func -> int
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const verify = func(tag: uint8[list]) -> bool
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const verify = func(tag: List<uint8>) -> bool
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let mac = func(key: List<uint8>, message: List<uint8>) -> List<uint8>
 ```
 
 ## `Std.Crypto.Mac.Authenticator`
@@ -3713,9 +3713,9 @@ let Filler = class (
 .Since("0.3.0") export let Authenticator = interface (
   let algorithm = func -> Algorithm
   let tag_length = func -> int
-  let update = func(bytes: uint8[list])
-  let finish = func -> uint8[list]
-  let verify = func(tag: uint8[list]) -> bool
+  let update = func(bytes: List<uint8>)
+  let finish = func -> List<uint8>
+  let verify = func(tag: List<uint8>) -> bool
 ```
 
 ## `Std.Crypto.Mac.Hmac`
@@ -3723,15 +3723,15 @@ let Filler = class (
 ```text
 .Since("0.3.0") export let Hmac = module (
 .Since("0.3.0") export const Hmac = class<H: StreamingDigest<H>> implements Authenticator (
-  export const init = func(key: uint8[list])
+  export const init = func(key: List<uint8>)
   export const algorithm = func -> Algorithm
   export const tag_length = func -> int
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const verify = func(tag: uint8[list]) -> bool
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const verify = func(tag: List<uint8>) -> bool
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let mac = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let verify = func<H: StreamingDigest<H>>(key: uint8[list], message: uint8[list], tag: uint8[list]) -> bool
+.[NoDiscard, Since("0.3.0")] export let mac = func<H: StreamingDigest<H>>(key: List<uint8>, message: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let verify = func<H: StreamingDigest<H>>(key: List<uint8>, message: List<uint8>, tag: List<uint8>) -> bool
 ```
 
 ## `Std.Crypto.Mac.Kmac`
@@ -3739,29 +3739,29 @@ let Filler = class (
 ```text
 .Since("0.3.0") export let Kmac = module (
 .Since("0.3.0") export const Kmac128 = class implements Authenticator (
-  export const init = func(key: uint8[list], customization: uint8[list], output_length: int)
+  export const init = func(key: List<uint8>, customization: List<uint8>, output_length: int)
   export const algorithm = func -> Algorithm
   export const tag_length = func -> int
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const finish_xof = func(count: int) -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
-  export const verify = func(tag: uint8[list]) -> bool
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const finish_xof = func(count: int) -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
+  export const verify = func(tag: List<uint8>) -> bool
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let kmac128 = func(key: uint8[list], data: uint8[list], length: int, customization: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let kmac128_xof = func(key: uint8[list], data: uint8[list], length: int, customization: uint8[list])
+.[NoDiscard, Since("0.3.0")] export let kmac128 = func(key: List<uint8>, data: List<uint8>, length: int, customization: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let kmac128_xof = func(key: List<uint8>, data: List<uint8>, length: int, customization: List<uint8>)
 .Since("0.3.0") export const Kmac256 = class implements Authenticator (
-  export const init = func(key: uint8[list], customization: uint8[list], output_length: int)
+  export const init = func(key: List<uint8>, customization: List<uint8>, output_length: int)
   export const algorithm = func -> Algorithm
   export const tag_length = func -> int
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const finish_xof = func(count: int) -> uint8[list]
-  export const squeeze = func(count: int) -> uint8[list]
-  export const verify = func(tag: uint8[list]) -> bool
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const finish_xof = func(count: int) -> List<uint8>
+  export const squeeze = func(count: int) -> List<uint8>
+  export const verify = func(tag: List<uint8>) -> bool
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let kmac256 = func(key: uint8[list], data: uint8[list], length: int, customization: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let kmac256_xof = func(key: uint8[list], data: uint8[list], length: int, customization: uint8[list])
+.[NoDiscard, Since("0.3.0")] export let kmac256 = func(key: List<uint8>, data: List<uint8>, length: int, customization: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let kmac256_xof = func(key: List<uint8>, data: List<uint8>, length: int, customization: List<uint8>)
 ```
 
 ## `Std.Crypto.Mac.Poly1305`
@@ -3769,14 +3769,14 @@ let Filler = class (
 ```text
 .Since("0.3.0") export let Poly1305 = module (
 .Since("0.3.0") export const Poly1305 = class implements Authenticator (
-  export const init = func(key: uint8[list])
+  export const init = func(key: List<uint8>)
   export const algorithm = func -> Algorithm
   export const tag_length = func -> int
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
-  export const verify = func(tag: uint8[list]) -> bool
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
+  export const verify = func(tag: List<uint8>) -> bool
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let mac = func(key: uint8[list], message: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let mac = func(key: List<uint8>, message: List<uint8>) -> List<uint8>
 ```
 
 ## `Std.Crypto.Pki.AlgorithmIdentifier`
@@ -3785,9 +3785,9 @@ let Filler = class (
 .Since("0.3.0") export let AlgorithmIdentifier = module (
 .Since("0.3.0") export const AlgorithmIdentifier = class (
   export last oid: Oid
-  export last parameters: uint8[list]
-  export last der_bytes: uint8[list]
-  export const init = func(algorithm: Oid, parameter_der: uint8[list])
+  export last parameters: List<uint8>
+  export last der_bytes: List<uint8>
+  export const init = func(algorithm: Oid, parameter_der: List<uint8>)
   export const has_parameters = func -> bool
   export const has_null_parameters = func -> bool
   .NoDiscard export const pss_parameters = func -> Result<RsaPssParameters>
@@ -3815,7 +3815,7 @@ let Filler = class (
 .Since("0.3.0") export let AlgorithmVerifier = module (
 .Since("0.3.0") export const AlgorithmVerifier = class implements SignatureVerifier (
   .Since("0.3.0") export const init = func {}
-  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list], signature: uint8[list]) -> SignatureCheck
+  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: List<uint8>, signature: List<uint8>) -> SignatureCheck
   .Since("0.3.0") export override const to_string = func -> string
 ```
 
@@ -3824,9 +3824,9 @@ let Filler = class (
 ```text
 .Since("0.3.0") export let BitString = module (
 .Since("0.3.0") export const BitString = class (
-  export last bytes: uint8[list]
+  export last bytes: List<uint8>
   export last unused_bits: int
-  export const init = func(value: uint8[list], unused: int)
+  export const init = func(value: List<uint8>, unused: int)
   export const bit_length = func -> int
   export const bit = func(index: int) -> bool
   export override const equals = func(other: class) -> bool
@@ -3839,10 +3839,10 @@ let Filler = class (
 ```text
 .Since("0.3.0") export let Certificate = module (
 .Since("0.3.0") export let CertificateParts = class (
-  export let der_bytes: uint8[list] = new
-  export let tbs_bytes: uint8[list] = new
+  export let der_bytes: List<uint8> = new
+  export let tbs_bytes: List<uint8> = new
   export let version: int = 1
-  export let serial: uint8[list] = new
+  export let serial: List<uint8> = new
   export let tbs_signature_algorithm: AlgorithmIdentifier? = Optional<AlgorithmIdentifier>.None
   export let issuer: Name? = Optional<Name>.None
   export let not_before: instant.Instant = instant.Epoch
@@ -3851,30 +3851,30 @@ let Filler = class (
   export let public_key: SubjectPublicKeyInfo? = Optional<SubjectPublicKeyInfo>.None
   export let issuer_unique_id: BitString? = Optional<BitString>.None
   export let subject_unique_id: BitString? = Optional<BitString>.None
-  export let extensions: Extension[list] = new
+  export let extensions: List<Extension> = new
   export let signature_algorithm: AlgorithmIdentifier? = Optional<AlgorithmIdentifier>.None
-  export let signature: uint8[list] = new
+  export let signature: List<uint8> = new
   export let basic_constraints: BasicConstraints? = Optional<BasicConstraints>.None
   export let key_usage: KeyUsage? = Optional<KeyUsage>.None
   export let extended_key_usage: ExtendedKeyUsage? = Optional<ExtendedKeyUsage>.None
-  export let subject_alt_names: GeneralName[list]? = Optional<GeneralName[list]>.None
-  export let issuer_alt_names: GeneralName[list]? = Optional<GeneralName[list]>.None
+  export let subject_alt_names: List<GeneralName>? = Optional<List<GeneralName>>.None
+  export let issuer_alt_names: List<GeneralName>? = Optional<List<GeneralName>>.None
   export let name_constraints: NameConstraints? = Optional<NameConstraints>.None
   export let authority_key_identifier: AuthorityKeyIdentifier? = Optional<AuthorityKeyIdentifier>.None
-  export let subject_key_identifier: uint8[list]? = Optional<uint8[list]>.None
-  export let policies: PolicyInformation[list]? = Optional<PolicyInformation[list]>.None
-  export let policy_mappings: PolicyMapping[list]? = Optional<PolicyMapping[list]>.None
+  export let subject_key_identifier: List<uint8>? = Optional<List<uint8>>.None
+  export let policies: List<PolicyInformation>? = Optional<List<PolicyInformation>>.None
+  export let policy_mappings: List<PolicyMapping>? = Optional<List<PolicyMapping>>.None
   export let policy_constraints: PolicyConstraints? = Optional<PolicyConstraints>.None
   export let inhibit_any_policy: int? = Optional<int>.None
-  export let crl_distribution_points: DistributionPoint[list]? = Optional<DistributionPoint[list]>.None
-  export let authority_info_access: AccessDescription[list]? = Optional<AccessDescription[list]>.None
-  export let sct_list: uint8[list]? = Optional<uint8[list]>.None
+  export let crl_distribution_points: List<DistributionPoint>? = Optional<List<DistributionPoint>>.None
+  export let authority_info_access: List<AccessDescription>? = Optional<List<AccessDescription>>.None
+  export let sct_list: List<uint8>? = Optional<List<uint8>>.None
   export override let to_string = func -> string
 .Since("0.3.0") export const Certificate = class (
-  export last der_bytes: uint8[list]
-  export last tbs_bytes: uint8[list]
+  export last der_bytes: List<uint8>
+  export last tbs_bytes: List<uint8>
   export last version: int
-  export last serial: uint8[list]
+  export last serial: List<uint8>
   export last issuer: Name
   export last not_before: instant.Instant
   export last not_after: instant.Instant
@@ -3882,37 +3882,37 @@ let Filler = class (
   export last public_key: SubjectPublicKeyInfo
   export last issuer_unique_id: BitString?
   export last subject_unique_id: BitString?
-  export last extensions: Extension[list]
+  export last extensions: List<Extension>
   export last signature_algorithm: AlgorithmIdentifier
-  export last signature: uint8[list]
+  export last signature: List<uint8>
   export last basic_constraints: BasicConstraints?
   export last key_usage: KeyUsage?
   export last extended_key_usage: ExtendedKeyUsage?
-  export last subject_alt_names: GeneralName[list]?
-  export last issuer_alt_names: GeneralName[list]?
+  export last subject_alt_names: List<GeneralName>?
+  export last issuer_alt_names: List<GeneralName>?
   export last name_constraints: NameConstraints?
   export last authority_key_identifier: AuthorityKeyIdentifier?
-  export last subject_key_identifier: uint8[list]?
-  export last policies: PolicyInformation[list]?
-  export last policy_mappings: PolicyMapping[list]?
+  export last subject_key_identifier: List<uint8>?
+  export last policies: List<PolicyInformation>?
+  export last policy_mappings: List<PolicyMapping>?
   export last policy_constraints: PolicyConstraints?
   export last inhibit_any_policy: int?
-  export last crl_distribution_points: DistributionPoint[list]?
-  export last authority_info_access: AccessDescription[list]?
-  export last sct_list: uint8[list]?
+  export last crl_distribution_points: List<DistributionPoint>?
+  export last authority_info_access: List<AccessDescription>?
+  export last sct_list: List<uint8>?
   export const init = func(p: CertificateParts)
   export const extension = func(dotted: string) -> Extension?
   export const is_self_issued = func -> bool
   export const is_ca = func -> bool
   export const is_valid_at = func(at: instant.Instant) -> bool
-  export const fingerprint_sha256 = func -> uint8[list]
+  export const fingerprint_sha256 = func -> List<uint8>
   export const serial_hex = func -> string
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<Certificate>
+.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: List<uint8>) -> Result<Certificate>
 .NoDiscard export let from_encoding = func(certificate: Certificate) -> Result<Certificate>
-.[NoDiscard, Since("0.3.0")] export let parse_pem = func(text: string) -> Result<Certificate[list]>
+.[NoDiscard, Since("0.3.0")] export let parse_pem = func(text: string) -> Result<List<Certificate>>
 ```
 
 ## `Std.Crypto.Pki.CrLite`
@@ -3925,30 +3925,30 @@ let Filler = class (
 .Since("0.3.0") export const BloomLayer = class (
   export last size: uint32
   export last hash_count: uint32
-  export last bits: uint8[list]
-  export const init = func(bit_count: uint32, hashes: uint32, data: uint8[list])
+  export last bits: List<uint8>
+  export const init = func(bit_count: uint32, hashes: uint32, data: List<uint8>)
   .[NoDiscard, Since("0.3.0")] export override const equals = func(other: class) -> bool
   .[NoDiscard, Since("0.3.0")] export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const FilterCascade = class (
   export last version: int
   export last inverted: bool
-  export last salt: uint8[list]
+  export last salt: List<uint8>
   export last hash: CascadeHash
-  export last layers: BloomLayer[list]
-  export last encoded: uint8[list]
-  export const init = func(format_version: int, is_inverted: bool, salt_bytes: uint8[list], algorithm: CascadeHash, filters: BloomLayer[list], bytes: uint8[list])
-  export const has = func(key: uint8[list]) -> bool
+  export last layers: List<BloomLayer>
+  export last encoded: List<uint8>
+  export const init = func(format_version: int, is_inverted: bool, salt_bytes: List<uint8>, algorithm: CascadeHash, filters: List<BloomLayer>, bytes: List<uint8>)
+  export const has = func(key: List<uint8>) -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-  export const init = func(which: CascadeHash, key_bytes: uint8[list], salt_bytes: uint8[list])
+  export const init = func(which: CascadeHash, key_bytes: List<uint8>, salt_bytes: List<uint8>)
   export const next_layer = func
   export const next = func(range: uint32) -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<FilterCascade>
-.[NoDiscard, Since("0.3.0")] export let key_of = func(certificate: Certificate, issuer: Certificate) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let check = func(cascade: FilterCascade, certificate: Certificate, issuer: Certificate, covered_issuers: uint8[list][list]) -> Decision
+.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: List<uint8>) -> Result<FilterCascade>
+.[NoDiscard, Since("0.3.0")] export let key_of = func(certificate: Certificate, issuer: Certificate) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let check = func(cascade: FilterCascade, certificate: Certificate, issuer: Certificate, covered_issuers: List<List<uint8>>) -> Decision
 ```
 
 ## `Std.Crypto.Pki.Csr`
@@ -3957,34 +3957,34 @@ let Filler = class (
 .Since("0.3.0") export let Csr = module (
 .Since("0.3.0") export const Attribute = class (
   export last type: Oid
-  export last values: uint8[list][list]
-  export const init = func(attribute: Oid, value_ders: uint8[list][list])
-  export const encode = func -> uint8[list]
+  export last values: List<List<uint8>>
+  export const init = func(attribute: Oid, value_ders: List<List<uint8>>)
+  export const encode = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const CertificationRequest = class (
-  export last der_bytes: uint8[list]
-  export last info_bytes: uint8[list]
+  export last der_bytes: List<uint8>
+  export last info_bytes: List<uint8>
   export last subject: Name
   export last public_key: SubjectPublicKeyInfo
-  export last attributes: Attribute[list]
-  export last extensions: Extension[list]
+  export last attributes: List<Attribute>
+  export last extensions: List<Extension>
   export last challenge_password: string?
   export last signature_algorithm: AlgorithmIdentifier
-  export last signature: uint8[list]
-  export const init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo, attrs: Attribute[list], requested: Extension[list], password: string?, algorithm: AlgorithmIdentifier, signature_bytes: uint8[list])
+  export last signature: List<uint8>
+  export const init = func(encoded: List<uint8>, info: List<uint8>, name: Name, key: SubjectPublicKeyInfo, attrs: List<Attribute>, requested: List<Extension>, password: string?, algorithm: AlgorithmIdentifier, signature_bytes: List<uint8>)
   .[NoDiscard, Since("0.3.0")] export const verify_signature = func -> SignatureCheck
-  .NoDiscard export const subject_alt_names = func -> Result<GeneralName[list]?>
+  .NoDiscard export const subject_alt_names = func -> Result<List<GeneralName>?>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<CertificationRequest>
+.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: List<uint8>) -> Result<CertificationRequest>
 .[NoDiscard, Since("0.3.0")] export let parse_pem = func(text: string) -> Result<CertificationRequest>
 .[NoDiscard, Since("0.3.0")] export let verify_signature = func(request: CertificationRequest) -> SignatureCheck
-.[NoDiscard, Since("0.3.0")] export let extension_request = func(items: Extension[list]) -> Attribute
+.[NoDiscard, Since("0.3.0")] export let extension_request = func(items: List<Extension>) -> Attribute
 .[NoDiscard, Since("0.3.0")] export let challenge_password = func(password: string) -> Attribute
-.[NoDiscard, Since("0.3.0")] export let build = func(subject: Name, public_key: SubjectPublicKeyInfo, attributes: Attribute[list], algorithm: AlgorithmIdentifier, sign: func(uint8[list]) -> uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let build = func(subject: Name, public_key: SubjectPublicKeyInfo, attributes: List<Attribute>, algorithm: AlgorithmIdentifier, sign: func(List<uint8>) -> List<uint8>) -> List<uint8>
 ```
 
 ## `Std.Crypto.Pki.Der`
@@ -4017,7 +4017,7 @@ let Filler = class (
 .Since("0.3.0") export const DefaultMaxDepth: int = 32
 .[NoDiscard, Since("0.3.0")] export let error_at = func<T>(kind: ParseErrorKind, offset: int, message: string) -> Result<T>
 .Since("0.3.0") export const Element = class (
-  export last data: uint8[list]
+  export last data: List<uint8>
   export last offset: int
   export last header_length: int
   export last length: int
@@ -4026,26 +4026,26 @@ let Filler = class (
   export last tag_number: int
   export last depth: int
   export last max_depth: int
-  export const init = func(input: uint8[list], at: int, header: int, content_length: int, class_bits: int, is_constructed: bool, number: int, level: int, limit: int)
+  export const init = func(input: List<uint8>, at: int, header: int, content_length: int, class_bits: int, is_constructed: bool, number: int, level: int, limit: int)
   export const content_offset = func -> int
   export const end = func -> int
-  export const content = func -> uint8[list]
-  export const encoded = func -> uint8[list]
+  export const content = func -> List<uint8>
+  export const encoded = func -> List<uint8>
   export const is_universal = func(number: int) -> bool
   export const is_context = func(number: int) -> bool
   export const reader = func -> Reader
-  .NoDiscard export const children = func -> Result<Element[list]>
+  .NoDiscard export const children = func -> Result<List<Element>>
   .NoDiscard export const explicit_inner = func -> Result<Element>
   .NoDiscard export const boolean = func -> Result<bool>
-  .NoDiscard export const integer = func -> Result<uint8[list]>
-  .NoDiscard export const integer_content = func -> Result<uint8[list]>
+  .NoDiscard export const integer = func -> Result<List<uint8>>
+  .NoDiscard export const integer_content = func -> Result<List<uint8>>
   export const is_negative = func -> bool
   .NoDiscard export const small_integer = func(max: int64) -> Result<int64>
   .NoDiscard export const null = func -> Result<Unit>
   .NoDiscard export const oid = func -> Result<Oid>
   .NoDiscard export const bit_string = func -> Result<BitString>
   .NoDiscard export const bit_string_content = func -> Result<BitString>
-  .NoDiscard export const octet_string = func -> Result<uint8[list]>
+  .NoDiscard export const octet_string = func -> Result<List<uint8>>
   export const is_string = func -> bool
   .NoDiscard export const text = func -> Result<string>
   .NoDiscard export const string_content = func(kind: int) -> Result<string>
@@ -4056,7 +4056,7 @@ let Filler = class (
 .Since("0.3.0") export const Reader = class (
   export let position: int { get }
   export last limit: int
-  export const init = func(input: uint8[list], start: int, stop: int, level: int, limit_depth: int, inside_checked: bool)
+  export const init = func(input: List<uint8>, start: int, stop: int, level: int, limit_depth: int, inside_checked: bool)
   export const has_more = func -> bool
   export const peek_is = func(class_bits: int, number: int) -> bool
   .NoDiscard export const next = func -> Result<Element>
@@ -4065,35 +4065,35 @@ let Filler = class (
   .NoDiscard export const optional_universal = func(number: int) -> Result<Element?>
   .NoDiscard export const finish = func -> Result<Unit>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse = func(input: uint8[list]) -> Result<Element>
-.[NoDiscard, Since("0.3.0")] export let parse_with_depth = func(input: uint8[list], max_depth: int) -> Result<Element>
-.[NoDiscard, Since("0.3.0")] export let copy_range = func(input: uint8[list], start: int, stop: int) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let hash_range = func(input: uint8[list], start: int, stop: int) -> uint32
+.[NoDiscard, Since("0.3.0")] export let parse = func(input: List<uint8>) -> Result<Element>
+.[NoDiscard, Since("0.3.0")] export let parse_with_depth = func(input: List<uint8>, max_depth: int) -> Result<Element>
+.[NoDiscard, Since("0.3.0")] export let copy_range = func(input: List<uint8>, start: int, stop: int) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let hash_range = func(input: List<uint8>, start: int, stop: int) -> uint32
 ```
 
 ## `Std.Crypto.Pki.DerWriter`
 
 ```text
 .Since("0.3.0") export let DerWriter = module (
-.[NoDiscard, Since("0.3.0")] export let tlv = func(tag_class: int, constructed: bool, number: int, content: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let sequence = func(items: uint8[list][list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let set = func(items: uint8[list][list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let explicit = func(number: int, inner: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let implicit = func(number: int, constructed: bool, content: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let boolean = func(value: bool) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let null = func -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let integer = func(value: int64) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let unsigned_integer = func(magnitude: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let oid = func(value: Oid) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let bit_string = func(value: BitString) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let bit_string_bytes = func(bytes: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let octet_string = func(bytes: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let utf8_string = func(text: string) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let printable_string = func(text: string) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let ia5_string = func(text: string) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let utc_time = func(at: instant.Instant) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let generalized_time = func(at: instant.Instant) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let time = func(at: instant.Instant) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let tlv = func(tag_class: int, constructed: bool, number: int, content: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let sequence = func(items: List<List<uint8>>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let set = func(items: List<List<uint8>>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let explicit = func(number: int, inner: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let implicit = func(number: int, constructed: bool, content: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let boolean = func(value: bool) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let null = func -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let integer = func(value: int64) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let unsigned_integer = func(magnitude: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let oid = func(value: Oid) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let bit_string = func(value: BitString) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let bit_string_bytes = func(bytes: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let octet_string = func(bytes: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let utf8_string = func(text: string) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let printable_string = func(text: string) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let ia5_string = func(text: string) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let utc_time = func(at: instant.Instant) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let generalized_time = func(at: instant.Instant) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let time = func(at: instant.Instant) -> List<uint8>
 ```
 
 ## `Std.Crypto.Pki.Extensions`
@@ -4112,32 +4112,32 @@ export const DecipherOnly: int = 8
 .Since("0.3.0") export const Extension = class (
   export last oid: Oid
   export last critical: bool
-  export last value: uint8[list]
-  export const init = func(id: Oid, is_critical: bool, value_bytes: uint8[list])
-  export const encode = func -> uint8[list]
+  export last value: List<uint8>
+  export const init = func(id: Oid, is_critical: bool, value_bytes: List<uint8>)
+  export const encode = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const BasicConstraints = class (
   export last ca: bool
   export last path_length: int
-  export last der_bytes: uint8[list]
-  export const init = func(is_ca: bool, path_len: int, encoded: uint8[list])
+  export last der_bytes: List<uint8>
+  export const init = func(is_ca: bool, path_len: int, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const KeyUsage = class (
   export last bits: BitString
-  export last der_bytes: uint8[list]
-  export const init = func(value: BitString, encoded: uint8[list])
+  export last der_bytes: List<uint8>
+  export const init = func(value: BitString, encoded: List<uint8>)
   export const has = func(bit: int) -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const ExtendedKeyUsage = class (
-  export last purposes: Oid[list]
-  export last der_bytes: uint8[list]
-  export const init = func(values: Oid[list], encoded: uint8[list])
+  export last purposes: List<Oid>
+  export last der_bytes: List<uint8>
+  export const init = func(values: List<Oid>, encoded: List<uint8>)
   export const has = func(dotted: string) -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -4149,38 +4149,38 @@ export const DecipherOnly: int = 8
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const NameConstraints = class (
-  export last permitted: GeneralSubtree[list]
-  export last excluded: GeneralSubtree[list]
+  export last permitted: List<GeneralSubtree>
+  export last excluded: List<GeneralSubtree>
   export last has_permitted: bool
   export last has_excluded: bool
-  export last der_bytes: uint8[list]
-  export const init = func(allowed: GeneralSubtree[list], denied: GeneralSubtree[list], allowed_present: bool, denied_present: bool, encoded: uint8[list])
+  export last der_bytes: List<uint8>
+  export const init = func(allowed: List<GeneralSubtree>, denied: List<GeneralSubtree>, allowed_present: bool, denied_present: bool, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const AuthorityKeyIdentifier = class (
-  export last key_identifier: uint8[list]
+  export last key_identifier: List<uint8>
   export last has_key_identifier: bool
-  export last issuer: GeneralName[list]
-  export last serial: uint8[list]
-  export last der_bytes: uint8[list]
-  export const init = func(id: uint8[list], id_present: bool, names: GeneralName[list], serial_number: uint8[list], encoded: uint8[list])
+  export last issuer: List<GeneralName>
+  export last serial: List<uint8>
+  export last der_bytes: List<uint8>
+  export const init = func(id: List<uint8>, id_present: bool, names: List<GeneralName>, serial_number: List<uint8>, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const PolicyQualifier = class (
   export last id: Oid
   export last text: string
-  export last der_bytes: uint8[list]
-  export const init = func(qualifier: Oid, value_text: string, encoded: uint8[list])
+  export last der_bytes: List<uint8>
+  export const init = func(qualifier: Oid, value_text: string, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const PolicyInformation = class (
   export last policy: Oid
-  export last qualifiers: PolicyQualifier[list]
-  export last der_bytes: uint8[list]
-  export const init = func(id: Oid, items: PolicyQualifier[list], encoded: uint8[list])
+  export last qualifiers: List<PolicyQualifier>
+  export last der_bytes: List<uint8>
+  export const init = func(id: Oid, items: List<PolicyQualifier>, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
@@ -4194,18 +4194,18 @@ export const DecipherOnly: int = 8
 .Since("0.3.0") export const PolicyConstraints = class (
   export last require_explicit_policy: int
   export last inhibit_policy_mapping: int
-  export last der_bytes: uint8[list]
-  export const init = func(require_skip: int, inhibit_skip: int, encoded: uint8[list])
+  export last der_bytes: List<uint8>
+  export const init = func(require_skip: int, inhibit_skip: int, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const DistributionPoint = class (
-  export last full_name: GeneralName[list]
-  export last relative_name: uint8[list]
-  export last reasons: uint8[list]
-  export last crl_issuer: GeneralName[list]
-  export last der_bytes: uint8[list]
-  export const init = func(full: GeneralName[list], relative: uint8[list], reason_bits: uint8[list], issuer: GeneralName[list], encoded: uint8[list])
+  export last full_name: List<GeneralName>
+  export last relative_name: List<uint8>
+  export last reasons: List<uint8>
+  export last crl_issuer: List<GeneralName>
+  export last der_bytes: List<uint8>
+  export const init = func(full: List<GeneralName>, relative: List<uint8>, reason_bits: List<uint8>, issuer: List<GeneralName>, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
@@ -4217,20 +4217,20 @@ export const DecipherOnly: int = 8
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse_extension = func(e: der.Element) -> Result<Extension>
-.[NoDiscard, Since("0.3.0")] export let parse_basic_constraints = func(value: uint8[list]) -> Result<BasicConstraints>
-.[NoDiscard, Since("0.3.0")] export let parse_key_usage = func(value: uint8[list]) -> Result<KeyUsage>
-.[NoDiscard, Since("0.3.0")] export let parse_extended_key_usage = func(value: uint8[list]) -> Result<ExtendedKeyUsage>
-.[NoDiscard, Since("0.3.0")] export let parse_general_names = func(value: uint8[list]) -> Result<GeneralName[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_subject_key_identifier = func(value: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_authority_key_identifier = func(value: uint8[list]) -> Result<AuthorityKeyIdentifier>
-.[NoDiscard, Since("0.3.0")] export let parse_name_constraints = func(value: uint8[list]) -> Result<NameConstraints>
-.[NoDiscard, Since("0.3.0")] export let parse_certificate_policies = func(value: uint8[list]) -> Result<PolicyInformation[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_policy_mappings = func(value: uint8[list]) -> Result<PolicyMapping[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_policy_constraints = func(value: uint8[list]) -> Result<PolicyConstraints>
-.[NoDiscard, Since("0.3.0")] export let parse_inhibit_any_policy = func(value: uint8[list]) -> Result<int>
-.[NoDiscard, Since("0.3.0")] export let parse_crl_distribution_points = func(value: uint8[list]) -> Result<DistributionPoint[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_info_access = func(value: uint8[list]) -> Result<AccessDescription[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_sct_list = func(value: uint8[list]) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let parse_basic_constraints = func(value: List<uint8>) -> Result<BasicConstraints>
+.[NoDiscard, Since("0.3.0")] export let parse_key_usage = func(value: List<uint8>) -> Result<KeyUsage>
+.[NoDiscard, Since("0.3.0")] export let parse_extended_key_usage = func(value: List<uint8>) -> Result<ExtendedKeyUsage>
+.[NoDiscard, Since("0.3.0")] export let parse_general_names = func(value: List<uint8>) -> Result<List<GeneralName>>
+.[NoDiscard, Since("0.3.0")] export let parse_subject_key_identifier = func(value: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let parse_authority_key_identifier = func(value: List<uint8>) -> Result<AuthorityKeyIdentifier>
+.[NoDiscard, Since("0.3.0")] export let parse_name_constraints = func(value: List<uint8>) -> Result<NameConstraints>
+.[NoDiscard, Since("0.3.0")] export let parse_certificate_policies = func(value: List<uint8>) -> Result<List<PolicyInformation>>
+.[NoDiscard, Since("0.3.0")] export let parse_policy_mappings = func(value: List<uint8>) -> Result<List<PolicyMapping>>
+.[NoDiscard, Since("0.3.0")] export let parse_policy_constraints = func(value: List<uint8>) -> Result<PolicyConstraints>
+.[NoDiscard, Since("0.3.0")] export let parse_inhibit_any_policy = func(value: List<uint8>) -> Result<int>
+.[NoDiscard, Since("0.3.0")] export let parse_crl_distribution_points = func(value: List<uint8>) -> Result<List<DistributionPoint>>
+.[NoDiscard, Since("0.3.0")] export let parse_info_access = func(value: List<uint8>) -> Result<List<AccessDescription>>
+.[NoDiscard, Since("0.3.0")] export let parse_sct_list = func(value: List<uint8>) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Pki.GeneralName`
@@ -4241,21 +4241,21 @@ export const DecipherOnly: int = 8
 .Since("0.3.0") export const GeneralName = class (
   export last kind: GeneralNameKind
   export last text: string
-  export last bytes: uint8[list]
+  export last bytes: List<uint8>
   export last directory: names.Name?
   export last oid: Oid?
-  export last der_bytes: uint8[list]
-  export const init = func(which: GeneralNameKind, value_text: string, value_bytes: uint8[list], dir: names.Name?, id: Oid?, encoded: uint8[list])
+  export last der_bytes: List<uint8>
+  export const init = func(which: GeneralNameKind, value_text: string, value_bytes: List<uint8>, dir: names.Name?, id: Oid?, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let ip_text = func(bytes: uint8[list]) -> string
+.[NoDiscard, Since("0.3.0")] export let ip_text = func(bytes: List<uint8>) -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(e: der.Element) -> Result<GeneralName>
-.[NoDiscard, Since("0.3.0")] export let parse_names = func(e: der.Element) -> Result<GeneralName[list]>
+.[NoDiscard, Since("0.3.0")] export let parse_names = func(e: der.Element) -> Result<List<GeneralName>>
 .[NoDiscard, Since("0.3.0")] export let dns = func(name: string) -> GeneralName
 .[NoDiscard, Since("0.3.0")] export let email = func(address: string) -> GeneralName
 .[NoDiscard, Since("0.3.0")] export let uri = func(text: string) -> GeneralName
-.[NoDiscard, Since("0.3.0")] export let ip = func(address: uint8[list]) -> GeneralName
+.[NoDiscard, Since("0.3.0")] export let ip = func(address: List<uint8>) -> GeneralName
 .[NoDiscard, Since("0.3.0")] export let directory_name = func(name: names.Name) -> GeneralName
 ```
 
@@ -4265,12 +4265,12 @@ export const DecipherOnly: int = 8
 .Since("0.3.0") export let HostName = module (
 .[NoDiscard, Since("0.3.0")] export let matches_dns = func(certificate: Certificate, host: string) -> bool
 .NoDiscard export let dns_in = func(certificate: Certificate, host: string) -> bool
-.[NoDiscard, Since("0.3.0")] export let matches_ip = func(certificate: Certificate, address: uint8[list]) -> bool
-.NoDiscard export let ip_in = func(certificate: Certificate, address: uint8[list]) -> bool
+.[NoDiscard, Since("0.3.0")] export let matches_ip = func(certificate: Certificate, address: List<uint8>) -> bool
+.NoDiscard export let ip_in = func(certificate: Certificate, address: List<uint8>) -> bool
 .[NoDiscard, Since("0.3.0")] export let matches_email = func(certificate: Certificate, address: string) -> bool
 .NoDiscard export let email_in = func(certificate: Certificate, address: string) -> bool
 .[NoDiscard, Since("0.3.0")] export let is_dns_name = func(name: string, allow_wildcard: bool) -> bool
-.[NoDiscard, Since("0.3.0")] export let parse_ip = func(text: string) -> uint8[list]?
+.[NoDiscard, Since("0.3.0")] export let parse_ip = func(text: string) -> List<uint8>?
 ```
 
 ## `Std.Crypto.Pki.Name`
@@ -4279,29 +4279,29 @@ export const DecipherOnly: int = 8
 .Since("0.3.0") export let Name = module (
 .Since("0.3.0") export const AttributeTypeAndValue = class (
   export last type: Oid
-  export last value_der: uint8[list]
+  export last value_der: List<uint8>
   export last value_tag: int
   export last text: string
   export last is_text: bool
-  export const init = func(attribute: Oid, encoded: uint8[list], tag: int, value_text: string, string_valued: bool)
+  export const init = func(attribute: Oid, encoded: List<uint8>, tag: int, value_text: string, string_valued: bool)
   export const matches = func(other: AttributeTypeAndValue) -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const Name = class (
-  export last rdns: AttributeTypeAndValue[list][list]
-  export last der_bytes: uint8[list]
-  export const init = func(parts: AttributeTypeAndValue[list][list], encoded: uint8[list])
+  export last rdns: List<List<AttributeTypeAndValue>>
+  export last der_bytes: List<uint8>
+  export const init = func(parts: List<List<AttributeTypeAndValue>>, encoded: List<uint8>)
   export const is_empty = func -> bool
-  export const values_of = func(dotted: string) -> string[list]
-  export const common_names = func -> string[list]
-  export const email_addresses = func -> string[list]
+  export const values_of = func(dotted: string) -> List<string>
+  export const common_names = func -> List<string>
+  export const email_addresses = func -> List<string>
   export const starts_with = func(prefix: Name) -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(element: der.Element) -> Result<Name>
-.[NoDiscard, Since("0.3.0")] export let parse_der = func(bytes: uint8[list]) -> Result<Name>
+.[NoDiscard, Since("0.3.0")] export let parse_der = func(bytes: List<uint8>) -> Result<Name>
 .[NoDiscard, Since("0.3.0")] export let of = func(types: string[], values: string[]) -> Name
 ```
 
@@ -4315,11 +4315,11 @@ export const DecipherOnly: int = 8
 .Since("0.3.1") export const DefaultMaxAgeSeconds: int64 = 604800
 .Since("0.3.0") export const CertId = class (
   export last hash_algorithm: Oid
-  export last issuer_name_hash: uint8[list]
-  export last issuer_key_hash: uint8[list]
-  export last serial: uint8[list]
-  export const init = func(algorithm: Oid, name_hash: uint8[list], key_hash: uint8[list], serial_number: uint8[list])
-  export const encode = func -> uint8[list]
+  export last issuer_name_hash: List<uint8>
+  export last issuer_key_hash: List<uint8>
+  export last serial: List<uint8>
+  export const init = func(algorithm: Oid, name_hash: List<uint8>, key_hash: List<uint8>, serial_number: List<uint8>)
+  export const encode = func -> List<uint8>
   export const matches = func(certificate: Certificate, issuer: Certificate) -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -4331,47 +4331,47 @@ export const DecipherOnly: int = 8
   export last revocation_reason: int
   export last this_update: instant.Instant
   export last next_update: instant.Instant?
-  export last extensions: Extension[list]
+  export last extensions: List<Extension>
   export const init = func(id: CertId, cert_status: CertStatus, revoked_at: instant.Instant?, reason: int, this_time: instant.Instant, next_time: instant.Instant?)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const BasicResponse = class (
-  export last tbs_bytes: uint8[list]
+  export last tbs_bytes: List<uint8>
   export last responder_name: Name?
-  export last responder_key_hash: uint8[list]
+  export last responder_key_hash: List<uint8>
   export last produced_at: instant.Instant
-  export last responses: SingleResponse[list]
-  export last extensions: Extension[list]
+  export last responses: List<SingleResponse>
+  export last extensions: List<Extension>
   export last signature_algorithm: AlgorithmIdentifier
-  export last signature: uint8[list]
-  export last certificates: Certificate[list]
-  export const init = func(tbs: uint8[list], by_name: Name?, by_key: uint8[list], produced: instant.Instant, items: SingleResponse[list], exts: Extension[list], algorithm: AlgorithmIdentifier, signature_bytes: uint8[list], certs: Certificate[list])
-  export const nonce = func -> uint8[list]
+  export last signature: List<uint8>
+  export last certificates: List<Certificate>
+  export const init = func(tbs: List<uint8>, by_name: Name?, by_key: List<uint8>, produced: instant.Instant, items: List<SingleResponse>, exts: List<Extension>, algorithm: AlgorithmIdentifier, signature_bytes: List<uint8>, certs: List<Certificate>)
+  export const nonce = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const OcspResponse = class (
   export last status: ResponseStatus
   export last basic: BasicResponse?
-  export last der_bytes: uint8[list]
-  export const init = func(response_status: ResponseStatus, body: BasicResponse?, encoded: uint8[list])
+  export last der_bytes: List<uint8>
+  export const init = func(response_status: ResponseStatus, body: BasicResponse?, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const OcspRequest = class (
-  export last cert_ids: CertId[list]
-  export last nonce: uint8[list]
-  export last der_bytes: uint8[list]
-  export const init = func(ids: CertId[list], nonce_bytes: uint8[list], encoded: uint8[list])
+  export last cert_ids: List<CertId>
+  export last nonce: List<uint8>
+  export last der_bytes: List<uint8>
+  export const init = func(ids: List<CertId>, nonce_bytes: List<uint8>, encoded: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let for_certificate = func(certificate: Certificate, issuer: Certificate, hash: CertIdHash) -> CertId
-.[NoDiscard, Since("0.3.0")] export let build_request = func(ids: CertId[list], nonce: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let parse_request = func(bytes: uint8[list]) -> Result<OcspRequest>
-.[NoDiscard, Since("0.3.0")] export let parse_response = func(bytes: uint8[list]) -> Result<OcspResponse>
-.[NoDiscard, Since("0.3.0")] export let verify = func(response: OcspResponse, certificate: Certificate, issuer: Certificate, at: instant.Instant, skew_seconds: int64, nonce: uint8[list]) -> Result<SingleResponse>
+.[NoDiscard, Since("0.3.0")] export let build_request = func(ids: List<CertId>, nonce: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let parse_request = func(bytes: List<uint8>) -> Result<OcspRequest>
+.[NoDiscard, Since("0.3.0")] export let parse_response = func(bytes: List<uint8>) -> Result<OcspResponse>
+.[NoDiscard, Since("0.3.0")] export let verify = func(response: OcspResponse, certificate: Certificate, issuer: Certificate, at: instant.Instant, skew_seconds: int64, nonce: List<uint8>) -> Result<SingleResponse>
 ```
 
 ## `Std.Crypto.Pki.Oid`
@@ -4382,14 +4382,14 @@ export const DecipherOnly: int = 8
 .Since("0.3.1") export const MaxArcLength: int = 20
 .Since("0.3.1") export const MaxArcs: int = 128
 .Since("0.3.0") export const Oid = class (
-  export last content: uint8[list]
+  export last content: List<uint8>
   export last dotted: string
-  export const init = func(content_bytes: uint8[list], text: string)
+  export const init = func(content_bytes: List<uint8>, text: string)
   export const matches = func(text: string) -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let from_content = func(bytes: uint8[list], offset: int) -> Result<Oid>
+.[NoDiscard, Since("0.3.0")] export let from_content = func(bytes: List<uint8>, offset: int) -> Result<Oid>
 .[NoDiscard, Since("0.3.0")] export let parse = func(text: string) -> Result<Oid>
 .[NoDiscard, Since("0.3.0")] export let of = func(text: string) -> Oid
 ```
@@ -4531,13 +4531,13 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const ValidationOptions = class (
   export let time: instant.Instant
   export let verifier: SignatureVerifier
-  export let initial_policies: string[list] = new([oids.AnyPolicy])
+  export let initial_policies: List<string> = new([oids.AnyPolicy])
   export let initial_explicit_policy: bool = false
   export let initial_policy_mapping_inhibit: bool = false
   export let initial_any_policy_inhibit: bool = false
   export let purpose: string = ""
   export let dns_name: string = ""
-  export let ip_address: uint8[list] = new
+  export let ip_address: List<uint8> = new
   export let email_address: string = ""
   export let max_intermediates: int = 8
   export let signature_budget: int = 64
@@ -4547,14 +4547,14 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export const init = func(at: instant.Instant)
   export override const to_string = func -> string
 .Since("0.3.0") export const ValidatedPath = class (
-  export last chain: Certificate[list]
-  export last policies: string[list]
-  export const init = func(certificates: Certificate[list], valid_policies: string[list])
+  export last chain: List<Certificate>
+  export last policies: List<string>
+  export const init = func(certificates: List<Certificate>, valid_policies: List<string>)
   export const anchor = func -> Certificate
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-  export let nodes: Certificate[list] = new
+  export let nodes: List<Certificate> = new
   export last first_intermediate: int
   export last first_anchor: int
   export last options: ValidationOptions
@@ -4562,15 +4562,15 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export let extended: int = 0
   export let exhausted: bool = false
   export let first_error: Error? = Optional<Error>.None
-  export let edge_children: int[list] = new
-  export let edge_issuers: int[list] = new
-  export let edge_results: bool[list] = new
-  export let issuer_states: int[list] = new
-  export const init = func(end_entity: Certificate, pool: Certificate[list], trusted: Certificate[list], settings: ValidationOptions)
+  export let edge_children: List<int> = new
+  export let edge_issuers: List<int> = new
+  export let edge_results: List<bool> = new
+  export let issuer_states: List<int> = new
+  export const init = func(end_entity: Certificate, pool: List<Certificate>, trusted: List<Certificate>, settings: ValidationOptions)
   export const exhaust = func(message: string)
   export const note = func(e: Error)
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let validate = func(leaf: Certificate, intermediates: Certificate[list], anchors: Certificate[list], options: ValidationOptions) -> Result<ValidatedPath>
+.[NoDiscard, Since("0.3.0")] export let validate = func(leaf: Certificate, intermediates: List<Certificate>, anchors: List<Certificate>, options: ValidationOptions) -> Result<ValidatedPath>
 .[NoDiscard, Since("0.3.1")] export let signature_cost = func(key: SubjectPublicKeyInfo) -> int
 ```
 
@@ -4580,14 +4580,14 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export let Pem = module (
 .Since("0.3.0") export const PemBlock = class (
   export last label: string
-  export last der: uint8[list]
-  export const init = func(block_label: string, bytes: uint8[list])
+  export last der: List<uint8>
+  export const init = func(block_label: string, bytes: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let decode_all = func(text: string) -> Result<PemBlock[list]>
-.[NoDiscard, Since("0.3.0")] export let decode = func(text: string, label: string) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let encode = func(label: string, der: uint8[list]) -> string
+.[NoDiscard, Since("0.3.0")] export let decode_all = func(text: string) -> Result<List<PemBlock>>
+.[NoDiscard, Since("0.3.0")] export let decode = func(text: string, label: string) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let encode = func(label: string, der: List<uint8>) -> string
 ```
 
 ## `Std.Crypto.Pki.PrivateKeyInfo`
@@ -4598,32 +4598,32 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   export last version: int
   export last algorithm: AlgorithmIdentifier
   export last private_key: secret_bytes.SecretBytes
-  export last attributes: uint8[list]
-  export last public_key: uint8[list]?
-  export const init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes, attribute_der: uint8[list], public_bytes: uint8[list]?)
+  export last attributes: List<uint8>
+  export last public_key: List<uint8>?
+  export const init = func(version_number: int, id: AlgorithmIdentifier, key: secret_bytes.SecretBytes, attribute_der: List<uint8>, public_bytes: List<uint8>?)
   export const encode = func -> secret_bytes.SecretBytes
   export const wipe = func
   export override const to_string = func -> string
 .Since("0.3.0") export const EncryptedPrivateKeyInfo = class (
-  export last der_bytes: uint8[list]
-  export last salt: uint8[list]
+  export last der_bytes: List<uint8>
+  export last salt: List<uint8>
   export last iterations: int
   export last key_length: int
   export last prf: Oid
   export last cipher: Oid
-  export last iv: uint8[list]
+  export last iv: List<uint8>
   export last tag_length: int
-  export last encrypted_data: uint8[list]
-  export const init = func(encoded: uint8[list], salt_bytes: uint8[list], count: int, length: int, prf_id: Oid, cipher_id: Oid, iv_bytes: uint8[list], icv: int, data: uint8[list])
-  .NoDiscard export const decrypt = func(password: uint8[list]) -> Result<PrivateKeyInfo>
+  export last encrypted_data: List<uint8>
+  export const init = func(encoded: List<uint8>, salt_bytes: List<uint8>, count: int, length: int, prf_id: Oid, cipher_id: Oid, iv_bytes: List<uint8>, icv: int, data: List<uint8>)
+  .NoDiscard export const decrypt = func(password: List<uint8>) -> Result<PrivateKeyInfo>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: uint8[list]) -> Result<PrivateKeyInfo>
+.[NoDiscard, Since("0.3.0")] export let parse = func(bytes: List<uint8>) -> Result<PrivateKeyInfo>
 .[NoDiscard, Since("0.3.0")] export let parse_pem = func(text: string) -> Result<PrivateKeyInfo>
-.[NoDiscard, Since("0.3.0")] export let parse_encrypted = func(bytes: uint8[list]) -> Result<EncryptedPrivateKeyInfo>
-.[NoDiscard, Since("0.3.0")] export let encrypt = func(info: PrivateKeyInfo, password: uint8[list], salt: uint8[list], iterations: int, prf: string, cipher: string, iv: uint8[list]) -> EncryptedPrivateKeyInfo
-.[NoDiscard, Since("0.3.0")] export let encrypt_random = func(info: PrivateKeyInfo, password: uint8[list], iterations: int)
+.[NoDiscard, Since("0.3.0")] export let parse_encrypted = func(bytes: List<uint8>) -> Result<EncryptedPrivateKeyInfo>
+.[NoDiscard, Since("0.3.0")] export let encrypt = func(info: PrivateKeyInfo, password: List<uint8>, salt: List<uint8>, iterations: int, prf: string, cipher: string, iv: List<uint8>) -> EncryptedPrivateKeyInfo
+.[NoDiscard, Since("0.3.0")] export let encrypt_random = func(info: PrivateKeyInfo, password: List<uint8>, iterations: int)
 ```
 
 ## `Std.Crypto.Pki.PublicKeyInfo`
@@ -4633,21 +4633,21 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const KeyAlgorithm = enum (Rsa, RsaPss, Ec, Ed25519, Ed448, X25519, X448, MlDsa44, MlDsa65, MlDsa87, MlKem512, MlKem768, MlKem1024, SlhDsa, Unknown, MlDsa65Ed25519)
 .Since("0.3.0") export const SubjectPublicKeyInfo = class (
   export last algorithm: AlgorithmIdentifier
-  export last key: uint8[list]
+  export last key: List<uint8>
   export last key_algorithm: KeyAlgorithm
   export last parameter_set: string
-  export last rsa_modulus: uint8[list]
-  export last rsa_exponent: uint8[list]
-  export last der_bytes: uint8[list]
-  export const init = func(id: AlgorithmIdentifier, key_bytes: uint8[list], which: KeyAlgorithm, set_name: string, modulus: uint8[list], exponent: uint8[list], encoded: uint8[list])
+  export last rsa_modulus: List<uint8>
+  export last rsa_exponent: List<uint8>
+  export last der_bytes: List<uint8>
+  export const init = func(id: AlgorithmIdentifier, key_bytes: List<uint8>, which: KeyAlgorithm, set_name: string, modulus: List<uint8>, exponent: List<uint8>, encoded: List<uint8>)
   export const key_bits = func -> int
   export const policy_algorithm = func -> Algorithm?
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(e: der.Element) -> Result<SubjectPublicKeyInfo>
-.[NoDiscard, Since("0.3.0")] export let parse_der = func(bytes: uint8[list]) -> Result<SubjectPublicKeyInfo>
-.[NoDiscard, Since("0.3.0")] export let of = func(id: AlgorithmIdentifier, key: uint8[list]) -> Result<SubjectPublicKeyInfo>
+.[NoDiscard, Since("0.3.0")] export let parse_der = func(bytes: List<uint8>) -> Result<SubjectPublicKeyInfo>
+.[NoDiscard, Since("0.3.0")] export let of = func(id: AlgorithmIdentifier, key: List<uint8>) -> Result<SubjectPublicKeyInfo>
 ```
 
 ## `Std.Crypto.Pki.SignatureVerifier`
@@ -4656,7 +4656,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export let SignatureVerifier = module (
 .Since("0.3.0") export const SignatureCheck = enum (Valid, Invalid, UnsupportedAlgorithm)
 .Since("0.3.0") export let SignatureVerifier = interface (
-  let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list], signature: uint8[list]) -> SignatureCheck
+  let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: List<uint8>, signature: List<uint8>) -> SignatureCheck
 ```
 
 ## `Std.Crypto.Pki.Transparency`
@@ -4666,14 +4666,14 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const EntryType = enum (X509Entry, PrecertEntry)
 .Since("0.3.0") export const SignedCertificateTimestamp = class (
   export last version: int
-  export last log_id: uint8[list]
+  export last log_id: List<uint8>
   export last timestamp: uint64
-  export last extensions: uint8[list]
+  export last extensions: List<uint8>
   export last hash_algorithm: int
   export last signature_algorithm: int
-  export last signature: uint8[list]
-  export last encoded: uint8[list]
-  export const init = func(sct_version: int, id: uint8[list], time: uint64, ext: uint8[list], hash: int, sig_alg: int, sig: uint8[list], bytes: uint8[list])
+  export last signature: List<uint8>
+  export last encoded: List<uint8>
+  export const init = func(sct_version: int, id: List<uint8>, time: uint64, ext: List<uint8>, hash: int, sig_alg: int, sig: List<uint8>, bytes: List<uint8>)
   export const algorithm = func -> AlgorithmIdentifier?
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -4681,26 +4681,26 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const SignedTreeHead = class (
   export last tree_size: int64
   export last timestamp: uint64
-  export last root_hash: uint8[list]
+  export last root_hash: List<uint8>
   export last hash_algorithm: int
   export last signature_algorithm: int
-  export last signature: uint8[list]
-  export const init = func(size: int64, time: uint64, root: uint8[list], hash: int, sig_alg: int, sig: uint8[list])
-  export const signed_data = func -> uint8[list]
+  export last signature: List<uint8>
+  export const init = func(size: int64, time: uint64, root: List<uint8>, hash: int, sig_alg: int, sig: List<uint8>)
+  export const signed_data = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse_list = func(bytes: uint8[list]) -> Result<SignedCertificateTimestamp[list]>
-.[NoDiscard, Since("0.3.0")] export let parse_sct = func(bytes: uint8[list], offset: int) -> Result<SignedCertificateTimestamp>
-.[NoDiscard, Since("0.3.0")] export let scts_of = func(certificate: Certificate) -> Result<SignedCertificateTimestamp[list]>
-.[NoDiscard, Since("0.3.0")] export let precert_tbs = func(certificate: Certificate) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let signed_data = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate, issuer: Certificate?) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let parse_list = func(bytes: List<uint8>) -> Result<List<SignedCertificateTimestamp>>
+.[NoDiscard, Since("0.3.0")] export let parse_sct = func(bytes: List<uint8>, offset: int) -> Result<SignedCertificateTimestamp>
+.[NoDiscard, Since("0.3.0")] export let scts_of = func(certificate: Certificate) -> Result<List<SignedCertificateTimestamp>>
+.[NoDiscard, Since("0.3.0")] export let precert_tbs = func(certificate: Certificate) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let signed_data = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate, issuer: Certificate?) -> Result<List<uint8>>
 .[NoDiscard, Since("0.3.0")] export let verify_sct = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate, issuer: Certificate?, log_key: SubjectPublicKeyInfo) -> Result<Unit>
 .[NoDiscard, Since("0.3.0")] export let verify_sth = func(sth: SignedTreeHead, log_key: SubjectPublicKeyInfo) -> Result<Unit>
-.[NoDiscard, Since("0.3.0")] export let leaf_input = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate, issuer: Certificate?) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let leaf_hash = func(leaf: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let verify_inclusion = func(leaf_hash_bytes: uint8[list], index: int64, tree_size: int64, proof: uint8[list][list], root: uint8[list]) -> Result<Unit>
-.[NoDiscard, Since("0.3.0")] export let verify_consistency = func(old_size: int64, new_size: int64, old_root: uint8[list], new_root: uint8[list], proof: uint8[list][list]) -> Result<Unit>
+.[NoDiscard, Since("0.3.0")] export let leaf_input = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate, issuer: Certificate?) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let leaf_hash = func(leaf: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let verify_inclusion = func(leaf_hash_bytes: List<uint8>, index: int64, tree_size: int64, proof: List<List<uint8>>, root: List<uint8>) -> Result<Unit>
+.[NoDiscard, Since("0.3.0")] export let verify_consistency = func(old_size: int64, new_size: int64, old_root: List<uint8>, new_root: List<uint8>, proof: List<List<uint8>>) -> Result<Unit>
 .[NoDiscard, Since("0.3.0")] export let parse_sth_json = func(text: string) -> Result<SignedTreeHead>
 ```
 
@@ -4709,36 +4709,36 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 ```text
 .Since("0.3.0") export let Ed25519MlDsa65 = module (
 .Since("0.3.0") export const CompositePublicKey = class (
-  .Since("0.3.0") export const init = func(bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
+  .Since("0.3.0") export const init = func(bytes: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const CompositePrivateKey = class implements PrivateKey<CompositePrivateKey> (
-  .Since("0.3.0") export const init = func(bytes: uint8[list])
-  .Since("0.3.0") export const expose = func -> uint8[list]
+  .Since("0.3.0") export const init = func(bytes: List<uint8>)
+  .Since("0.3.0") export const expose = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export const is_wiped = func -> bool
   .Since("0.3.0") export const lock = func
-  .Since("0.3.0") export const public_key_bytes = func -> uint8[list]
+  .Since("0.3.0") export const public_key_bytes = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const public_key = func -> CompositePublicKey
   .Since("0.3.0") export override const to_string = func -> string
-.Since("0.3.0") export const CompositeSigner = class implements Signer<CompositePrivateKey, uint8[list]> (
+.Since("0.3.0") export const CompositeSigner = class implements Signer<CompositePrivateKey, List<uint8>> (
   .Since("0.3.0") export const init = func(private_key: CompositePrivateKey)
   .Since("0.3.0") export const algorithm = func -> Algorithm
-  .[NoDiscard, Since("0.3.0")] export const sign_with = func(message: uint8[list], context: uint8[list], rnd: uint8[list]) -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const sign_deterministic = func(message: uint8[list], context: uint8[list]) -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]>
-  .[NoDiscard, Since("0.3.0")] export const sign = func(message: uint8[list]) -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const sign_with = func(message: List<uint8>, context: List<uint8>, rnd: List<uint8>) -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const sign_deterministic = func(message: List<uint8>, context: List<uint8>) -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const try_sign = func(message: List<uint8>, context: List<uint8>) -> Result<List<uint8>>
+  .[NoDiscard, Since("0.3.0")] export const sign = func(message: List<uint8>) -> List<uint8>
   .Since("0.3.0") export override const to_string = func -> string
-.Since("0.3.0") export const CompositeVerifier = class implements Verifier<CompositePublicKey, uint8[list]> (
+.Since("0.3.0") export const CompositeVerifier = class implements Verifier<CompositePublicKey, List<uint8>> (
   .Since("0.3.0") export const init = func(public: CompositePublicKey)
   .Since("0.3.0") export const algorithm = func -> Algorithm
   .Since("0.3.0") export const public_key = func -> CompositePublicKey
-  .[NoDiscard, Since("0.3.0")] export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
-  .[NoDiscard, Since("0.3.0")] export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool
+  .[NoDiscard, Since("0.3.0")] export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
+  .[NoDiscard, Since("0.3.0")] export const verify_with_context = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>) -> bool
   .Since("0.3.0") export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: uint8[list]) -> Result<CompositePublicKey>
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(bytes: List<uint8>) -> Result<CompositePublicKey>
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func -> Result<CompositePrivateKey>
 ```
 
@@ -4747,9 +4747,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 ```text
 .Since("0.3.0") export let FnDsa = module (
 .Since("0.3.0") export const ParameterSet = enum (FnDsa512, FnDsa1024)
-.[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(set: ParameterSet) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let sign = func(set: ParameterSet, private_key: uint8[list], message: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let verify = func(set: ParameterSet, public_key: uint8[list], message: uint8[list], signature: uint8[list])
+.[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(set: ParameterSet) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let sign = func(set: ParameterSet, private_key: List<uint8>, message: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let verify = func(set: ParameterSet, public_key: List<uint8>, message: List<uint8>, signature: List<uint8>)
 ```
 
 ## `Std.Crypto.Pqc.MlDsa`
@@ -4763,46 +4763,46 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .[NoDiscard, Since("0.3.0")] export let signature_length = func(set: ParameterSet) -> int
 .Since("0.3.0") export const MlDsaPublicKey = class (
   export last parameter_set: ParameterSet
-  export const init = func(set: ParameterSet, bytes: uint8[list])
-  .NoDiscard export const to_bytes = func -> uint8[list]
+  export const init = func(set: ParameterSet, bytes: List<uint8>)
+  .NoDiscard export const to_bytes = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const MlDsaPrivateKey = class implements PrivateKey<MlDsaSigner> (
   export last parameter_set: ParameterSet
-  export const init = func(set: ParameterSet, bytes: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(set: ParameterSet, bytes: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   .NoDiscard export const public_key = func -> MlDsaPublicKey
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let key_pair_from_seed = func(set: ParameterSet, xi: uint8[list]) -> MlDsaPrivateKey
+.[NoDiscard, Since("0.3.0")] export let key_pair_from_seed = func(set: ParameterSet, xi: List<uint8>) -> MlDsaPrivateKey
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(set: ParameterSet) -> Result<MlDsaPrivateKey>
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<MlDsaPublicKey>
-.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<MlDsaPrivateKey>
-.Since("0.3.0") export const MlDsaSigner = class implements Signer<MlDsaPrivateKey, uint8[list]> (
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(set: ParameterSet, bytes: List<uint8>) -> Result<MlDsaPublicKey>
+.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(set: ParameterSet, bytes: List<uint8>) -> Result<MlDsaPrivateKey>
+.Since("0.3.0") export const MlDsaSigner = class implements Signer<MlDsaPrivateKey, List<uint8>> (
   export const init = func(private_key: MlDsaPrivateKey)
   export const algorithm = func -> Algorithm
-  .NoDiscard export const sign_internal = func(message_prime: uint8[list], rnd: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_mu = func(mu: uint8[list], rnd: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_with = func(message: uint8[list], context: uint8[list], rnd: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_deterministic = func(message: uint8[list], context: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_prehash_with = func(message: uint8[list], context: uint8[list], hash: Algorithm, rnd: uint8[list]) -> uint8[list]
-  .NoDiscard export const try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]>
-  .NoDiscard export const try_sign_prehash = func(message: uint8[list], context: uint8[list], hash: Algorithm) -> Result<uint8[list]>
-  export const sign = func(message: uint8[list]) -> uint8[list]
+  .NoDiscard export const sign_internal = func(message_prime: List<uint8>, rnd: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_mu = func(mu: List<uint8>, rnd: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_with = func(message: List<uint8>, context: List<uint8>, rnd: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_deterministic = func(message: List<uint8>, context: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_prehash_with = func(message: List<uint8>, context: List<uint8>, hash: Algorithm, rnd: List<uint8>) -> List<uint8>
+  .NoDiscard export const try_sign = func(message: List<uint8>, context: List<uint8>) -> Result<List<uint8>>
+  .NoDiscard export const try_sign_prehash = func(message: List<uint8>, context: List<uint8>, hash: Algorithm) -> Result<List<uint8>>
+  export const sign = func(message: List<uint8>) -> List<uint8>
   export override const to_string = func -> string
-.Since("0.3.0") export const MlDsaVerifier = class implements Verifier<MlDsaPublicKey, uint8[list]> (
+.Since("0.3.0") export const MlDsaVerifier = class implements Verifier<MlDsaPublicKey, List<uint8>> (
   export const init = func(public_key: MlDsaPublicKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> MlDsaPublicKey
-  .NoDiscard export const verify_mu = func(mu: uint8[list], signature: uint8[list]) -> bool
-  .NoDiscard export const verify_internal = func(message_prime: uint8[list], signature: uint8[list]) -> bool
-  .NoDiscard export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool
-  .NoDiscard export const verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list], hash: Algorithm) -> bool
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
+  .NoDiscard export const verify_mu = func(mu: List<uint8>, signature: List<uint8>) -> bool
+  .NoDiscard export const verify_internal = func(message_prime: List<uint8>, signature: List<uint8>) -> bool
+  .NoDiscard export const verify_with_context = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>) -> bool
+  .NoDiscard export const verify_prehash = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>, hash: Algorithm) -> bool
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
   export override const to_string = func -> string
 ```
 
@@ -4818,33 +4818,33 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const SharedSecretLength = 32
 .Since("0.3.0") export const MlKemPublicKey = class (
   export last parameter_set: ParameterSet
-  export const init = func(set: ParameterSet, bytes: uint8[list])
-  .NoDiscard export const to_bytes = func -> uint8[list]
+  export const init = func(set: ParameterSet, bytes: List<uint8>)
+  .NoDiscard export const to_bytes = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const MlKemPrivateKey = class implements PrivateKey<MlKem> (
   export last parameter_set: ParameterSet
-  export const init = func(set: ParameterSet, bytes: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(set: ParameterSet, bytes: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   .NoDiscard export const public_key = func -> MlKemPublicKey
   export override const to_string = func -> string
-.Since("0.3.0") export const MlKem = class implements KeyEncapsulation<MlKemPublicKey, MlKemPrivateKey, SecretBytes, uint8[list]> (
+.Since("0.3.0") export const MlKem = class implements KeyEncapsulation<MlKemPublicKey, MlKemPrivateKey, SecretBytes, List<uint8>> (
   export last parameter_set: ParameterSet
   export const init = func(set: ParameterSet)
   export const algorithm = func -> Algorithm
-  .NoDiscard export const key_pair_from_seed = func(d: uint8[list], z: uint8[list]) -> MlKemPrivateKey
+  .NoDiscard export const key_pair_from_seed = func(d: List<uint8>, z: List<uint8>) -> MlKemPrivateKey
   .NoDiscard export const generate_key_pair = func -> Result<MlKemPrivateKey>
-  .NoDiscard export const encapsulate_with = func(public_key: MlKemPublicKey, m: uint8[list])
-  .NoDiscard export const try_encapsulate = func(public_key: MlKemPublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>>
-  export const encapsulate = func(public_key: MlKemPublicKey) -> Encapsulation<SecretBytes, uint8[list]>
-  export const decapsulate = func(private_key: MlKemPrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>
-  .NoDiscard export const parse_public_key = func(bytes: uint8[list]) -> Result<MlKemPublicKey>
-  .NoDiscard export const parse_private_key = func(bytes: uint8[list]) -> Result<MlKemPrivateKey>
+  .NoDiscard export const encapsulate_with = func(public_key: MlKemPublicKey, m: List<uint8>)
+  .NoDiscard export const try_encapsulate = func(public_key: MlKemPublicKey) -> Result<Encapsulation<SecretBytes, List<uint8>>>
+  export const encapsulate = func(public_key: MlKemPublicKey) -> Encapsulation<SecretBytes, List<uint8>>
+  export const decapsulate = func(private_key: MlKemPrivateKey, ciphertext: List<uint8>) -> Result<SecretBytes>
+  .NoDiscard export const parse_public_key = func(bytes: List<uint8>) -> Result<MlKemPublicKey>
+  .NoDiscard export const parse_private_key = func(bytes: List<uint8>) -> Result<MlKemPrivateKey>
   export override const to_string = func -> string
 ```
 
@@ -4860,45 +4860,45 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .[NoDiscard, Since("0.3.0")] export let signature_length = func(set: ParameterSet) -> int
 .Since("0.3.0") export const SlhDsaPublicKey = class (
   export last parameter_set: ParameterSet
-  export const init = func(set: ParameterSet, bytes: uint8[list])
-  .NoDiscard export const to_bytes = func -> uint8[list]
+  export const init = func(set: ParameterSet, bytes: List<uint8>)
+  .NoDiscard export const to_bytes = func -> List<uint8>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .Since("0.3.0") export const SlhDsaPrivateKey = class implements PrivateKey<SlhDsaSigner> (
   export last parameter_set: ParameterSet
-  export const init = func(set: ParameterSet, bytes: uint8[list])
-  export const expose = func -> uint8[list]
+  export const init = func(set: ParameterSet, bytes: List<uint8>)
+  export const expose = func -> List<uint8>
   export const wipe = func
   export const is_wiped = func -> bool
   export const lock = func
-  export const public_key_bytes = func -> uint8[list]
+  export const public_key_bytes = func -> List<uint8>
   .NoDiscard export const public_key = func -> SlhDsaPublicKey
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let key_pair_from_seed = func(set: ParameterSet, sk_seed: uint8[list], sk_prf: uint8[list], pk_seed: uint8[list])
+.[NoDiscard, Since("0.3.0")] export let key_pair_from_seed = func(set: ParameterSet, sk_seed: List<uint8>, sk_prf: List<uint8>, pk_seed: List<uint8>)
 .[NoDiscard, Since("0.3.0")] export let generate_key_pair = func(set: ParameterSet) -> Result<SlhDsaPrivateKey>
-.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<SlhDsaPublicKey>
-.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<SlhDsaPrivateKey>
-.Since("0.3.0") export const SlhDsaSigner = class implements Signer<SlhDsaPrivateKey, uint8[list]> (
+.[NoDiscard, Since("0.3.0")] export let parse_public_key = func(set: ParameterSet, bytes: List<uint8>) -> Result<SlhDsaPublicKey>
+.[NoDiscard, Since("0.3.0")] export let parse_private_key = func(set: ParameterSet, bytes: List<uint8>) -> Result<SlhDsaPrivateKey>
+.Since("0.3.0") export const SlhDsaSigner = class implements Signer<SlhDsaPrivateKey, List<uint8>> (
   export const init = func(private_key: SlhDsaPrivateKey)
   export const algorithm = func -> Algorithm
-  .NoDiscard export const sign_internal = func(message_prime: uint8[list], addrnd: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_with = func(message: uint8[list], context: uint8[list], addrnd: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_deterministic = func(message: uint8[list], context: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_prehash_with = func(message: uint8[list], context: uint8[list], hash: Algorithm, addrnd: uint8[list]) -> uint8[list]
-  .NoDiscard export const sign_prehash_deterministic = func(message: uint8[list], context: uint8[list], hash: Algorithm)
-  .NoDiscard export const try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]>
-  .NoDiscard export const try_sign_prehash = func(message: uint8[list], context: uint8[list], hash: Algorithm) -> Result<uint8[list]>
-  export const sign = func(message: uint8[list]) -> uint8[list]
+  .NoDiscard export const sign_internal = func(message_prime: List<uint8>, addrnd: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_with = func(message: List<uint8>, context: List<uint8>, addrnd: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_deterministic = func(message: List<uint8>, context: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_prehash_with = func(message: List<uint8>, context: List<uint8>, hash: Algorithm, addrnd: List<uint8>) -> List<uint8>
+  .NoDiscard export const sign_prehash_deterministic = func(message: List<uint8>, context: List<uint8>, hash: Algorithm)
+  .NoDiscard export const try_sign = func(message: List<uint8>, context: List<uint8>) -> Result<List<uint8>>
+  .NoDiscard export const try_sign_prehash = func(message: List<uint8>, context: List<uint8>, hash: Algorithm) -> Result<List<uint8>>
+  export const sign = func(message: List<uint8>) -> List<uint8>
   export override const to_string = func -> string
-.Since("0.3.0") export const SlhDsaVerifier = class implements Verifier<SlhDsaPublicKey, uint8[list]> (
+.Since("0.3.0") export const SlhDsaVerifier = class implements Verifier<SlhDsaPublicKey, List<uint8>> (
   export const init = func(public_key: SlhDsaPublicKey)
   export const algorithm = func -> Algorithm
   export const public_key = func -> SlhDsaPublicKey
-  .NoDiscard export const verify_internal = func(message_prime: uint8[list], signature: uint8[list]) -> bool
-  .NoDiscard export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool
-  .NoDiscard export const verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list], hash: Algorithm) -> bool
-  export const verify = func(message: uint8[list], signature: uint8[list]) -> bool
+  .NoDiscard export const verify_internal = func(message_prime: List<uint8>, signature: List<uint8>) -> bool
+  .NoDiscard export const verify_with_context = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>) -> bool
+  .NoDiscard export const verify_prehash = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>, hash: Algorithm) -> bool
+  export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool
   export override const to_string = func -> string
 ```
 
@@ -4911,30 +4911,30 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const CiphertextLength = hybrid.CiphertextLength
 .Since("0.3.0") export const SharedSecretLength = 64
 .Since("0.3.0") export const X25519MlKem768PublicKey = class (
-  .Since("0.3.0") export const init = func(bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
+  .Since("0.3.0") export const init = func(bytes: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const X25519MlKem768PrivateKey = class implements PrivateKey<X25519MlKem768> (
-  .Since("0.3.0") export const init = func(seed: uint8[list])
-  .Since("0.3.0") export const expose = func -> uint8[list]
+  .Since("0.3.0") export const init = func(seed: List<uint8>)
+  .Since("0.3.0") export const expose = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export const is_wiped = func -> bool
   .Since("0.3.0") export const lock = func
-  .Since("0.3.0") export const public_key_bytes = func -> uint8[list]
+  .Since("0.3.0") export const public_key_bytes = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const public_key = func -> X25519MlKem768PublicKey
   .Since("0.3.0") export override const to_string = func -> string
-.Since("0.3.0") export const X25519MlKem768 = class implements KeyEncapsulation<X25519MlKem768PublicKey, X25519MlKem768PrivateKey, SecretBytes, uint8[list]> (
+.Since("0.3.0") export const X25519MlKem768 = class implements KeyEncapsulation<X25519MlKem768PublicKey, X25519MlKem768PrivateKey, SecretBytes, List<uint8>> (
   .Since("0.3.0") export const init = func
   .Since("0.3.0") export const algorithm = func -> Algorithm
-  .[NoDiscard, Since("0.3.0")] export const key_pair_from_seed = func(seed: uint8[list]) -> X25519MlKem768PrivateKey
+  .[NoDiscard, Since("0.3.0")] export const key_pair_from_seed = func(seed: List<uint8>) -> X25519MlKem768PrivateKey
   .[NoDiscard, Since("0.3.0")] export const generate_key_pair = func -> Result<X25519MlKem768PrivateKey>
-  .[NoDiscard, Since("0.3.0")] export const parse_public_key = func(bytes: uint8[list]) -> Result<X25519MlKem768PublicKey>
-  .[NoDiscard, Since("0.3.0")] export const encapsulate_with = func(public_key: X25519MlKem768PublicKey, seed: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const try_encapsulate = func(public_key: X25519MlKem768PublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>>
-  .Since("0.3.0") export const encapsulate = func(public_key: X25519MlKem768PublicKey) -> Encapsulation<SecretBytes, uint8[list]>
-  .Since("0.3.0") export const decapsulate = func(private_key: X25519MlKem768PrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>
+  .[NoDiscard, Since("0.3.0")] export const parse_public_key = func(bytes: List<uint8>) -> Result<X25519MlKem768PublicKey>
+  .[NoDiscard, Since("0.3.0")] export const encapsulate_with = func(public_key: X25519MlKem768PublicKey, seed: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const try_encapsulate = func(public_key: X25519MlKem768PublicKey) -> Result<Encapsulation<SecretBytes, List<uint8>>>
+  .Since("0.3.0") export const encapsulate = func(public_key: X25519MlKem768PublicKey) -> Encapsulation<SecretBytes, List<uint8>>
+  .Since("0.3.0") export const decapsulate = func(private_key: X25519MlKem768PrivateKey, ciphertext: List<uint8>) -> Result<SecretBytes>
   .Since("0.3.0") export override const to_string = func -> string
 ```
 
@@ -4947,30 +4947,30 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const CiphertextLength = hybrid.CiphertextLength
 .Since("0.3.0") export const SharedSecretLength = 32
 .Since("0.3.0") export const XWingPublicKey = class (
-  .Since("0.3.0") export const init = func(bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> uint8[list]
+  .Since("0.3.0") export const init = func(bytes: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const to_bytes = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const XWingPrivateKey = class implements PrivateKey<XWing> (
-  .Since("0.3.0") export const init = func(seed: uint8[list])
-  .Since("0.3.0") export const expose = func -> uint8[list]
+  .Since("0.3.0") export const init = func(seed: List<uint8>)
+  .Since("0.3.0") export const expose = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export const is_wiped = func -> bool
   .Since("0.3.0") export const lock = func
-  .Since("0.3.0") export const public_key_bytes = func -> uint8[list]
+  .Since("0.3.0") export const public_key_bytes = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const public_key = func -> XWingPublicKey
   .Since("0.3.0") export override const to_string = func -> string
-.Since("0.3.0") export const XWing = class implements KeyEncapsulation<XWingPublicKey, XWingPrivateKey, SecretBytes, uint8[list]> (
+.Since("0.3.0") export const XWing = class implements KeyEncapsulation<XWingPublicKey, XWingPrivateKey, SecretBytes, List<uint8>> (
   .Since("0.3.0") export const init = func
   .Since("0.3.0") export const algorithm = func -> Algorithm
-  .[NoDiscard, Since("0.3.0")] export const key_pair_from_seed = func(seed: uint8[list]) -> XWingPrivateKey
+  .[NoDiscard, Since("0.3.0")] export const key_pair_from_seed = func(seed: List<uint8>) -> XWingPrivateKey
   .[NoDiscard, Since("0.3.0")] export const generate_key_pair = func -> Result<XWingPrivateKey>
-  .[NoDiscard, Since("0.3.0")] export const parse_public_key = func(bytes: uint8[list]) -> Result<XWingPublicKey>
-  .[NoDiscard, Since("0.3.0")] export const encapsulate_with = func(public_key: XWingPublicKey, seed: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const try_encapsulate = func(public_key: XWingPublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>>
-  .Since("0.3.0") export const encapsulate = func(public_key: XWingPublicKey) -> Encapsulation<SecretBytes, uint8[list]>
-  .Since("0.3.0") export const decapsulate = func(private_key: XWingPrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes>
+  .[NoDiscard, Since("0.3.0")] export const parse_public_key = func(bytes: List<uint8>) -> Result<XWingPublicKey>
+  .[NoDiscard, Since("0.3.0")] export const encapsulate_with = func(public_key: XWingPublicKey, seed: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const try_encapsulate = func(public_key: XWingPublicKey) -> Result<Encapsulation<SecretBytes, List<uint8>>>
+  .Since("0.3.0") export const encapsulate = func(public_key: XWingPublicKey) -> Encapsulation<SecretBytes, List<uint8>>
+  .Since("0.3.0") export const decapsulate = func(private_key: XWingPrivateKey, ciphertext: List<uint8>) -> Result<SecretBytes>
   .Since("0.3.0") export override const to_string = func -> string
 ```
 
@@ -4978,8 +4978,8 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 
 ```text
 .Since("0.3.0") export let PrivateKey = module (
-.Since("0.3.0") export let PrivateKey = interface<Alg>:SecretMemory<uint8[list]> (
-  let public_key_bytes = func -> uint8[list]
+.Since("0.3.0") export let PrivateKey = interface<Alg>:SecretMemory<List<uint8>> (
+  let public_key_bytes = func -> List<uint8>
 ```
 
 ## `Std.Crypto.Random.ChaCha20Drbg`
@@ -4987,11 +4987,11 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 ```text
 .Since("0.3.0") export let ChaCha20Drbg = module (
 .[NotThreadSafe, Since("0.3.0")] export const ChaCha20Drbg = class (
-  export const init = func(seed: uint8[list])
-  export const reseed = func(material: uint8[list])
+  export const init = func(seed: List<uint8>)
+  export const reseed = func(material: List<uint8>)
   .NoDiscard export const reseed_from_entropy = func -> Result<Unit>
   export const enable_fork_checks = func(initial: uint64)
-  export const fill = func(count: int) -> uint8[list]
+  export const fill = func(count: int) -> List<uint8>
   export const next_uint32 = func -> uint32
   export const next_uint64 = func -> uint64
   export const next_below = func(bound: int) -> int
@@ -5005,9 +5005,9 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 
 ```text
 .Since("0.3.0") export let Entropy = module (
-.[NoDiscard, Since("0.3.0")] export let os_bytes = func(count: int) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let hardware_bytes = func(count: int) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let fused_seed = func -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let os_bytes = func(count: int) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let hardware_bytes = func(count: int) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let fused_seed = func -> Result<List<uint8>>
 .[NoDiscard, Since("0.3.1")] export let try_fork_generation = func -> Result<uint64>
 .[NoDiscard, Since("0.3.0")] export let fork_generation = func -> uint64
 ```
@@ -5028,7 +5028,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 ```text
 .Since("0.3.0") export let Signer = module (
 .Since("0.3.0") export let Signer = interface<PrivKey, Sig>:CryptographicPrimitive<Sig> (
-  let sign = func(message: uint8[list]) -> Sig
+  let sign = func(message: List<uint8>) -> Sig
 ```
 
 ## `Std.Crypto.StreamingDigest`
@@ -5039,8 +5039,8 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   static const create = func() -> D
   static const output_length = func() -> int
   static const block_length = func() -> int
-  let update = func(bytes: uint8[list])
-  let finish = func -> uint8[list]
+  let update = func(bytes: List<uint8>)
+  let finish = func -> List<uint8>
 ```
 
 ## `Std.Crypto.Symmetric.AesBlock`
@@ -5048,10 +5048,10 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 ```text
 .Since("0.3.0") export let AesBlock = module (
 .Since("0.3.0") export const AesBlock = class implements CryptographicPrimitive<AesBlock> (
-  export const init = func(key: uint8[list])
+  export const init = func(key: List<uint8>)
   export const algorithm = func -> Algorithm
-  export const encrypt_block = func(block: uint8[list]) -> uint8[list]
-  export const decrypt_block = func(block: uint8[list]) -> uint8[list]
+  export const encrypt_block = func(block: List<uint8>) -> List<uint8>
+  export const decrypt_block = func(block: List<uint8>) -> List<uint8>
   export override const to_string = func -> string
 ```
 
@@ -5059,13 +5059,13 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 
 ```text
 .Since("0.3.0") export let AesGcm = module (
-.Since("0.3.0") export const AesGcm = class implements AeadCipher<SymmetricKey<AesGcm>, uint8[list], uint8[list]> (
+.Since("0.3.0") export const AesGcm = class implements AeadCipher<SymmetricKey<AesGcm>, List<uint8>, List<uint8>> (
   export const init = func(key: SymmetricKey<AesGcm>)
   export const algorithm = func -> Algorithm
   export const nonce_length = func -> int
   export const tag_length = func -> int
-  export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
-  export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
+  export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>
+  export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
   export override const to_string = func -> string
 ```
 
@@ -5073,13 +5073,13 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 
 ```text
 .Since("0.3.0") export let AesGcmSiv = module (
-.Since("0.3.0") export const AesGcmSiv = class implements AeadCipher<SymmetricKey<AesGcmSiv>, uint8[list], uint8[list]> (
+.Since("0.3.0") export const AesGcmSiv = class implements AeadCipher<SymmetricKey<AesGcmSiv>, List<uint8>, List<uint8>> (
   export const init = func(key: SymmetricKey<AesGcmSiv>)
   export const algorithm = func -> Algorithm
   export const nonce_length = func -> int
   export const tag_length = func -> int
-  export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
-  export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
+  export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>
+  export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
   export override const to_string = func -> string
 ```
 
@@ -5087,15 +5087,15 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 
 ```text
 .Since("0.3.0") export let AesSiv = module (
-.Since("0.3.0") export const AesSiv = class implements AeadCipher<SymmetricKey<AesSiv>, uint8[list], uint8[list]> (
+.Since("0.3.0") export const AesSiv = class implements AeadCipher<SymmetricKey<AesSiv>, List<uint8>, List<uint8>> (
   export const init = func(key: SymmetricKey<AesSiv>)
   export const algorithm = func -> Algorithm
   export const nonce_length = func -> int
   export const tag_length = func -> int
-  export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
-  export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-  .NoDiscard export const seal_items = func(items: uint8[list][list], plaintext: uint8[list]) -> uint8[list]
-  .NoDiscard export const open_items = func(items: uint8[list][list], sealed_bytes: uint8[list]) -> Result<uint8[list]>
+  export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>
+  export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
+  .NoDiscard export const seal_items = func(items: List<List<uint8>>, plaintext: List<uint8>) -> List<uint8>
+  .NoDiscard export const open_items = func(items: List<List<uint8>>, sealed_bytes: List<uint8>) -> Result<List<uint8>>
   export override const to_string = func -> string
 ```
 
@@ -5103,26 +5103,26 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 
 ```text
 .Since("0.3.0") export let ChaCha20 = module (
-.[NoDiscard, Since("0.3.0")] export let xor = func(key: uint8[list], nonce: uint8[list], counter: uint32, bytes: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let xchacha20_xor = func(key: uint8[list], nonce: uint8[list], counter: uint32, bytes: uint8[list]) -> uint8[list]
-.[NoDiscard, Since("0.3.0")] export let hchacha20 = func(key: uint8[list], nonce: uint8[list]) -> uint8[list]
-.Since("0.3.0") export let short_nonce = func(nonce: uint8[list]) -> uint8[list]
+.[NoDiscard, Since("0.3.0")] export let xor = func(key: List<uint8>, nonce: List<uint8>, counter: uint32, bytes: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let xchacha20_xor = func(key: List<uint8>, nonce: List<uint8>, counter: uint32, bytes: List<uint8>) -> List<uint8>
+.[NoDiscard, Since("0.3.0")] export let hchacha20 = func(key: List<uint8>, nonce: List<uint8>) -> List<uint8>
+.Since("0.3.0") export let short_nonce = func(nonce: List<uint8>) -> List<uint8>
 ```
 
 ## `Std.Crypto.Symmetric.ChaCha20Poly1305`
 
 ```text
 .Since("0.3.0") export let ChaCha20Poly1305 = module (
-.Since("0.3.0") export const ChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<ChaCha20Poly1305>, uint8[list], uint8[list]> (
+.Since("0.3.0") export const ChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<ChaCha20Poly1305>, List<uint8>, List<uint8>> (
   export const init = func(key: SymmetricKey<ChaCha20Poly1305>)
   export const algorithm = func -> Algorithm
   export const nonce_length = func -> int
   export const tag_length = func -> int
-  export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
-  export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
+  export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>
+  export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
   export override const to_string = func -> string
-.Since("0.3.0") export let seal_with = func(key: uint8[list], nonce: uint8[list], plaintext: uint8[list], data: uint8[list]) -> uint8[list]
-.Since("0.3.0") export let open_with = func(key: uint8[list], nonce: uint8[list], sealed_bytes: uint8[list], data: uint8[list])
+.Since("0.3.0") export let seal_with = func(key: List<uint8>, nonce: List<uint8>, plaintext: List<uint8>, data: List<uint8>) -> List<uint8>
+.Since("0.3.0") export let open_with = func(key: List<uint8>, nonce: List<uint8>, sealed_bytes: List<uint8>, data: List<uint8>)
 ```
 
 ## `Std.Crypto.Symmetric.Ff1`
@@ -5132,12 +5132,12 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const Ff1 = class implements CryptographicPrimitive<Ff1> (
   export last radix: int
   export last min_length: int
-  export const init = func(key: uint8[list], numeral_radix: int)
+  export const init = func(key: List<uint8>, numeral_radix: int)
   export const algorithm = func -> Algorithm
-  .NoDiscard export const encrypt = func(numerals: int[list], tweak: uint8[list]) -> int[list]
-  .NoDiscard export const decrypt = func(numerals: int[list], tweak: uint8[list]) -> int[list]
-  .NoDiscard export const encrypt_text = func(text: string, tweak: uint8[list]) -> Result<string>
-  .NoDiscard export const decrypt_text = func(text: string, tweak: uint8[list]) -> Result<string>
+  .NoDiscard export const encrypt = func(numerals: List<int>, tweak: List<uint8>) -> List<int>
+  .NoDiscard export const decrypt = func(numerals: List<int>, tweak: List<uint8>) -> List<int>
+  .NoDiscard export const encrypt_text = func(text: string, tweak: List<uint8>) -> Result<string>
+  .NoDiscard export const decrypt_text = func(text: string, tweak: List<uint8>) -> Result<string>
   export override const to_string = func -> string
 ```
 
@@ -5147,36 +5147,36 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export let OnlineCipher = module (
 .Since("0.3.1") export const HeaderLength: int = 33
 .Since("0.3.0") export const StreamEncryptor = class<K> (
-  export const init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list])
-  .Since("0.3.1") export const header = func -> uint8[list]
-  .NoDiscard export const seal_segment = func(plaintext: uint8[list], last_segment: bool) -> uint8[list]
+  export const init = func(aead: AeadCipher<K, List<uint8>, List<uint8>>, nonce_prefix: List<uint8>, associated_data: List<uint8>)
+  .Since("0.3.1") export const header = func -> List<uint8>
+  .NoDiscard export const seal_segment = func(plaintext: List<uint8>, last_segment: bool) -> List<uint8>
   export const is_ended = func -> bool
   export override const to_string = func -> string
 .Since("0.3.0") export const StreamDecryptor = class<K> (
-  export const init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list])
-  .NoDiscard export const open_segment = func(sealed_bytes: uint8[list], last_segment: bool) -> Result<uint8[list]>
+  export const init = func(aead: AeadCipher<K, List<uint8>, List<uint8>>, nonce_prefix: List<uint8>, associated_data: List<uint8>)
+  .NoDiscard export const open_segment = func(sealed_bytes: List<uint8>, last_segment: bool) -> Result<List<uint8>>
   .NoDiscard export const finish = func -> Result<Unit>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let seal_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list], plaintext: uint8[list], segment_length: int) -> uint8[list][list]
-.[NoDiscard, Since("0.3.0")] export let open_segments = func<K>(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list], segments: uint8[list][list]) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.1")] export let keyed_encryptor = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, associated_data: uint8[list]) -> Result<StreamEncryptor<K>>
-.[NoDiscard, Since("0.3.1")] export let keyed_encryptor_with = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, associated_data: uint8[list], random: drbg.ChaCha20Drbg) -> StreamEncryptor<K>
-.[NoDiscard, Since("0.3.1")] export let keyed_decryptor = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, header_bytes: uint8[list], associated_data: uint8[list]) -> Result<StreamDecryptor<K>>
-.[NoDiscard, Since("0.3.1")] export let seal_segments_keyed = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, associated_data: uint8[list], plaintext: uint8[list], segment_length: int, random: drbg.ChaCha20Drbg) -> uint8[list][list]
-.[NoDiscard, Since("0.3.1")] export let open_segments_keyed = func<K>(key: uint8[list], make: func(uint8[list]) -> AeadCipher<K, uint8[list], uint8[list]>, associated_data: uint8[list], items: uint8[list][list]) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let seal_segments = func<K>(aead: AeadCipher<K, List<uint8>, List<uint8>>, nonce_prefix: List<uint8>, associated_data: List<uint8>, plaintext: List<uint8>, segment_length: int) -> List<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let open_segments = func<K>(aead: AeadCipher<K, List<uint8>, List<uint8>>, nonce_prefix: List<uint8>, associated_data: List<uint8>, segments: List<List<uint8>>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.1")] export let keyed_encryptor = func<K>(key: List<uint8>, make: func(List<uint8>) -> AeadCipher<K, List<uint8>, List<uint8>>, associated_data: List<uint8>) -> Result<StreamEncryptor<K>>
+.[NoDiscard, Since("0.3.1")] export let keyed_encryptor_with = func<K>(key: List<uint8>, make: func(List<uint8>) -> AeadCipher<K, List<uint8>, List<uint8>>, associated_data: List<uint8>, random: drbg.ChaCha20Drbg) -> StreamEncryptor<K>
+.[NoDiscard, Since("0.3.1")] export let keyed_decryptor = func<K>(key: List<uint8>, make: func(List<uint8>) -> AeadCipher<K, List<uint8>, List<uint8>>, header_bytes: List<uint8>, associated_data: List<uint8>) -> Result<StreamDecryptor<K>>
+.[NoDiscard, Since("0.3.1")] export let seal_segments_keyed = func<K>(key: List<uint8>, make: func(List<uint8>) -> AeadCipher<K, List<uint8>, List<uint8>>, associated_data: List<uint8>, plaintext: List<uint8>, segment_length: int, random: drbg.ChaCha20Drbg) -> List<List<uint8>>
+.[NoDiscard, Since("0.3.1")] export let open_segments_keyed = func<K>(key: List<uint8>, make: func(List<uint8>) -> AeadCipher<K, List<uint8>, List<uint8>>, associated_data: List<uint8>, items: List<List<uint8>>) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Symmetric.XChaCha20Poly1305`
 
 ```text
 .Since("0.3.0") export let XChaCha20Poly1305 = module (
-.Since("0.3.0") export const XChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<XChaCha20Poly1305>, uint8[list], uint8[list]> (
+.Since("0.3.0") export const XChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<XChaCha20Poly1305>, List<uint8>, List<uint8>> (
   export const init = func(key: SymmetricKey<XChaCha20Poly1305>)
   export const algorithm = func -> Algorithm
   export const nonce_length = func -> int
   export const tag_length = func -> int
-  export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list]
-  export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
+  export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8>
+  export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
   export override const to_string = func -> string
 ```
 
@@ -5184,7 +5184,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 
 ```text
 .Since("0.3.0") export let SymmetricKey = module (
-.Since("0.3.0") export let SymmetricKey = interface<Alg>:SecretMemory<uint8[list]> (
+.Since("0.3.0") export let SymmetricKey = interface<Alg>:SecretMemory<List<uint8>> (
   let key_length = func -> int
 ```
 
@@ -5196,33 +5196,33 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export let ExternalValue = externals.ExternalValue
 .Since("0.3.0") export let ExternalMapKey = externals.ExternalMapKey
 .Since("0.3.0") export let ExternalFunction = externals.ExternalFunction
-.[NoDiscard, Since("0.3.0")] export let verify = func(token: uint8[list], root: ed25519.Ed25519PublicKey) -> Result<Unit>
-.[NoDiscard, Since("0.3.0")] export let authorize = func(token: uint8[list], root: ed25519.Ed25519PublicKey, code: string) -> Result<Unit>
-  or func(token: uint8[list], root: ecdsa.EcPublicKey, code: string) -> Result<Unit>
-  or func(token: uint8[list], root: ed25519.Ed25519PublicKey, code: string, functions: ExternalFunction[list]) -> Result<Unit>
-  or func(token: uint8[list], root: ecdsa.EcPublicKey, code: string, functions: ExternalFunction[list]) -> Result<Unit>
-.[NoDiscard, Since("0.3.0")] export let mint_with = func(code: string, root: ed25519.Ed25519PrivateKey, next_seed: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<uint8[list]>
-  or func(code: string, root: ecdsa.EcPrivateKey, next_seed: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let verify = func(token: List<uint8>, root: ed25519.Ed25519PublicKey) -> Result<Unit>
+.[NoDiscard, Since("0.3.0")] export let authorize = func(token: List<uint8>, root: ed25519.Ed25519PublicKey, code: string) -> Result<Unit>
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey, code: string) -> Result<Unit>
+  or func(token: List<uint8>, root: ed25519.Ed25519PublicKey, code: string, functions: List<ExternalFunction>) -> Result<Unit>
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey, code: string, functions: List<ExternalFunction>) -> Result<Unit>
+.[NoDiscard, Since("0.3.0")] export let mint_with = func(code: string, root: ed25519.Ed25519PrivateKey, next_seed: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<List<uint8>>
+  or func(code: string, root: ecdsa.EcPrivateKey, next_seed: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<List<uint8>>
 .[NoDiscard, Since("0.3.0")] export let mint = func(code: string, root: ed25519.Ed25519PrivateKey, algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519)
   or func(code: string, root: ecdsa.EcPrivateKey, algorithm: KeyAlgorithm = KeyAlgorithm.P256)
-.[NoDiscard, Since("0.3.0")] export let append_with = func(token: uint8[list], root: ed25519.Ed25519PublicKey, code: string, next_seed: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<uint8[list]>
-  or func(token: uint8[list], root: ecdsa.EcPublicKey, code: string, next_seed: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let append = func(token: uint8[list], root: ed25519.Ed25519PublicKey, code: string, algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<uint8[list]>
-  or func(token: uint8[list], root: ecdsa.EcPublicKey, code: string, algorithm: KeyAlgorithm = KeyAlgorithm.P256)
-.[NoDiscard, Since("0.3.0")] export let seal = func(token: uint8[list], root: ed25519.Ed25519PublicKey) -> Result<uint8[list]>
-  or func(token: uint8[list], root: ecdsa.EcPublicKey) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let revocation_identifiers = func(token: uint8[list], root: ed25519.Ed25519PublicKey)
-  or func(token: uint8[list], root: ecdsa.EcPublicKey) -> Result<uint8[list][list]>
-.[NoDiscard, Since("0.3.0")] export let stable_revocation_identifiers = func(token: uint8[list], root: ed25519.Ed25519PublicKey)
-  or func(token: uint8[list], root: ecdsa.EcPublicKey) -> Result<uint8[list][list]>
-.[NoDiscard, Since("0.3.0")] export let third_party_request = func(token: uint8[list], root: ed25519.Ed25519PublicKey) -> Result<uint8[list]>
-  or func(token: uint8[list], root: ecdsa.EcPublicKey) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let create_third_party = func(request: uint8[list], code: string, signer: ed25519.Ed25519PrivateKey)
-  or func(request: uint8[list], code: string, signer: ecdsa.EcPrivateKey) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let append_third_party_with = func(token: uint8[list], root: ed25519.Ed25519PublicKey, expected_signer: string, response: uint8[list], next_seed: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<uint8[list]>
-  or func(token: uint8[list], root: ecdsa.EcPublicKey, expected_signer: string, response: uint8[list], next_seed: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let append_third_party = func(token: uint8[list], root: ed25519.Ed25519PublicKey, expected_signer: string, response: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519)
-  or func(token: uint8[list], root: ecdsa.EcPublicKey, expected_signer: string, response: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let append_with = func(token: List<uint8>, root: ed25519.Ed25519PublicKey, code: string, next_seed: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<List<uint8>>
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey, code: string, next_seed: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let append = func(token: List<uint8>, root: ed25519.Ed25519PublicKey, code: string, algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<List<uint8>>
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey, code: string, algorithm: KeyAlgorithm = KeyAlgorithm.P256)
+.[NoDiscard, Since("0.3.0")] export let seal = func(token: List<uint8>, root: ed25519.Ed25519PublicKey) -> Result<List<uint8>>
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let revocation_identifiers = func(token: List<uint8>, root: ed25519.Ed25519PublicKey)
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey) -> Result<List<List<uint8>>>
+.[NoDiscard, Since("0.3.0")] export let stable_revocation_identifiers = func(token: List<uint8>, root: ed25519.Ed25519PublicKey)
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey) -> Result<List<List<uint8>>>
+.[NoDiscard, Since("0.3.0")] export let third_party_request = func(token: List<uint8>, root: ed25519.Ed25519PublicKey) -> Result<List<uint8>>
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let create_third_party = func(request: List<uint8>, code: string, signer: ed25519.Ed25519PrivateKey)
+  or func(request: List<uint8>, code: string, signer: ecdsa.EcPrivateKey) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let append_third_party_with = func(token: List<uint8>, root: ed25519.Ed25519PublicKey, expected_signer: string, response: List<uint8>, next_seed: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<List<uint8>>
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey, expected_signer: string, response: List<uint8>, next_seed: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let append_third_party = func(token: List<uint8>, root: ed25519.Ed25519PublicKey, expected_signer: string, response: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519)
+  or func(token: List<uint8>, root: ecdsa.EcPublicKey, expected_signer: string, response: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Token.Jwe`
@@ -5233,40 +5233,40 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const WrapAlgorithm = enum (A128Kw, A192Kw, A256Kw)
 .Since("0.3.0") export const EcdhAlgorithm = enum (Es, EsA128Kw, EsA192Kw, EsA256Kw)
 .Since("0.3.1") export const MaxDecompressedSize: int = 4194304
-.Since("0.3.0") export const DirectKey = class implements SecretMemory<uint8[list]> (
+.Since("0.3.0") export const DirectKey = class implements SecretMemory<List<uint8>> (
   .Since("0.3.0") export last encryption: ContentEncryption
-  .Since("0.3.0") export const init = func(enc: ContentEncryption, bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const expose = func -> uint8[list]
+  .Since("0.3.0") export const init = func(enc: ContentEncryption, bytes: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const expose = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .[NoDiscard, Since("0.3.0")] export const is_wiped = func -> bool
   .Since("0.3.0") export const lock = func
   .Since("0.3.0") export override const to_string = func -> string
-.Since("0.3.0") export const WrappingKey = class implements SecretMemory<uint8[list]> (
+.Since("0.3.0") export const WrappingKey = class implements SecretMemory<List<uint8>> (
   .Since("0.3.0") export last algorithm: WrapAlgorithm
   .Since("0.3.0") export last encryption: ContentEncryption
-  .Since("0.3.0") export const init = func(alg: WrapAlgorithm, enc: ContentEncryption, bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const expose = func -> uint8[list]
+  .Since("0.3.0") export const init = func(alg: WrapAlgorithm, enc: ContentEncryption, bytes: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const expose = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .[NoDiscard, Since("0.3.0")] export const is_wiped = func -> bool
   .Since("0.3.0") export const lock = func
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const GcmWrapAlgorithm = enum (A128GcmKw, A192GcmKw, A256GcmKw)
 .Since("0.3.0") export const Pbes2Algorithm = enum (Hs256A128Kw, Hs384A192Kw, Hs512A256Kw)
-.Since("0.3.0") export const GcmWrappingKey = class implements SecretMemory<uint8[list]> (
+.Since("0.3.0") export const GcmWrappingKey = class implements SecretMemory<List<uint8>> (
   .Since("0.3.0") export last algorithm: GcmWrapAlgorithm
   .Since("0.3.0") export last encryption: ContentEncryption
-  .Since("0.3.0") export const init = func(enc: ContentEncryption, alg: GcmWrapAlgorithm, bytes: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const expose = func -> uint8[list]
+  .Since("0.3.0") export const init = func(enc: ContentEncryption, alg: GcmWrapAlgorithm, bytes: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const expose = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .[NoDiscard, Since("0.3.0")] export const is_wiped = func -> bool
   .Since("0.3.0") export const lock = func
   .Since("0.3.0") export override const to_string = func -> string
-.Since("0.3.0") export const Pbes2Key = class implements SecretMemory<uint8[list]> (
+.Since("0.3.0") export const Pbes2Key = class implements SecretMemory<List<uint8>> (
   .Since("0.3.0") export last algorithm: Pbes2Algorithm
   .Since("0.3.0") export last encryption: ContentEncryption
   .Since("0.3.0") export last iteration_limit: int
-  .Since("0.3.0") export const init = func(enc: ContentEncryption, alg: Pbes2Algorithm, password: uint8[list], max_iterations: int)
-  .[NoDiscard, Since("0.3.0")] export const expose = func -> uint8[list]
+  .Since("0.3.0") export const init = func(enc: ContentEncryption, alg: Pbes2Algorithm, password: List<uint8>, max_iterations: int)
+  .[NoDiscard, Since("0.3.0")] export const expose = func -> List<uint8>
   .Since("0.3.0") export const wipe = func
   .[NoDiscard, Since("0.3.0")] export const is_wiped = func -> bool
   .Since("0.3.0") export const lock = func
@@ -5281,7 +5281,7 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
 .Since("0.3.0") export const RsaUnwrappingKey = class (
   .Since("0.3.0") export last encryption: ContentEncryption
   .Since("0.3.0") export const init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey)
-  .[NoDiscard, Since("0.3.0")] export const open = func(compact: string) -> Result<uint8[list]>
+  .[NoDiscard, Since("0.3.0")] export const open = func(compact: string) -> Result<List<uint8>>
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const EcdhEncryptionKey = class (
   .Since("0.3.0") export last public_key: ecdsa.EcPublicKey
@@ -5295,58 +5295,58 @@ export const OcspNonce: string = "1.3.6.1.5.5.7.48.1.2"
   .Since("0.3.0") export last algorithm: EcdhAlgorithm
   .Since("0.3.0") export last encryption: ContentEncryption
   .Since("0.3.0") export const init = func(recipient: ecdsa.EcPrivateKey, alg: EcdhAlgorithm, enc: ContentEncryption)
-  .[NoDiscard, Since("0.3.0")] export const open = func(compact: string) -> Result<uint8[list]>
+  .[NoDiscard, Since("0.3.0")] export const open = func(compact: string) -> Result<List<uint8>>
   .Since("0.3.0") export override const to_string = func -> string
 let OpenFields = class (
-  export last protected_bytes: uint8[list]
-  export last members: (string, json.JsonValue)[list]
-  export last aad: uint8[list]
-  export last wrapped: uint8[list]
-  export last iv: uint8[list]
-  export last ciphertext: uint8[list]
-  export last tag: uint8[list]
-  export let init = func(protected: uint8[list], header_members: (string, json.JsonValue)[list], content_aad, encrypted_key, nonce, body, authentication_tag: uint8[list])
+  export last protected_bytes: List<uint8>
+  export last members: List<(string, json.JsonValue)>
+  export last aad: List<uint8>
+  export last wrapped: List<uint8>
+  export last iv: List<uint8>
+  export last ciphertext: List<uint8>
+  export last tag: List<uint8>
+  export let init = func(protected: List<uint8>, header_members: List<(string, json.JsonValue)>, content_aad, encrypted_key, nonce, body, authentication_tag: List<uint8>)
   export override let to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let seal_with = func(key: DirectKey, plaintext: uint8[list], iv: uint8[list]) -> Result<string>
-  or func(key: DirectKey, plaintext: uint8[list], iv: uint8[list], protected: string) -> Result<string>
-    or func(key: WrappingKey, plaintext: uint8[list], cek: uint8[list], iv: uint8[list], protected: string) -> Result<string>
-      or func(key: RsaWrappingKey, plaintext: uint8[list], cek: uint8[list], iv: uint8[list], oaep_seed: uint8[list], protected: string) -> Result<string>
-        or func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey, iv: uint8[list], protected: string) -> Result<string>
-        or func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey, cek, iv, apu, apv: uint8[list]) -> Result<string>
-        or func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey, cek, iv: uint8[list], protected: string) -> Result<string>
-        or func(key: GcmWrappingKey, plaintext, cek, iv, wrapping_iv: uint8[list]) -> Result<string>
-        or func(key: GcmWrappingKey, plaintext, cek, iv, wrapping_iv: uint8[list], protected: string) -> Result<string>
-        or func(key: Pbes2Key, plaintext, cek, iv, salt_input: uint8[list], iterations: int) -> Result<string>
-        or func(key: Pbes2Key, plaintext, cek, iv, salt_input: uint8[list], iterations: int, protected: string) -> Result<string>
-.[NoDiscard, Since("0.3.0")] export let seal = func(key: DirectKey, plaintext: uint8[list]) -> Result<string>
-  or func(key: DirectKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string>
-  or func(key: WrappingKey, plaintext: uint8[list]) -> Result<string>
-  or func(key: WrappingKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string>
-  or func(key: RsaWrappingKey, plaintext: uint8[list]) -> Result<string>
-  or func(key: RsaWrappingKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string>
-  or func(key: EcdhEncryptionKey, plaintext: uint8[list]) -> Result<string>
-  or func(key: EcdhEncryptionKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string>
-  or func(key: EcdhEncryptionKey, plaintext, apu, apv: uint8[list]) -> Result<string>
-    or func(key: GcmWrappingKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string>
-    or func(key: Pbes2Key, plaintext: uint8[list], iterations: int) -> Result<string>
-.[NoDiscard, Since("0.3.0")] export let open = func(key: DirectKey, compact: string) -> Result<uint8[list]>
-  or func(key: WrappingKey, compact: string) -> Result<uint8[list]>
-  or func(key: RsaUnwrappingKey, compact: string) -> Result<uint8[list]>
-  or func(key: EcdhDecryptionKey, compact: string) -> Result<uint8[list]>
-  or func(key: GcmWrappingKey, compact: string) -> Result<uint8[list]>
-  or func(key: Pbes2Key, compact: string) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let open_json = func(key: DirectKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]>
-  or func(key: WrappingKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]>
-  or func(key: RsaUnwrappingKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]>
-  or func(key: EcdhDecryptionKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]>
-  or func(key: GcmWrappingKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]>
-  or func(key: Pbes2Key, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]>
-  or func(key: DirectKey, serialized: string, recipient_index: int) -> Result<uint8[list]>
-  or func(key: WrappingKey, serialized: string, recipient_index: int) -> Result<uint8[list]>
-  or func(key: RsaUnwrappingKey, serialized: string, recipient_index: int) -> Result<uint8[list]>
-  or func(key: EcdhDecryptionKey, serialized: string, recipient_index: int) -> Result<uint8[list]>
-  or func(key: GcmWrappingKey, serialized: string, recipient_index: int) -> Result<uint8[list]>
-  or func(key: Pbes2Key, serialized: string, recipient_index: int) -> Result<uint8[list]>
+.[NoDiscard, Since("0.3.0")] export let seal_with = func(key: DirectKey, plaintext: List<uint8>, iv: List<uint8>) -> Result<string>
+  or func(key: DirectKey, plaintext: List<uint8>, iv: List<uint8>, protected: string) -> Result<string>
+    or func(key: WrappingKey, plaintext: List<uint8>, cek: List<uint8>, iv: List<uint8>, protected: string) -> Result<string>
+      or func(key: RsaWrappingKey, plaintext: List<uint8>, cek: List<uint8>, iv: List<uint8>, oaep_seed: List<uint8>, protected: string) -> Result<string>
+        or func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey, iv: List<uint8>, protected: string) -> Result<string>
+        or func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey, cek, iv, apu, apv: List<uint8>) -> Result<string>
+        or func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey, cek, iv: List<uint8>, protected: string) -> Result<string>
+        or func(key: GcmWrappingKey, plaintext, cek, iv, wrapping_iv: List<uint8>) -> Result<string>
+        or func(key: GcmWrappingKey, plaintext, cek, iv, wrapping_iv: List<uint8>, protected: string) -> Result<string>
+        or func(key: Pbes2Key, plaintext, cek, iv, salt_input: List<uint8>, iterations: int) -> Result<string>
+        or func(key: Pbes2Key, plaintext, cek, iv, salt_input: List<uint8>, iterations: int, protected: string) -> Result<string>
+.[NoDiscard, Since("0.3.0")] export let seal = func(key: DirectKey, plaintext: List<uint8>) -> Result<string>
+  or func(key: DirectKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string>
+  or func(key: WrappingKey, plaintext: List<uint8>) -> Result<string>
+  or func(key: WrappingKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string>
+  or func(key: RsaWrappingKey, plaintext: List<uint8>) -> Result<string>
+  or func(key: RsaWrappingKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string>
+  or func(key: EcdhEncryptionKey, plaintext: List<uint8>) -> Result<string>
+  or func(key: EcdhEncryptionKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string>
+  or func(key: EcdhEncryptionKey, plaintext, apu, apv: List<uint8>) -> Result<string>
+    or func(key: GcmWrappingKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string>
+    or func(key: Pbes2Key, plaintext: List<uint8>, iterations: int) -> Result<string>
+.[NoDiscard, Since("0.3.0")] export let open = func(key: DirectKey, compact: string) -> Result<List<uint8>>
+  or func(key: WrappingKey, compact: string) -> Result<List<uint8>>
+  or func(key: RsaUnwrappingKey, compact: string) -> Result<List<uint8>>
+  or func(key: EcdhDecryptionKey, compact: string) -> Result<List<uint8>>
+  or func(key: GcmWrappingKey, compact: string) -> Result<List<uint8>>
+  or func(key: Pbes2Key, compact: string) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let open_json = func(key: DirectKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>>
+  or func(key: WrappingKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>>
+  or func(key: RsaUnwrappingKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>>
+  or func(key: EcdhDecryptionKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>>
+  or func(key: GcmWrappingKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>>
+  or func(key: Pbes2Key, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>>
+  or func(key: DirectKey, serialized: string, recipient_index: int) -> Result<List<uint8>>
+  or func(key: WrappingKey, serialized: string, recipient_index: int) -> Result<List<uint8>>
+  or func(key: RsaUnwrappingKey, serialized: string, recipient_index: int) -> Result<List<uint8>>
+  or func(key: EcdhDecryptionKey, serialized: string, recipient_index: int) -> Result<List<uint8>>
+  or func(key: GcmWrappingKey, serialized: string, recipient_index: int) -> Result<List<uint8>>
+  or func(key: Pbes2Key, serialized: string, recipient_index: int) -> Result<List<uint8>>
 ```
 
 ## `Std.Crypto.Token.Jwk`
@@ -5355,46 +5355,46 @@ let OpenFields = class (
 .Since("0.3.0") export let Jwk = module (
 .Since("0.3.0") export sealed let VerifierKey = interface<Alg> (
   .Since("0.3.0") let jose_algorithm = func -> string
-  .Since("0.3.0") let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
+  .Since("0.3.0") let verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool
 .Since("0.3.0") export const HmacAlgorithm = enum (Hs256, Hs384, Hs512)
 .Since("0.3.0") export const RsaAlgorithm = enum (Rs256, Rs384, Rs512, Ps256, Ps384, Ps512)
 .Since("0.3.0") export const HmacKey = class implements VerifierKey<HmacKey> (
-  .Since("0.3.0") export const init = func(key: uint8[list], alg: HmacAlgorithm)
+  .Since("0.3.0") export const init = func(key: List<uint8>, alg: HmacAlgorithm)
   .Since("0.3.0") export const jose_algorithm = func -> string
-  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
+  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const HmacSigningKey = class (
-  .Since("0.3.0") export const init = func(key: uint8[list], alg: HmacAlgorithm)
+  .Since("0.3.0") export const init = func(key: List<uint8>, alg: HmacAlgorithm)
   .Since("0.3.0") export const jose_algorithm = func -> string
   .Since("0.3.0") export const wipe = func
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const RsaKey = class implements VerifierKey<RsaKey> (
   .Since("0.3.0") export const init = func(key: rsa.RsaPublicKey, alg: RsaAlgorithm)
   .Since("0.3.0") export const jose_algorithm = func -> string
-  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
+  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const EcKey = class implements VerifierKey<EcKey> (
   .Since("0.3.0") export const init = func(key: ecdsa.EcPublicKey)
   .Since("0.3.0") export const jose_algorithm = func -> string
-  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
+  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const Ed25519Key = class implements VerifierKey<Ed25519Key> (
   .Since("0.3.0") export const init = func(key: ed25519.Ed25519PublicKey)
   .Since("0.3.0") export const jose_algorithm = func -> string
-  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
-  .[NoDiscard, Since("0.3.0")] export const thumbprint = func -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool
+  .[NoDiscard, Since("0.3.0")] export const thumbprint = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const Ed448Key = class implements VerifierKey<Ed448Key> (
   .Since("0.3.0") export const init = func(key: ed448.Ed448PublicKey)
   .Since("0.3.0") export const jose_algorithm = func -> string
-  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool
+  .[NoDiscard, Since("0.3.0")] export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
@@ -5410,24 +5410,24 @@ let OpenFields = class (
 
 ```text
 .Since("0.3.0") export let Jws = module (
-.[NoDiscard, Since("0.3.0")] export let verify = func<Alg>(token: string, key: jwk.VerifierKey<Alg>) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let verify_detached = func<Alg>(token: string, payload: uint8[list], key: jwk.VerifierKey<Alg>) -> Result<Unit>
-.[NoDiscard, Since("0.3.0")] export let verify_json = func<Alg>(token: string, key: jwk.VerifierKey<Alg>, signature_index: int = 0) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.0")] export let verify_json_detached = func<Alg>(token: string, payload: uint8[list], key: jwk.VerifierKey<Alg>, signature_index: int = 0) -> Result<Unit>
-.[NoDiscard, Since("0.3.0")] export let sign_ed25519 = func(payload: uint8[list], key: ed25519.Ed25519PrivateKey) -> string
-.[NoDiscard, Since("0.3.0")] export let sign_hmac = func(payload: uint8[list], key: jwk.HmacSigningKey, protected: string = "") -> Result<string>
-.[NoDiscard, Since("0.3.0")] export let sign_rsa = func(payload: uint8[list], key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, protected: string = "")
-.[NoDiscard, Since("0.3.0")] export let sign_rsa_with_factor = func(payload: uint8[list], key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, factor: uint8[list], protected: string = "") -> Result<string>
-.[NoDiscard, Since("0.3.0")] export let sign_rsa_with_salt = func(payload: uint8[list], key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, salt: uint8[list], factor: uint8[list], protected: string = "") -> Result<string>
-.[NoDiscard, Since("0.3.0")] export let sign_ec = func(payload: uint8[list], key: ecdsa.EcPrivateKey, protected: string = "") -> Result<string>
-.[NoDiscard, Since("0.3.0")] export let sign_ed448 = func(payload: uint8[list], key: ed448.Ed448PrivateKey, protected: string = "") -> Result<string>
+.[NoDiscard, Since("0.3.0")] export let verify = func<Alg>(token: string, key: jwk.VerifierKey<Alg>) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let verify_detached = func<Alg>(token: string, payload: List<uint8>, key: jwk.VerifierKey<Alg>) -> Result<Unit>
+.[NoDiscard, Since("0.3.0")] export let verify_json = func<Alg>(token: string, key: jwk.VerifierKey<Alg>, signature_index: int = 0) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.0")] export let verify_json_detached = func<Alg>(token: string, payload: List<uint8>, key: jwk.VerifierKey<Alg>, signature_index: int = 0) -> Result<Unit>
+.[NoDiscard, Since("0.3.0")] export let sign_ed25519 = func(payload: List<uint8>, key: ed25519.Ed25519PrivateKey) -> string
+.[NoDiscard, Since("0.3.0")] export let sign_hmac = func(payload: List<uint8>, key: jwk.HmacSigningKey, protected: string = "") -> Result<string>
+.[NoDiscard, Since("0.3.0")] export let sign_rsa = func(payload: List<uint8>, key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, protected: string = "")
+.[NoDiscard, Since("0.3.0")] export let sign_rsa_with_factor = func(payload: List<uint8>, key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, factor: List<uint8>, protected: string = "") -> Result<string>
+.[NoDiscard, Since("0.3.0")] export let sign_rsa_with_salt = func(payload: List<uint8>, key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, salt: List<uint8>, factor: List<uint8>, protected: string = "") -> Result<string>
+.[NoDiscard, Since("0.3.0")] export let sign_ec = func(payload: List<uint8>, key: ecdsa.EcPrivateKey, protected: string = "") -> Result<string>
+.[NoDiscard, Since("0.3.0")] export let sign_ed448 = func(payload: List<uint8>, key: ed448.Ed448PrivateKey, protected: string = "") -> Result<string>
 ```
 
 ## `Std.Crypto.Token.Jwt`
 
 ```text
 .Since("0.3.0") export let Jwt = module (
-.[NoDiscard, Since("0.3.0")] export let validate_claims = func(payload: uint8[list], clock: Clock, leeway_seconds: int64)
+.[NoDiscard, Since("0.3.0")] export let validate_claims = func(payload: List<uint8>, clock: Clock, leeway_seconds: int64)
 .[NoDiscard, Since("0.3.0")] export let verify = func<Alg>(token: string, key: jwk.VerifierKey<Alg>, clock: Clock, leeway_seconds: int64)
 ```
 
@@ -5437,46 +5437,46 @@ let OpenFields = class (
 .Since("0.3.0") export let Macaroon = module (
 .Since("0.3.0") export const WireFormat = enum (V1, V2)
 .Since("0.3.0") export const Macaroon = class (
-  export const init = func(location: uint8[list], identifier: uint8[list], records: CaveatRecord[list], tag: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const location = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const identifier = func -> uint8[list]
+  export const init = func(location: List<uint8>, identifier: List<uint8>, records: List<CaveatRecord>, tag: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const location = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const identifier = func -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const caveat_count = func -> int
-  .[NoDiscard, Since("0.3.0")] export const caveat_identifier = func(index: int) -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const caveat_location = func(index: int) -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const caveat_identifier = func(index: int) -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const caveat_location = func(index: int) -> List<uint8>
   .[NoDiscard, Since("0.3.0")] export const needs_discharge = func(index: int) -> bool
-  .[NoDiscard, Since("0.3.0")] export const add_first_party = func(predicate: uint8[list]) -> Macaroon
-  .[NoDiscard, Since("0.3.0")] export const add_third_party = func(location: uint8[list], identifier: uint8[list], caveat_key: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const add_third_party_with_nonce = func(location: uint8[list], identifier: uint8[list], caveat_key: uint8[list], nonce: uint8[list]) -> Macaroon
+  .[NoDiscard, Since("0.3.0")] export const add_first_party = func(predicate: List<uint8>) -> Macaroon
+  .[NoDiscard, Since("0.3.0")] export const add_third_party = func(location: List<uint8>, identifier: List<uint8>, caveat_key: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const add_third_party_with_nonce = func(location: List<uint8>, identifier: List<uint8>, caveat_key: List<uint8>, nonce: List<uint8>) -> Macaroon
   .[NoDiscard, Since("0.3.0")] export const bind = func(discharge: Macaroon) -> Macaroon
-  .[NoDiscard, Since("0.3.0")] export const verify = func(root_key: uint8[list], discharges: Macaroon[list], check: func(uint8[list]) -> bool)
+  .[NoDiscard, Since("0.3.0")] export const verify = func(root_key: List<uint8>, discharges: List<Macaroon>, check: func(List<uint8>) -> bool)
   .[NoDiscard, Since("0.3.0")] export const serialize = func -> string
     or func(format: WireFormat) -> string
-  .[NoDiscard, Since("0.3.0")] export const serialize_binary = func(format: WireFormat) -> uint8[list]
+  .[NoDiscard, Since("0.3.0")] export const serialize_binary = func(format: WireFormat) -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
-.[NoDiscard, Since("0.3.0")] export let create = func(location: uint8[list], root_key: uint8[list], identifier: uint8[list]) -> Macaroon
+.[NoDiscard, Since("0.3.0")] export let create = func(location: List<uint8>, root_key: List<uint8>, identifier: List<uint8>) -> Macaroon
 .[NoDiscard, Since("0.3.0")] export let parse = func(token: string) -> Result<Macaroon>
-.[NoDiscard, Since("0.3.0")] export let parse_binary = func(bytes: uint8[list]) -> Result<Macaroon>
-  export last location: uint8[list]
-  export last id: uint8[list]
-  export last vid: uint8[list]
-  export const init = func(hint: uint8[list], identifier: uint8[list], verification_id: uint8[list])
+.[NoDiscard, Since("0.3.0")] export let parse_binary = func(bytes: List<uint8>) -> Result<Macaroon>
+  export last location: List<uint8>
+  export last id: List<uint8>
+  export last vid: List<uint8>
+  export const init = func(hint: List<uint8>, identifier: List<uint8>, verification_id: List<uint8>)
   export override const to_string = func -> string
-  export last root_signature: uint8[list]
-  export last discharges: Macaroon[list]
-  export last active: int[list] = new
-  export last predicates: uint8[list][list] = new
+  export last root_signature: List<uint8>
+  export last discharges: List<Macaroon>
+  export last active: List<int> = new
+  export last predicates: List<List<uint8>> = new
   export let remaining: int = MaxVerifyCaveats
-  export const init = func(root: uint8[list], supplied: Macaroon[list])
+  export const init = func(root: List<uint8>, supplied: List<Macaroon>)
   export override const to_string = func -> string
-  export const init = func(input: uint8[list], offset: int)
+  export const init = func(input: List<uint8>, offset: int)
   export const done = func -> bool
   export const peek = func(value: uint8) -> bool
   export const end_section = func -> Result<bool>
-  export const v2 = func(tag: uint8, optional: bool) -> Result<uint8[list]>
+  export const v2 = func(tag: uint8, optional: bool) -> Result<List<uint8>>
   export const has_v1 = func(name: string) -> bool
-  export const v1 = func(name: string, optional: bool) -> Result<uint8[list]>
+  export const v1 = func(name: string, optional: bool) -> Result<List<uint8>>
   export override const to_string = func -> string
 ```
 
@@ -5485,30 +5485,30 @@ let OpenFields = class (
 ```text
 .Since("0.3.0") export let Paseto = module (
 .Since("0.3.0") export const OpenedToken = class (
-  .Since("0.3.0") export const init = func(payload: uint8[list], footer: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const payload = func -> uint8[list]
-  .[NoDiscard, Since("0.3.0")] export const footer = func -> uint8[list]
+  .Since("0.3.0") export const init = func(payload: List<uint8>, footer: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const payload = func -> List<uint8>
+  .[NoDiscard, Since("0.3.0")] export const footer = func -> List<uint8>
   .Since("0.3.0") export override const equals = func(other: class) -> bool
   .Since("0.3.0") export override const hash_code = func -> uint32
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const Local = class (
   .Since("0.3.0") export const init = func(local_key: SymmetricKey<Local>)
-  .[NoDiscard, Since("0.3.0")] export const encrypt = func(plaintext: uint8[list], footer: uint8[list], implicit_assertion: uint8[list])
-  .[NoDiscard, Since("0.3.0")] export const encrypt_with_nonce = func(plaintext: uint8[list], nonce: uint8[list], footer: uint8[list], implicit_assertion: uint8[list]) -> string
-  .[NoDiscard, Since("0.3.0")] export const decrypt = func(token: string, implicit_assertion: uint8[list]) -> Result<OpenedToken>
+  .[NoDiscard, Since("0.3.0")] export const encrypt = func(plaintext: List<uint8>, footer: List<uint8>, implicit_assertion: List<uint8>)
+  .[NoDiscard, Since("0.3.0")] export const encrypt_with_nonce = func(plaintext: List<uint8>, nonce: List<uint8>, footer: List<uint8>, implicit_assertion: List<uint8>) -> string
+  .[NoDiscard, Since("0.3.0")] export const decrypt = func(token: string, implicit_assertion: List<uint8>) -> Result<OpenedToken>
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const PublicSigner = class implements Signer<ed25519.Ed25519PrivateKey, string> (
   .Since("0.3.0") export const init = func(key: ed25519.Ed25519PrivateKey)
   .Since("0.3.0") export const algorithm = func -> Algorithm
-  .[NoDiscard, Since("0.3.0")] export const sign = func(message: uint8[list]) -> string
-  .[NoDiscard, Since("0.3.0")] export const sign_with = func(message: uint8[list], footer: uint8[list], implicit_assertion: uint8[list])
+  .[NoDiscard, Since("0.3.0")] export const sign = func(message: List<uint8>) -> string
+  .[NoDiscard, Since("0.3.0")] export const sign_with = func(message: List<uint8>, footer: List<uint8>, implicit_assertion: List<uint8>)
   .Since("0.3.0") export override const to_string = func -> string
 .Since("0.3.0") export const PublicVerifier = class implements Verifier<ed25519.Ed25519PublicKey, string> (
   .Since("0.3.0") export const init = func(key: ed25519.Ed25519PublicKey)
   .Since("0.3.0") export const algorithm = func -> Algorithm
   .Since("0.3.0") export const public_key = func -> ed25519.Ed25519PublicKey
-  .[NoDiscard, Since("0.3.0")] export const verify = func(message: uint8[list], signature: string) -> bool
-  .[NoDiscard, Since("0.3.0")] export const open = func(token: string, implicit_assertion: uint8[list]) -> Result<OpenedToken>
+  .[NoDiscard, Since("0.3.0")] export const verify = func(message: List<uint8>, signature: string) -> bool
+  .[NoDiscard, Since("0.3.0")] export const open = func(token: string, implicit_assertion: List<uint8>) -> Result<OpenedToken>
   .Since("0.3.0") export override const to_string = func -> string
 ```
 
@@ -5518,7 +5518,7 @@ let OpenFields = class (
 .Since("0.3.0") export let Verifier = module (
 .Since("0.3.0") export let Verifier = interface<PubKey, Sig>:CryptographicPrimitive<Sig> (
   let public_key = func -> PubKey
-  let verify = func(message: uint8[list], signature: Sig) -> bool
+  let verify = func(message: List<uint8>, signature: Sig) -> bool
 ```
 
 ## `Std.Data.Sql`
@@ -5540,18 +5540,18 @@ let OpenFields = class (
 .Since("0.3.0") export const ValueKind = enum (Null, Bool, Int, Float, Text, Bytes)
 .Since("0.3.0") export const Value = class (
   export last kind: ValueKind
-  export const init = func(value_kind: ValueKind, integer_value: int64, real_value: float64, text: string, data: uint8[list])
+  export const init = func(value_kind: ValueKind, integer_value: int64, real_value: float64, text: string, data: List<uint8>)
   .Pure export const is_null = func -> bool
   .NoDiscard export const as_bool = func -> bool?
   .NoDiscard export const as_int64 = func -> int64?
   .NoDiscard export const as_float64 = func -> float64?
   .NoDiscard export const as_text = func -> string?
-  .NoDiscard export const as_bytes = func -> uint8[list]?
+  .NoDiscard export const as_bytes = func -> List<uint8>?
   .Pure export const byte_count = func -> int
   .Pure export const wire_integer = func -> int64
   .Pure export const wire_real = func -> float64
   .Pure export const wire_text = func -> string
-  export const wire_bytes = func -> uint8[list]
+  export const wire_bytes = func -> List<uint8>
   .Pure export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
@@ -5560,22 +5560,22 @@ let OpenFields = class (
 .NoDiscard export let int_value = func(value: int64) -> Value
 .NoDiscard export let float_value = func(value: float64) -> Value
 .NoDiscard export let text_value = func(value: string) -> Value
-.NoDiscard export let bytes_value = func(value: uint8[list]) -> Value
-  export last kinds: uint8[list] = new
-  export last bits: uint64[list] = new
-  export last texts: string[list] = new
-  export last blobs: uint8[list][list] = new
-  export const init = func(values: Value[list])
+.NoDiscard export let bytes_value = func(value: List<uint8>) -> Value
+  export last kinds: List<uint8> = new
+  export last bits: List<uint64> = new
+  export last texts: List<string> = new
+  export last blobs: List<List<uint8>> = new
+  export const init = func(values: List<Value>)
   export override const to_string = func -> string
 .Since("0.3.0") export const Columns = class (
-  export last names: string[list]
-  export const init = func(list: string[list])
+  export last names: List<string>
+  export const init = func(list: List<string>)
   .Pure export const index_of = func(name: string) -> int
   .Pure export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
 .Since("0.3.0") export const Row = class (
-  export const init = func(names: Columns, values: Value[list])
+  export const init = func(names: Columns, values: List<Value>)
   .Pure export const column_count = func -> int
   .Pure export const column_name = func(index: int) -> string
   .Pure export const at = func(index: int) -> Value
@@ -5590,8 +5590,8 @@ let OpenFields = class (
   .NoDiscard export const optional_float64 = func(name: string) -> Result<float64?>
   .NoDiscard export const text = func(name: string) -> Result<string>
   .NoDiscard export const optional_text = func(name: string) -> Result<string?>
-  .NoDiscard export const bytes = func(name: string) -> Result<uint8[list]>
-  .NoDiscard export const optional_bytes = func(name: string) -> Result<uint8[list]?>
+  .NoDiscard export const bytes = func(name: string) -> Result<List<uint8>>
+  .NoDiscard export const optional_bytes = func(name: string) -> Result<List<uint8>?>
   .Pure export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
@@ -5613,10 +5613,10 @@ let OpenFields = class (
   .Pure export const handle = func -> int64
   .Pure export const is_open = func -> bool
   .NoDiscard export const execute = func(text: string, parameters: ...) -> Result<int64>
-  .NoDiscard export const execute_values = func(text: string, values: Value[list]) -> Result<int64>
+  .NoDiscard export const execute_values = func(text: string, values: List<Value>) -> Result<int64>
   .NoDiscard export const query_one = func(text: string, parameters: ...) -> Result<Row>
   .NoDiscard export const query_page = func(text: string, limit: int, parameters: ...)
-  .NoDiscard export const query_page_values = func(text: string, limit: int, values: Value[list])
+  .NoDiscard export const query_page_values = func(text: string, limit: int, values: List<Value>)
   .NoDiscard export const open_cursor = func(text: string, parameters: ...) -> Result<Cursor>
   .NoDiscard export const begin = func -> Result<Transaction>
   export const close = func -> Result<Unit>
@@ -5649,16 +5649,16 @@ let OpenFields = class (
 .Since("0.3.0") export let Desktop = module (
 export const MaxWindows: int = 8
 export const Registry = class (
-  export last operations: string[list]
-  export const init = func(ids: string[list])
+  export last operations: List<string>
+  export const init = func(ids: List<string>)
   export const contains = func(id: string) -> bool
   export const json = func -> string
-  export const digest = func -> uint8[list]
+  export const digest = func -> List<uint8>
   export override const to_string = func -> string
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export const init = func {}
-  export const send = func(kind: uint8, body: uint8[list]) -> bool
+  export const send = func(kind: uint8, body: List<uint8>) -> bool
   export override const to_string = func -> string
 export synchronized const Host = class (
   export const init = func(frames: Writer, requests: atomics.AtomicInt64, registrations: channels.Sender<Waiter>, status: atomics.AtomicInt64, windows: atomics.AtomicInt64)
@@ -5670,9 +5670,9 @@ export synchronized const Host = class (
   export const notify = func(title: string, body: string) -> Result<NotifyOutcome>
   export const clipboard_write = func(text: string) -> Result<Unit>
   export const clipboard_read = func -> Result<string>
-  export const set_menu = func(items: MenuItem[list]) -> Result<Unit>
-  export const open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>>
-  export const save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list])
+  export const set_menu = func(items: List<MenuItem>) -> Result<Unit>
+  export const open_file_dialog = func(window: Window, filters: List<FileFilter>) -> Result<DialogOutcome<GrantedFile>>
+  export const save_file_dialog = func(window: Window, suggested_name: string, filters: List<FileFilter>)
   export const quit = func(status: int) -> Result<Unit>
   export const exit_status = func -> int
   export override const to_string = func -> string
@@ -5692,8 +5692,8 @@ export const DialogOutcome = enum<T> (Chosen(T), Cancelled)
 export const MenuTarget = enum (Native, Window)
 export const FileFilter = class (
   export last label: string
-  export last extensions: string[list]
-  export const init = func(name: string, types: string[list])
+  export last extensions: List<string>
+  export const init = func(name: string, types: List<string>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
@@ -5705,8 +5705,8 @@ export const MenuItem = class (
   export last role: string
   export last enabled: bool
   export last target: MenuTarget
-  export last items: MenuItem[list]
-  export const init = func(entry_kind: string, entry_id: string, text: string, shortcut: string, system_role: string, active: bool, destination: MenuTarget, entries: MenuItem[list])
+  export last items: List<MenuItem>
+  export const init = func(entry_kind: string, entry_id: string, text: string, shortcut: string, system_role: string, active: bool, destination: MenuTarget, entries: List<MenuItem>)
   export const with_accelerator = func(shortcut: string) -> MenuItem
   export const with_enabled = func(active: bool) -> MenuItem
   export override const equals = func(other: class) -> bool
@@ -5715,36 +5715,36 @@ export const MenuItem = class (
 export let action = func(id: string, label: string, target: MenuTarget) -> MenuItem
 export let role_item = func(id: string, label: string, role: string) -> MenuItem
 export let separator = func -> MenuItem
-export let submenu = func(label: string, items: MenuItem[list]) -> MenuItem
+export let submenu = func(label: string, items: List<MenuItem>) -> MenuItem
 export synchronized const GrantedFile = class implements closeable.Closeable (
   export last handle: uint32 { get }
   export last name: string { get }
   export last writable: bool { get }
   export const init = func(grant_handle: uint32, file_name: string, write_grant: bool, through: Host)
-  export const read = func(max: int) -> Result<uint8[list]>
-  export const write = func(data: uint8[list]) -> Result<int64>
+  export const read = func(max: int) -> Result<List<uint8>>
+  export const write = func(data: List<uint8>) -> Result<int64>
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
 export synchronized const Call = class (
   export last id: uint32 { get }
   export last operation: string { get }
   export last deadline_nanos: int64 { get }
-  export const init = func(call_id: uint32, from: Window, operation_id: string, body: uint8[list], nanos: int64)
-  export const request = func -> uint8[list]
+  export const init = func(call_id: uint32, from: Window, operation_id: string, body: List<uint8>, nanos: int64)
+  export const request = func -> List<uint8>
   export const text = func -> string?
   export const window = func -> Window
   export const host = func -> Host
   export override const to_string = func -> string
   export last operation: string
-  export last handler: func(Call) -> Result<uint8[list]>
-  export const init = func(id: string, implementation: func(Call) -> Result<uint8[list]>)
+  export last handler: func(Call) -> Result<List<uint8>>
+  export const init = func(id: string, implementation: func(Call) -> Result<List<uint8>>)
   export override const to_string = func -> string
 export const Dispatcher = class (
   export last registry: Registry
   export const init = func(served: Registry)
-  export const add = func(operation: string, handler: func(Call) -> Result<uint8[list]>) -> Dispatcher
+  export const add = func(operation: string, handler: func(Call) -> Result<List<uint8>>) -> Dispatcher
   export const on_event = func(handler: func(Event) -> void) -> Dispatcher
-  export const dispatch = func(call: Call) -> (uint32, uint8[list])
+  export const dispatch = func(call: Call) -> (uint32, List<uint8>)
   export override const to_string = func -> string
   export last id: uint32
   export last cancel: channels.Sender<bool>
@@ -5757,14 +5757,14 @@ export const Dispatcher = class (
   export const window = func(handle: uint32) -> Window
   export const open_window = func(title: string, width: int, height: int) -> Result<Window>
   export const open_window_at = func(title: string, width: int, height: int, min_width: int, min_height: int, route: string) -> Result<Window>
-  export const open_windows = func -> Window[list]
+  export const open_windows = func -> List<Window>
   export const data_directory = func -> Result<string>
   export const notify = func(title: string, body: string) -> Result<NotifyOutcome>
   export const clipboard_write = func(text: string) -> Result<Unit>
   export const clipboard_read = func -> Result<string>
-  export const set_menu = func(items: MenuItem[list]) -> Result<Unit>
-  export const open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>>
-  export const save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list])
+  export const set_menu = func(items: List<MenuItem>) -> Result<Unit>
+  export const open_file_dialog = func(window: Window, filters: List<FileFilter>) -> Result<DialogOutcome<GrantedFile>>
+  export const save_file_dialog = func(window: Window, suggested_name: string, filters: List<FileFilter>)
   export const next_event = func -> Result<Event>
   export const run = func(dispatcher: Dispatcher) -> Result<Unit>
   export const quit = func(status: int) -> Result<Unit>
@@ -5779,12 +5779,12 @@ export let run_application = func(registry: Registry, start: func(Context) -> Re
 .Since("0.1.0") export let Crc32 = module (
 export const Crc32 = class (
   export const init = func
-  export const update = func(bytes: uint8[list])
+  export const update = func(bytes: List<uint8>)
   .Pure export const value = func -> uint32
   export const reset = func
   export override const to_string = func -> string
 .[Pure, ThreadSafe] export let create = func -> Crc32
-.[NoDiscard, Pure, ThreadSafe] export let of = func(bytes: uint8[list]) -> uint32
+.[NoDiscard, Pure, ThreadSafe] export let of = func(bytes: List<uint8>) -> uint32
 ```
 
 ## `Std.Digest.Sha256`
@@ -5793,11 +5793,11 @@ export const Crc32 = class (
 .Since("0.1.0") export let Sha256 = module (
 export const Sha256 = class (
   export const init = func
-  export const update = func(bytes: uint8[list])
-  export const finish = func -> uint8[list]
+  export const update = func(bytes: List<uint8>)
+  export const finish = func -> List<uint8>
   export override const to_string = func -> string
 .[Pure, ThreadSafe] export let create = func -> Sha256
-.[NoDiscard, Pure, ThreadSafe] export let of = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Pure, ThreadSafe] export let of = func(bytes: List<uint8>) -> List<uint8>
 ```
 
 ## `Std.DynamicForeign.Arena`
@@ -5810,7 +5810,7 @@ export const Sha256 = class (
   or func(layout: MemoryLayout) -> MemorySegment
   export const allocate_array = func(layout: MemoryLayout, count: int64) -> MemorySegment
   export const allocate_utf8 = func(text: string) -> MemorySegment
-  export const allocate_bytes = func(bytes: uint8[list]) -> MemorySegment
+  export const allocate_bytes = func(bytes: List<uint8>) -> MemorySegment
   .Pure export const is_alive = func -> bool
   .Pure export const scope = func -> scopes.Scope
   export const close = func
@@ -5840,9 +5840,9 @@ export let as_segment = func(value: ForeignValue) -> MemorySegment?
 ```text
 .Since("0.1.0") export let FunctionDescriptor = module (
 export const FunctionDescriptor = class (
-  export const init = func(result_layout: MemoryLayout?, argument_layouts: MemoryLayout[list])
+  export const init = func(result_layout: MemoryLayout?, argument_layouts: List<MemoryLayout>)
   .Pure export const return_layout = func -> MemoryLayout?
-  .Pure export const argument_layouts = func -> MemoryLayout[list]
+  .Pure export const argument_layouts = func -> List<MemoryLayout>
   export const append_argument_layouts = func(more: ...MemoryLayout) -> FunctionDescriptor
   export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
@@ -5859,7 +5859,7 @@ export let of_void = func(arguments: ...MemoryLayout) -> FunctionDescriptor
   export const init = func {}
   .Pure export const downcall_handle = func(symbol: MemorySegment, descriptor: FunctionDescriptor) -> MethodHandle
     or func(symbol: MemorySegment, descriptor: FunctionDescriptor, first_variadic: int) -> MethodHandle
-  export const upcall_stub = func(target: func(ForeignValue[list]) -> ForeignValue, descriptor: FunctionDescriptor, arena: Arena) -> MemorySegment
+  export const upcall_stub = func(target: func(List<ForeignValue>) -> ForeignValue, descriptor: FunctionDescriptor, arena: Arena) -> MemorySegment
   export const default_lookup = func -> lookups.SymbolLookup
   export const canonical_layout = func(name: string) -> MemoryLayout?
   export override const to_string = func -> string
@@ -5873,7 +5873,7 @@ export let native_linker = func -> Linker
 export const Carrier = enum (Bool, Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64, Float32, Float64, Address)
 export const Shape = enum (Value, Struct, Union, Sequence, Padding)
 export const MemoryLayout = class (
-  export const init = func(shape: Shape, carrier: Carrier, byte_size: int64, byte_alignment: int64, members: MemoryLayout[list], member_offsets: int64[list], elements: int64)
+  export const init = func(shape: Shape, carrier: Carrier, byte_size: int64, byte_alignment: int64, members: List<MemoryLayout>, member_offsets: List<int64>, elements: int64)
   .Pure export const shape = func -> Shape
   .Pure export const byte_size = func -> int64
   .Pure export const byte_alignment = func -> int64
@@ -5881,8 +5881,8 @@ export const MemoryLayout = class (
   .Pure export const carrier = func -> Carrier
   export const with_name = func(text: string) -> MemoryLayout
   export const with_byte_alignment = func(bytes: int64) -> MemoryLayout
-  .Pure export const member_layouts = func -> MemoryLayout[list]
-  .Pure export const member_offsets = func -> int64[list]
+  .Pure export const member_layouts = func -> List<MemoryLayout>
+  .Pure export const member_offsets = func -> List<int64>
   .Pure export const element_count = func -> int64
   .Pure export const member = func(member_name: string) -> MemoryLayout
   .Pure export const byte_offset = func(path: ...string) -> int64
@@ -5940,8 +5940,8 @@ export let sequence_layout = func(elements: int64, element: MemoryLayout) -> Mem
   export const set_address = func(offset: int64, value: MemorySegment?)
   export const get_utf8 = func(offset: int64) -> string
   export const set_utf8 = func(offset: int64, text: string)
-  export const to_bytes = func -> uint8[list]
-  export const copy_from_bytes = func(offset: int64, bytes: uint8[list])
+  export const to_bytes = func -> List<uint8>
+  export const copy_from_bytes = func(offset: int64, bytes: List<uint8>)
   export const copy_from = func(source: MemorySegment)
   export const fill = func(value: uint8)
   export override const equals = func(other: class) -> bool
@@ -5961,9 +5961,9 @@ export let of_address = func(address: int64) -> MemorySegment?
   .Pure export const address = func -> MemorySegment
   export const invoke = func(args: ...) -> ForeignValue
   export const invoke_with = func(allocator: Arena, args: ...) -> ForeignValue
-  export static const call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: Argument[list])
-  export const invoke_values = func(values: ForeignValue[list]) -> ForeignValue
-  export const invoke_values_with = func(allocator: Arena, values: ForeignValue[list]) -> ForeignValue
+  export static const call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: List<Argument>)
+  export const invoke_values = func(values: List<ForeignValue>) -> ForeignValue
+  export const invoke_values_with = func(allocator: Arena, values: List<ForeignValue>) -> ForeignValue
   export override const to_string = func -> string
 ```
 
@@ -6004,40 +6004,40 @@ export const Address = value(Carrier.Address)
 
 ```text
 .Since("0.1.0") export let Base64 = module (
-.[NoDiscard, Pure, ThreadSafe] export let encode = func(bytes: uint8[list]) -> string
-.[NoDiscard, Pure, ThreadSafe] export let encode_unpadded = func(bytes: uint8[list]) -> string
-.[NoDiscard, Pure, ThreadSafe] export let encode_url = func(bytes: uint8[list]) -> string
-.[NoDiscard, Pure, ThreadSafe] export let encode_url_unpadded = func(bytes: uint8[list]) -> string
-.[NoDiscard, Pure, ThreadSafe] export let decode = func(text: string) -> Result<uint8[list]>
-.[NoDiscard, Pure, ThreadSafe] export let decode_unpadded = func(text: string) -> Result<uint8[list]>
-.[NoDiscard, Pure, ThreadSafe] export let decode_url = func(text: string) -> Result<uint8[list]>
-.[NoDiscard, Pure, ThreadSafe] export let decode_url_unpadded = func(text: string) -> Result<uint8[list]>
+.[NoDiscard, Pure, ThreadSafe] export let encode = func(bytes: List<uint8>) -> string
+.[NoDiscard, Pure, ThreadSafe] export let encode_unpadded = func(bytes: List<uint8>) -> string
+.[NoDiscard, Pure, ThreadSafe] export let encode_url = func(bytes: List<uint8>) -> string
+.[NoDiscard, Pure, ThreadSafe] export let encode_url_unpadded = func(bytes: List<uint8>) -> string
+.[NoDiscard, Pure, ThreadSafe] export let decode = func(text: string) -> Result<List<uint8>>
+.[NoDiscard, Pure, ThreadSafe] export let decode_unpadded = func(text: string) -> Result<List<uint8>>
+.[NoDiscard, Pure, ThreadSafe] export let decode_url = func(text: string) -> Result<List<uint8>>
+.[NoDiscard, Pure, ThreadSafe] export let decode_url_unpadded = func(text: string) -> Result<List<uint8>>
 ```
 
 ## `Std.Encoding.Csv`
 
 ```text
 .Since("0.1.0") export let Csv = module (
-.[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<string[list][list]>
-.[NoDiscard, Pure, ThreadSafe] export let write = func(rows: string[list][list]) -> string
+.[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<List<List<string>>>
+.[NoDiscard, Pure, ThreadSafe] export let write = func(rows: List<List<string>>) -> string
 ```
 
 ## `Std.Encoding.Hex`
 
 ```text
 .Since("0.1.0") export let Hex = module (
-.[NoDiscard, Pure, ThreadSafe] export let encode = func(bytes: uint8[list]) -> string
-.[NoDiscard, Pure, ThreadSafe] export let decode = func(text: string) -> Result<uint8[list]>
+.[NoDiscard, Pure, ThreadSafe] export let encode = func(bytes: List<uint8>) -> string
+.[NoDiscard, Pure, ThreadSafe] export let decode = func(text: string) -> Result<List<uint8>>
 ```
 
 ## `Std.Encoding.Json`
 
 ```text
 .Since("0.1.0") export let Json = module (
-.Since("0.1.0") export const JsonValue = enum (Null, Boolean(bool), Number(string), Text(string), Array(JsonValue[list]), Object((string, JsonValue)[list]))
+.Since("0.1.0") export const JsonValue = enum (Null, Boolean(bool), Number(string), Text(string), Array(List<JsonValue>), Object(List<(string, JsonValue)>))
 .[Pure, ThreadSafe] export let number_of_int64 = func(v: int64) -> JsonValue
 .[Pure, ThreadSafe] export let number_of_float64 = func(v: float64) -> JsonValue
-.[NoDiscard, Pure, ThreadSafe] export let member = func(members: (string, JsonValue)[list], name: string) -> JsonValue?
+.[NoDiscard, Pure, ThreadSafe] export let member = func(members: List<(string, JsonValue)>, name: string) -> JsonValue?
 .[Pure, ThreadSafe] export let number_to_int64 = func(text: string) -> int64?
 .[Pure, ThreadSafe] export let number_to_float64 = func(text: string) -> float64
 export let number_to_big_decimal = func(text: string) -> big_decimals.BigDecimal
@@ -6046,7 +6046,7 @@ export let number_to_big_decimal = func(text: string) -> big_decimals.BigDecimal
 .[NoDiscard, Pure, ThreadSafe] export let write_pretty = func(value: JsonValue, indent: int) -> string
 .[Pure, ThreadSafe] export let equals = func(a: JsonValue, b: JsonValue) -> bool
 .ThreadSafe export let hash = func(value: JsonValue) -> uint32
-.ThreadSafe export let index = func(members: (string, JsonValue)[list]) -> tree_maps.TreeMap<string, JsonValue>
+.ThreadSafe export let index = func(members: List<(string, JsonValue)>) -> tree_maps.TreeMap<string, JsonValue>
 .NotThreadSafe let NameIndex = class (
   export let init = func
   export let find = func(name: string) -> int
@@ -6109,10 +6109,10 @@ export let Codec = interface<T> (
 
 ```text
 .Since("0.1.0") export let Utf8 = module (
-.[NoDiscard, Pure, ThreadSafe] export let encode = func(s: string) -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let decode = func(bytes: uint8[list]) -> Result<string>
-.[NoDiscard, Pure, ThreadSafe] export let decode_lossy = func(bytes: uint8[list]) -> string
-.[NoDiscard, Pure, ThreadSafe] export let validate = func(bytes: uint8[list]) -> int
+.[NoDiscard, Pure, ThreadSafe] export let encode = func(s: string) -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let decode = func(bytes: List<uint8>) -> Result<string>
+.[NoDiscard, Pure, ThreadSafe] export let decode_lossy = func(bytes: List<uint8>) -> string
+.[NoDiscard, Pure, ThreadSafe] export let validate = func(bytes: List<uint8>) -> int
 ```
 
 ## `Std.Events.Event`
@@ -6148,8 +6148,8 @@ export const OpenMode = enum (Read, Write, Append, ReadWrite, CreateNew)
 export const SeekOrigin = enum (Start, Current, End)
 .[NoDiscard(reason: "an open file must be closed"), NotThreadSafe] export const File = class implements Closeable (
   export const init = func(opened: FileHandle)
-  .NoDiscard export const read = func(max: int) -> result.Result<uint8[list]>
-  .NoDiscard export const write = func(data: uint8[list]) -> result.Result<Unit>
+  .NoDiscard export const read = func(max: int) -> result.Result<List<uint8>>
+  .NoDiscard export const write = func(data: List<uint8>) -> result.Result<Unit>
   .NoDiscard export const seek = func(offset: int64, origin: SeekOrigin) -> result.Result<int64>
   .NoDiscard export const size = func -> result.Result<int64>
   export const close = func -> result.Result<Unit>
@@ -6172,14 +6172,14 @@ export const FileKind = enum (File, Directory, Other)
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
 export const CopyBufferSize: int = 65536
-.NoDiscard export let read_bytes = func(path: Path) -> result.Result<uint8[list]>
+.NoDiscard export let read_bytes = func(path: Path) -> result.Result<List<uint8>>
 .NoDiscard export let read_text = func(path: Path) -> result.Result<string>
-.NoDiscard export let write_bytes = func(path: Path, data: uint8[list]) -> result.Result<Unit>
+.NoDiscard export let write_bytes = func(path: Path, data: List<uint8>) -> result.Result<Unit>
 .NoDiscard export let write_text = func(path: Path, text: string) -> result.Result<Unit>
 .NoDiscard export let append_text = func(path: Path, text: string) -> result.Result<Unit>
 .NoDiscard export let exists = func(path: Path) -> result.Result<bool>
 .NoDiscard export let metadata = func(path: Path) -> result.Result<FileMetadata>
-.NoDiscard export let list = func(path: Path) -> result.Result<Path[list]>
+.NoDiscard export let list = func(path: Path) -> result.Result<List<Path>>
 .NoDiscard export let create_directory = func(path: Path) -> result.Result<Unit>
 .NoDiscard export let create_directories = func(path: Path) -> result.Result<Unit>
 .NoDiscard export let remove_file = func(path: Path) -> result.Result<Unit>
@@ -6201,7 +6201,7 @@ export const CopyBufferSize: int = 65536
   .Pure export const file_name = func -> string?
   .Pure export const stem = func -> string?
   .Pure export const extension = func -> string?
-  .Pure export const components = func -> string[list]
+  .Pure export const components = func -> List<string>
   .Pure export const resolve_lexically = func -> Path
   .Pure export const starts_with = func(other: Path) -> bool
   .Pure export const relative_to = func(base: Path) -> Path?
@@ -6219,13 +6219,13 @@ export const CopyBufferSize: int = 65536
 export const DefaultCapacity: int = 8192
 export const MinimumCapacity: int = 16
 .NotThreadSafe export const BufferedReader = class (
-  export const init = func(input: func(int) -> Result<uint8[list]>, size: int)
-  .NoDiscard export const read = func(max: int) -> Result<uint8[list]>
-  .NoDiscard export const read_exact = func(count: int) -> Result<uint8[list]>
-  .NoDiscard export const read_all = func -> Result<uint8[list]>
+  export const init = func(input: func(int) -> Result<List<uint8>>, size: int)
+  .NoDiscard export const read = func(max: int) -> Result<List<uint8>>
+  .NoDiscard export const read_exact = func(count: int) -> Result<List<uint8>>
+  .NoDiscard export const read_all = func -> Result<List<uint8>>
   export override const to_string = func -> string
-.[Pure, ThreadSafe] export let create = func(source: func(int) -> Result<uint8[list]>) -> BufferedReader
-.[Pure, ThreadSafe] export let with_capacity = func(source: func(int) -> Result<uint8[list]>, capacity: int) -> BufferedReader
+.[Pure, ThreadSafe] export let create = func(source: func(int) -> Result<List<uint8>>) -> BufferedReader
+.[Pure, ThreadSafe] export let with_capacity = func(source: func(int) -> Result<List<uint8>>, capacity: int) -> BufferedReader
 ```
 
 ## `Std.Io.BufferedWriter`
@@ -6236,12 +6236,12 @@ export const DefaultCapacity: int = 8192
 export const MinimumCapacity: int = 16
 .NotThreadSafe export const BufferedWriter = class (
   .Since("0.2.0") export let buffered: int { get }
-  export const init = func(output: func(uint8[list]) -> Result<Unit>, size: int)
-  .NoDiscard export const write = func(data: uint8[list]) -> Result<Unit>
+  export const init = func(output: func(List<uint8>) -> Result<Unit>, size: int)
+  .NoDiscard export const write = func(data: List<uint8>) -> Result<Unit>
   .NoDiscard export const flush = func -> Result<Unit>
   export override const to_string = func -> string
-.[Pure, ThreadSafe] export let create = func(sink: func(uint8[list]) -> Result<Unit>) -> BufferedWriter
-.[Pure, ThreadSafe] export let with_capacity = func(sink: func(uint8[list]) -> Result<Unit>, capacity: int) -> BufferedWriter
+.[Pure, ThreadSafe] export let create = func(sink: func(List<uint8>) -> Result<Unit>) -> BufferedWriter
+.[Pure, ThreadSafe] export let with_capacity = func(sink: func(List<uint8>) -> Result<Unit>, capacity: int) -> BufferedWriter
 ```
 
 ## `Std.Io.ByteBuffer`
@@ -6250,13 +6250,13 @@ export const MinimumCapacity: int = 16
 .Since("0.1.0") export let ByteBuffer = module (
 .NotThreadSafe export const ByteBuffer = class (
   .Since("0.2.0") export let size: int { get }
-  export const write = func(input: uint8[list]) -> Result<Unit>
-  .Pure export const to_list = func -> uint8[list]
+  export const write = func(input: List<uint8>) -> Result<Unit>
+  .Pure export const to_list = func -> List<uint8>
   export const clear = func
   export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
-  .[NoDiscard, Pure] export const reader = func -> func(int) -> Result<uint8[list]>
+  .[NoDiscard, Pure] export const reader = func -> func(int) -> Result<List<uint8>>
 .[Pure, ThreadSafe] export let create = func -> ByteBuffer
 ```
 
@@ -6295,9 +6295,9 @@ export let write = func(s: string)
 export let error_line = func(s: string)
 .NoDiscard export let try_error_line = func(s: string) -> result.Result<Unit>
 .NoDiscard export let read_line = func -> result.Result<string?>
-.[Pure, ThreadSafe] export let output = func -> func(uint8[list]) -> result.Result<Unit>
-.[Pure, ThreadSafe] export let error = func -> func(uint8[list]) -> result.Result<Unit>
-export let input = func -> func(int) -> result.Result<uint8[list]>
+.[Pure, ThreadSafe] export let output = func -> func(List<uint8>) -> result.Result<Unit>
+.[Pure, ThreadSafe] export let error = func -> func(List<uint8>) -> result.Result<Unit>
+export let input = func -> func(int) -> result.Result<List<uint8>>
 ```
 
 ## `Std.Io.Utf8Reader`
@@ -6305,12 +6305,12 @@ export let input = func -> func(int) -> result.Result<uint8[list]>
 ```text
 .Since("0.1.0") export let Utf8Reader = module (
 .NotThreadSafe export const Utf8Reader = class (
-  export const init = func(input: func(int) -> result.Result<uint8[list]>)
+  export const init = func(input: func(int) -> result.Result<List<uint8>>)
   .NoDiscard export const read_scalar = func -> result.Result<uint32?>
   .NoDiscard export const read_line = func -> result.Result<string?>
   .NoDiscard export const read_to_end = func -> result.Result<string>
   export override const to_string = func -> string
-.[Pure, ThreadSafe] export let create = func(source: func(int) -> result.Result<uint8[list]>) -> Utf8Reader
+.[Pure, ThreadSafe] export let create = func(source: func(int) -> result.Result<List<uint8>>) -> Utf8Reader
 ```
 
 ## `Std.Io.Utf8Writer`
@@ -6318,11 +6318,11 @@ export let input = func -> func(int) -> result.Result<uint8[list]>
 ```text
 .Since("0.1.0") export let Utf8Writer = module (
 .NotThreadSafe export const Utf8Writer = class (
-  export const init = func(output: func(uint8[list]) -> Result<Unit>)
+  export const init = func(output: func(List<uint8>) -> Result<Unit>)
   .NoDiscard export const write = func(text: string) -> Result<Unit>
   .NoDiscard export const write_line = func(text: string) -> Result<Unit>
   export override const to_string = func -> string
-.[Pure, ThreadSafe] export let create = func(sink: func(uint8[list]) -> Result<Unit>) -> Utf8Writer
+.[Pure, ThreadSafe] export let create = func(sink: func(List<uint8>) -> Result<Unit>) -> Utf8Writer
 ```
 
 ## `Std.Log.Logger`
@@ -6383,7 +6383,7 @@ export const RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, Ha
 ```text
 .Since("0.1.0") export let BigInteger = module (
 .NoDiscard export const BigInteger = class implements Comparable<BigInteger> (
-  export const init = func(sign: int, limbs: uint32[list])
+  export const init = func(sign: int, limbs: List<uint32>)
   .Pure export const sign = func -> int
   .Pure export const is_zero = func -> bool
   .Pure export const is_even = func -> bool
@@ -6500,12 +6500,12 @@ export let Connector = interface<Addr, Conn>:Endpoint<Addr> (
   export const writable_space = func -> int
   export const is_empty = func -> bool
   export const is_full = func -> bool
-  export const write = func(bytes: uint8[list]) -> int
+  export const write = func(bytes: List<uint8>) -> int
   export const write_slice = func(slice: slices.IoSlice) -> int
-  export const read = func(max: int) -> uint8[list]
-  export const peek = func(max: int) -> uint8[list]
+  export const read = func(max: int) -> List<uint8>
+  export const peek = func(max: int) -> List<uint8>
   export const skip = func(count: int) -> int
-  export const readable_slices = func -> slices.IoSlice[list]
+  export const readable_slices = func -> List<slices.IoSlice>
   export const clear = func
   export override const to_string = func -> string
 ```
@@ -6551,17 +6551,17 @@ export const MaxNameLength: int = 253
 ```text
 .Since("0.3.0") export let IoSlice = module (
 .[NoDiscard, Since("0.3.0")] export const IoSlice = class (
-  export const init = func(bytes: uint8[list], offset: int, length: int)
+  export const init = func(bytes: List<uint8>, offset: int, length: int)
   export const length = func -> int
   export const byte_at = func(index: int) -> uint8
   export const slice = func(start: int, end: int) -> IoSlice
-  export const to_list = func -> uint8[list]
-  export const append_to = func(target: uint8[list])
+  export const to_list = func -> List<uint8>
+  export const append_to = func(target: List<uint8>)
   export const index_of = func(value: uint8) -> int
-  export const equals_bytes = func(bytes: uint8[list]) -> bool
+  export const equals_bytes = func(bytes: List<uint8>) -> bool
   export const content_equals = func(other: IoSlice) -> bool
-  export const starts_with = func(prefix: uint8[list]) -> bool
-  export const backing = func -> uint8[list]
+  export const starts_with = func(prefix: List<uint8>) -> bool
+  export const backing = func -> List<uint8>
   export const offset = func -> int
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export const IoSliceList = class (
@@ -6569,16 +6569,16 @@ export const MaxNameLength: int = 253
   export const add = func(slice: IoSlice)
   export const count = func -> int
   export const get = func(index: int) -> IoSlice
-  export const slices = func -> IoSlice[list]
+  export const slices = func -> List<IoSlice>
   export const total_length = func -> int
-  export const gather = func -> uint8[list]
+  export const gather = func -> List<uint8>
   export const write_to = func(writer: func(IoSlice) -> Result<int>) -> Result<int>
   export override const to_string = func -> string
-.[NoDiscard, ThreadSafe] export let of = func(bytes: uint8[list]) -> IoSlice
-.[NoDiscard, ThreadSafe] export let view = func(bytes: uint8[list], offset: int, length: int) -> IoSlice
-.ThreadSafe export let total_length = func(slices: IoSlice[list]) -> int
-.[NoDiscard, ThreadSafe] export let gather = func(slices: IoSlice[list]) -> uint8[list]
-.[NoDiscard, ThreadSafe] export let write_gather = func(slices: IoSlice[list], writer: func(IoSlice) -> Result<int>) -> Result<int>
+.[NoDiscard, ThreadSafe] export let of = func(bytes: List<uint8>) -> IoSlice
+.[NoDiscard, ThreadSafe] export let view = func(bytes: List<uint8>, offset: int, length: int) -> IoSlice
+.ThreadSafe export let total_length = func(slices: List<IoSlice>) -> int
+.[NoDiscard, ThreadSafe] export let gather = func(slices: List<IoSlice>) -> List<uint8>
+.[NoDiscard, ThreadSafe] export let write_gather = func(slices: List<IoSlice>, writer: func(IoSlice) -> Result<int>) -> Result<int>
 ```
 
 ## `Std.Net.Core.IpAddr`
@@ -6588,7 +6588,7 @@ export const MaxNameLength: int = 253
 .Since("0.3.0") export const IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr))
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<IpAddr>
 .[Pure, ThreadSafe] export let to_string = func(ip: IpAddr) -> string
-.[NoDiscard, Pure, ThreadSafe] export let octets = func(ip: IpAddr) -> uint8[list]
+.[NoDiscard, Pure, ThreadSafe] export let octets = func(ip: IpAddr) -> List<uint8>
 .[Pure, ThreadSafe] export let family = func(ip: IpAddr) -> AddressFamily
 .ThreadSafe export let equals = func(a: IpAddr, b: IpAddr) -> bool
 .[Pure, ThreadSafe] export let hash = func(ip: IpAddr) -> uint32
@@ -6608,7 +6608,7 @@ export const MaxNameLength: int = 253
 .[NoDiscard, Immutable, ThreadSafe, Since("0.3.0")] export const Ipv4Addr = class implements NetAddress, Comparable<Ipv4Addr> (
   export last bits: uint32
   export const init = func(value: uint32)
-  .Pure export const octets = func -> uint8[list]
+  .Pure export const octets = func -> List<uint8>
   .Pure export const is_unspecified = func -> bool
   .Pure export const is_loopback = func -> bool
   .Pure export const is_private = func -> bool
@@ -6622,7 +6622,7 @@ export const MaxNameLength: int = 253
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let of = func(a: int, b: int, c: int, d: int) -> Ipv4Addr
-.[NoDiscard, Pure, ThreadSafe] export let from_bytes = func(bytes: uint8[list], offset: int) -> Ipv4Addr
+.[NoDiscard, Pure, ThreadSafe] export let from_bytes = func(bytes: List<uint8>, offset: int) -> Ipv4Addr
 .[NoDiscard, Pure, ThreadSafe] export let localhost = func -> Ipv4Addr
 .[NoDiscard, Pure, ThreadSafe] export let unspecified = func -> Ipv4Addr
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<Ipv4Addr>
@@ -6637,8 +6637,8 @@ export const MaxNameLength: int = 253
   export last low: uint64
   export last zone: string
   export const init = func(first: uint64, second: uint64, zone_id: string)
-  .Pure export const segments = func -> uint16[list]
-  .Pure export const octets = func -> uint8[list]
+  .Pure export const segments = func -> List<uint16>
+  .Pure export const octets = func -> List<uint8>
   .Pure export const without_zone = func -> Ipv6Addr
   .[NoDiscard, Pure] export const to_ipv4_mapped = func -> v4.Ipv4Addr?
   .Pure export const is_unspecified = func -> bool
@@ -6654,8 +6654,8 @@ export const MaxNameLength: int = 253
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let parse = func(text: string) -> Result<Ipv6Addr>
-.[NoDiscard, Pure, ThreadSafe] export let from_bytes = func(bytes: uint8[list], offset: int) -> Ipv6Addr
-.[NoDiscard, Pure, ThreadSafe] export let of_segments = func(segments: uint16[list]) -> Ipv6Addr
+.[NoDiscard, Pure, ThreadSafe] export let from_bytes = func(bytes: List<uint8>, offset: int) -> Ipv6Addr
+.[NoDiscard, Pure, ThreadSafe] export let of_segments = func(segments: List<uint16>) -> Ipv6Addr
 .[NoDiscard, Pure, ThreadSafe] export let from_ipv4_mapped = func(address: v4.Ipv4Addr) -> Ipv6Addr
 .[NoDiscard, Pure, ThreadSafe] export let localhost = func -> Ipv6Addr
 .[NoDiscard, Pure, ThreadSafe] export let unspecified = func -> Ipv6Addr
@@ -6679,10 +6679,10 @@ export const MaxNameLength: int = 253
 .[Pure, ThreadSafe] export let is_sub_delim = func(b: uint8) -> bool
 .[Pure, ThreadSafe] export let is_allowed = func(b: uint8, set: EncodeSet) -> bool
 .[NoDiscard, Pure, ThreadSafe] export let encode = func(text: string, set: EncodeSet) -> string
-.[NoDiscard, Pure, ThreadSafe] export let encode_bytes = func(bytes: uint8[list], set: EncodeSet) -> string
+.[NoDiscard, Pure, ThreadSafe] export let encode_bytes = func(bytes: List<uint8>, set: EncodeSet) -> string
 .[NoDiscard, Pure, ThreadSafe] export let decode = func(text: string) -> Result<string>
 .[NoDiscard, Pure, ThreadSafe] export let decode_form = func(text: string) -> Result<string>
-.[NoDiscard, Pure, ThreadSafe] export let decode_bytes = func(text: string) -> Result<uint8[list]>
+.[NoDiscard, Pure, ThreadSafe] export let decode_bytes = func(text: string) -> Result<List<uint8>>
 .[Pure, ThreadSafe] export let first_invalid = func(text: string, set: EncodeSet) -> int
 .[NoDiscard, Pure, ThreadSafe] export let normalize = func(text: string) -> string
 .[Pure, ThreadSafe] export let is_triplet = func(text: string, offset: int) -> bool
@@ -6708,8 +6708,8 @@ export const MaxNameLength: int = 253
 
 ```text
 .Since("0.3.0") export let Punycode = module (
-.[NoDiscard, Pure, ThreadSafe] export let encode = func(code_points: uint32[list]) -> Result<string>
-.[NoDiscard, Pure, ThreadSafe] export let decode = func(text: string) -> Result<uint32[list]>
+.[NoDiscard, Pure, ThreadSafe] export let encode = func(code_points: List<uint32>) -> Result<string>
+.[NoDiscard, Pure, ThreadSafe] export let decode = func(text: string) -> Result<List<uint32>>
 .[NoDiscard, Pure, ThreadSafe] export let encode_text = func(text: string) -> Result<string>
 .[NoDiscard, Pure, ThreadSafe] export let decode_text = func(text: string) -> Result<string>
 ```
@@ -6732,7 +6732,7 @@ export const MaxNameLength: int = 253
   export const size = func -> int
   export const pair_at = func(index: int) -> QueryPair
   export const get = func(key: string) -> string?
-  export const get_all = func(key: string) -> string[list]
+  export const get_all = func(key: string) -> List<string>
   export const contains = func(key: string) -> bool
   export const add = func(key: string, value: string)
   export const add_flag = func(key: string)
@@ -6745,16 +6745,16 @@ export const MaxNameLength: int = 253
   export override const to_string = func -> string
 .[Since("0.3.0"), NotThreadSafe] export const QueryNode = class (
   export last name: string
-  export last values: string[list] = new
-  export last children: QueryNode[list] = new
+  export last values: List<string> = new
+  export last children: List<QueryNode> = new
   export const init = func(node_name: string)
   export const child = func(child_name: string) -> QueryNode?
   export const value = func -> string?
-  export const child_names = func -> string[list]
+  export const child_names = func -> List<string>
   export const child_for = func(segment: string) -> QueryNode
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.0")] export let parse = func(raw: string, mode: QueryMode) -> Result<QueryString>
-.[Pure, ThreadSafe] export let key_path = func(key: string) -> string[list]
+.[Pure, ThreadSafe] export let key_path = func(key: string) -> List<string>
 ```
 
 ## `Std.Net.Core.SocketAddr`
@@ -6816,7 +6816,7 @@ export const MaxNameLength: int = 253
   .NoDiscard export const decoded_path = func -> Result<string>
   .NoDiscard export const decoded_query = func -> Result<string>
   .NoDiscard export const decoded_fragment = func -> Result<string>
-  .NoDiscard export const path_segments = func -> Result<string[list]>
+  .NoDiscard export const path_segments = func -> Result<List<string>>
   .NoDiscard export const query_parameters = func(mode: queries.QueryMode) -> Result<queries.QueryString>
   .NoDiscard export const resolve = func(reference: Uri) -> Result<Uri>
   .NoDiscard export const normalize = func -> Result<Uri>
@@ -6886,7 +6886,7 @@ export const DefaultMinTtl: int64 = 0
 export const DefaultMaxTtl: int64 = 86400
 export const DefaultMaxNegativeTtl: int64 = 10800
 .Since("0.3.1") export const MaxTtl: int64 = 4294967295
-export const CacheResult = enum (Miss, Answer(messages.ResourceRecord[list]), NameError, NoData)
+export const CacheResult = enum (Miss, Answer(List<messages.ResourceRecord>), NameError, NoData)
   export last result: CacheResult
   export last stored_at: int64
   export last expires_at: int64
@@ -6905,12 +6905,12 @@ export const CacheResult = enum (Miss, Answer(messages.ResourceRecord[list]), Na
   .NoDiscard export const misses = func -> int
   .NoDiscard export const evictions = func -> int
   .NoDiscard export const get = func(question: messages.Question) -> CacheResult
-  export const put_answer = func(question: messages.Question, records: messages.ResourceRecord[list]) -> int64
-  export const put_negative = func(question: messages.Question, name_error: bool, authority: messages.ResourceRecord[list]) -> int64
+  export const put_answer = func(question: messages.Question, records: List<messages.ResourceRecord>) -> int64
+  export const put_negative = func(question: messages.Question, name_error: bool, authority: List<messages.ResourceRecord>) -> int64
   export const remove = func(question: messages.Question)
   export const clear = func
   export override const to_string = func -> string
-.NoDiscard export let negative_ttl = func(name: names.DnsName, authority: messages.ResourceRecord[list]) -> int64
+.NoDiscard export let negative_ttl = func(name: names.DnsName, authority: List<messages.ResourceRecord>) -> int64
 ```
 
 ## `Std.Net.Dns.DnsTransport`
@@ -6922,7 +6922,7 @@ export let DnsTransport = interface (
   .NoDiscard let is_stream = func -> bool
 .NotThreadSafe export const MemoryTransport = class implements DnsTransport (
   export last label: string
-  export last received: messages.Message[list] = new
+  export last received: List<messages.Message> = new
   export let fail_next: int = 0
   export let wrong_id_next: int = 0
   export let forced_rcode: int = -1
@@ -6954,7 +6954,7 @@ export const MediaType = "application/dns-message"
   export const is_stream = func -> bool
   export const exchange = func(query: messages.Message) -> Result<messages.Message>
   export override const to_string = func -> string
-.NoDiscard export let wire_query = func(query: messages.Message) -> Result<uint8[list]>
+.NoDiscard export let wire_query = func(query: messages.Message) -> Result<List<uint8>>
 .NoDiscard export let get_url = func(endpoint: string, query: messages.Message) -> Result<string>
 .NoDiscard export let get_request = func(endpoint: string, query: messages.Message) -> Result<http.ClientRequest>
 .NoDiscard export let post_request = func(endpoint: string, query: messages.Message) -> Result<http.ClientRequest>
@@ -6974,7 +6974,7 @@ export const Alpn = "doq"
   export const is_stream = func -> bool
   export const exchange = func(query: messages.Message) -> Result<messages.Message>
   export override const to_string = func -> string
-.NoDiscard export let stream_payload = func(query: messages.Message) -> Result<uint8[list]>
+.NoDiscard export let stream_payload = func(query: messages.Message) -> Result<List<uint8>>
 ```
 
 ## `Std.Net.Dns.DotTransport`
@@ -7001,8 +7001,8 @@ export const DotPort: int = 853
 export const DefaultPath = "/etc/hosts"
 export const HostsEntry = class (
   export last address: ips.IpAddr
-  export last names: string[list]
-  export const init = func(ip: ips.IpAddr, host_names: string[list])
+  export last names: List<string>
+  export const init = func(ip: ips.IpAddr, host_names: List<string>)
   .NoDiscard export const canonical_name = func -> string
   .NoDiscard export const has_name = func(name: string) -> bool
   export override const equals = func(other: class) -> bool
@@ -7017,15 +7017,15 @@ export const HostsProblem = class (
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 export const HostsFile = class (
-  export const init = func(accepted: HostsEntry[list], rejected: HostsProblem[list])
-  .NoDiscard export const entries = func -> HostsEntry[list]
-  .NoDiscard export const problems = func -> HostsProblem[list]
+  export const init = func(accepted: List<HostsEntry>, rejected: List<HostsProblem>)
+  .NoDiscard export const entries = func -> List<HostsEntry>
+  .NoDiscard export const problems = func -> List<HostsProblem>
   .NoDiscard export const size = func -> int
-  .NoDiscard export const lookup = func(name: string) -> ips.IpAddr[list]
-  .NoDiscard export const lookup_family = func(name: string, wanted: AddressFamily) -> ips.IpAddr[list]
-  .NoDiscard export const lookup_v4 = func(name: string) -> ips.IpAddr[list]
-  .NoDiscard export const lookup_v6 = func(name: string) -> ips.IpAddr[list]
-  .NoDiscard export const reverse = func(ip: ips.IpAddr) -> string[list]
+  .NoDiscard export const lookup = func(name: string) -> List<ips.IpAddr>
+  .NoDiscard export const lookup_family = func(name: string, wanted: AddressFamily) -> List<ips.IpAddr>
+  .NoDiscard export const lookup_v4 = func(name: string) -> List<ips.IpAddr>
+  .NoDiscard export const lookup_v6 = func(name: string) -> List<ips.IpAddr>
+  .NoDiscard export const reverse = func(ip: ips.IpAddr) -> List<string>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
@@ -7052,14 +7052,14 @@ export const CacheFlushBit: int = 32768
 .NoDiscard export let is_cache_flush = func(resource_record: messages.ResourceRecord) -> bool
 .NoDiscard export let record_class = func(resource_record: messages.ResourceRecord) -> int
 .NoDiscard export let query = func(name: names.DnsName, qtype: int, unicast: bool) -> messages.Message
-.NoDiscard export let response = func(answers: messages.ResourceRecord[list]) -> messages.Message
+.NoDiscard export let response = func(answers: List<messages.ResourceRecord>) -> messages.Message
 .NotThreadSafe export const MdnsQuerier = class (
   export last window: durations.Duration
   export const init = func(wait: durations.Duration)
-  .NoDiscard export const query_all = func(name: names.DnsName, qtype: int) -> Result<messages.Message[list]>
+  .NoDiscard export const query_all = func(name: names.DnsName, qtype: int) -> Result<List<messages.Message>>
   .[Since("0.3.1"), NoDiscard] export const query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr)
   export override const to_string = func -> string
-.NoDiscard export let responses_in = func(datagrams: uint8[list][list]) -> messages.Message[list]
+.NoDiscard export let responses_in = func(datagrams: List<List<uint8>>) -> List<messages.Message>
 ```
 
 ## `Std.Net.Dns.Message`
@@ -7090,8 +7090,8 @@ export const MaxUdpSize: int = 512
 export const HeaderLength: int = 12
 export const EdnsOption = class (
   export last code: int
-  export last data: uint8[list]
-  export const init = func(option_code: int, option_data: uint8[list])
+  export last data: List<uint8>
+  export const init = func(option_code: int, option_data: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
@@ -7100,14 +7100,14 @@ export const Edns = class (
   export last extended_rcode: int
   export last version: int
   export last dnssec_ok: bool
-  export last options: EdnsOption[list]
-  export const init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool, edns_options: EdnsOption[list])
+  export last options: List<EdnsOption>
+  export const init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool, edns_options: List<EdnsOption>)
   .NoDiscard export const ttl_field = func -> int64
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NoDiscard export let edns_of = func(payload_size: int) -> Edns
-export const RecordData = enum (A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cname(names.DnsName), Ptr(names.DnsName), Mx { preference: int, exchange: names.DnsName }, Txt(uint8[list][list]), Soa { mname: names.DnsName, rname: names.DnsName, serial: int64, refresh: int64, retry: int64, expire: int64, minimum: int64 }, Srv { priority: int, weight: int, port: int, target: names.DnsName }, Naptr { order: int, preference: int, flags: string, services: string, regexp: string, replacement: names.DnsName }, Opt(EdnsOption[list]), Unknown(uint8[list]))
+export const RecordData = enum (A(Ipv4Addr), Aaaa(Ipv6Addr), Ns(names.DnsName), Cname(names.DnsName), Ptr(names.DnsName), Mx { preference: int, exchange: names.DnsName }, Txt(List<List<uint8>>), Soa { mname: names.DnsName, rname: names.DnsName, serial: int64, refresh: int64, retry: int64, expire: int64, minimum: int64 }, Srv { priority: int, weight: int, port: int, target: names.DnsName }, Naptr { order: int, preference: int, flags: string, services: string, regexp: string, replacement: names.DnsName }, Opt(List<EdnsOption>), Unknown(List<uint8>))
 export const Question = class (
   export last name: names.DnsName
   export last qtype: int
@@ -7149,10 +7149,10 @@ export const ResourceRecord = class (
   export override const to_string = func -> string
 .NotThreadSafe export const Message = class (
   export last header: Header = new
-  export last questions: Question[list] = new
-  export last answers: ResourceRecord[list] = new
-  export last authorities: ResourceRecord[list] = new
-  export last additionals: ResourceRecord[list] = new
+  export last questions: List<Question> = new
+  export last answers: List<ResourceRecord> = new
+  export last authorities: List<ResourceRecord> = new
+  export last additionals: List<ResourceRecord> = new
   export let edns: Edns? = Optional<Edns>.None
   export const init = func
   .NoDiscard export const rcode = func -> int
@@ -7160,11 +7160,11 @@ export const ResourceRecord = class (
   export override const to_string = func -> string
 .NoDiscard export let query = func(id: int, name: names.DnsName, qtype: int) -> Message
 .NoDiscard export let response_to = func(request: Message, rcode: int) -> Message
-.NoDiscard export let encode = func(message: Message) -> Result<uint8[list]>
-.NoDiscard export let decode = func(bytes: uint8[list]) -> Result<Message>
-.NoDiscard export let rdata_bytes = func(data: RecordData) -> Result<uint8[list]>
-.NoDiscard export let txt_strings = func(data: RecordData) -> string[list]
-.NoDiscard export let txt_of = func(texts: string[list]) -> RecordData
+.NoDiscard export let encode = func(message: Message) -> Result<List<uint8>>
+.NoDiscard export let decode = func(bytes: List<uint8>) -> Result<Message>
+.NoDiscard export let rdata_bytes = func(data: RecordData) -> Result<List<uint8>>
+.NoDiscard export let txt_strings = func(data: RecordData) -> List<string>
+.NoDiscard export let txt_of = func(texts: List<string>) -> RecordData
 .NoDiscard export let type_name = func(rtype: int) -> string
 .NoDiscard export let class_name = func(rclass: int) -> string
 .NoDiscard export let data_text = func(data: RecordData) -> string
@@ -7177,11 +7177,11 @@ export const ResourceRecord = class (
 export const MaxLabelLength: int = 63
 export const MaxNameLength: int = 255
 export const DnsName = class (
-  export const init = func(labels: uint8[list][list])
+  export const init = func(labels: List<List<uint8>>)
   .NoDiscard export const label_count = func -> int
-  .NoDiscard export const label = func(index: int) -> uint8[list]
+  .NoDiscard export const label = func(index: int) -> List<uint8>
   .NoDiscard export const label_text = func(index: int) -> string
-  .NoDiscard export const labels = func -> uint8[list][list]
+  .NoDiscard export const labels = func -> List<List<uint8>>
   .NoDiscard export const is_root = func -> bool
   .NoDiscard export const wire_length = func -> int
   .NoDiscard export const suffix = func(count: int) -> DnsName
@@ -7193,9 +7193,9 @@ export const DnsName = class (
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NoDiscard export let root = func -> DnsName
-.NoDiscard export let from_labels = func(labels: uint8[list][list]) -> Result<DnsName>
+.NoDiscard export let from_labels = func(labels: List<List<uint8>>) -> Result<DnsName>
 .NoDiscard export let parse = func(text: string) -> Result<DnsName>
-.NoDiscard export let same_label = func(a: uint8[list], b: uint8[list]) -> bool
+.NoDiscard export let same_label = func(a: List<uint8>, b: List<uint8>) -> bool
 ```
 
 ## `Std.Net.Dns.NaptrLookup`
@@ -7218,12 +7218,12 @@ export const NaptrRule = class (
   export override const to_string = func -> string
 .NotThreadSafe export const NaptrLookup = class (
   export const init = func(stub: resolvers.StubResolver)
-  .NoDiscard export const lookup = func(domain: string) -> Result<NaptrRule[list]>
+  .NoDiscard export const lookup = func(domain: string) -> Result<List<NaptrRule>>
   .NoDiscard export const follow = func(domain: string, service: string) -> Result<NaptrRule>
   export override const to_string = func -> string
-.NoDiscard export let rules_from = func(records: messages.ResourceRecord[list]) -> NaptrRule[list]
-.NoDiscard export let sort_rules = func(rules: NaptrRule[list]) -> NaptrRule[list]
-.NoDiscard export let matching_rules = func(rules: NaptrRule[list], service: string) -> NaptrRule[list]
+.NoDiscard export let rules_from = func(records: List<messages.ResourceRecord>) -> List<NaptrRule>
+.NoDiscard export let sort_rules = func(rules: List<NaptrRule>) -> List<NaptrRule>
+.NoDiscard export let matching_rules = func(rules: List<NaptrRule>, service: string) -> List<NaptrRule>
 ```
 
 ## `Std.Net.Dns.ResolvConf`
@@ -7245,14 +7245,14 @@ export const ResolvConf = class (
   export last attempts: int
   export last rotate: bool
   export last edns0: bool
-  export const init = func(nameservers: ips.IpAddr[list], search: string[list], dots: int, timeout: int, tries: int, round_robin: bool, use_edns0: bool, unknown_options: string[list], problems: string[list])
-  .NoDiscard export const nameservers = func -> ips.IpAddr[list]
-  .NoDiscard export const effective_nameservers = func -> ips.IpAddr[list]
-  .NoDiscard export const nameserver_addresses = func(port: int) -> SocketAddr[list]
-  .NoDiscard export const search = func -> string[list]
+  export const init = func(nameservers: List<ips.IpAddr>, search: List<string>, dots: int, timeout: int, tries: int, round_robin: bool, use_edns0: bool, unknown_options: List<string>, problems: List<string>)
+  .NoDiscard export const nameservers = func -> List<ips.IpAddr>
+  .NoDiscard export const effective_nameservers = func -> List<ips.IpAddr>
+  .NoDiscard export const nameserver_addresses = func(port: int) -> List<SocketAddr>
+  .NoDiscard export const search = func -> List<string>
   .NoDiscard export const domain = func -> string
-  .NoDiscard export const unknown_options = func -> string[list]
-  .NoDiscard export const problems = func -> string[list]
+  .NoDiscard export const unknown_options = func -> List<string>
+  .NoDiscard export const problems = func -> List<string>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
@@ -7276,12 +7276,12 @@ export const SrvTarget = class (
   export override const to_string = func -> string
 .NotThreadSafe export const SrvLookup = class (
   export const init = func(stub: resolvers.StubResolver, source: RandomSource)
-  .NoDiscard export const lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]>
-  .NoDiscard export const socket_addresses = func(service: string, proto: string, domain: string) -> Result<SocketAddr[list]>
+  .NoDiscard export const lookup = func(service: string, proto: string, domain: string) -> Result<List<SrvTarget>>
+  .NoDiscard export const socket_addresses = func(service: string, proto: string, domain: string) -> Result<List<SocketAddr>>
   export override const to_string = func -> string
 .NoDiscard export let service_name = func(service: string, proto: string, domain: string) -> string
-.NoDiscard export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list]
-.NoDiscard export let order_targets = func(targets: SrvTarget[list], source: RandomSource) -> SrvTarget[list]
+.NoDiscard export let targets_from = func(records: List<messages.ResourceRecord>) -> List<SrvTarget>
+.NoDiscard export let order_targets = func(targets: List<SrvTarget>, source: RandomSource) -> List<SrvTarget>
 ```
 
 ## `Std.Net.Dns.StubResolver`
@@ -7299,32 +7299,32 @@ export const Source = enum (Hosts, Cache, Network)
 export const Answer = class (
   export last question: messages.Question
   export last canonical_name: names.DnsName
-  export last aliases: names.DnsName[list]
-  export last records: messages.ResourceRecord[list]
+  export last aliases: List<names.DnsName>
+  export last records: List<messages.ResourceRecord>
   export last rcode: int
   export last source: Source
-  export const init = func(asked: messages.Question, canonical: names.DnsName, alias_list: names.DnsName[list], found: messages.ResourceRecord[list], code: int, origin: Source)
+  export const init = func(asked: messages.Question, canonical: names.DnsName, alias_list: List<names.DnsName>, found: List<messages.ResourceRecord>, code: int, origin: Source)
   .NoDiscard export const is_name_error = func -> bool
   .NoDiscard export const is_no_data = func -> bool
-  .NoDiscard export const addresses = func -> ips.IpAddr[list]
+  .NoDiscard export const addresses = func -> List<ips.IpAddr>
   export override const to_string = func -> string
   export last suffix: names.DnsName
-  export last servers: Upstream[list]
-  export const init = func(zone: names.DnsName, upstreams: Upstream[list])
+  export last servers: List<Upstream>
+  export const init = func(zone: names.DnsName, upstreams: List<Upstream>)
   export override const to_string = func -> string
 .NotThreadSafe export const StubResolver = class (
   export last config: resolv_confs.ResolvConf
   export last hosts: hosts_files.HostsFile
   export last cache: caches.DnsCache
-  export const init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, upstreams: Upstream[list], random: RandomSource)
-  export const add_route = func(suffix: string, upstreams: Upstream[list]) -> Result<int>
-  .NoDiscard export const servers_for = func(name: names.DnsName) -> Upstream[list]
-  .NoDiscard export const candidates = func(name: string) -> Result<names.DnsName[list]>
+  export const init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, upstreams: List<Upstream>, random: RandomSource)
+  export const add_route = func(suffix: string, upstreams: List<Upstream>) -> Result<int>
+  .NoDiscard export const servers_for = func(name: names.DnsName) -> List<Upstream>
+  .NoDiscard export const candidates = func(name: string) -> Result<List<names.DnsName>>
   .NoDiscard export const lookup = func(name: string, qtype: int) -> Result<Answer>
-  .NoDiscard export const resolve = func(host: string) -> Result<ips.IpAddr[list]>
+  .NoDiscard export const resolve = func(host: string) -> Result<List<ips.IpAddr>>
   .NoDiscard export const lookup_name = func(name: names.DnsName, qtype: int) -> Result<Answer>
   export override const to_string = func -> string
-.NoDiscard export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> Upstream[list]
+.NoDiscard export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> List<Upstream>
 .NoDiscard export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, random: RandomSource) -> StubResolver
 .NoDiscard export let check_match = func(query: messages.Message, response: messages.Message) -> Result<int>
 ```
@@ -7336,8 +7336,8 @@ export const Answer = class (
 export const AnyFamily: int = 0
 export const Ipv4Only: int = 4
 export const Ipv6Only: int = 6
-.NoDiscard export let resolve = func(host: string, family: int) -> Result<ips.IpAddr[list]>
-.NoDiscard export let parse_all = func(texts: string[list]) -> ips.IpAddr[list]
+.NoDiscard export let resolve = func(host: string, family: int) -> Result<List<ips.IpAddr>>
+.NoDiscard export let parse_all = func(texts: List<string>) -> List<ips.IpAddr>
 ```
 
 ## `Std.Net.Dns.TcpDnsTransport`
@@ -7353,10 +7353,10 @@ export const DnsPort: int = 53
   export const is_stream = func -> bool
   export const exchange = func(query: messages.Message) -> Result<messages.Message>
   export override const to_string = func -> string
-.NoDiscard export let exchange_on = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, query: messages.Message) -> Result<messages.Message>
-export let write_framed = func(write: func(uint8[list]) -> Result<Unit>, message: uint8[list]) -> Result<Unit>
-.NoDiscard export let frame = func(message: uint8[list]) -> uint8[list]
-.NoDiscard export let read_framed = func(read: func(int) -> Result<uint8[list]>) -> Result<uint8[list]>
+.NoDiscard export let exchange_on = func(read: func(int) -> Result<List<uint8>>, write: func(List<uint8>) -> Result<Unit>, query: messages.Message) -> Result<messages.Message>
+export let write_framed = func(write: func(List<uint8>) -> Result<Unit>, message: List<uint8>) -> Result<Unit>
+.NoDiscard export let frame = func(message: List<uint8>) -> List<uint8>
+.NoDiscard export let read_framed = func(read: func(int) -> Result<List<uint8>>) -> Result<List<uint8>>
 ```
 
 ## `Std.Net.Dns.UdpDnsTransport`
@@ -7380,7 +7380,7 @@ export const MaxDatagram: int = 65535
 .Since("0.3.0") export let Wire = module (
 export const MaxPointerOffset: int = 16383
 .NotThreadSafe export const WireReader = class (
-  export const init = func(message: uint8[list])
+  export const init = func(message: List<uint8>)
   .NoDiscard export const offset = func -> int
   export const seek = func(target: int)
   .NoDiscard export const remaining = func -> int
@@ -7388,19 +7388,19 @@ export const MaxPointerOffset: int = 16383
   .NoDiscard export const read_u8 = func -> Result<int>
   .NoDiscard export const read_u16 = func -> Result<int>
   .NoDiscard export const read_u32 = func -> Result<int64>
-  .NoDiscard export const read_bytes = func(count: int) -> Result<uint8[list]>
-  .NoDiscard export const read_character_string = func -> Result<uint8[list]>
+  .NoDiscard export const read_bytes = func(count: int) -> Result<List<uint8>>
+  .NoDiscard export const read_character_string = func -> Result<List<uint8>>
   .NoDiscard export const read_name = func -> Result<names.DnsName>
   export override const to_string = func -> string
 .NotThreadSafe export const WireWriter = class (
   export const init = func
-  .NoDiscard export const bytes = func -> uint8[list]
+  .NoDiscard export const bytes = func -> List<uint8>
   .NoDiscard export const length = func -> int
   export const write_u8 = func(value: int)
   export const write_u16 = func(value: int)
   export const write_u32 = func(value: int64)
-  export const write_bytes = func(bytes: uint8[list])
-  export const write_character_string = func(bytes: uint8[list])
+  export const write_bytes = func(bytes: List<uint8>)
+  export const write_character_string = func(bytes: List<uint8>)
   export const patch_u16 = func(at: int, value: int)
   export const write_name = func(name: names.DnsName, compress: bool)
   export override const to_string = func -> string
@@ -7454,44 +7454,44 @@ export let FramedTransport = interface<Frame>:Transport<Frame, Frame> ()
 export let Headers = header_maps.Headers
 export const DefaultBodyLimit: int64 = 1048576
 export let BodySource = interface (
-  let read = func(max: int) -> Result<uint8[list]>
+  let read = func(max: int) -> Result<List<uint8>>
   let close = func -> Result<Unit>
 .NotThreadSafe export const MemoryBody = class implements BodySource (
-  export const init = func(content: uint8[list])
-  export const read = func(max: int) -> Result<uint8[list]>
+  export const init = func(content: List<uint8>)
+  export const read = func(max: int) -> Result<List<uint8>>
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
 .NotThreadSafe export const HostBody = class implements BodySource (
   export const init = func
-  export const read = func(max: int) -> Result<uint8[list]>
+  export const read = func(max: int) -> Result<List<uint8>>
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
 .NotThreadSafe export const BodyReader = class implements Closeable (
   export const init = func(body: BodySource, max_bytes: int64)
-  .NoDiscard export const read = func(max: int) -> Result<uint8[list]>
+  .NoDiscard export const read = func(max: int) -> Result<List<uint8>>
   export const bytes_read = func -> int64
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
 export let BodySink = interface (
-  let write = func(data: uint8[list]) -> Result<Unit>
+  let write = func(data: List<uint8>) -> Result<Unit>
   let close = func -> Result<Unit>
 .NotThreadSafe export const MemorySink = class implements BodySink (
   export const init = func
-  export const write = func(data: uint8[list]) -> Result<Unit>
+  export const write = func(data: List<uint8>) -> Result<Unit>
   export const close = func -> Result<Unit>
-  export const bytes = func -> uint8[list]
+  export const bytes = func -> List<uint8>
   export const is_closed = func -> bool
   export override const to_string = func -> string
 .NotThreadSafe export const HostSink = class implements BodySink (
   export const init = func
-  export const write = func(data: uint8[list]) -> Result<Unit>
+  export const write = func(data: List<uint8>) -> Result<Unit>
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
 .NotThreadSafe export const Principal = class (
   export last subject: string
   export last scheme: string
   export const init = func(identity: string, method: string)
-  .NoDiscard export const scopes = func -> string[list]
+  .NoDiscard export const scopes = func -> List<string>
   export const has_scope = func(scope_name: string) -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -7500,7 +7500,7 @@ export let BodySink = interface (
   export const init = func
   export const add = func(name: string, value: string)
   .NoDiscard export const get = func(name: string) -> string?
-  .NoDiscard export const get_all = func(name: string) -> string[list]
+  .NoDiscard export const get_all = func(name: string) -> List<string>
   .NoDiscard export const value = func(name: string) -> Result<string>
   export const size = func -> int
   export const name_at = func(index: int) -> string
@@ -7517,13 +7517,13 @@ export let BodySink = interface (
   export last scheme: string
   export last request_id: string
   export last body_limit: int64
-  export const init = func(request_method: string, request_target: string, request_headers: Headers, content: uint8[list])
+  export const init = func(request_method: string, request_target: string, request_headers: Headers, content: List<uint8>)
   export let headers: Headers { get }
   .NoDiscard export const header = func(name: string) -> string?
   export const host = func -> string
   .NoDiscard export const query_params = func -> Params
   .NoDiscard export const principal = func -> Principal?
-  .NoDiscard export const body = func -> Result<uint8[list]>
+  .NoDiscard export const body = func -> Result<List<uint8>>
   .NoDiscard export const body_text = func -> Result<string>
   .NoDiscard export const open_body = func -> Result<BodyReader>
   .NoDiscard export const with_principal = func(who: Principal) -> Request
@@ -7532,7 +7532,7 @@ export let BodySink = interface (
   export last status: int
   export last headers: Headers
   export const init = func(code: int)
-  export const body = func -> uint8[list]
+  export const body = func -> List<uint8>
   export const body_text = func -> string
   export const is_streamed = func -> bool
   .NoDiscard export const write_to = func(sink: BodySink) -> Result<Unit>
@@ -7540,18 +7540,18 @@ export let BodySink = interface (
   export override const to_string = func -> string
 .NoDiscard export let empty = func(status: int) -> Response
 .NoDiscard export let text = func(status: int, body: string) -> Response
-.NoDiscard export let binary = func(status: int, content_type: string, body: uint8[list]) -> Response
+.NoDiscard export let binary = func(status: int, content_type: string, body: List<uint8>) -> Response
 .NoDiscard export let json = func<T>(status: int, value: T, encode: func(T) -> Result<string>) -> Result<Response>
 .NoDiscard export let json_value = func(status: int, value: json_text.JsonValue) -> Response
 .NoDiscard export let stream = func(status: int, fields: Headers, writer: func(BodySink) -> Result<Unit>) -> Response
 .NoDiscard export let envelope = func(status: int, code: string, message: string, request_id: string) -> Response
 .NoDiscard export let request = func(method: string, target: string) -> Request
-.NoDiscard export let request_with = func(method: string, target: string, fields: Headers, body: uint8[list]) -> Request
+.NoDiscard export let request_with = func(method: string, target: string, fields: Headers, body: List<uint8>) -> Request
 .NoDiscard export let host_request = func(method: string, target: string, fields: Headers, limit: int64, peer: string, scheme: string, request_id: string) -> Request
-.NoDiscard export let to_message = func(request: Request) -> Result<messages.HttpRequest<uint8[list]>>
-.NoDiscard export let from_message = func(message: messages.HttpRequest<uint8[list]>) -> Request
-.NoDiscard export let response_to_message = func(response: Response) -> Result<messages.HttpResponse<uint8[list]>>
-.NoDiscard export let response_from_message = func(message: messages.HttpResponse<uint8[list]>) -> Response
+.NoDiscard export let to_message = func(request: Request) -> Result<messages.HttpRequest<List<uint8>>>
+.NoDiscard export let from_message = func(message: messages.HttpRequest<List<uint8>>) -> Request
+.NoDiscard export let response_to_message = func(response: Response) -> Result<messages.HttpResponse<List<uint8>>>
+.NoDiscard export let response_from_message = func(message: messages.HttpResponse<List<uint8>>) -> Response
 .NotThreadSafe export const Next = class implements services.Service<Request, Response> (
   export const init = func(service: services.Service<Request, Response>)
   export const call = func(request: Request) -> Result<Response>
@@ -7581,14 +7581,14 @@ export let BodySink = interface (
   export last pattern: string
   export last host: string
   export last handler: func(Request, Params) -> Result<Response>
-  export last layers: Layer[list] = new
+  export last layers: List<Layer> = new
   export const init = func(route_method: string, path_pattern: string, host_pattern: string, body: func(Request, Params) -> Result<Response>)
   export const use = func(middleware: func(Request, Next) -> Result<Response>)
   export const middleware_count = func -> int
   export override const to_string = func -> string
 .NotThreadSafe export const Routes = class (
   export last host: string
-  export last layers: Layer[list] = new
+  export last layers: List<Layer> = new
   export const init = func
   export const get = func(pattern: string, handler: func(Request, Params) -> Result<Response>)
   export const post = func(pattern: string, handler: func(Request, Params) -> Result<Response>)
@@ -7601,9 +7601,9 @@ export let BodySink = interface (
   export const route_at = func(index: int) -> Route
   export override const to_string = func -> string
   export last route: Route
-  export last group_layers: Layer[list]
-  export last parameter_names: string[list]
-  export const init = func(registered: Route, group: Layer[list], names: string[list])
+  export last group_layers: List<Layer>
+  export last parameter_names: List<string>
+  export const init = func(registered: Route, group: List<Layer>, names: List<string>)
   export override const to_string = func -> string
   export last host: string
   export last root: tree.Node = new
@@ -7621,7 +7621,7 @@ export let BodySink = interface (
   export const on_error = func(sink: func(string) -> void)
   export const size = func -> int
   .NoDiscard export const check = func -> Result<Unit>
-  .NoDiscard export const problems_found = func -> string[list]
+  .NoDiscard export const problems_found = func -> List<string>
   .NoDiscard export const startup_response = func -> Response
   .NoDiscard export const dispatch = func(request: Request) -> Response
   .NoDiscard export const dispatch_for_host = func(request: Request) -> Response
@@ -7639,10 +7639,10 @@ export let Authenticator = interface (
 .NoDiscard export let require = func(authenticator: Authenticator) -> func(Request, Next) -> Result<Response>
 .NoDiscard export let same_origin = func -> func(Request, Next) -> Result<Response>
 .NotThreadSafe export const CorsPolicy = class (
-  export const init = func(allowed_origins: string[list])
-  export const allow_methods = func(names: string[list])
-  export const allow_headers = func(names: string[list])
-  export const expose_headers = func(names: string[list])
+  export const init = func(allowed_origins: List<string>)
+  export const allow_methods = func(names: List<string>)
+  export const allow_headers = func(names: List<string>)
+  export const expose_headers = func(names: List<string>)
   export const allow_credentials = func(allowed: bool)
   export const set_max_age = func(seconds: int)
   export const admits_origin = func(origin: string) -> bool
@@ -7659,8 +7659,8 @@ export const CredentialsMode = enum (Omit, SameOrigin, Include)
   export last url: string
   export last headers: Headers
   export const init = func(request_method: string, target_url: string)
-  export const body = func -> uint8[list]
-  export const set_body = func(body: uint8[list])
+  export const body = func -> List<uint8>
+  export const set_body = func(body: List<uint8>)
   export const deadline = func -> durations.Duration
   export const set_deadline = func(span: durations.Duration)
   export const credentials_mode = func -> CredentialsMode
@@ -7678,7 +7678,7 @@ export let Transport = interface (
   .NoDiscard export const send = func(request: ClientRequest) -> Result<Response>
   export const call = func(request: ClientRequest) -> Result<Response>
   .NoDiscard export const get = func(url: string) -> Result<Response>
-  .NoDiscard export const post = func(url: string, content_type: string, body: uint8[list]) -> Result<Response>
+  .NoDiscard export const post = func(url: string, content_type: string, body: List<uint8>) -> Result<Response>
   export override const to_string = func -> string
 .NoDiscard export let parse_query = func(query: string) -> Params
 .[Pure, ThreadSafe] export let percent_decode_segment = func(text: string) -> string
@@ -7694,16 +7694,16 @@ export const MaxNameLength: int = 255
 export const Http11Id: string = "http/1.1"
 export const H2Id: string = "h2"
 export const H3Id: string = "h3"
-export const Selection = enum (Selected(uint8[list]), NoApplicationProtocol)
-.[NoDiscard, Pure, ThreadSafe] export let http11 = func -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let h2 = func -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let h3 = func -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let bytes_of = func(name: string) -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let encode = func(names: uint8[list][list]) -> Result<uint8[list]>
-.[NoDiscard, Pure, ThreadSafe] export let decode = func(wire: uint8[list]) -> Result<uint8[list][list]>
-.[NoDiscard, Pure, ThreadSafe] export let decode_server_selection = func(wire: uint8[list]) -> Result<uint8[list]>
-.[NoDiscard, Pure, ThreadSafe] export let select = func(server_preference: uint8[list][list], client_offer: uint8[list][list]) -> Selection
-.[Pure, ThreadSafe] export let same = func(a: uint8[list], b: uint8[list]) -> bool
+export const Selection = enum (Selected(List<uint8>), NoApplicationProtocol)
+.[NoDiscard, Pure, ThreadSafe] export let http11 = func -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let h2 = func -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let h3 = func -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let bytes_of = func(name: string) -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let encode = func(names: List<List<uint8>>) -> Result<List<uint8>>
+.[NoDiscard, Pure, ThreadSafe] export let decode = func(wire: List<uint8>) -> Result<List<List<uint8>>>
+.[NoDiscard, Pure, ThreadSafe] export let decode_server_selection = func(wire: List<uint8>) -> Result<List<uint8>>
+.[NoDiscard, Pure, ThreadSafe] export let select = func(server_preference: List<List<uint8>>, client_offer: List<List<uint8>>) -> Selection
+.[Pure, ThreadSafe] export let same = func(a: List<uint8>, b: List<uint8>) -> bool
 ```
 
 ## `Std.Net.Http.AltSvc`
@@ -7713,14 +7713,14 @@ export const Selection = enum (Selected(uint8[list]), NoApplicationProtocol)
 export const DefaultMaxAge: int64 = 86400
 .NotThreadSafe export const Alternative = class (
   export last protocol_id: string
-  export last protocol: uint8[list]
+  export last protocol: List<uint8>
   export last host: string
   export last port: int
   export last max_age: int64
   export last persist: bool
-  export last parameter_names: string[list] = new
-  export last parameter_values: string[list] = new
-  export const init = func(written_id: string, decoded: uint8[list], alt_host: string, alt_port: int, ma: int64, keep: bool, names: string[list], values: string[list])
+  export last parameter_names: List<string> = new
+  export last parameter_values: List<string> = new
+  export const init = func(written_id: string, decoded: List<uint8>, alt_host: string, alt_port: int, ma: int64, keep: bool, names: List<string>, values: List<string>)
   export override const to_string = func -> string
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -7734,9 +7734,9 @@ export const DefaultMaxAge: int64 = 86400
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
 .NoDiscard export let parse = func(text: string) -> Result<AltSvc>
-.NoDiscard export let preferred = func(value: AltSvc, supported: uint8[list][list]) -> Alternative?
-.[Pure, ThreadSafe] export let encode_protocol_id = func(name: uint8[list]) -> string
-.[NoDiscard, Pure, ThreadSafe] export let decode_protocol_id = func(text: string) -> Result<uint8[list]>
+.NoDiscard export let preferred = func(value: AltSvc, supported: List<List<uint8>>) -> Alternative?
+.[Pure, ThreadSafe] export let encode_protocol_id = func(name: List<uint8>) -> string
+.[NoDiscard, Pure, ThreadSafe] export let decode_protocol_id = func(text: string) -> Result<List<uint8>>
 ```
 
 ## `Std.Net.Http.AppHandler`
@@ -7761,10 +7761,10 @@ export const HeuristicPercent: int64 = 10
 .NotThreadSafe export const StoredResponse = class (
   export last status: int
   export last fields: header_map.Headers
-  export last body: uint8[list]
+  export last body: List<uint8>
   export last request_time: instant.Instant
   export last response_time: instant.Instant
-  export const init = func(code: int, response_fields: header_map.Headers, content: uint8[list], requested: instant.Instant, received: instant.Instant)
+  export const init = func(code: int, response_fields: header_map.Headers, content: List<uint8>, requested: instant.Instant, received: instant.Instant)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
@@ -7794,9 +7794,9 @@ export let is_storable = func(method: string, request_fields: header_map.Headers
   export last method: string
   export last uri: string
   export last stored: StoredResponse
-  export last vary_names: string[list] = new
-  export last vary_values: string[list] = new
-  export last vary_present: bool[list] = new
+  export last vary_names: List<string> = new
+  export last vary_values: List<string> = new
+  export last vary_present: List<bool> = new
   export let used: int64 = 0
   export const init = func(request_method: string, target: string, response: StoredResponse, request_fields: header_map.Headers, tick: int64)
   export const vary_matches = func(request_fields: header_map.Headers) -> bool
@@ -7845,7 +7845,7 @@ export const MaxDeltaSeconds: int64 = 2147483648
   .NoDiscard export const stale_while_revalidate = func -> int64?
   .NoDiscard export const stale_if_error = func -> int64?
   export const no_cache = func -> bool
-  .NoDiscard export const no_cache_fields = func -> string[list]
+  .NoDiscard export const no_cache_fields = func -> List<string>
   export const no_store = func -> bool
   export const no_transform = func -> bool
   export const only_if_cached = func -> bool
@@ -7854,8 +7854,8 @@ export const MaxDeltaSeconds: int64 = 2147483648
   export const must_understand = func -> bool
   export const is_public = func -> bool
   export const is_private = func -> bool
-  .NoDiscard export const private_fields = func -> string[list]
-  .NoDiscard export const extensions = func -> Directive[list]
+  .NoDiscard export const private_fields = func -> List<string>
+  .NoDiscard export const extensions = func -> List<Directive>
   export override const to_string = func -> string
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -7878,16 +7878,16 @@ export const MaxDeltaSeconds: int64 = 2147483648
 .NotThreadSafe export const ChunkedDecoder = class (
   export const init = func
   or func(applied: wire.Limits)
-  .NoDiscard export const feed = func(bytes: uint8[list]) -> Result<uint8[list]>
+  .NoDiscard export const feed = func(bytes: List<uint8>) -> Result<List<uint8>>
   export const is_done = func -> bool
   export const trailers = func -> http_headers.Headers
   export const data_length = func -> int64
-  .NoDiscard export const remainder = func -> uint8[list]
+  .NoDiscard export const remainder = func -> List<uint8>
   export override const to_string = func -> string
-.[NoDiscard, Pure, ThreadSafe] export let encode_chunk = func(data: uint8[list]) -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let last_chunk = func(trailer_fields: http_headers.Headers) -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let encode = func(data: uint8[list], chunk_size: int) -> uint8[list]
-.NoDiscard export let decode = func(body: uint8[list], limits: wire.Limits) -> Result<uint8[list]>
+.[NoDiscard, Pure, ThreadSafe] export let encode_chunk = func(data: List<uint8>) -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let last_chunk = func(trailer_fields: http_headers.Headers) -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let encode = func(data: List<uint8>, chunk_size: int) -> List<uint8>
+.NoDiscard export let decode = func(body: List<uint8>, limits: wire.Limits) -> Result<List<uint8>>
 ```
 
 ## `Std.Net.Http.Date`
@@ -7923,23 +7923,23 @@ export const MaxEpochSeconds: int64 = 253402300799
 export const DefaultTimeoutSeconds: int64 = 30
 .Since("0.3.0") export const Response = class (
   export last status: int
-  export last body: uint8[list]
-  export const init = func(code: int, header_pairs: (string, string)[list], bytes: uint8[list])
+  export last body: List<uint8>
+  export const init = func(code: int, header_pairs: List<(string, string)>, bytes: List<uint8>)
   .Pure export const ok = func -> bool
-  .Pure export const headers = func -> (string, string)[list]
+  .Pure export const headers = func -> List<(string, string)>
   .Pure export const header = func(name: string) -> string?
   .NoDiscard export const text = func -> result.Result<string>
   .Pure export override const to_string = func -> string
 .Since("0.3.0") export const Request = class (
   export last method: string
   export last url: string
-  export last body: uint8[list]
+  export last body: List<uint8>
   export last timeout: Duration
   export last credentials: Credentials
-  export const init = func(verb: string, target: string, header_pairs: (string, string)[list], bytes: uint8[list], limit: Duration, mode: Credentials)
-  .Pure export const headers = func -> (string, string)[list]
+  export const init = func(verb: string, target: string, header_pairs: List<(string, string)>, bytes: List<uint8>, limit: Duration, mode: Credentials)
+  .Pure export const headers = func -> List<(string, string)>
   .Pure export const with_header = func(name: string, value: string) -> Request
-  .Pure export const with_body = func(bytes: uint8[list]) -> Request
+  .Pure export const with_body = func(bytes: List<uint8>) -> Request
   .Pure export const with_text = func(content_type: string, text: string) -> Request
   .Pure export const with_timeout = func(limit: Duration) -> Request
   .Pure export const with_credentials = func(mode: Credentials) -> Request
@@ -8010,31 +8010,31 @@ export const ErrorHttp11Required: int = 13
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NotThreadSafe export const Settings = class (
-  export last ids: int[list] = new
-  export last values: int64[list] = new
+  export last ids: List<int> = new
+  export last values: List<int64> = new
   export const init = func
   export const add = func(id: int, value: int64)
   export const get_or = func(id: int, fallback: int64) -> int64
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Pure, ThreadSafe] export let preface_bytes = func -> uint8[list]
-.NoDiscard export let encode_frame_header = func(header: FrameHeader) -> uint8[list]
-.NoDiscard export let decode_frame_header = func(bytes: uint8[list], offset: int) -> Result<FrameHeader>
-.NoDiscard export let encode_settings = func(settings: Settings) -> uint8[list]
-.NoDiscard export let decode_settings = func(payload: uint8[list]) -> Result<Settings>
+.[NoDiscard, Pure, ThreadSafe] export let preface_bytes = func -> List<uint8>
+.NoDiscard export let encode_frame_header = func(header: FrameHeader) -> List<uint8>
+.NoDiscard export let decode_frame_header = func(bytes: List<uint8>, offset: int) -> Result<FrameHeader>
+.NoDiscard export let encode_settings = func(settings: Settings) -> List<uint8>
+.NoDiscard export let decode_settings = func(payload: List<uint8>) -> Result<Settings>
 .NotThreadSafe export const H2Connection = class (
   export last authority: string
   export const init = func(seal: Seal, target: string, stream: int64, timeout: int64)
-  .[Since("0.3.1"), NoDiscard] export const send_frame = func(header: FrameHeader, payload: uint8[list]) -> Result<Unit>
+  .[Since("0.3.1"), NoDiscard] export const send_frame = func(header: FrameHeader, payload: List<uint8>) -> Result<Unit>
   .[Since("0.3.1"), NoDiscard] export const close = func(error_code: int) -> Result<Unit>
   export override const to_string = func -> string
 .[Since("0.3.1"), NoDiscard] export let connect = func(authority: string, settings: Settings) -> Result<H2Connection>
 .[Since("0.3.1"), NoDiscard] export let connect_with = func(authority: string, settings: Settings, config: tls_config.TlsConfig)
-.[Since("0.3.1"), NoDiscard] export let hpack_encode = func(fields: header_map.Headers) -> Result<uint8[list]>
-.[Since("0.3.1"), NoDiscard] export let hpack_decode = func(block: uint8[list]) -> Result<header_map.Headers>
-.[Since("0.3.1"), NoDiscard] export let hpack_encode_fields = func(fields: (string, string)[list]) -> Result<uint8[list]>
-.[Since("0.3.1"), NoDiscard] export let hpack_decode_fields = func(block: uint8[list]) -> Result<(string, string)[list]>
+.[Since("0.3.1"), NoDiscard] export let hpack_encode = func(fields: header_map.Headers) -> Result<List<uint8>>
+.[Since("0.3.1"), NoDiscard] export let hpack_decode = func(block: List<uint8>) -> Result<header_map.Headers>
+.[Since("0.3.1"), NoDiscard] export let hpack_encode_fields = func(fields: List<(string, string)>) -> Result<List<uint8>>
+.[Since("0.3.1"), NoDiscard] export let hpack_decode_fields = func(block: List<uint8>) -> Result<List<(string, string)>>
 .[Immutable, Since("0.3.1")] export const H2Settings = class (
   export last header_list_limit: int
   export last max_streams: int
@@ -8059,33 +8059,33 @@ export const ErrorHttp11Required: int = 13
   export override const to_string = func -> string
 .Since("0.3.1") export const MaxConnectionBuffer: int = 67108864
 .Since("0.3.1") export const MaxHeaderListLimit: int = 65536
-.[NotThreadSafe, Since("0.3.1")] export const TcpTransport = class implements Transport<uint8[list], uint8[list]> (
+.[NotThreadSafe, Since("0.3.1")] export const TcpTransport = class implements Transport<List<uint8>, List<uint8>> (
   export last stream: tcp.TcpStream
   export const init = func(connection: tcp.TcpStream)
-  export const receive = func -> Result<uint8[list]?>
-  export const send = func(data: uint8[list]) -> Result<Unit>
+  export const receive = func -> Result<List<uint8>?>
+  export const send = func(data: List<uint8>) -> Result<Unit>
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
-.Since("0.3.1") export const StreamEvent = enum (Fields((string, string)[list]), Data(uint8[list]), Trailers((string, string)[list]), End)
+.Since("0.3.1") export const StreamEvent = enum (Fields(List<(string, string)>), Data(List<uint8>), Trailers(List<(string, string)>), End)
 .[NotThreadSafe, Since("0.3.1")] export const H2Stream = class (
   export const init = func(seal: Seal, owner: session.Session, opened: session.Stream)
   or func(seal: Seal, owner: session.Session, opened: session.Stream, until: duration.Duration?)
   export const id = func -> int
   .Since("0.3.1") export const set_read_timeout = func(timeout: duration.Duration)
   .Since("0.3.1") export const set_deadline = func(budget: duration.Duration)
-  .NoDiscard export const send = func(data: uint8[list], end_stream: bool) -> Result<Unit>
+  .NoDiscard export const send = func(data: List<uint8>, end_stream: bool) -> Result<Unit>
   .NoDiscard export const next = func -> Result<StreamEvent>
   export const cancel = func
   .Since("0.3.1") export const reset_code = func -> int
   export const response_complete = func -> bool
   export const abandon = func
   export override const to_string = func -> string
-.[NotThreadSafe, Since("0.3.1")] export const H2StreamTransport = class implements Transport<uint8[list], uint8[list]> (
+.[NotThreadSafe, Since("0.3.1")] export const H2StreamTransport = class implements Transport<List<uint8>, List<uint8>> (
   export last stream: H2Stream
   export const init = func(opened: H2Stream)
   or func(opened: H2Stream, connection: H2Client)
-  export const receive = func -> Result<uint8[list]?>
-  export const send = func(data: uint8[list]) -> Result<Unit>
+  export const receive = func -> Result<List<uint8>?>
+  export const send = func(data: List<uint8>) -> Result<Unit>
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
 .[NotThreadSafe, Since("0.3.1")] export const H2Client = class (
@@ -8094,12 +8094,12 @@ export const ErrorHttp11Required: int = 13
   export const init = func(seal: Seal, opened: session.Session, target: string, uri_scheme: string)
   .NoDiscard export const await_settings = func -> Result<Unit>
   export const extended_connect = func -> bool
-  .NoDiscard export const open_stream = func(fields: (string, string)[list], end_stream: bool, max_body: int)
-  or func(fields: (string, string)[list], end_stream: bool, max_body: int, budget: duration.Duration)
-  .[NoDiscard, Since("0.3.1")] export const open_streaming = func(fields: (string, string)[list], end_stream: bool) -> Result<H2Stream>
-  or func(fields: (string, string)[list], end_stream: bool, budget: duration.Duration) -> Result<H2Stream>
-  .NoDiscard export const exchange = func(request: messages.HttpRequest<uint8[list]>, max_body: int)
-  or func(request: messages.HttpRequest<uint8[list]>, max_body: int, timeout: duration.Duration)
+  .NoDiscard export const open_stream = func(fields: List<(string, string)>, end_stream: bool, max_body: int)
+  or func(fields: List<(string, string)>, end_stream: bool, max_body: int, budget: duration.Duration)
+  .[NoDiscard, Since("0.3.1")] export const open_streaming = func(fields: List<(string, string)>, end_stream: bool) -> Result<H2Stream>
+  or func(fields: List<(string, string)>, end_stream: bool, budget: duration.Duration) -> Result<H2Stream>
+  .NoDiscard export const exchange = func(request: messages.HttpRequest<List<uint8>>, max_body: int)
+  or func(request: messages.HttpRequest<List<uint8>>, max_body: int, timeout: duration.Duration)
   .NoDiscard export const close = func -> Result<Unit>
   export override const to_string = func -> string
 .[NotThreadSafe, Since("0.3.1")] export const H2Transport = class implements http.Transport (
@@ -8108,15 +8108,15 @@ export const ErrorHttp11Required: int = 13
   export const init = func(connection: H2Client, limit: int)
   .NoDiscard export const fetch = func(request: http.ClientRequest) -> Result<http.Response>
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.1")] export let client_over = func(transport: Transport<uint8[list], uint8[list]>, authority: string, scheme: string, settings: H2Settings) -> Result<H2Client>
+.[NoDiscard, Since("0.3.1")] export let client_over = func(transport: Transport<List<uint8>, List<uint8>>, authority: string, scheme: string, settings: H2Settings) -> Result<H2Client>
 .[NoDiscard, Since("0.3.1")] export let connect_cleartext = func(host: string, port: int, timeout: duration.Duration, settings: H2Settings)
 or func(authority: string, timeout: duration.Duration, settings: H2Settings) -> Result<H2Client>
 .[NoDiscard, Since("0.3.1")] export let connect_client = func(authority: string, settings: H2Settings) -> Result<H2Client>
 .[NoDiscard, Since("0.3.1")] export let connect_client_with = func(authority: string, settings: H2Settings, config: tls_config.TlsConfig)
-.[NoDiscard, Since("0.3.1")] export let serve_connection = func(transport: Transport<uint8[list], uint8[list]>, handler: func(messages.HttpRequest<uint8[list]>) -> Result<messages.HttpResponse<uint8[list]>>, settings: H2Settings) -> Result<Unit>
+.[NoDiscard, Since("0.3.1")] export let serve_connection = func(transport: Transport<List<uint8>, List<uint8>>, handler: func(messages.HttpRequest<List<uint8>>) -> Result<messages.HttpResponse<List<uint8>>>, settings: H2Settings) -> Result<Unit>
   export let stream_wait: duration.Duration? = Optional<duration.Duration>.None
   export let stream_deadline: duration.Duration? = Optional<duration.Duration>.None
-  export const init = func(transport: Transport<uint8[list], uint8[list]>, settings: H2Settings, server: bool, streams_count: bool)
+  export const init = func(transport: Transport<List<uint8>, List<uint8>>, settings: H2Settings, server: bool, streams_count: bool)
   export const attach = func(connection: session.Session)
   export const set_deadline = func(deadline: duration.Duration?)
   export const preface_done = func
@@ -8128,19 +8128,19 @@ or func(authority: string, timeout: duration.Duration, settings: H2Settings) -> 
 .[NotThreadSafe, Since("0.3.1")] export const H2ServerStream = class (
   export const init = func(seal: Seal, owner: session.Session, opened: session.Stream)
   export const id = func -> int
-  export const fields = func -> (string, string)[list]
+  export const fields = func -> List<(string, string)>
   export const set_read_timeout = func(timeout: duration.Duration)
   .Since("0.3.1") export const set_deadline = func(budget: duration.Duration)
   .Since("0.3.1") export const clear_deadline = func
-  .NoDiscard export const receive = func -> Result<uint8[list]?>
+  .NoDiscard export const receive = func -> Result<List<uint8>?>
   export const request_ended = func -> bool
   export const reset_by_client = func -> bool
-  .NoDiscard export const send_headers = func(fields: (string, string)[list], end_stream: bool) -> Result<Unit>
-  .NoDiscard export const send = func(data: uint8[list], end_stream: bool) -> Result<Unit>
-  .NoDiscard export const send_trailers = func(fields: (string, string)[list]) -> Result<Unit>
+  .NoDiscard export const send_headers = func(fields: List<(string, string)>, end_stream: bool) -> Result<Unit>
+  .NoDiscard export const send = func(data: List<uint8>, end_stream: bool) -> Result<Unit>
+  .NoDiscard export const send_trailers = func(fields: List<(string, string)>) -> Result<Unit>
   export const cancel = func
   export override const to_string = func -> string
-.[NoDiscard, Since("0.3.1")] export let serve_streams = func(transport: Transport<uint8[list], uint8[list]>, handler: func(H2ServerStream) -> Result<Unit>, settings: H2Settings) -> Result<Unit>
+.[NoDiscard, Since("0.3.1")] export let serve_streams = func(transport: Transport<List<uint8>, List<uint8>>, handler: func(H2ServerStream) -> Result<Unit>, settings: H2Settings) -> Result<Unit>
 ```
 
 ## `Std.Net.Http.H3`
@@ -8193,32 +8193,32 @@ export const ErrorVersionFallback: uint64 = 272
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NotThreadSafe export const Settings = class (
-  export last ids: uint64[list] = new
-  export last values: uint64[list] = new
+  export last ids: List<uint64> = new
+  export last values: List<uint64> = new
   export const init = func
   export const add = func(id: uint64, value: uint64)
   export const get_or = func(id: uint64, fallback: uint64) -> uint64
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.[NoDiscard, Pure, ThreadSafe] export let encode_varint = func(value: uint64) -> uint8[list]
-export let append_varint = func(out: uint8[list], value: uint64)
-.[NoDiscard, Pure, ThreadSafe] export let decode_varint = func(bytes: uint8[list], offset: int) -> Result<Decoded>
-.[NoDiscard, Pure, ThreadSafe] export let encode_frame_header = func(frame_type: uint64, length: uint64) -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let decode_frame_header = func(bytes: uint8[list], offset: int) -> Result<FrameHeader>
-.NoDiscard export let encode_settings = func(settings: Settings) -> uint8[list]
-.NoDiscard export let decode_settings = func(payload: uint8[list]) -> Result<Settings>
+.[NoDiscard, Pure, ThreadSafe] export let encode_varint = func(value: uint64) -> List<uint8>
+export let append_varint = func(out: List<uint8>, value: uint64)
+.[NoDiscard, Pure, ThreadSafe] export let decode_varint = func(bytes: List<uint8>, offset: int) -> Result<Decoded>
+.[NoDiscard, Pure, ThreadSafe] export let encode_frame_header = func(frame_type: uint64, length: uint64) -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let decode_frame_header = func(bytes: List<uint8>, offset: int) -> Result<FrameHeader>
+.NoDiscard export let encode_settings = func(settings: Settings) -> List<uint8>
+.NoDiscard export let decode_settings = func(payload: List<uint8>) -> Result<Settings>
 .[Pure, ThreadSafe] export let is_reserved_setting = func(id: uint64) -> bool
 .[Pure, ThreadSafe] export let is_grease = func(value: uint64) -> bool
 .NotThreadSafe export const H3Connection = class (
   export last authority: string
   export const init = func(target: string)
-  .[NoDiscard, Since("0.3.1")] export const send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit>
+  .[NoDiscard, Since("0.3.1")] export const send_frame = func(stream_id: uint64, frame_type: uint64, payload: List<uint8>) -> Result<Unit>
   .[NoDiscard, Since("0.3.1")] export const close = func(error_code: uint64) -> Result<Unit>
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.1")] export let connect = func(authority: string, settings: Settings) -> Result<H3Connection>
-.[NoDiscard, Since("0.3.1")] export let encode_field_section = func(fields: header_map.Headers) -> Result<uint8[list]>
-.[NoDiscard, Since("0.3.1")] export let decode_field_section = func(encoded: uint8[list]) -> Result<header_map.Headers>
+.[NoDiscard, Since("0.3.1")] export let encode_field_section = func(fields: header_map.Headers) -> Result<List<uint8>>
+.[NoDiscard, Since("0.3.1")] export let decode_field_section = func(encoded: List<uint8>) -> Result<header_map.Headers>
 ```
 
 ## `Std.Net.Http.Headers`
@@ -8231,26 +8231,26 @@ export let append_varint = func(out: uint8[list], value: uint64)
   export const set = func(name: string, value: string)
   export const remove = func(name: string) -> int
   .NoDiscard export const get = func(name: string) -> string?
-  .NoDiscard export const get_all = func(name: string) -> string[list]
+  .NoDiscard export const get_all = func(name: string) -> List<string>
   .NoDiscard export const joined = func(name: string) -> string?
-  .NoDiscard export const list_elements = func(name: string) -> string[list]
+  .NoDiscard export const list_elements = func(name: string) -> List<string>
   export const contains = func(name: string) -> bool
   export const has_token = func(name: string, token: string) -> bool
   export const size = func -> int
   export const name_at = func(index: int) -> string
   export const value_at = func(index: int) -> string
-  .NoDiscard export const lower_names = func -> string[list]
+  .NoDiscard export const lower_names = func -> List<string>
   .NoDiscard export const copy = func -> Headers
   export const add_all = func(other: Headers)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.NoDiscard export let of = func(field_names: string[list], field_values: string[list]) -> Headers
+.NoDiscard export let of = func(field_names: List<string>, field_values: List<string>) -> Headers
 .[Pure, ThreadSafe] export let is_token = func(name: string) -> bool
 .[Pure, ThreadSafe] export let is_tchar = func(b: uint8) -> bool
 .[Pure, ThreadSafe] export let is_valid_value = func(value: string) -> bool
 .[Pure, ThreadSafe] export let trim_value = func(value: string) -> string
-.[Pure, ThreadSafe] export let split_list = func(value: string) -> string[list]
+.[Pure, ThreadSafe] export let split_list = func(value: string) -> List<string>
 ```
 
 ## `Std.Net.Http.Masque`
@@ -8269,16 +8269,16 @@ export const UdpPayloadContext: uint64 = 0
   export last path: string
   export last fields: header_map.Headers
   export const init = func(token: string, request_scheme: string, proxy_authority: string, request_path: string)
-  .NoDiscard export const pseudo_names = func -> string[list]
-  .NoDiscard export const pseudo_values = func -> string[list]
+  .NoDiscard export const pseudo_names = func -> List<string>
+  .NoDiscard export const pseudo_values = func -> List<string>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NotThreadSafe export const Tunnel = class (
   export last request: ConnectRequest
   export const init = func(opening: ConnectRequest)
-  .[NoDiscard, Since("0.3.1")] export const send_datagram = func(datagram: uint8[list]) -> Result<Unit>
-  .[NoDiscard, Since("0.3.1")] export const receive_datagram = func -> Result<uint8[list]>
+  .[NoDiscard, Since("0.3.1")] export const send_datagram = func(datagram: List<uint8>) -> Result<Unit>
+  .[NoDiscard, Since("0.3.1")] export const receive_datagram = func -> Result<List<uint8>>
   .[NoDiscard, Since("0.3.1")] export const close = func -> Result<Unit>
   export override const to_string = func -> string
 .NoDiscard export let udp_path = func(target_host: string, target_port: int) -> Result<string>
@@ -8286,8 +8286,8 @@ export const UdpPayloadContext: uint64 = 0
 .NoDiscard export let udp_request = func(proxy_authority: string, target_host: string, target_port: int) -> Result<ConnectRequest>
 .NoDiscard export let ip_request = func(proxy_authority: string, target: string, ipproto: string) -> Result<ConnectRequest>
 .[Pure, ThreadSafe] export let expand = func(value: string) -> string
-.NoDiscard export let encode_udp_datagram = func(payload: uint8[list]) -> uint8[list]
-.NoDiscard export let decode_udp_datagram = func(datagram: uint8[list]) -> Result<uint8[list]>
+.NoDiscard export let encode_udp_datagram = func(payload: List<uint8>) -> List<uint8>
+.NoDiscard export let decode_udp_datagram = func(datagram: List<uint8>) -> Result<List<uint8>>
 .[NoDiscard, Since("0.3.1")] export let open = func(request: ConnectRequest) -> Result<Tunnel>
 ```
 
@@ -8336,7 +8336,7 @@ export const HttpMethod = enum (Get, Head, Post, Put, Delete, Connect, Options, 
 
 ```text
 .Since("0.3.0") export let Multipart = module (
-export const MultipartEvent = enum (PartStart(http_headers.Headers), Data(uint8[list]), PartEnd, Done)
+export const MultipartEvent = enum (PartStart(http_headers.Headers), Data(List<uint8>), PartEnd, Done)
 .[Immutable, ThreadSafe] export const MultipartLimits = class (
   export last max_parts: int
   export last max_header_bytes: int
@@ -8348,8 +8348,8 @@ export const MultipartEvent = enum (PartStart(http_headers.Headers), Data(uint8[
   export override const to_string = func -> string
 .NotThreadSafe export const Part = class (
   export last headers: http_headers.Headers
-  export last body: uint8[list]
-  export const init = func(fields: http_headers.Headers, content: uint8[list])
+  export last body: List<uint8>
+  export const init = func(fields: http_headers.Headers, content: List<uint8>)
   .NoDiscard export const disposition = func -> string?
   .NoDiscard export const name = func -> string?
   .NoDiscard export const filename = func -> string?
@@ -8360,15 +8360,15 @@ export const MultipartEvent = enum (PartStart(http_headers.Headers), Data(uint8[
 .NotThreadSafe export const MultipartParser = class (
   export const init = func(boundary: string)
   or func(boundary: string, applied: MultipartLimits)
-  .NoDiscard export const feed = func(chunk: uint8[list]) -> Result<MultipartEvent[list]>
-  .NoDiscard export const finish = func -> Result<MultipartEvent[list]>
+  .NoDiscard export const feed = func(chunk: List<uint8>) -> Result<List<MultipartEvent>>
+  .NoDiscard export const finish = func -> Result<List<MultipartEvent>>
   export const is_done = func -> bool
   export override const to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let boundary_of = func(content_type: string) -> Result<string>
 .[Pure, ThreadSafe] export let is_boundary = func(text: string) -> bool
 .[NoDiscard, Pure, ThreadSafe] export let parameter = func(value: string, name: string) -> Result<string?>
-.NoDiscard export let parse_all = func(body: uint8[list], boundary: string, limits: MultipartLimits) -> Result<Part[list]>
-or func(body: uint8[list], boundary: string) -> Result<Part[list]>
+.NoDiscard export let parse_all = func(body: List<uint8>, boundary: string, limits: MultipartLimits) -> Result<List<Part>>
+or func(body: List<uint8>, boundary: string) -> Result<List<Part>>
 ```
 
 ## `Std.Net.Http.Pool`
@@ -8465,25 +8465,25 @@ export const BodyFraming = enum (None, Length(int64), Chunked, UntilClose)
 .NotThreadSafe export const HeadReader = class (
   export const init = func
   or func(applied: Limits)
-  .NoDiscard export const feed = func(chunk: uint8[list]) -> Result<bool>
+  .NoDiscard export const feed = func(chunk: List<uint8>) -> Result<bool>
   export const is_complete = func -> bool
-  .NoDiscard export const head_bytes = func -> uint8[list]
+  .NoDiscard export const head_bytes = func -> List<uint8>
   .NoDiscard export const request_head = func -> Result<RequestHead>
   .NoDiscard export const response_head = func -> Result<ResponseHead>
-  .NoDiscard export const remainder = func -> uint8[list]
+  .NoDiscard export const remainder = func -> List<uint8>
   export override const to_string = func -> string
 .[NoDiscard, Pure, ThreadSafe] export let rejection = func(status: int, message: string) -> errors.Error
 .[Pure, ThreadSafe] export let rejection_status = func(e: errors.Error) -> int
-.NoDiscard export let parse_request_head = func(bytes: uint8[list], limits: Limits) -> Result<RequestHead>
-or func(bytes: uint8[list]) -> Result<RequestHead>
-.NoDiscard export let parse_response_head = func(bytes: uint8[list], limits: Limits) -> Result<ResponseHead>
-or func(bytes: uint8[list]) -> Result<ResponseHead>
+.NoDiscard export let parse_request_head = func(bytes: List<uint8>, limits: Limits) -> Result<RequestHead>
+or func(bytes: List<uint8>) -> Result<RequestHead>
+.NoDiscard export let parse_response_head = func(bytes: List<uint8>, limits: Limits) -> Result<ResponseHead>
+or func(bytes: List<uint8>) -> Result<ResponseHead>
 .NoDiscard export let parse_field_section = func(text: string, limits: Limits, lenient: bool) -> Result<http_headers.Headers>
 .NoDiscard export let request_body_length = func(head: RequestHead) -> Result<BodyFraming>
 .NoDiscard export let response_body_length = func(head: ResponseHead, request_method: string) -> Result<BodyFraming>
 .NoDiscard export let content_length = func(fields: http_headers.Headers) -> Result<int64>
-.NoDiscard export let write_request_head = func(head: RequestHead) -> uint8[list]
-.NoDiscard export let write_response_head = func(head: ResponseHead) -> uint8[list]
+.NoDiscard export let write_request_head = func(head: RequestHead) -> List<uint8>
+.NoDiscard export let write_response_head = func(head: ResponseHead) -> List<uint8>
 .[Pure, ThreadSafe] export let is_version = func(text: string) -> bool
 ```
 
@@ -8513,7 +8513,7 @@ export const MaxParsedMembers: int = 180
 export const Entry = class (
   export last key: string
   export last value: string
-  export const init = func(name: string, decoded: string, properties: Property[list])
+  export const init = func(name: string, decoded: string, properties: List<Property>)
   .NoDiscard export const property_count = func -> int
   .NoDiscard export const property_at = func(index: int) -> Property
   .NoDiscard export const to_header = func -> string
@@ -8521,7 +8521,7 @@ export const Entry = class (
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 export const Baggage = class (
-  export const init = func(entries: Entry[list])
+  export const init = func(entries: List<Entry>)
   .NoDiscard export const size = func -> int
   .NoDiscard export const is_empty = func -> bool
   .NoDiscard export const entry_at = func(index: int) -> Entry
@@ -8544,8 +8544,8 @@ export const Baggage = class (
 ```text
 .Since("0.3.0") export let Crc32c = module (
 export const Polynomial: uint32 = 2197175160
-.NoDiscard export let of = func(bytes: uint8[list]) -> uint32
-.NoDiscard export let of_range = func(bytes: uint8[list], start: int, end: int) -> uint32
+.NoDiscard export let of = func(bytes: List<uint8>) -> uint32
+.NoDiscard export let of_range = func(bytes: List<uint8>, start: int, end: int) -> uint32
 ```
 
 ## `Std.Net.Mesh.Ebpf`
@@ -8561,8 +8561,8 @@ export const EbpfProgram = class (
   export last name: string
   export last attach_point: AttachPoint
   export last license: string
-  export last instructions: uint8[list]
-  export const init = func(program_name: string, point: AttachPoint, program_license: string, code: uint8[list])
+  export last instructions: List<uint8>
+  export const init = func(program_name: string, point: AttachPoint, program_license: string, code: List<uint8>)
   .NoDiscard export const instruction_count = func -> int
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -8597,8 +8597,8 @@ export const EbpfProgram = class (
 .NoDiscard export let attach_cgroup = func(program: LoadedProgram, cgroup_path: string) -> Result<Unit>
 .NoDiscard export let attach_map = func(program: LoadedProgram, map: LoadedMap) -> Result<Unit>
 .NoDiscard export let attach_netns = func(program: LoadedProgram, netns_path: string) -> Result<Unit>
-.NoDiscard export let map_update = func(map: LoadedMap, key: uint8[list], socket_handle: int64) -> Result<Unit>
-.[NoDiscard, Since("0.3.1")] export let map_update_socket = func(map: LoadedMap, key: uint8[list], socket: tcp.TcpSocket) -> Result<Unit>
+.NoDiscard export let map_update = func(map: LoadedMap, key: List<uint8>, socket_handle: int64) -> Result<Unit>
+.[NoDiscard, Since("0.3.1")] export let map_update_socket = func(map: LoadedMap, key: List<uint8>, socket: tcp.TcpSocket) -> Result<Unit>
 .NoDiscard export let detach = func(program: LoadedProgram) -> Result<Unit>
 .[NoDiscard, Since("0.3.1")] export let close_map = func(map: LoadedMap) -> Result<Unit>
 .NoDiscard export let is_valid_name = func(name: string) -> bool
@@ -8632,16 +8632,16 @@ export const Addresses = enum (Unspecified, Inet { source: sockets.SocketAddr, d
 export const Detection = enum (NeedMore, V1, V2, NotProxy)
 export const Tlv = class (
   export last type_code: int
-  export last value: uint8[list]
-  export const init = func(code: int, bytes: uint8[list])
+  export last value: List<uint8>
+  export const init = func(code: int, bytes: List<uint8>)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 export const SslInfo = class (
   export last client: int
   export last verify: uint32
-  export last subs: Tlv[list]
-  export const init = func(client_bits: int, verify_result: uint32, sub_tlvs: Tlv[list])
+  export last subs: List<Tlv>
+  export const init = func(client_bits: int, verify_result: uint32, sub_tlvs: List<Tlv>)
   export const is_tls = func -> bool
   export const cert_on_connection = func -> bool
   export const cert_in_session = func -> bool
@@ -8661,15 +8661,15 @@ export const ProxyHeader = class (
   export last command: Command
   export last transport: Transport
   export last addresses: Addresses
-  export last tlvs: Tlv[list]
-  export const init = func(protocol_version: int, cmd: Command, proto: Transport, endpoints: Addresses, extensions: Tlv[list])
+  export last tlvs: List<Tlv>
+  export const init = func(protocol_version: int, cmd: Command, proto: Transport, endpoints: Addresses, extensions: List<Tlv>)
   .NoDiscard export const source = func -> sockets.SocketAddr?
   .NoDiscard export const destination = func -> sockets.SocketAddr?
   export const is_local = func -> bool
-  .NoDiscard export const tlv = func(code: int) -> uint8[list]?
-  .NoDiscard export const alpn = func -> uint8[list]?
+  .NoDiscard export const tlv = func(code: int) -> List<uint8>?
+  .NoDiscard export const alpn = func -> List<uint8>?
   .NoDiscard export const authority = func -> string?
-  .NoDiscard export const unique_id = func -> uint8[list]?
+  .NoDiscard export const unique_id = func -> List<uint8>?
   .NoDiscard export const netns = func -> string?
   .NoDiscard export const crc32c = func -> uint32?
   .NoDiscard export const ssl = func -> SslInfo?
@@ -8677,22 +8677,22 @@ export const ProxyHeader = class (
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NoDiscard export let tcp = func(version: int, source: sockets.SocketAddr, destination: sockets.SocketAddr) -> ProxyHeader
-.NoDiscard export let v2 = func(transport: Transport, addresses: Addresses, tlvs: Tlv[list]) -> ProxyHeader
-.NoDiscard export let local = func(tlvs: Tlv[list]) -> ProxyHeader
+.NoDiscard export let v2 = func(transport: Transport, addresses: Addresses, tlvs: List<Tlv>) -> ProxyHeader
+.NoDiscard export let local = func(tlvs: List<Tlv>) -> ProxyHeader
 .NoDiscard export let unknown = func -> ProxyHeader
 .NoDiscard export let text_tlv = func(code: int, text: string) -> Tlv
-.NoDiscard export let encode = func(header: ProxyHeader, with_crc: bool) -> Result<uint8[list]>
+.NoDiscard export let encode = func(header: ProxyHeader, with_crc: bool) -> Result<List<uint8>>
 .NoDiscard export let encode_v1 = func(header: ProxyHeader) -> Result<string>
-.NoDiscard export let encode_v2 = func(header: ProxyHeader, with_crc: bool) -> Result<uint8[list]>
-.NoDiscard export let detect = func(bytes: uint8[list]) -> Detection
-.NoDiscard export let parse = func(bytes: uint8[list]) -> Result<ProxyHeader>
+.NoDiscard export let encode_v2 = func(header: ProxyHeader, with_crc: bool) -> Result<List<uint8>>
+.NoDiscard export let detect = func(bytes: List<uint8>) -> Detection
+.NoDiscard export let parse = func(bytes: List<uint8>) -> Result<ProxyHeader>
 .NotThreadSafe export const ProxyDecoder = class (
   export const init = func
-  export const push = func(chunk: uint8[list])
+  export const push = func(chunk: List<uint8>)
   export const buffered = func -> int
   .NoDiscard export const next = func -> Result<ProxyHeader?>
   .NoDiscard export const needed = func -> int
-  .NoDiscard export const remaining = func -> uint8[list]
+  .NoDiscard export const remaining = func -> List<uint8>
   export override const to_string = func -> string
   export last header: ProxyHeader
   export last length: int
@@ -8708,24 +8708,24 @@ export const InvalidCode = "mesh.proxy_header_invalid"
 .NotThreadSafe export const ProxiedConnection = class<C> (
   export last connection: C
   export last header: pp.ProxyHeader
-  export last prefix: uint8[list]
-  export const init = func(conn: C, received: pp.ProxyHeader, extra: uint8[list])
+  export last prefix: List<uint8>
+  export const init = func(conn: C, received: pp.ProxyHeader, extra: List<uint8>)
   .NoDiscard export const source = func -> sockets.SocketAddr?
   .NoDiscard export const destination = func -> sockets.SocketAddr?
   .NoDiscard export const client_or = func(peer: sockets.SocketAddr) -> sockets.SocketAddr
   export override const to_string = func -> string
 .NotThreadSafe export const ProxyProtocolListener = class<A, C> implements Listener<A, ProxiedConnection<C>> (
-  export const init = func(listener: Listener<A, C>, reader: func(C, int) -> Result<uint8[list]>, closer: func(C) -> Result<Unit>)
+  export const init = func(listener: Listener<A, C>, reader: func(C, int) -> Result<List<uint8>>, closer: func(C) -> Result<Unit>)
   export const address = func -> A
   export const accept = func -> Result<ProxiedConnection<C>>
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
 .NotThreadSafe export const ProxyProtocolConnector = class<A, C> implements Connector<A, C> (
-  export const init = func(connector: Connector<A, C>, header: func(C) -> Result<uint8[list]>, writer: func(C, uint8[list]) -> Result<Unit>, closer: func(C) -> Result<Unit>)
+  export const init = func(connector: Connector<A, C>, header: func(C) -> Result<List<uint8>>, writer: func(C, List<uint8>) -> Result<Unit>, closer: func(C) -> Result<Unit>)
   export const address = func -> A
   export const connect = func -> Result<C>
   export override const to_string = func -> string
-.NoDiscard export let fixed_header = func<C>(header: pp.ProxyHeader, with_crc: bool) -> func(C) -> Result<uint8[list]>
+.NoDiscard export let fixed_header = func<C>(header: pp.ProxyHeader, with_crc: bool) -> func(C) -> Result<List<uint8>>
 ```
 
 ## `Std.Net.Mesh.ShadowFilter`
@@ -8791,22 +8791,22 @@ export const TraceIdBytes: int = 16
 export const ParentIdBytes: int = 8
 export const TraceParent = class (
   export last version: int
-  export last trace_id: uint8[list]
-  export last parent_id: uint8[list]
+  export last trace_id: List<uint8>
+  export last parent_id: List<uint8>
   export last flags: int
-  export const init = func(parsed_version: int, trace: uint8[list], parent: uint8[list], trace_flags: int)
+  export const init = func(parsed_version: int, trace: List<uint8>, parent: List<uint8>, trace_flags: int)
   .NoDiscard export const sampled = func -> bool
   .NoDiscard export const random_trace_id = func -> bool
   .NoDiscard export const trace_id_hex = func -> string
   .NoDiscard export const parent_id_hex = func -> string
   .NoDiscard export const to_header = func -> string
-  .NoDiscard export const child = func(span_id: uint8[list]) -> TraceParent
-  .NoDiscard export const child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent
+  .NoDiscard export const child = func(span_id: List<uint8>) -> TraceParent
+  .NoDiscard export const child_sampled = func(span_id: List<uint8>, sample: bool) -> TraceParent
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NoDiscard export let parse = func(text: string) -> Result<TraceParent>
-.NoDiscard export let random_id = func(random: RandomSource, count: int) -> uint8[list]
+.NoDiscard export let random_id = func(random: RandomSource, count: int) -> List<uint8>
 .NoDiscard export let start = func(random: RandomSource, sample: bool) -> TraceParent
 ```
 
@@ -8833,7 +8833,7 @@ export const MaxPartLength: int = 256
 export const LongMember: int = 128
 export const MinPropagated: int = 512
 export const TraceState = class (
-  export const init = func(key_list: string[list], value_list: string[list])
+  export const init = func(key_list: List<string>, value_list: List<string>)
   .NoDiscard export const size = func -> int
   .NoDiscard export const is_empty = func -> bool
   .NoDiscard export const key_at = func(index: int) -> string
@@ -8932,10 +8932,10 @@ export let check_event = func(bytes: int64, time_nanos: int64)
 export const TypeWithoutLength: uint64 = 48
 export const TypeWithLength: uint64 = 49
 export const MaxDatagramFrameSizeParameter: uint64 = 32
-.NoDiscard export let encode = func(data: uint8[list], with_length: bool) -> uint8[list]
+.NoDiscard export let encode = func(data: List<uint8>, with_length: bool) -> List<uint8>
 .Pure export let encoded_size = func(data_length: int, with_length: bool) -> int
 .Pure export let fits = func(data_length: int, with_length: bool, max_frame_size: uint64) -> bool
-.NoDiscard export let decode = func(bytes: uint8[list], offset: int) -> Result<(uint8[list], int)>
+.NoDiscard export let decode = func(bytes: List<uint8>, offset: int) -> Result<(List<uint8>, int)>
 ```
 
 ## `Std.Net.Quic.Ledbat`
@@ -9027,7 +9027,7 @@ export let stack_limits = func(tls_config: tls.TlsConfig, max_bidirectional_stre
 ```text
 .Since("0.3.0") export let QuicConnection = module (
 .Since("0.3.1") export const StackStreamLimit: int64 = 100
-.Immutable export const QuicConnection = class implements MultiplexedTransport<int64, uint8[list]> (
+.Immutable export const QuicConnection = class implements MultiplexedTransport<int64, List<uint8>> (
   export last client: bool
   export last alpn: string
   export const init = func(seal: host.Seal, connection: int64, address: string, is_client: bool, protocol: string, default_timeout: int64, peer_address: SocketAddr, resumed: bool, server_name: string, open_streams: int64, lifetime: int64)
@@ -9039,18 +9039,18 @@ export let stack_limits = func(tls_config: tls.TlsConfig, max_bidirectional_stre
     or func(timeout: Duration) -> Result<QuicStream>
   .NoDiscard export const open_stream = func(bidirectional: bool) -> Result<int64>
   .NoDiscard export const accept_stream = func -> Result<int64>
-  .NoDiscard export const send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit>
-  .NoDiscard export const receive_on = func(stream: int64) -> Result<uint8[list]?>
+  .NoDiscard export const send_on = func(stream: int64, frame: List<uint8>) -> Result<Unit>
+  .NoDiscard export const receive_on = func(stream: int64) -> Result<List<uint8>?>
   .[NoDiscard, Since("0.3.1")] export const close_stream = func(stream: int64) -> Result<Unit>
   .NoDiscard export const finish_stream = func(stream: int64) -> Result<Unit>
-  .NoDiscard export const send = func(data: uint8[list]) -> Result<Unit>
-  .NoDiscard export const receive = func -> Result<uint8[list]?>
+  .NoDiscard export const send = func(data: List<uint8>) -> Result<Unit>
+  .NoDiscard export const receive = func -> Result<List<uint8>?>
   .NoDiscard export const migrate = func(local: SocketAddr) -> Result<Unit>
   .NoDiscard export const session_ticket = func -> Result<SessionTicket?>
   export const close = func -> Result<Unit>
   .Since("0.3.1") export const close_with = func(code: int64, reason: string) -> Result<bool>
   export override const to_string = func -> string
-.NoDiscard export let connect = func(address: SocketAddr, config: QuicConfig, ticket: SessionTicket?, early_bytes: uint8[list]) -> Result<QuicConnection>
+.NoDiscard export let connect = func(address: SocketAddr, config: QuicConfig, ticket: SessionTicket?, early_bytes: List<uint8>) -> Result<QuicConnection>
 .Since("0.3.1") export let connection_of = func(seal: host.Seal, opened: (int64, string, bool, string, int), label: string, is_client: bool, nanos: int64, server_name: string, open_streams: int64, lifetime: int64)
 .[NoDiscard, Since("0.3.1")] export let check_limits = func(config: QuicConfig) -> Result<Unit>
 ```
@@ -9073,10 +9073,10 @@ export let stack_limits = func(tls_config: tls.TlsConfig, max_bidirectional_stre
 
 ```text
 .Since("0.3.1") export let QuicPending = module (
-.NoDiscard export let start_read = func(stream: QuicStream, maximum: int) -> pending.Pending<Result<uint8[list]?>>
-  or func(stream: QuicStream, maximum: int, timeout: Duration) -> pending.Pending<Result<uint8[list]?>>
-.NoDiscard export let start_write = func(stream: QuicStream, data: uint8[list]) -> pending.Pending<Result<Unit>>
-  or func(stream: QuicStream, data: uint8[list], timeout: Duration) -> pending.Pending<Result<Unit>>
+.NoDiscard export let start_read = func(stream: QuicStream, maximum: int) -> pending.Pending<Result<List<uint8>?>>
+  or func(stream: QuicStream, maximum: int, timeout: Duration) -> pending.Pending<Result<List<uint8>?>>
+.NoDiscard export let start_write = func(stream: QuicStream, data: List<uint8>) -> pending.Pending<Result<Unit>>
+  or func(stream: QuicStream, data: List<uint8>, timeout: Duration) -> pending.Pending<Result<Unit>>
 .NoDiscard export let start_accept_stream = func(connection: QuicConnection) -> pending.Pending<Result<QuicStream>>
   or func(connection: QuicConnection, timeout: Duration) -> pending.Pending<Result<QuicStream>>
 .NoDiscard export let start_accept = func(endpoint: QuicEndpoint) -> pending.Pending<Result<QuicConnection>>
@@ -9092,10 +9092,10 @@ export let stack_limits = func(tls_config: tls.TlsConfig, max_bidirectional_stre
   export last local: bool
   export const init = func(seal: host.Seal, owner: int64, stream: int64, opened_here: bool, default_timeout: int64, address: string)
   export const bidirectional = func -> bool
-  .NoDiscard export const read = func(maximum: int) -> Result<uint8[list]?>
-    or func(maximum: int, timeout: Duration) -> Result<uint8[list]?>
-  .NoDiscard export const write = func(data: uint8[list]) -> Result<Unit>
-    or func(data: uint8[list], timeout: Duration) -> Result<Unit>
+  .NoDiscard export const read = func(maximum: int) -> Result<List<uint8>?>
+    or func(maximum: int, timeout: Duration) -> Result<List<uint8>?>
+  .NoDiscard export const write = func(data: List<uint8>) -> Result<Unit>
+    or func(data: List<uint8>, timeout: Duration) -> Result<Unit>
   .NoDiscard export const finish = func -> Result<bool>
     or func(timeout: Duration) -> Result<bool>
   .Since("0.3.1") export const close = func -> Result<Unit>
@@ -9110,14 +9110,14 @@ export let stack_limits = func(tls_config: tls.TlsConfig, max_bidirectional_stre
 .NotThreadSafe export const ReplayFilter = class (
   export last bits: int64
   export last hashes: int
-  export const init = func(seal: Seal, bit_count: int64, probe_count: int, secret: uint8[list], source: Clock, window: int64, now: int64, age: int64, refusal: int64, newer: uint64[list], older: uint64[list])
-  .NoDiscard export const positions = func(token: uint8[list]) -> int64[list]
-  .NoDiscard export const check_and_insert = func(token: uint8[list]) -> Result<bool>
-  .NoDiscard export const may_contain = func(token: uint8[list]) -> Result<bool>
-  .[NoDiscard, Since("0.3.1")] export const snapshot = func -> Result<uint8[list]>
+  export const init = func(seal: Seal, bit_count: int64, probe_count: int, secret: List<uint8>, source: Clock, window: int64, now: int64, age: int64, refusal: int64, newer: List<uint64>, older: List<uint64>)
+  .NoDiscard export const positions = func(token: List<uint8>) -> List<int64>
+  .NoDiscard export const check_and_insert = func(token: List<uint8>) -> Result<bool>
+  .NoDiscard export const may_contain = func(token: List<uint8>) -> Result<bool>
+  .[NoDiscard, Since("0.3.1")] export const snapshot = func -> Result<List<uint8>>
   export override const to_string = func -> string
-.NoDiscard export let create = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: Duration)
-.[NoDiscard, Since("0.3.1")] export let restore = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: Duration, snapshot: uint8[list]) -> Result<ReplayFilter>
+.NoDiscard export let create = func(bits: int64, hashes: int, seed: List<uint8>, clock: Clock, window: Duration)
+.[NoDiscard, Since("0.3.1")] export let restore = func(bits: int64, hashes: int, seed: List<uint8>, clock: Clock, window: Duration, snapshot: List<uint8>) -> Result<ReplayFilter>
 ```
 
 ## `Std.Net.Quic.SessionTicket`
@@ -9133,15 +9133,15 @@ export const SessionTicket = class (
   export last lifetime_seconds: int64
   export last age_add: int64
   export last early_data: bool
-  export const init = func(opaque: uint8[list], name: string, protocol: string, at: instants.Instant, lifetime: int64, add: int64, allows_early_data: bool)
-  .NoDiscard export const ticket_bytes = func -> uint8[list]
+  export const init = func(opaque: List<uint8>, name: string, protocol: string, at: instants.Instant, lifetime: int64, add: int64, allows_early_data: bool)
+  .NoDiscard export const ticket_bytes = func -> List<uint8>
   .Pure export const age_millis = func(now: instants.Instant) -> int64
   .Pure export const is_usable_at = func(now: instants.Instant) -> bool
   .Pure export const obfuscated_age = func(now: instants.Instant) -> int64
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.NoDiscard export let create = func(ticket: uint8[list], server_name: string, alpn: string, received: instants.Instant, lifetime_seconds: int64, age_add: int64, max_early_data: int64) -> Result<SessionTicket>
+.NoDiscard export let create = func(ticket: List<uint8>, server_name: string, alpn: string, received: instants.Instant, lifetime_seconds: int64, age_add: int64, max_early_data: int64) -> Result<SessionTicket>
 ```
 
 ## `Std.Net.Quic.StreamId`
@@ -9170,7 +9170,7 @@ export const StreamType = enum (ClientBidirectional, ServerBidirectional, Client
 .NotThreadSafe export const PeerStreams = class (
   export last local_client: bool
   export const init = func(is_client: bool, max_bidirectional: int64, max_unidirectional: int64)
-  .NoDiscard export const receive = func(id: int64) -> Result<int64[list]>
+  .NoDiscard export const receive = func(id: int64) -> Result<List<int64>>
   export override const to_string = func -> string
 ```
 
@@ -9180,11 +9180,11 @@ export const StreamType = enum (ClientBidirectional, ServerBidirectional, Client
 .Since("0.3.0") export let VarInt = module (
 export const MaxValue: uint64 = 4611686018427387903
 .Pure export let encoded_length = func(value: uint64) -> int
-.NoDiscard export let encode = func(value: uint64) -> uint8[list]
-.NoDiscard export let encode_with_length = func(value: uint64, length: int) -> uint8[list]
-export let append = func(out: uint8[list], value: uint64)
-export let append_with_length = func(out: uint8[list], value: uint64, length: int)
-.NoDiscard export let decode = func(bytes: uint8[list], offset: int) -> Result<(uint64, int)>
+.NoDiscard export let encode = func(value: uint64) -> List<uint8>
+.NoDiscard export let encode_with_length = func(value: uint64, length: int) -> List<uint8>
+export let append = func(out: List<uint8>, value: uint64)
+export let append_with_length = func(out: List<uint8>, value: uint64, length: int)
+.NoDiscard export let decode = func(bytes: List<uint8>, offset: int) -> Result<(uint64, int)>
 ```
 
 ## `Std.Net.Realtime.Sse.Client`
@@ -9201,15 +9201,15 @@ export const ReadyState = enum (Connecting, Open, Closed)
   export last last_event_id: string
   export last attempt: int
   export const init = func(target: string, cursor: string, number: int)
-  .NoDiscard export const header_lines = func -> string[list]
+  .NoDiscard export const header_lines = func -> List<string>
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 export const SseResponse = class (
   export last status: int
   export last content_type: string
-  export last body: func() -> Result<uint8[list]?>
-  export const init = func(code: int, media_type: string, reader: func() -> Result<uint8[list]?>)
+  export last body: func() -> Result<List<uint8>?>
+  export const init = func(code: int, media_type: string, reader: func() -> Result<List<uint8>?>)
   export override const to_string = func -> string
 .NotThreadSafe export const EventSourceClient = class implements Closeable (
   export last url: string
@@ -9248,7 +9248,7 @@ export const ContentType: string = "text/event-stream"
 .NoDiscard export let keep_alive = func -> string
 .NoDiscard export let retry_only = func(millis: int64) -> Result<string>
 .NotThreadSafe export const EventWriter = class (
-  export const init = func(target: func(uint8[list]) -> Result<Unit>)
+  export const init = func(target: func(List<uint8>) -> Result<Unit>)
   .NoDiscard export const send = func(event: SseEvent) -> Result<Unit>
   .NoDiscard export const send_data = func(data: string) -> Result<Unit>
   .NoDiscard export const send_comment = func(text: string) -> Result<Unit>
@@ -9258,7 +9258,7 @@ export const ContentType: string = "text/event-stream"
   export const init = func(target: EventWriter, encoder: func(T) -> Result<SseEvent>)
   .NoDiscard export const send = func(value: T) -> Result<Unit>
   export override const to_string = func -> string
-.[NoDiscard, Pure] export let split_lines = func(text: string) -> string[list]
+.[NoDiscard, Pure] export let split_lines = func(text: string) -> List<string>
 ```
 
 ## `Std.Net.Realtime.Sse.Parser`
@@ -9276,7 +9276,7 @@ export const LimitErrorCode: string = "sse.limit"
   export let reconnection_time: int64? = Optional<int64>.None { get }
   export const init = func(initial_id: string, line_limit: int, event_limit: int)
   export override const to_string = func -> string
-  .NoDiscard export const feed = func(chunk: uint8[list]) -> Result<SseEvent[list]>
+  .NoDiscard export const feed = func(chunk: List<uint8>) -> Result<List<SseEvent>>
   export const finish = func
 .NoDiscard export let create = func -> EventStreamParser
 .NoDiscard export let resuming = func(last_event_id: string) -> EventStreamParser
@@ -9328,19 +9328,19 @@ export const FlowControlError: uint64 = 73221255
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.NoDiscard export let connect_request = func(authority: string, path: string, origin: string) -> Field[list]
-.NoDiscard export let validate_connect_request = func(fields: Field[list]) -> Result<SessionRequest>
+.NoDiscard export let connect_request = func(authority: string, path: string, origin: string) -> List<Field>
+.NoDiscard export let validate_connect_request = func(fields: List<Field>) -> Result<SessionRequest>
 .NoDiscard export let accepts = func(status: int) -> bool
-.NotThreadSafe export const WebTransportSession = class implements MultiplexedTransport<int64, uint8[list]> (
+.NotThreadSafe export const WebTransportSession = class implements MultiplexedTransport<int64, List<uint8>> (
   export last session_id: int64
   export last is_client: bool
   export const init = func(handle: int64, id: int64, client: bool)
-  .NoDiscard export const receive = func -> Result<uint8[list]?>
-  .NoDiscard export const send = func(data: uint8[list]) -> Result<Unit>
+  .NoDiscard export const receive = func -> Result<List<uint8>?>
+  .NoDiscard export const send = func(data: List<uint8>) -> Result<Unit>
   .NoDiscard export const open_stream = func(bidirectional: bool) -> Result<int64>
   .NoDiscard export const accept_stream = func -> Result<int64>
-  .NoDiscard export const send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit>
-  .NoDiscard export const receive_on = func(stream: int64) -> Result<uint8[list]?>
+  .NoDiscard export const send_on = func(stream: int64, frame: List<uint8>) -> Result<Unit>
+  .NoDiscard export const receive_on = func(stream: int64) -> Result<List<uint8>?>
   .NoDiscard export const finish_stream = func(stream: int64) -> Result<Unit>
   export const close_with = func(reason: wire.SessionClose) -> Result<Unit>
   export const close = func -> Result<Unit>
@@ -9366,27 +9366,27 @@ export const StreamType = enum (ClientBidirectional, ServerBidirectional, Client
 .NoDiscard export let is_client_initiated = func(id: int64) -> bool
 .NoDiscard export let is_valid_session_id = func(id: int64) -> bool
 .NoDiscard export let nth_stream_id = func(kind: StreamType, index: int64) -> int64
-export let append_varint = func(out: uint8[list], value: uint64)
-.NoDiscard export let encode_varint = func(value: uint64) -> uint8[list]
+export let append_varint = func(out: List<uint8>, value: uint64)
+.NoDiscard export let encode_varint = func(value: uint64) -> List<uint8>
 .NotThreadSafe export const WireReader = class (
   export let offset: int = 0 { get }
-  export const init = func(data: uint8[list])
+  export const init = func(data: List<uint8>)
   .NoDiscard export const remaining = func -> int
   .NoDiscard export const read_varint = func -> Result<uint64>
   .NoDiscard export const read_uint32 = func -> Result<uint32>
-  .NoDiscard export const read_bytes = func(count: int) -> Result<uint8[list]>
-  .NoDiscard export const read_rest = func -> uint8[list]
+  .NoDiscard export const read_bytes = func(count: int) -> Result<List<uint8>>
+  .NoDiscard export const read_rest = func -> List<uint8>
   export override const to_string = func -> string
-.NoDiscard export let uni_stream_header = func(session: int64) -> uint8[list]
-.NoDiscard export let bidi_stream_header = func(session: int64) -> uint8[list]
+.NoDiscard export let uni_stream_header = func(session: int64) -> List<uint8>
+.NoDiscard export let bidi_stream_header = func(session: int64) -> List<uint8>
 .NoDiscard export let read_stream_header = func(reader: WireReader, bidirectional: bool) -> Result<int64>
-.NoDiscard export let encode_datagram = func(session: int64, payload: uint8[list]) -> uint8[list]
+.NoDiscard export let encode_datagram = func(session: int64, payload: List<uint8>) -> List<uint8>
 export const Datagram = class (
   export last session: int64
-  export last payload: uint8[list]
-  export const init = func(session_id: int64, data: uint8[list])
+  export last payload: List<uint8>
+  export const init = func(session_id: int64, data: List<uint8>)
   export override const to_string = func -> string
-.NoDiscard export let decode_datagram = func(bytes: uint8[list]) -> Result<Datagram>
+.NoDiscard export let decode_datagram = func(bytes: List<uint8>) -> Result<Datagram>
 .Immutable export const SessionClose = class (
   export last code: uint32
   export last message: string
@@ -9394,8 +9394,8 @@ export const Datagram = class (
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.NoDiscard export let encode_close_capsule = func(close: SessionClose) -> uint8[list]
-.NoDiscard export let decode_close_capsule = func(bytes: uint8[list]) -> Result<SessionClose>
+.NoDiscard export let encode_close_capsule = func(close: SessionClose) -> List<uint8>
+.NoDiscard export let decode_close_capsule = func(bytes: List<uint8>) -> Result<SessionClose>
 .NoDiscard export let to_http3_error = func(code: uint32) -> uint64
 .NoDiscard export let from_http3_error = func(code: uint64) -> Result<uint32>
 ```
@@ -9436,8 +9436,8 @@ export const ProtocolFailure = class:errors.ErrorDetail (
   export override const to_string = func -> string
 .NoDiscard export let failure = func(status: int, message: string) -> errors.Error
 .NoDiscard export let status_of = func(problem: errors.Error) -> int
-.NoDiscard export let encode_body = func(code: int, reason: string) -> Result<uint8[list]>
-.NoDiscard export let decode_body = func(body: uint8[list]) -> Result<CloseReason>
+.NoDiscard export let encode_body = func(code: int, reason: string) -> Result<List<uint8>>
+.NoDiscard export let decode_body = func(body: List<uint8>) -> Result<CloseReason>
 ```
 
 ## `Std.Net.Realtime.Ws.ExtendedConnect`
@@ -9447,13 +9447,13 @@ export const ProtocolFailure = class:errors.ErrorDetail (
 export const SettingsEnableConnectProtocol: int = 8
 export const ProtocolToken: string = "websocket"
 .NoDiscard export let enables_extended_connect = func(value: int64) -> Result<bool>
-.NoDiscard export let request_headers = func(secure: bool, authority: string, path: string, protocols: string[list], extensions: string, origin: string) -> handshake.Header[list]
-.NoDiscard export let validate_request = func(headers: handshake.Header[list]) -> Result<handshake.ClientOffer>
-.NoDiscard export let response_headers = func(protocol: string?, extensions: string) -> handshake.Header[list]
-.NoDiscard export let validate_response = func(offered_protocols: string[list], offered_extensions: string, headers: handshake.Header[list]) -> Result<handshake.ServerAcceptance>
-.[NoDiscard, Since("0.3.1")] export let connect_http2 = func(secure: bool, authority: string, path: string, protocols: string[list], random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
-.[NoDiscard, Since("0.3.1")] export let connect_http2_on = func(client: h2.H2Client, path: string, protocols: string[list], random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
-.NoDiscard export let connect_http3 = func(authority: string, path: string, protocols: string[list], random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
+.NoDiscard export let request_headers = func(secure: bool, authority: string, path: string, protocols: List<string>, extensions: string, origin: string) -> List<handshake.Header>
+.NoDiscard export let validate_request = func(headers: List<handshake.Header>) -> Result<handshake.ClientOffer>
+.NoDiscard export let response_headers = func(protocol: string?, extensions: string) -> List<handshake.Header>
+.NoDiscard export let validate_response = func(offered_protocols: List<string>, offered_extensions: string, headers: List<handshake.Header>) -> Result<handshake.ServerAcceptance>
+.[NoDiscard, Since("0.3.1")] export let connect_http2 = func(secure: bool, authority: string, path: string, protocols: List<string>, random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
+.[NoDiscard, Since("0.3.1")] export let connect_http2_on = func(client: h2.H2Client, path: string, protocols: List<string>, random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
+.NoDiscard export let connect_http3 = func(authority: string, path: string, protocols: List<string>, random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket>
 ```
 
 ## `Std.Net.Realtime.Ws.Extensions`
@@ -9469,16 +9469,16 @@ export const ProtocolToken: string = "websocket"
   export override const to_string = func -> string
 export const Extension = class (
   export last name: string
-  export last params: ExtensionParam[list]
-  export const init = func(token: string, parameters: ExtensionParam[list])
+  export last params: List<ExtensionParam>
+  export const init = func(token: string, parameters: List<ExtensionParam>)
   .NoDiscard export const count = func(param_name: string) -> int
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .[NoDiscard, Pure] export let is_token_byte = func(c: uint8) -> bool
 .[NoDiscard, Pure] export let is_token = func(text: string) -> bool
-.NoDiscard export let parse = func(value: string) -> Result<Extension[list]>
-.NoDiscard export let format = func(list: Extension[list]) -> string
+.NoDiscard export let parse = func(value: string) -> Result<List<Extension>>
+.NoDiscard export let format = func(list: List<Extension>) -> string
 ```
 
 ## `Std.Net.Realtime.Ws.Frame`
@@ -9499,19 +9499,19 @@ export const Frame = class (
   export last rsv2: bool
   export last rsv3: bool
   export last opcode: int
-  export last payload: uint8[list]
-  export const init = func(final: bool, reserved1: bool, reserved2: bool, reserved3: bool, code: int, data: uint8[list])
+  export last payload: List<uint8>
+  export const init = func(final: bool, reserved1: bool, reserved2: bool, reserved3: bool, code: int, data: List<uint8>)
   .NoDiscard export const is_control = func -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.NoDiscard export let of = func(opcode: int, payload: uint8[list]) -> Frame
-.NoDiscard export let encode = func(frame: Frame, mask: uint8[list]?) -> Result<uint8[list]>
-.NoDiscard export let encode_as = func(role: Role, frame: Frame, random: RandomSource) -> Result<uint8[list]>
+.NoDiscard export let of = func(opcode: int, payload: List<uint8>) -> Frame
+.NoDiscard export let encode = func(frame: Frame, mask: List<uint8>?) -> Result<List<uint8>>
+.NoDiscard export let encode_as = func(role: Role, frame: Frame, random: RandomSource) -> Result<List<uint8>>
 .NotThreadSafe export const FrameDecoder = class (
   export const init = func(role: Role, max_size: int, rsv_bits: int)
   .NoDiscard export const buffered = func -> int
-  export const push = func(chunk: uint8[list])
+  export const push = func(chunk: List<uint8>)
   .NoDiscard export const next = func -> Result<Frame?>
   export override const to_string = func -> string
 ```
@@ -9534,10 +9534,10 @@ export const ClientRequest = class (
   export last host: string
   export last path: string
   export last key: string
-  export last protocols: string[list]
+  export last protocols: List<string>
   export last extensions: string
-  export const init = func(host_value: string, target: string, nonce: string, offered: string[list], extension_offer: string)
-  .NoDiscard export const headers = func -> Header[list]
+  export const init = func(host_value: string, target: string, nonce: string, offered: List<string>, extension_offer: string)
+  .NoDiscard export const headers = func -> List<Header>
   .[NoDiscard, Since("0.3.1")] export const check = func -> Result<Unit>
   .NoDiscard export const to_text = func -> string
   export override const to_string = func -> string
@@ -9546,12 +9546,12 @@ export const ClientOffer = class (
   export last host: string
   export last key: string
   export last origin: string
-  export last protocols: string[list]
+  export last protocols: List<string>
   export last extensions: string
-  .Since("0.3.1") export last headers: Header[list]
-  export const init = func(target: string, host_value: string, nonce: string, origin_value: string, offered: string[list], extension_offer: string)
-  or func(target: string, host_value: string, nonce: string, origin_value: string, offered: string[list], extension_offer: string, fields: Header[list])
-  .NoDiscard export const accept_headers = func(protocol: string?, extension_response: string) -> Header[list]
+  .Since("0.3.1") export last headers: List<Header>
+  export const init = func(target: string, host_value: string, nonce: string, origin_value: string, offered: List<string>, extension_offer: string)
+  or func(target: string, host_value: string, nonce: string, origin_value: string, offered: List<string>, extension_offer: string, fields: List<Header>)
+  .NoDiscard export const accept_headers = func(protocol: string?, extension_response: string) -> List<Header>
   export override const to_string = func -> string
 .Immutable export const ServerAcceptance = class (
   export last protocol: string?
@@ -9564,31 +9564,31 @@ export const RequestHead = class (
   export last method: string
   export last target: string
   export last version: string
-  export last headers: Header[list]
-  export const init = func(verb: string, request_target: string, http_version: string, fields: Header[list])
+  export last headers: List<Header>
+  export const init = func(verb: string, request_target: string, http_version: string, fields: List<Header>)
   export override const to_string = func -> string
 export const ResponseHead = class (
   export last status: int
   export last reason: string
-  export last headers: Header[list]
-  export const init = func(code: int, phrase: string, fields: Header[list])
+  export last headers: List<Header>
+  export const init = func(code: int, phrase: string, fields: List<Header>)
   export override const to_string = func -> string
-.[NoDiscard, Pure] export let sha1 = func(bytes: uint8[list]) -> uint8[list]
+.[NoDiscard, Pure] export let sha1 = func(bytes: List<uint8>) -> List<uint8>
 .[NoDiscard, Pure] export let accept_key = func(key: string) -> string
 .NoDiscard export let generate_key = func(random: RandomSource) -> string
 .[NoDiscard, Pure] export let is_valid_key = func(key: string) -> bool
-.NoDiscard export let client_request = func(host: string, path: string, random: RandomSource, protocols: string[list], extensions: string) -> ClientRequest
-.NoDiscard export let header_value = func(headers: Header[list], name: string) -> string?
-.[NoDiscard, Pure] export let split_list = func(value: string) -> string[list]
+.NoDiscard export let client_request = func(host: string, path: string, random: RandomSource, protocols: List<string>, extensions: string) -> ClientRequest
+.NoDiscard export let header_value = func(headers: List<Header>, name: string) -> string?
+.[NoDiscard, Pure] export let split_list = func(value: string) -> List<string>
 .[NoDiscard, Pure] export let list_contains = func(value: string, token: string) -> bool
 .NoDiscard export let validate_client_request = func(head: RequestHead) -> Result<ClientOffer>
-.NoDiscard export let version_mismatch_headers = func -> Header[list]
-.NoDiscard export let choose_protocol = func(offered: string[list], supported: string[list]) -> string?
+.NoDiscard export let version_mismatch_headers = func -> List<Header>
+.NoDiscard export let choose_protocol = func(offered: List<string>, supported: List<string>) -> string?
 .NoDiscard export let validate_server_response = func(request: ClientRequest, head: ResponseHead) -> Result<ServerAcceptance>
-.[NoDiscard, Pure] export let extension_names = func(value: string) -> string[list]
-.[NoDiscard, Pure] export let request_text = func(method: string, target: string, headers: Header[list]) -> string
-.[NoDiscard, Pure] export let response_text = func(status: int, reason: string, headers: Header[list]) -> string
-.[NoDiscard, Pure] export let head_end = func(bytes: uint8[list]) -> int
+.[NoDiscard, Pure] export let extension_names = func(value: string) -> List<string>
+.[NoDiscard, Pure] export let request_text = func(method: string, target: string, headers: List<Header>) -> string
+.[NoDiscard, Pure] export let response_text = func(status: int, reason: string, headers: List<Header>) -> string
+.[NoDiscard, Pure] export let head_end = func(bytes: List<uint8>) -> int
 .NoDiscard export let parse_request_head = func(text: string) -> Result<RequestHead>
 .NoDiscard export let parse_response_head = func(text: string) -> Result<ResponseHead>
 ```
@@ -9614,10 +9614,10 @@ export const HeartbeatAction = enum (Wait, SendPing, PeerDead)
 
 ```text
 .Since("0.3.0") export let Message = module (
-export const Message = enum (Text(string), Binary(uint8[list]))
-.NoDiscard export let bytes_of = func(message: Message) -> uint8[list]
-.NoDiscard export let fragment = func(message: Message, max_fragment: int) -> frames.Frame[list]
-.NoDiscard export let fragment_payload = func(first_code: int, data: uint8[list], max_fragment: int, compressed: bool)
+export const Message = enum (Text(string), Binary(List<uint8>))
+.NoDiscard export let bytes_of = func(message: Message) -> List<uint8>
+.NoDiscard export let fragment = func(message: Message, max_fragment: int) -> List<frames.Frame>
+.NoDiscard export let fragment_payload = func(first_code: int, data: List<uint8>, max_fragment: int, compressed: bool)
 .NotThreadSafe export const MessageAssembler = class (
   export const init = func(max_size: int)
   export const use_deflate = func(agreed: permessage.DeflateCodec)
@@ -9652,17 +9652,17 @@ export const ExtensionName: string = "permessage-deflate"
   export override const to_string = func -> string
 .NoDiscard export let parse_offer = func(element: exts.Extension) -> Result<DeflateParams>
 .NoDiscard export let parse_response = func(element: exts.Extension) -> Result<DeflateParams>
-.NoDiscard export let negotiate = func(offers: exts.Extension[list], config: ServerConfig) -> DeflateParams?
-.NoDiscard export let validate_response = func(offers: exts.Extension[list], response: exts.Extension) -> Result<DeflateParams>
+.NoDiscard export let negotiate = func(offers: List<exts.Extension>, config: ServerConfig) -> DeflateParams?
+.NoDiscard export let validate_response = func(offers: List<exts.Extension>, response: exts.Extension) -> Result<DeflateParams>
 export const ClientOffer: string = "permessage-deflate; client_max_window_bits"
-.NoDiscard export let strip_tail = func(compressed: uint8[list]) -> uint8[list]
-.NoDiscard export let append_tail = func(payload: uint8[list]) -> uint8[list]
+.NoDiscard export let strip_tail = func(compressed: List<uint8>) -> List<uint8>
+.NoDiscard export let append_tail = func(payload: List<uint8>) -> List<uint8>
 .NotThreadSafe export const DeflateCodec = class (
   export last params: DeflateParams
   export last role: Role
   export const init = func(agreed: DeflateParams, endpoint: Role)
-  .NoDiscard export const compress = func(message: uint8[list]) -> Result<uint8[list]>
-  .NoDiscard export const decompress = func(payload: uint8[list], max_size: int) -> Result<uint8[list]>
+  .NoDiscard export const compress = func(message: List<uint8>) -> Result<List<uint8>>
+  .NoDiscard export const decompress = func(payload: List<uint8>, max_size: int) -> Result<List<uint8>>
   export override const to_string = func -> string
 ```
 
@@ -9684,10 +9684,10 @@ export const ReadyState = enum (Open, Closing, Closed)
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NoDiscard export let default_options = func -> WebSocketOptions
-.NotThreadSafe export const StreamTransport = class implements Transport<uint8[list], uint8[list]> (
-  export const init = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, release: func() -> Result<Unit>, size: int)
-  export const receive = func -> Result<uint8[list]?>
-  export const send = func(data: uint8[list]) -> Result<Unit>
+.NotThreadSafe export const StreamTransport = class implements Transport<List<uint8>, List<uint8>> (
+  export const init = func(read: func(int) -> Result<List<uint8>>, write: func(List<uint8>) -> Result<Unit>, release: func() -> Result<Unit>, size: int)
+  export const receive = func -> Result<List<uint8>?>
+  export const send = func(data: List<uint8>) -> Result<Unit>
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
 .NoDiscard export let over_tcp = func(stream: tcp.TcpStream) -> StreamTransport
@@ -9698,10 +9698,10 @@ export const ReadyState = enum (Open, Closing, Closed)
   export let peer_close: close_status.CloseReason? = Optional<close_status.CloseReason>.None { get }
   export let pongs: int = 0 { get }
   export last deflate: permessage.DeflateParams?
-  export const init = func(bytes: Transport<uint8[list], uint8[list]>, endpoint: frames.Role, masks: RandomSource, limits: WebSocketOptions, agreed: string?, leftover: uint8[list])
+  export const init = func(bytes: Transport<List<uint8>, List<uint8>>, endpoint: frames.Role, masks: RandomSource, limits: WebSocketOptions, agreed: string?, leftover: List<uint8>)
   .NoDiscard export const receive = func -> Result<Message?>
   .NoDiscard export const send = func(data: Message) -> Result<Unit>
-  .NoDiscard export const ping = func(payload: uint8[list]) -> Result<Unit>
+  .NoDiscard export const ping = func(payload: List<uint8>) -> Result<Unit>
   export const close = func -> Result<Unit>
   export const close_with = func(code: int, reason: string) -> Result<Unit>
   .Since("0.3.1") export const close_within = func(code: int, reason: string, wait: Duration) -> Result<Unit>
@@ -9710,12 +9710,12 @@ export const ReadyState = enum (Open, Closing, Closed)
   export const supervise = func(supervisor_value: heartbeat.Heartbeat, source: Clock)
   .NoDiscard export const check_heartbeat = func -> Result<heartbeat.HeartbeatAction>
   export override const to_string = func -> string
-.NoDiscard export let over_upgraded = func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: RandomSource, options: WebSocketOptions, protocol: string?) -> WebSocket
-  or func(bytes: Transport<uint8[list], uint8[list]>, role: frames.Role, random: RandomSource, options: WebSocketOptions, protocol: string?, deflate_params: permessage.DeflateParams?)
-.NoDiscard export let connect = func(bytes: Transport<uint8[list], uint8[list]>, request: handshake.ClientRequest, random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>
+.NoDiscard export let over_upgraded = func(bytes: Transport<List<uint8>, List<uint8>>, role: frames.Role, random: RandomSource, options: WebSocketOptions, protocol: string?) -> WebSocket
+  or func(bytes: Transport<List<uint8>, List<uint8>>, role: frames.Role, random: RandomSource, options: WebSocketOptions, protocol: string?, deflate_params: permessage.DeflateParams?)
+.NoDiscard export let connect = func(bytes: Transport<List<uint8>, List<uint8>>, request: handshake.ClientRequest, random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>
 .Since("0.3.1") export const OfferDecision = enum (Accept(string?), Refuse { status: int, reason: string })
-.NoDiscard export let accept = func(bytes: Transport<uint8[list], uint8[list]>, supported: string[list], random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>
-or func(bytes: Transport<uint8[list], uint8[list]>, decide: func(handshake.ClientOffer) -> OfferDecision, random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>
+.NoDiscard export let accept = func(bytes: Transport<List<uint8>, List<uint8>>, supported: List<string>, random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>
+or func(bytes: Transport<List<uint8>, List<uint8>>, decide: func(handshake.ClientOffer) -> OfferDecision, random: RandomSource, options: WebSocketOptions) -> Result<WebSocket>
 ```
 
 ## `Std.Net.Resilience.AdaptiveLimit`
@@ -9897,7 +9897,7 @@ export let LoadBalancer = interface<Endpoint> (
 ```text
 .Since("0.3.0") export let PeakEwma = module (
 .NotThreadSafe export const PeakEwma = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
-  export const init = func(targets: Endpoint[list], decay: durations.Duration, default_rtt: durations.Duration, source: RandomSource, time: Clock)
+  export const init = func(targets: List<Endpoint>, decay: durations.Duration, default_rtt: durations.Duration, source: RandomSource, time: Clock)
   export const pick = func -> Result<balancers.Selection<Endpoint>>
   export const report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
   .NoDiscard export const cost = func(index: int) -> Result<float64>
@@ -9905,7 +9905,7 @@ export let LoadBalancer = interface<Endpoint> (
   export const size = func -> int
   export const pending = func(index: int) -> int
   export override const to_string = func -> string
-.NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list], tau: durations.Duration, default_rtt: durations.Duration, random: RandomSource, clock: Clock) -> PeakEwma<Endpoint>
+.NoDiscard export let of = func<Endpoint>(endpoints: List<Endpoint>, tau: durations.Duration, default_rtt: durations.Duration, random: RandomSource, clock: Clock) -> PeakEwma<Endpoint>
 ```
 
 ## `Std.Net.Resilience.PowerOfTwoChoices`
@@ -9913,13 +9913,13 @@ export let LoadBalancer = interface<Endpoint> (
 ```text
 .Since("0.3.0") export let PowerOfTwoChoices = module (
 .NotThreadSafe export const PowerOfTwoChoices = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
-  export const init = func(targets: Endpoint[list], source: RandomSource)
+  export const init = func(targets: List<Endpoint>, source: RandomSource)
   export const pick = func -> Result<balancers.Selection<Endpoint>>
   export const report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
   export const size = func -> int
   export const pending = func(index: int) -> int
   export override const to_string = func -> string
-.NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list], random: RandomSource) -> PowerOfTwoChoices<Endpoint>
+.NoDiscard export let of = func<Endpoint>(endpoints: List<Endpoint>, random: RandomSource) -> PowerOfTwoChoices<Endpoint>
 ```
 
 ## `Std.Net.Resilience.RateLimitFilter`
@@ -9994,13 +9994,13 @@ export let RateStore = interface (
 ```text
 .Since("0.3.0") export let RoundRobin = module (
 .NotThreadSafe export const RoundRobin = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
-  export const init = func(targets: Endpoint[list])
+  export const init = func(targets: List<Endpoint>)
   export const pick = func -> Result<balancers.Selection<Endpoint>>
   export const report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
   export const size = func -> int
   export const pending = func(index: int) -> int
   export override const to_string = func -> string
-.NoDiscard export let of = func<Endpoint>(endpoints: Endpoint[list]) -> RoundRobin<Endpoint>
+.NoDiscard export let of = func<Endpoint>(endpoints: List<Endpoint>) -> RoundRobin<Endpoint>
 ```
 
 ## `Std.Net.Resilience.SpawnableService`
@@ -10081,33 +10081,33 @@ export const MethodPath = class (
 export const RpcRequest = class (
   export last path: MethodPath
   export last metadata: meta.Metadata
-  export last messages: uint8[list][list]
+  export last messages: List<List<uint8>>
   export last timeout: Duration?
-  export const init = func(method_path: MethodPath, request_metadata: meta.Metadata, request_messages: uint8[list][list], budget: Duration?)
+  export const init = func(method_path: MethodPath, request_metadata: meta.Metadata, request_messages: List<List<uint8>>, budget: Duration?)
   .NoDiscard export const with_timeout = func(budget: Duration?) -> RpcRequest
   export override const to_string = func -> string
-.NoDiscard export let unary_request = func(method_path: MethodPath, message: uint8[list], request_metadata: meta.Metadata, budget: Duration?) -> RpcRequest
+.NoDiscard export let unary_request = func(method_path: MethodPath, message: List<uint8>, request_metadata: meta.Metadata, budget: Duration?) -> RpcRequest
 export const RpcResponse = class (
   export last headers: meta.Metadata
-  export last messages: uint8[list][list]
+  export last messages: List<List<uint8>>
   export last status: statuses.RpcStatus
   export last trailers: meta.Metadata
-  export const init = func(header_metadata: meta.Metadata, response_messages: uint8[list][list], final_status: statuses.RpcStatus, trailer_metadata: meta.Metadata)
+  export const init = func(header_metadata: meta.Metadata, response_messages: List<List<uint8>>, final_status: statuses.RpcStatus, trailer_metadata: meta.Metadata)
   export override const to_string = func -> string
-.NoDiscard export let unary_response = func(message: uint8[list]) -> RpcResponse
+.NoDiscard export let unary_response = func(message: List<uint8>) -> RpcResponse
 .NoDiscard export let status_response = func(final_status: statuses.RpcStatus) -> RpcResponse
 export const WireRequest = class (
-  export last headers: (string, string)[list]
-  export last body: uint8[list]
-  export const init = func(header_pairs: (string, string)[list], data: uint8[list])
+  export last headers: List<(string, string)>
+  export last body: List<uint8>
+  export const init = func(header_pairs: List<(string, string)>, data: List<uint8>)
   .NoDiscard export const header = func(name: string) -> string?
   export override const to_string = func -> string
 export const WireResponse = class (
   export last http_status: int
-  export last headers: (string, string)[list]
-  export last body: uint8[list]
-  export last trailers: (string, string)[list]
-  export const init = func(code: int, header_pairs: (string, string)[list], data: uint8[list], trailer_pairs: (string, string)[list])
+  export last headers: List<(string, string)>
+  export last body: List<uint8>
+  export last trailers: List<(string, string)>
+  export const init = func(code: int, header_pairs: List<(string, string)>, data: List<uint8>, trailer_pairs: List<(string, string)>)
   .NoDiscard export const header = func(name: string) -> string?
   export override const to_string = func -> string
 .NoDiscard export let is_grpc_content_type = func(content_type: string) -> bool
@@ -10122,7 +10122,7 @@ export const AcceptEncoding: string = "identity, deflate, gzip"
 .NoDiscard export let decode_response = func(wire: WireResponse, max_message_size: int) -> Result<RpcResponse>
   or func(wire: WireResponse, max_message_size: int, max_total: int) -> Result<RpcResponse>
   or func(wire: WireResponse, max_message_size: int, max_total: int, max_messages: int) -> Result<RpcResponse>
-.NoDiscard export let custom_metadata = func(pairs: (string, string)[list]) -> meta.Metadata
+.NoDiscard export let custom_metadata = func(pairs: List<(string, string)>) -> meta.Metadata
 ```
 
 ## `Std.Net.Rpc.CapnProtoWire`
@@ -10135,13 +10135,13 @@ export const MaxSegments: int = 512
 .NotThreadSafe export const CapnpBuilder = class (
   export const init = func
   export const init_root = func(data_words: int, pointer_count: int) -> CapnpStructBuilder
-  .NoDiscard export const to_bytes = func -> uint8[list]
-  .NoDiscard export const to_segment = func -> uint8[list]
+  .NoDiscard export const to_bytes = func -> List<uint8>
+  .NoDiscard export const to_segment = func -> List<uint8>
   export override const to_string = func -> string
 .NotThreadSafe export const CapnpStructBuilder = class (
   export last data_words: int
   export last pointer_count: int
-  export const init = func(owner: uint8[list], first: int, words: int, pointers: int)
+  export const init = func(owner: List<uint8>, first: int, words: int, pointers: int)
   export const set_bool = func(bit: int, value: bool, default_value: bool)
   export const set_int8 = func(offset: int, value: int8, default_value: int8)
   export const set_uint8 = func(offset: int, value: uint8, default_value: uint8)
@@ -10154,38 +10154,38 @@ export const MaxSegments: int = 512
   export const set_float32 = func(offset: int, value: float32, default_value: float32)
   export const set_float64 = func(offset: int, value: float64, default_value: float64)
   export const set_text = func(index: int, value: string)
-  export const set_data = func(index: int, value: uint8[list])
+  export const set_data = func(index: int, value: List<uint8>)
   export const init_struct = func(index: int, words: int, pointers: int) -> CapnpStructBuilder
   export const init_struct_list = func(index: int, count: int, words: int, pointers: int) -> CapnpListBuilder
   export const set_void_list = func(index: int, count: int)
-  export const set_bool_list = func(index: int, values: bool[list])
-  export const set_int8_list = func(index: int, values: int8[list])
-  export const set_uint8_list = func(index: int, values: uint8[list])
-  export const set_int16_list = func(index: int, values: int16[list])
-  export const set_uint16_list = func(index: int, values: uint16[list])
-  export const set_int32_list = func(index: int, values: int32[list])
-  export const set_uint32_list = func(index: int, values: uint32[list])
-  export const set_int64_list = func(index: int, values: int64[list])
-  export const set_uint64_list = func(index: int, values: uint64[list])
-  export const set_float32_list = func(index: int, values: float32[list])
-  export const set_float64_list = func(index: int, values: float64[list])
-  export const set_text_list = func(index: int, values: string[list])
-  export const set_data_list = func(index: int, values: uint8[list][list])
+  export const set_bool_list = func(index: int, values: List<bool>)
+  export const set_int8_list = func(index: int, values: List<int8>)
+  export const set_uint8_list = func(index: int, values: List<uint8>)
+  export const set_int16_list = func(index: int, values: List<int16>)
+  export const set_uint16_list = func(index: int, values: List<uint16>)
+  export const set_int32_list = func(index: int, values: List<int32>)
+  export const set_uint32_list = func(index: int, values: List<uint32>)
+  export const set_int64_list = func(index: int, values: List<int64>)
+  export const set_uint64_list = func(index: int, values: List<uint64>)
+  export const set_float32_list = func(index: int, values: List<float32>)
+  export const set_float64_list = func(index: int, values: List<float64>)
+  export const set_text_list = func(index: int, values: List<string>)
+  export const set_data_list = func(index: int, values: List<List<uint8>>)
   export override const to_string = func -> string
 .NotThreadSafe export const CapnpListBuilder = class (
   export last length: int
-  export const init = func(owner: uint8[list], first: int, count: int, data_words: int, pointer_count: int)
+  export const init = func(owner: List<uint8>, first: int, count: int, data_words: int, pointer_count: int)
   export const get = func(index: int) -> CapnpStructBuilder
   export override const to_string = func -> string
-.NoDiscard export let read = func(bytes: uint8[list]) -> Result<CapnpStruct>
-.NoDiscard export let read_with_limit = func(bytes: uint8[list], traversal_words: int64) -> Result<CapnpStruct>
+.NoDiscard export let read = func(bytes: List<uint8>) -> Result<CapnpStruct>
+.NoDiscard export let read_with_limit = func(bytes: List<uint8>, traversal_words: int64) -> Result<CapnpStruct>
 .NotThreadSafe export const CapnpMessage = class (
-  export const init = func(message: uint8[list], first_bytes: int[list], words: int[list], limit: int64)
+  export const init = func(message: List<uint8>, first_bytes: List<int>, words: List<int>, limit: int64)
   export const bits = func(at: int, width: int) -> uint64
   export const byte = func(at: int) -> uint8
   export const byte_of = func(segment: int, word: int) -> int
   export override const to_string = func -> string
-  export const resolve = func(segment: int, word: int) -> Result<int64[list]>
+  export const resolve = func(segment: int, word: int) -> Result<List<int64>>
   export const within = func(segment: int64, target: int64, words: int64, at: int) -> Result<int>
   export const charge = func(words: int64, at: int) -> Result<int>
 .NotThreadSafe export const CapnpStruct = class (
@@ -10204,7 +10204,7 @@ export const MaxSegments: int = 512
   .NoDiscard export const float32_at = func(offset: int, default_value: float32) -> float32
   .NoDiscard export const float64_at = func(offset: int, default_value: float64) -> float64
   .NoDiscard export const text_at = func(index: int) -> Result<string?>
-  .NoDiscard export const data_at = func(index: int) -> Result<uint8[list]?>
+  .NoDiscard export const data_at = func(index: int) -> Result<List<uint8>?>
   .NoDiscard export const struct_at = func(index: int) -> Result<CapnpStruct?>
   .NoDiscard export const list_at = func(index: int) -> Result<CapnpList?>
   export override const to_string = func -> string
@@ -10224,9 +10224,9 @@ export const MaxSegments: int = 512
   .NoDiscard export const float32_at = func(index: int) -> Result<float32>
   .NoDiscard export const float64_at = func(index: int) -> Result<float64>
   .NoDiscard export const text_at = func(index: int) -> Result<string?>
-  .NoDiscard export const data_at = func(index: int) -> Result<uint8[list]?>
+  .NoDiscard export const data_at = func(index: int) -> Result<List<uint8>?>
   .NoDiscard export const struct_at = func(index: int) -> Result<CapnpStruct>
-  .NoDiscard export const to_bytes = func -> Result<uint8[list]>
+  .NoDiscard export const to_bytes = func -> Result<List<uint8>>
   .NoDiscard export const to_text = func -> Result<string>
   export override const to_string = func -> string
 ```
@@ -10236,46 +10236,46 @@ export const MaxSegments: int = 512
 ```text
 .Since("0.3.0") export let Codec = module (
 export let RpcCodec = interface<T> (
-  let encode = func(value: T) -> uint8[list]
-  let decode = func(bytes: uint8[list]) -> Result<T>
+  let encode = func(value: T) -> List<uint8>
+  let decode = func(bytes: List<uint8>) -> Result<T>
   let subtype = func -> string
 .NoDiscard export let content_type = func<T>(codec: RpcCodec<T>) -> string
-export const RawCodec = class implements RpcCodec<uint8[list]> (
+export const RawCodec = class implements RpcCodec<List<uint8>> (
   export const init = func(subtype_name: string)
-  export const encode = func(value: uint8[list]) -> uint8[list]
-  export const decode = func(bytes: uint8[list]) -> Result<uint8[list]>
+  export const encode = func(value: List<uint8>) -> List<uint8>
+  export const decode = func(bytes: List<uint8>) -> Result<List<uint8>>
   export const subtype = func -> string
   export override const to_string = func -> string
 export const JsonCodec = class implements RpcCodec<JsonValue> (
   export const init = func
-  export const encode = func(value: JsonValue) -> uint8[list]
-  export const decode = func(bytes: uint8[list]) -> Result<JsonValue>
+  export const encode = func(value: JsonValue) -> List<uint8>
+  export const decode = func(bytes: List<uint8>) -> Result<JsonValue>
   export const subtype = func -> string
   export override const to_string = func -> string
 export const MappedJsonCodec = class<T> implements RpcCodec<T> (
   export const init = func(write: func(T) -> JsonValue, read: func(JsonValue) -> Result<T>)
-  export const encode = func(value: T) -> uint8[list]
-  export const decode = func(bytes: uint8[list]) -> Result<T>
+  export const encode = func(value: T) -> List<uint8>
+  export const decode = func(bytes: List<uint8>) -> Result<T>
   export const subtype = func -> string
   export override const to_string = func -> string
 export const ProtoCodec = class<T> implements RpcCodec<T> (
   export const init = func(write: func(T, proto.ProtoWriter) -> void, read: func(proto.ProtoReader) -> Result<T>)
-  export const encode = func(value: T) -> uint8[list]
-  export const decode = func(bytes: uint8[list]) -> Result<T>
+  export const encode = func(value: T) -> List<uint8>
+  export const decode = func(bytes: List<uint8>) -> Result<T>
   export const subtype = func -> string
   export override const to_string = func -> string
 export const FlatBuffersCodec = class<T> implements RpcCodec<T> (
   export last table: string
   export const init = func(table_name: string, write: func(T, flat.FlatBuilder) -> int, read: func(flat.FlatTable) -> Result<T>)
-  export const encode = func(value: T) -> uint8[list]
-  export const decode = func(bytes: uint8[list]) -> Result<T>
+  export const encode = func(value: T) -> List<uint8>
+  export const decode = func(bytes: List<uint8>) -> Result<T>
   export const subtype = func -> string
   export override const to_string = func -> string
 export const CapnProtoCodec = class<T> implements RpcCodec<T> (
   export last struct_name: string
   export const init = func(name: string, write: func(T, capnp.CapnpBuilder) -> void, read: func(capnp.CapnpStruct) -> Result<T>)
-  export const encode = func(value: T) -> uint8[list]
-  export const decode = func(bytes: uint8[list]) -> Result<T>
+  export const encode = func(value: T) -> List<uint8>
+  export const decode = func(bytes: List<uint8>) -> Result<T>
   export const subtype = func -> string
   export override const to_string = func -> string
 ```
@@ -10319,13 +10319,13 @@ export const MaxBufferBytes: int64 = 2147483647
   export const init = func
   .NoDiscard export const size = func -> int
   export const create_string = func(value: string) -> int
-  export const create_bytes = func(values: uint8[list]) -> int
-  export const create_int32_vector = func(values: int32[list]) -> int
-  export const create_uint32_vector = func(values: uint32[list]) -> int
-  export const create_int64_vector = func(values: int64[list]) -> int
-  export const create_uint64_vector = func(values: uint64[list]) -> int
-  export const create_float64_vector = func(values: float64[list]) -> int
-  export const create_offset_vector = func(offsets: int[list]) -> int
+  export const create_bytes = func(values: List<uint8>) -> int
+  export const create_int32_vector = func(values: List<int32>) -> int
+  export const create_uint32_vector = func(values: List<uint32>) -> int
+  export const create_int64_vector = func(values: List<int64>) -> int
+  export const create_uint64_vector = func(values: List<uint64>) -> int
+  export const create_float64_vector = func(values: List<float64>) -> int
+  export const create_offset_vector = func(offsets: List<int>) -> int
   export const start_table = func(field_count: int)
   export const add_bool = func(slot: int, value: bool, default_value: bool)
   export const add_int8 = func(slot: int, value: int8, default_value: int8)
@@ -10340,13 +10340,13 @@ export const MaxBufferBytes: int64 = 2147483647
   export const add_float64 = func(slot: int, value: float64, default_value: float64)
   export const add_offset = func(slot: int, offset: int)
   export const end_table = func -> int
-  .NoDiscard export const finish = func(root: int) -> uint8[list]
+  .NoDiscard export const finish = func(root: int) -> List<uint8>
   export override const to_string = func -> string
-.NoDiscard export let root = func(buffer: uint8[list]) -> Result<FlatTable>
-.[NoDiscard, Since("0.3.1")] export let root_within = func(buffer: uint8[list], budget: ReadBudget) -> Result<FlatTable>
+.NoDiscard export let root = func(buffer: List<uint8>) -> Result<FlatTable>
+.[NoDiscard, Since("0.3.1")] export let root_within = func(buffer: List<uint8>, budget: ReadBudget) -> Result<FlatTable>
 .NotThreadSafe export const FlatTable = class (
   export last position: int
-  export const init = func(bytes: uint8[list], at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int, shared: ReadBudget, nesting: int)
+  export const init = func(bytes: List<uint8>, at: int, table_vtable: int, vtable_bytes: int, inline_bytes: int, shared: ReadBudget, nesting: int)
   .NoDiscard export const has = func(slot: int) -> Result<bool>
   .NoDiscard export const bool_at = func(slot: int, default_value: bool) -> Result<bool>
   .NoDiscard export const int8_at = func(slot: int, default_value: int8) -> Result<int8>
@@ -10360,13 +10360,13 @@ export const MaxBufferBytes: int64 = 2147483647
   .NoDiscard export const float32_at = func(slot: int, default_value: float32) -> Result<float32>
   .NoDiscard export const float64_at = func(slot: int, default_value: float64) -> Result<float64>
   .NoDiscard export const string_at = func(slot: int) -> Result<string?>
-  .NoDiscard export const bytes_at = func(slot: int) -> Result<uint8[list]?>
+  .NoDiscard export const bytes_at = func(slot: int) -> Result<List<uint8>?>
   .NoDiscard export const table_at = func(slot: int) -> Result<FlatTable?>
   .NoDiscard export const vector_at = func(slot: int) -> Result<FlatVector?>
   export override const to_string = func -> string
 .NotThreadSafe export const FlatVector = class (
   export last length: int
-  export const init = func(bytes: uint8[list], first: int, count: int, shared: ReadBudget, nesting: int)
+  export const init = func(bytes: List<uint8>, first: int, count: int, shared: ReadBudget, nesting: int)
   .NoDiscard export const uint8_at = func(index: int) -> Result<uint8>
   .NoDiscard export const int32_at = func(index: int) -> Result<int32>
   .NoDiscard export const uint32_at = func(index: int) -> Result<uint32>
@@ -10375,7 +10375,7 @@ export const MaxBufferBytes: int64 = 2147483647
   .NoDiscard export const float64_at = func(index: int) -> Result<float64>
   .NoDiscard export const string_at = func(index: int) -> Result<string>
   .NoDiscard export const table_at = func(index: int) -> Result<FlatTable>
-  .NoDiscard export const to_bytes = func -> Result<uint8[list]>
+  .NoDiscard export const to_bytes = func -> Result<List<uint8>>
   export override const to_string = func -> string
 ```
 
@@ -10390,34 +10390,34 @@ export const DefaultMaxMessageSize: int = 4194304
 export const Compression = enum (Identity, Gzip, Deflate)
 .NoDiscard export let compression_name = func(compression: Compression) -> string
 .NoDiscard export let compression_of = func(token: string) -> Compression?
-.NoDiscard export let compress = func(compression: Compression, payload: uint8[list]) -> Result<uint8[list]>
-.NoDiscard export let decompress = func(compression: Compression, payload: uint8[list], max_size: int) -> Result<uint8[list]>
+.NoDiscard export let compress = func(compression: Compression, payload: List<uint8>) -> Result<List<uint8>>
+.NoDiscard export let decompress = func(compression: Compression, payload: List<uint8>, max_size: int) -> Result<List<uint8>>
 export const Frame = class (
   export last flags: int
-  export last payload: uint8[list]
-  export const init = func(bits: int, data: uint8[list])
+  export last payload: List<uint8>
+  export const init = func(bits: int, data: List<uint8>)
   .NoDiscard export const is_compressed = func -> bool
   .NoDiscard export const is_trailer = func -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-export let append_frame = func(out: uint8[list], flags: int, payload: uint8[list])
-.NoDiscard export let encode_message = func(payload: uint8[list], compressed: bool) -> uint8[list]
-.NoDiscard export let encode_with = func(compression: Compression, payload: uint8[list]) -> Result<uint8[list]>
-.NoDiscard export let message_of = func(frame: Frame, compression: Compression, max_size: int) -> Result<uint8[list]>
+export let append_frame = func(out: List<uint8>, flags: int, payload: List<uint8>)
+.NoDiscard export let encode_message = func(payload: List<uint8>, compressed: bool) -> List<uint8>
+.NoDiscard export let encode_with = func(compression: Compression, payload: List<uint8>) -> Result<List<uint8>>
+.NoDiscard export let message_of = func(frame: Frame, compression: Compression, max_size: int) -> Result<List<uint8>>
 .NotThreadSafe export const MessageDecoder = class (
   export const init = func(max_message_size: int, grpc_web: bool)
-  export const push = func(chunk: uint8[list])
+  export const push = func(chunk: List<uint8>)
   .NoDiscard export const buffered = func -> int
   .NoDiscard export const next = func -> Result<Frame?>
   .NoDiscard export const finish = func -> Result<Unit>
   export override const to_string = func -> string
-.NoDiscard export let decode_all = func(body: uint8[list], max_message_size: int, grpc_web: bool) -> Result<Frame[list]>
-.NoDiscard export let encode_delimited = func(payload: uint8[list]) -> uint8[list]
+.NoDiscard export let decode_all = func(body: List<uint8>, max_message_size: int, grpc_web: bool) -> Result<List<Frame>>
+.NoDiscard export let encode_delimited = func(payload: List<uint8>) -> List<uint8>
 .NotThreadSafe export const DelimitedDecoder = class (
   export const init = func(max_message_size: int)
-  export const push = func(chunk: uint8[list])
-  .NoDiscard export const next = func -> Result<uint8[list]?>
+  export const push = func(chunk: List<uint8>)
+  .NoDiscard export const next = func -> Result<List<uint8>?>
   export override const to_string = func -> string
 ```
 
@@ -10428,13 +10428,13 @@ export let append_frame = func(out: uint8[list], flags: int, payload: uint8[list
 export const Protocol = enum (Http2, Http3)
 .NotThreadSafe export const ServerStream = class (
   export last request: calls.RpcRequest
-  export last sent: uint8[list][list] = new
+  export last sent: List<List<uint8>> = new
   export last headers: meta.Metadata = meta.empty()
   export last trailers: meta.Metadata = meta.empty()
   export const init = func(call: calls.RpcRequest)
   or func(seal: Seal, call: calls.RpcRequest, stream: h2.H2ServerStream, content_subtype: string, request_compression: framing.Compression, max_size: int)
-  .NoDiscard export const receive = func -> uint8[list]?
-  export const send = func(message: uint8[list])
+  .NoDiscard export const receive = func -> List<uint8>?
+  export const send = func(message: List<uint8>)
   .[NoDiscard, Since("0.3.1")] export const ended_early = func -> bool
   export const finish = func(seal: Seal, outcome: statuses.RpcStatus)
   export override const to_string = func -> string
@@ -10448,11 +10448,11 @@ export const FunctionStreamHandler = class implements StreamHandler (
   export const init = func(max_size: int)
   export const add_unary = func(path: calls.MethodPath, handler: Service<calls.RpcRequest, calls.RpcResponse>)
   export const add_streaming = func(path: calls.MethodPath, handler: StreamHandler)
-  .NoDiscard export const methods = func -> string[list]
+  .NoDiscard export const methods = func -> List<string>
   .NoDiscard export const handle = func(wire: calls.WireRequest) -> calls.WireResponse
   .NoDiscard export const handle_web = func(wire: calls.WireRequest) -> calls.WireResponse
   .NoDiscard export const as_transport = func -> Service<calls.WireRequest, calls.WireResponse>
-  .[NoDiscard, Since("0.3.1")] export const serve_connection = func(transport: Transport<uint8[list], uint8[list]>, settings: h2.H2Settings)
+  .[NoDiscard, Since("0.3.1")] export const serve_connection = func(transport: Transport<List<uint8>, List<uint8>>, settings: h2.H2Settings)
   export override const to_string = func -> string
 export const ServerTransport = class implements Service<calls.WireRequest, calls.WireResponse> (
   export const init = func(handle: func(calls.WireRequest) -> calls.WireResponse)
@@ -10466,16 +10466,16 @@ export const ServerTransport = class implements Service<calls.WireRequest, calls
   export const call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse>
   .[NoDiscard, Since("0.3.1")] export const open_call = func(path: calls.MethodPath, call_metadata: meta.Metadata, timeout: Duration?) -> Result<ClientCall>
   .[NoDiscard, Since("0.3.1")] export const close = func -> Result<Unit>
-  .NoDiscard export const unary = func(path: calls.MethodPath, message: uint8[list], call_metadata: meta.Metadata, budget: Duration?) -> Result<uint8[list]>
-  .NoDiscard export const stream = func(path: calls.MethodPath, messages: uint8[list][list], call_metadata: meta.Metadata, budget: Duration?) -> Result<uint8[list][list]>
+  .NoDiscard export const unary = func(path: calls.MethodPath, message: List<uint8>, call_metadata: meta.Metadata, budget: Duration?) -> Result<List<uint8>>
+  .NoDiscard export const stream = func(path: calls.MethodPath, messages: List<List<uint8>>, call_metadata: meta.Metadata, budget: Duration?) -> Result<List<List<uint8>>>
   .NoDiscard export const open = func(path: calls.MethodPath, call_metadata: meta.Metadata) -> ClientStream
   export override const to_string = func -> string
 .NotThreadSafe export const ClientStream = class (
   export last path: calls.MethodPath
   export const init = func(run: func(calls.RpcRequest) -> Result<calls.RpcResponse>, method_path: calls.MethodPath, request_metadata: meta.Metadata)
-  export const send = func(message: uint8[list])
+  export const send = func(message: List<uint8>)
   .NoDiscard export const close_send = func -> Result<Unit>
-  .NoDiscard export const receive = func -> uint8[list]?
+  .NoDiscard export const receive = func -> List<uint8>?
   .NoDiscard export const status = func -> statuses.RpcStatus?
   export override const to_string = func -> string
 .[NotThreadSafe, Since("0.3.1")] export const ClientCall = class (
@@ -10483,9 +10483,9 @@ export const ServerTransport = class implements Service<calls.WireRequest, calls
   export last timeout: Duration?
   export const init = func(method_path: calls.MethodPath, stream: h2.H2Stream, budget: Duration?, max_size: int)
   or func(method_path: calls.MethodPath, run: func(calls.RpcRequest) -> Result<calls.RpcResponse>, request_metadata: meta.Metadata, budget: Duration?, max_size: int)
-  .NoDiscard export const send = func(message: uint8[list]) -> Result<Unit>
+  .NoDiscard export const send = func(message: List<uint8>) -> Result<Unit>
   .NoDiscard export const close_send = func -> Result<Unit>
-  .NoDiscard export const receive = func -> Result<uint8[list]?>
+  .NoDiscard export const receive = func -> Result<List<uint8>?>
   .NoDiscard export const finish = func -> Result<statuses.RpcStatus>
   export const cancel = func
   .NoDiscard export const status = func -> statuses.RpcStatus?
@@ -10502,9 +10502,9 @@ export const ServerTransport = class implements Service<calls.WireRequest, calls
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NoDiscard export let call_unary = func<Req, Resp>(channel: GrpcChannel, path: calls.MethodPath, request: Req, request_codec: codecs.RpcCodec<Req>, response_codec: codecs.RpcCodec<Resp>, call_metadata: meta.Metadata, budget: Duration?) -> Result<Resp>
-.NoDiscard export let unary_handler = func(body: func(uint8[list]) -> Result<uint8[list]>)
+.NoDiscard export let unary_handler = func(body: func(List<uint8>) -> Result<List<uint8>>)
 export const BytesHandler = class implements Service<calls.RpcRequest, calls.RpcResponse> (
-  export const init = func(run: func(uint8[list]) -> Result<uint8[list]>)
+  export const init = func(run: func(List<uint8>) -> Result<List<uint8>>)
   export const call = func(request: calls.RpcRequest) -> Result<calls.RpcResponse>
   export override const to_string = func -> string
 .NotThreadSafe export const H2Transport = class implements Service<calls.WireRequest, calls.WireResponse> (
@@ -10551,23 +10551,23 @@ export const BytesHandler = class implements Service<calls.RpcRequest, calls.Rpc
 export const ContentType: string = "application/grpc-web"
 export const TextContentType: string = "application/grpc-web-text"
 export const TrailerFrameFlags: int = 128
-.NoDiscard export let trailer_block = func(trailers: metadata.Metadata) -> uint8[list]
-.NoDiscard export let encode_trailers = func(trailers: metadata.Metadata) -> uint8[list]
-.NoDiscard export let parse_trailer_block = func(block: uint8[list]) -> Result<metadata.Metadata>
+.NoDiscard export let trailer_block = func(trailers: metadata.Metadata) -> List<uint8>
+.NoDiscard export let encode_trailers = func(trailers: metadata.Metadata) -> List<uint8>
+.NoDiscard export let parse_trailer_block = func(block: List<uint8>) -> Result<metadata.Metadata>
 export const WebBody = class (
-  export last messages: framing.Frame[list]
+  export last messages: List<framing.Frame>
   export last trailers: metadata.Metadata
   export last has_trailers: bool
-  export const init = func(frames: framing.Frame[list], trailer_metadata: metadata.Metadata, present: bool)
+  export const init = func(frames: List<framing.Frame>, trailer_metadata: metadata.Metadata, present: bool)
   export override const to_string = func -> string
-.NoDiscard export let decode_body = func(body: uint8[list], max_message_size: int) -> Result<WebBody>
-.NoDiscard export let encode_text = func(bytes: uint8[list]) -> string
+.NoDiscard export let decode_body = func(body: List<uint8>, max_message_size: int) -> Result<WebBody>
+.NoDiscard export let encode_text = func(bytes: List<uint8>) -> string
 .NotThreadSafe export const TextDecoder = class (
   export const init = func
-  .NoDiscard export const push = func(chunk: string) -> Result<uint8[list]>
+  .NoDiscard export const push = func(chunk: string) -> Result<List<uint8>>
   .NoDiscard export const is_complete = func -> bool
   export override const to_string = func -> string
-.NoDiscard export let decode_text = func(text: string) -> Result<uint8[list]>
+.NoDiscard export let decode_text = func(text: string) -> Result<List<uint8>>
 ```
 
 ## `Std.Net.Rpc.Health`
@@ -10580,10 +10580,10 @@ export const ServingStatus = enum (Unknown, Serving, NotServing, ServiceUnknown)
 .NoDiscard export let of_number = func(value: int64) -> ServingStatus
 .NoDiscard export let check_path = func -> calls.MethodPath
 .NoDiscard export let watch_path = func -> calls.MethodPath
-.NoDiscard export let encode_request = func(service: string) -> uint8[list]
-.NoDiscard export let decode_request = func(bytes: uint8[list]) -> Result<string>
-.NoDiscard export let encode_response = func(value: ServingStatus) -> uint8[list]
-.NoDiscard export let decode_response = func(bytes: uint8[list]) -> Result<ServingStatus>
+.NoDiscard export let encode_request = func(service: string) -> List<uint8>
+.NoDiscard export let decode_request = func(bytes: List<uint8>) -> Result<string>
+.NoDiscard export let encode_response = func(value: ServingStatus) -> List<uint8>
+.NoDiscard export let decode_response = func(bytes: List<uint8>) -> Result<ServingStatus>
 export const Watcher = class (
   export last id: int
   export last service: string
@@ -10639,26 +10639,26 @@ export const FieldOverhead: int = 32
 .NoDiscard export let is_valid_ascii_value = func(value: string) -> bool
 .[NoDiscard, Since("0.3.1")] export let is_reserved_name = func(name: string) -> bool
 .NoDiscard export let is_binary_name = func(name: string) -> bool
-.NoDiscard export let decode_binary = func(value: string) -> Result<uint8[list][list]>
+.NoDiscard export let decode_binary = func(value: string) -> Result<List<List<uint8>>>
 .NotThreadSafe export const Metadata = class (
   export const init = func
   .NoDiscard export const size = func -> int
   .NoDiscard export const add = func(name: string, value: string) -> Result<Unit>
-  .NoDiscard export const add_binary = func(name: string, value: uint8[list]) -> Result<Unit>
+  .NoDiscard export const add_binary = func(name: string, value: List<uint8>) -> Result<Unit>
   .NoDiscard export const get = func(name: string) -> string?
-  .NoDiscard export const get_all = func(name: string) -> string[list]
-  .NoDiscard export const get_binary = func(name: string) -> Result<uint8[list][list]>
+  .NoDiscard export const get_all = func(name: string) -> List<string>
+  .NoDiscard export const get_binary = func(name: string) -> Result<List<List<uint8>>>
   .NoDiscard export const contains = func(name: string) -> bool
   export const remove = func(name: string) -> int
   export const add_raw = func(name: string, value: string)
   export const add_all = func(other: Metadata)
-  .NoDiscard export const entries = func -> (string, string)[list]
+  .NoDiscard export const entries = func -> List<(string, string)>
   .NoDiscard export const header_list_size = func -> int
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NoDiscard export let empty = func -> Metadata
-.NoDiscard export let from_entries = func(pairs: (string, string)[list]) -> Metadata
+.NoDiscard export let from_entries = func(pairs: List<(string, string)>) -> Metadata
 ```
 
 ## `Std.Net.Rpc.ProtoWire`
@@ -10673,8 +10673,8 @@ export const EndGroup: int = 4
 export const Fixed32: int = 5
 export const MaxFieldNumber: int = 536870911
 export const MaxVarintBytes: int = 10
-export let append_varint = func(out: uint8[list], value: uint64)
-.NoDiscard export let varint = func(value: uint64) -> uint8[list]
+export let append_varint = func(out: List<uint8>, value: uint64)
+.NoDiscard export let varint = func(value: uint64) -> List<uint8>
 .NoDiscard export let varint_size = func(value: uint64) -> int
 .NoDiscard export let int64_bits = func(value: int64) -> uint64
 .NoDiscard export let bits_int64 = func(bits: uint64) -> int64
@@ -10686,7 +10686,7 @@ export let append_varint = func(out: uint8[list], value: uint64)
 .NoDiscard export let tag = func(field: int, wire_type: int) -> uint64
 .NotThreadSafe export const ProtoWriter = class (
   export const init = func
-  .NoDiscard export const to_bytes = func -> uint8[list]
+  .NoDiscard export const to_bytes = func -> List<uint8>
   .NoDiscard export const size = func -> int
   export const write_tag = func(field: int, wire_type: int)
   export const write_uint64 = func(field: int, value: uint64)
@@ -10703,10 +10703,10 @@ export let append_varint = func(out: uint8[list], value: uint64)
   export const write_sfixed64 = func(field: int, value: int64)
   export const write_float = func(field: int, value: float32)
   export const write_double = func(field: int, value: float64)
-  export const write_bytes = func(field: int, value: uint8[list])
+  export const write_bytes = func(field: int, value: List<uint8>)
   export const write_string = func(field: int, value: string)
   export const write_message = func(field: int, message: ProtoWriter)
-  export const write_packed_uint64 = func(field: int, values: uint64[list])
+  export const write_packed_uint64 = func(field: int, values: List<uint64>)
   export override const to_string = func -> string
 export const FieldKey = class (
   export last field: int
@@ -10719,9 +10719,9 @@ export const FieldKey = class (
 .NotThreadSafe export const ProtoReader = class (
   .Since("0.3.1") export last depth: int
   .Since("0.3.1") export last max_nesting: int
-  export const init = func(bytes: uint8[list], start: int, stop: int)
-  or func(bytes: uint8[list], start: int, stop: int, nesting: int)
-  or func(bytes: uint8[list], start: int, stop: int, nesting: int, level: int)
+  export const init = func(bytes: List<uint8>, start: int, stop: int)
+  or func(bytes: List<uint8>, start: int, stop: int, nesting: int)
+  or func(bytes: List<uint8>, start: int, stop: int, nesting: int, level: int)
   .NoDiscard export const has_next = func -> bool
   .NoDiscard export const position = func -> int
   .NoDiscard export const read_key = func -> Result<FieldKey>
@@ -10739,13 +10739,13 @@ export const FieldKey = class (
   .NoDiscard export const read_sfixed64 = func -> Result<int64>
   .NoDiscard export const read_float = func -> Result<float32>
   .NoDiscard export const read_double = func -> Result<float64>
-  .NoDiscard export const read_bytes = func -> Result<uint8[list]>
+  .NoDiscard export const read_bytes = func -> Result<List<uint8>>
   .NoDiscard export const read_string = func -> Result<string>
   .NoDiscard export const read_message = func -> Result<ProtoReader>
-  .NoDiscard export const read_packed_uint64 = func -> Result<uint64[list]>
+  .NoDiscard export const read_packed_uint64 = func -> Result<List<uint64>>
   .NoDiscard export const skip = func(wire_type: int) -> Result<Unit>
   export override const to_string = func -> string
-.NoDiscard export let reader = func(bytes: uint8[list]) -> ProtoReader
+.NoDiscard export let reader = func(bytes: List<uint8>) -> ProtoReader
 .NoDiscard export let writer = func -> ProtoWriter
 ```
 
@@ -10768,15 +10768,15 @@ export const MethodDescriptor = class (
   export override const to_string = func -> string
 .NotThreadSafe export const ReflectionRegistry = class (
   export const init = func
-  export const add_service = func(name: string, service_methods: MethodDescriptor[list])
-  .NoDiscard export const list_services = func -> string[list]
-  .NoDiscard export const methods_of = func(service: string) -> MethodDescriptor[list]
-  .NoDiscard export const method_paths = func -> calls.MethodPath[list]
-  .NoDiscard export const file_by_filename = func(filename: string) -> Result<uint8[list][list]>
-  .NoDiscard export const file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]>
+  export const add_service = func(name: string, service_methods: List<MethodDescriptor>)
+  .NoDiscard export const list_services = func -> List<string>
+  .NoDiscard export const methods_of = func(service: string) -> List<MethodDescriptor>
+  .NoDiscard export const method_paths = func -> List<calls.MethodPath>
+  .NoDiscard export const file_by_filename = func(filename: string) -> Result<List<List<uint8>>>
+  .NoDiscard export const file_containing_symbol = func(symbol: string) -> Result<List<List<uint8>>>
   export override const to_string = func -> string
-.NoDiscard export let encode_list_services_response = func(names: string[list]) -> uint8[list]
-.NoDiscard export let decode_list_services_response = func(bytes: uint8[list]) -> Result<string[list]>
+.NoDiscard export let encode_list_services_response = func(names: List<string>) -> List<uint8>
+.NoDiscard export let decode_list_services_response = func(bytes: List<uint8>) -> Result<List<string>>
 .Since("0.3.1") export let register = func(registry: ReflectionRegistry, server: grpc.GrpcServer)
 ```
 
@@ -10789,7 +10789,7 @@ export const ErrorCode: string = "grpc.status"
 export const StatusHeader: string = "grpc-status"
 export const MessageHeader: string = "grpc-message"
 export const DetailsHeader: string = "grpc-status-details-bin"
-.NoDiscard export let all = func -> Code[list]
+.NoDiscard export let all = func -> List<Code>
 .NoDiscard export let number = func(code: Code) -> int
 .NoDiscard export let of_number = func(value: int) -> Code?
 .NoDiscard export let name = func(code: Code) -> string
@@ -10801,8 +10801,8 @@ export const DetailsHeader: string = "grpc-status-details-bin"
 export const RpcStatus = class (
   export last code: Code
   export last message: string
-  export last details: uint8[list]
-  export const init = func(status_code: Code, text: string, detail_bytes: uint8[list])
+  export last details: List<uint8>
+  export const init = func(status_code: Code, text: string, detail_bytes: List<uint8>)
   .NoDiscard export const is_ok = func -> bool
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -10811,7 +10811,7 @@ export const RpcStatus = class (
 .NoDiscard export let ok = func -> RpcStatus
 .NoDiscard export let to_trailers = func(status: RpcStatus) -> metadata.Metadata
 .NoDiscard export let from_trailers = func(trailers: metadata.Metadata, http_status: int) -> RpcStatus
-.NoDiscard export let encode_rpc_status = func(status: RpcStatus) -> uint8[list]
+.NoDiscard export let encode_rpc_status = func(status: RpcStatus) -> List<uint8>
 export const RpcFailure = class:errors.ErrorDetail (
   export last status: RpcStatus
   export const init = func(value: RpcStatus)
@@ -10854,13 +10854,13 @@ export const FunctionService = class<Req, Resp> implements Service<Req, Resp> (
 ```text
 .Since("0.3.0") export let DatagramSocket = module (
 export const Datagram = class<Addr> (
-  export last data: uint8[list]
+  export last data: List<uint8>
   export last sender: Addr?
-  export const init = func(payload: uint8[list], from: Addr?)
+  export const init = func(payload: List<uint8>, from: Addr?)
   export override const to_string = func -> string
 export let DatagramSocket = interface<Addr>:Closeable (
   let local_address = func -> Result<Addr>
-  let send_to = func(data: uint8[list], target: Addr) -> Result<int>
+  let send_to = func(data: List<uint8>, target: Addr) -> Result<int>
   let receive_from = func(max: int) -> Result<Datagram<Addr>>
   let read_timeout = func -> Duration
   let set_read_timeout = func(timeout: Duration)
@@ -10880,9 +10880,9 @@ export const EventLoopBackend = enum (IoUring, Epoll, Kqueue, Poll)
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
-.NoDiscard export let default_order = func -> EventLoopBackend[list]
+.NoDiscard export let default_order = func -> List<EventLoopBackend>
 .Pure export let is_available = func(backend: EventLoopBackend, platform: Platform) -> bool
-.NoDiscard export let select = func(platform: Platform, preference: EventLoopBackend[list]) -> Result<EventLoopBackend>
+.NoDiscard export let select = func(platform: Platform, preference: List<EventLoopBackend>) -> Result<EventLoopBackend>
 .NoDiscard export let install = func(backend: EventLoopBackend) -> Result<Unit>
 ```
 
@@ -10892,7 +10892,7 @@ export const EventLoopBackend = enum (IoUring, Epoll, Kqueue, Poll)
 .Since("0.3.0") export let Offload = module (
 export const MaxUdpPayload: int = 65507
 .Pure export let segment_count = func(length: int, segment_size: int) -> int
-.NoDiscard export let split = func(data: uint8[list], segment_size: int) -> uint8[list][list]
+.NoDiscard export let split = func(data: List<uint8>, segment_size: int) -> List<List<uint8>>
 ```
 
 ## `Std.Net.Socket.RawSocket`
@@ -10904,7 +10904,7 @@ export const MaxUdpPayload: int = 65507
   export last protocol: int
   export const init = func(opened: int64, address_family: AddressFamily, protocol_number: int)
   .NoDiscard export const local_address = func -> Result<ips.IpAddr>
-  .NoDiscard export const send_to = func(data: uint8[list], target: ips.IpAddr) -> Result<int>
+  .NoDiscard export const send_to = func(data: List<uint8>, target: ips.IpAddr) -> Result<int>
   .NoDiscard export const receive_from = func(max: int) -> Result<Datagram<ips.IpAddr>>
   export const read_timeout = func -> Duration
   export const set_read_timeout = func(timeout: Duration)
@@ -10917,7 +10917,7 @@ export const MaxUdpPayload: int = 65507
 
 ```text
 .Since("0.3.0") export let SeqPacketSocket = module (
-export let SeqPacketSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
+export let SeqPacketSocket = interface<Addr>:Transport<List<uint8>, List<uint8>> (
   let local_address = func -> Result<Addr>
   let peer_address = func -> Addr?
 ```
@@ -10930,8 +10930,8 @@ export const SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDat
 export const SocketOptions = class (
   export last kind: SocketKind
   export last multipath: bool
-  export const init = func(for_kind: SocketKind, settings: (int, int64)[list], uses_multipath: bool)
-  .NoDiscard export const settings = func -> (int, int64)[list]
+  export const init = func(for_kind: SocketKind, settings: List<(int, int64)>, uses_multipath: bool)
+  .NoDiscard export const settings = func -> List<(int, int64)>
   .Pure export const is_empty = func -> bool
   .Pure export const value_of = func(option: int) -> int64
   export override const equals = func(other: class) -> bool
@@ -10965,11 +10965,11 @@ export const SocketOptions = class (
 .Since("0.3.0") export let StreamSocket = module (
 export const ReceiveChunk: int = 65536
 export const Shutdown = enum (Read, Write, Both)
-export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
+export let StreamSocket = interface<Addr>:Transport<List<uint8>, List<uint8>> (
   let local_address = func -> Result<Addr>
   let peer_address = func -> Addr?
-  let read = func(max: int) -> Result<uint8[list]>
-  let write = func(data: uint8[list]) -> Result<Unit>
+  let read = func(max: int) -> Result<List<uint8>>
+  let write = func(data: List<uint8>) -> Result<Unit>
   let shutdown = func(how: Shutdown) -> Result<Unit>
   let read_timeout = func -> Duration
   let set_read_timeout = func(timeout: Duration)
@@ -11011,10 +11011,10 @@ export const TcpConnector = class implements Connector<SocketAddr, TcpSocket> (
 .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe] export const TcpSocket = class implements StreamSocket<SocketAddr> (
   export last multipath: bool
   export const init = func(opened: socket.Handle, dialed: SocketAddr?, local: SocketAddr?, uses_multipath: bool)
-  .NoDiscard export const read = func(max: int) -> Result<uint8[list]>
-  .NoDiscard export const write = func(data: uint8[list]) -> Result<Unit>
-  .NoDiscard export const receive = func -> Result<uint8[list]?>
-  .NoDiscard export const send = func(data: uint8[list]) -> Result<Unit>
+  .NoDiscard export const read = func(max: int) -> Result<List<uint8>>
+  .NoDiscard export const write = func(data: List<uint8>) -> Result<Unit>
+  .NoDiscard export const receive = func -> Result<List<uint8>?>
+  .NoDiscard export const send = func(data: List<uint8>) -> Result<Unit>
   export const read_timeout = func -> Duration
   export const set_read_timeout = func(timeout: Duration)
   export const peer_address = func -> SocketAddr?
@@ -11024,7 +11024,7 @@ export const TcpConnector = class implements Connector<SocketAddr, TcpSocket> (
   .NoDiscard export const set_options = func(options: SocketOptions) -> Result<Unit>
   .NoDiscard export const send_file = func(path: string, offset: int64, count: int64) -> Result<int64>
   .NoDiscard export const splice_to = func(target: TcpSocket, count: int64) -> Result<int64>
-  .NoDiscard export const send_zerocopy = func(data: uint8[list]) -> Result<Unit>
+  .NoDiscard export const send_zerocopy = func(data: List<uint8>) -> Result<Unit>
   export const close = func -> Result<Unit>
   export override const to_string = func -> string
 .NoDiscard export let connect = func(address: SocketAddr, timeout: Duration) -> Result<TcpSocket>
@@ -11038,11 +11038,11 @@ export const TcpConnector = class implements Connector<SocketAddr, TcpSocket> (
 .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe] export const UdpSocket = class implements DatagramSocket<SocketAddr> (
   export const init = func(opened: int64, address: SocketAddr)
   .NoDiscard export const local_address = func -> Result<SocketAddr>
-  .NoDiscard export const send_to = func(data: uint8[list], target: SocketAddr) -> Result<int>
+  .NoDiscard export const send_to = func(data: List<uint8>, target: SocketAddr) -> Result<int>
   .NoDiscard export const receive_from = func(max: int) -> Result<Datagram<SocketAddr>>
-  .NoDiscard export const send_segmented = func(data: uint8[list], segment_size: int, target: SocketAddr) -> Result<int>
+  .NoDiscard export const send_segmented = func(data: List<uint8>, segment_size: int, target: SocketAddr) -> Result<int>
   .[NoDiscard, Since("0.3.1")] export const set_receive_coalescing = func(enabled: bool) -> Result<Unit>
-  .NoDiscard export const receive_coalesced = func(max: int) -> Result<uint8[list][list]>
+  .NoDiscard export const receive_coalesced = func(max: int) -> Result<List<List<uint8>>>
   export const read_timeout = func -> Duration
   export const set_read_timeout = func(timeout: Duration)
   export const close = func -> Result<Unit>
@@ -11058,7 +11058,7 @@ export const TcpConnector = class implements Connector<SocketAddr, TcpSocket> (
 .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe] export const UnixDatagram = class implements DatagramSocket<UnixAddr> (
   export const init = func(opened: int64, address: UnixAddr?)
   .NoDiscard export const local_address = func -> Result<UnixAddr>
-  .NoDiscard export const send_to = func(data: uint8[list], target: UnixAddr) -> Result<int>
+  .NoDiscard export const send_to = func(data: List<uint8>, target: UnixAddr) -> Result<int>
   .NoDiscard export const receive_from = func(max: int) -> Result<Datagram<UnixAddr>>
   export const read_timeout = func -> Duration
   export const set_read_timeout = func(timeout: Duration)
@@ -11102,9 +11102,9 @@ export const MaxRecord: int = 65536
 .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe] export const UnixSeqPacketSocket = class implements SeqPacketSocket<UnixAddr> (
   export let truncated: bool = false { get }
   export const init = func(opened: int64, text: string, dialed: UnixAddr?, local: UnixAddr?)
-  .NoDiscard export const receive = func -> Result<uint8[list]?>
-  .NoDiscard export const receive_record = func(max: int) -> Result<uint8[list]?>
-  .NoDiscard export const send = func(data: uint8[list]) -> Result<Unit>
+  .NoDiscard export const receive = func -> Result<List<uint8>?>
+  .NoDiscard export const receive_record = func(max: int) -> Result<List<uint8>?>
+  .NoDiscard export const send = func(data: List<uint8>) -> Result<Unit>
   export const read_timeout = func -> Duration
   export const set_read_timeout = func(timeout: Duration)
   export const peer_address = func -> UnixAddr?
@@ -11120,10 +11120,10 @@ export const MaxRecord: int = 65536
 .Since("0.3.0") export let UnixStream = module (
 .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe] export const UnixStream = class implements StreamSocket<UnixAddr> (
   export const init = func(opened: socket.Handle, dialed: UnixAddr?, local: UnixAddr?)
-  .NoDiscard export const read = func(max: int) -> Result<uint8[list]>
-  .NoDiscard export const write = func(data: uint8[list]) -> Result<Unit>
-  .NoDiscard export const receive = func -> Result<uint8[list]?>
-  .NoDiscard export const send = func(data: uint8[list]) -> Result<Unit>
+  .NoDiscard export const read = func(max: int) -> Result<List<uint8>>
+  .NoDiscard export const write = func(data: List<uint8>) -> Result<Unit>
+  .NoDiscard export const receive = func -> Result<List<uint8>?>
+  .NoDiscard export const send = func(data: List<uint8>) -> Result<Unit>
   export const read_timeout = func -> Duration
   export const set_read_timeout = func(timeout: Duration)
   export const peer_address = func -> UnixAddr?
@@ -11153,8 +11153,8 @@ export const MaxRecord: int = 65536
 
 ```text
 .Since("0.3.1") export let TcpPending = module (
-.NoDiscard export let start_read = func(stream: TcpStream, max: int) -> pending.Pending<Result<uint8[list]>>
-.NoDiscard export let start_write = func(stream: TcpStream, data: uint8[list]) -> pending.Pending<Result<Unit>>
+.NoDiscard export let start_read = func(stream: TcpStream, max: int) -> pending.Pending<Result<List<uint8>>>
+.NoDiscard export let start_write = func(stream: TcpStream, data: List<uint8>) -> pending.Pending<Result<Unit>>
 .NoDiscard export let start_accept = func(listener: TcpListener) -> pending.Pending<Result<TcpStream>>
 ```
 
@@ -11166,8 +11166,8 @@ export const MaxRecord: int = 65536
   .Since("0.2.0") export let read_timeout: Duration = of_nanos(0) { get; set }
   export const init = func(opened: socket.Handle)
   export override const to_string = func -> string
-  .NoDiscard export const read = func(max: int) -> Result<uint8[list]>
-  .NoDiscard export const write = func(data: uint8[list]) -> Result<Unit>
+  .NoDiscard export const read = func(max: int) -> Result<List<uint8>>
+  .NoDiscard export const write = func(data: List<uint8>) -> Result<Unit>
   .Since("0.3.1") export const set_write_timeout = func(timeout: Duration)
   .[NoDiscard, Since("0.3.1")] export const write_timeout = func -> Duration
   .[NoDiscard, Since("0.3.1")] export const shutdown_write = func -> Result<Unit>
@@ -11190,36 +11190,36 @@ export const AcmeTlsAlpn: string = "acme-tls/1"
 .NoDiscard export let http01_path = func(token: string) -> Result<string>
 .NoDiscard export let dns01_record_name = func(domain: string) -> Result<string>
 .NoDiscard export let dns01_txt_value = func(key_authorization: string) -> string
-.NoDiscard export let tls_alpn01_extension_value = func(key_authorization: string) -> uint8[list]
+.NoDiscard export let tls_alpn01_extension_value = func(key_authorization: string) -> List<uint8>
 .Since("0.3.1") export const HttpsTransport = class implements http.Transport (
   export const init = func(ca_file: string = "")
   export const fetch = func(request: http.ClientRequest) -> Result<http.Response>
 .Since("0.3.1") export const AccountSigner = class (
   export last algorithm: string
   export last public_jwk: string
-  export last sign: func(uint8[list]) -> Result<uint8[list]>
-  export const init = func(alg: string, jwk: string, sign_input: func(uint8[list]) -> Result<uint8[list]>)
+  export last sign: func(List<uint8>) -> Result<List<uint8>>
+  export const init = func(alg: string, jwk: string, sign_input: func(List<uint8>) -> Result<List<uint8>>)
   export last url: string
-  export last names: string[list]
-  export last authorizations: string[list]
-  export let challenge_urls: string[list] = new
-  export let tokens: string[list] = new
-  export let request_key: uint8[list] = new
-  export const init = func(location: string, requested: string[list], authorization_urls: string[list])
-  export last members: (string, json.JsonValue)[list]
+  export last names: List<string>
+  export last authorizations: List<string>
+  export let challenge_urls: List<string> = new
+  export let tokens: List<string> = new
+  export let request_key: List<uint8> = new
+  export const init = func(location: string, requested: List<string>, authorization_urls: List<string>)
+  export last members: List<(string, json.JsonValue)>
   export last signature_length: int
-  export const init = func(fields: (string, json.JsonValue)[list], length: int)
+  export const init = func(fields: List<(string, json.JsonValue)>, length: int)
 .NotThreadSafe export const AcmeClient = class (
   export last directory_url: string
   export last account_thumbprint: string
   export const init = func(directory: string, thumbprint: string, https: http.Transport? = nil, signing_key: AccountSigner? = nil, account: string = "")
   .NoDiscard export const key_authorization_for = func(token: string) -> Result<string>
-  .NoDiscard export const register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string>
-  .NoDiscard export const new_order = func(domains: string[list]) -> Result<string>
+  .NoDiscard export const register_account = func(contacts: List<string>, terms_agreed: bool) -> Result<string>
+  .NoDiscard export const new_order = func(domains: List<string>) -> Result<string>
   .[NoDiscard, Since("0.3.1")] export const fetch_resource = func(url: string) -> Result<string>
   .[NoDiscard, Since("0.3.1")] export const fetch_authorization = func(authorization_url: string) -> Result<string>
   .NoDiscard export const respond_to_challenge = func(challenge_url: string) -> Result<string>
-  .NoDiscard export const finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string>
+  .NoDiscard export const finalize = func(order_url: string, csr_der: List<uint8>) -> Result<string>
   .NoDiscard export const download_certificate = func(order_url: string) -> Result<string>
   export override const to_string = func -> string
 ```
@@ -11247,7 +11247,7 @@ export const AcmeTlsAlpn: string = "acme-tls/1"
   export override const to_string = func -> string
 .NoDiscard export let bundle = func(chain: string, key: string, trust: string) -> Result<CertificateBundle>
 .NoDiscard export let create = func(loader: func() -> Result<CertificateBundle>, changed: func() -> Result<bool>, clock: Clock, check_interval: Duration) -> Result<DynamicCertResolver>
-.NoDiscard export let watch_paths = func(resolver: DynamicCertResolver, paths: string[list]) -> Result<Unit>
+.NoDiscard export let watch_paths = func(resolver: DynamicCertResolver, paths: List<string>) -> Result<Unit>
 ```
 
 ## `Std.Net.Tls.Handshake`
@@ -11256,20 +11256,20 @@ export const AcmeTlsAlpn: string = "acme-tls/1"
 .Since("0.3.0") export let Handshake = module (
   export const init = func(handle: int64, stream: StreamSocket<SocketAddr>)
   export const handshake = func(timeout: duration.Duration) -> Result<Unit>
-  export const receive = func -> Result<uint8[list]?>
-  export const send = func(data: uint8[list]) -> Result<Unit>
+  export const receive = func -> Result<List<uint8>?>
+  export const send = func(data: List<uint8>) -> Result<Unit>
   export const close = func -> Result<Unit>
   export const abort = func -> Result<Unit>
 .NoDiscard export let tls13 = func(config: TlsConfig, stream: StreamSocket<SocketAddr>)
   export const init = func(handle: int64, socket: DatagramSocket<SocketAddr>, address: SocketAddr)
   export const handshake = func(timeout: duration.Duration) -> Result<Unit>
-  export const receive = func -> Result<uint8[list]?>
-  export const verified_chain = func -> Result<uint8[list][list]>
-  export const send = func(data: uint8[list]) -> Result<Unit>
+  export const receive = func -> Result<List<uint8>?>
+  export const verified_chain = func -> Result<List<List<uint8>>>
+  export const send = func(data: List<uint8>) -> Result<Unit>
   export const close = func -> Result<Unit>
   export const abort = func -> Result<Unit>
 .[NoDiscard, Since("0.3.1")] export let dtls13 = func(config: TlsConfig, socket: DatagramSocket<SocketAddr>, peer: SocketAddr)
-.[NoDiscard, Since("0.3.1")] export let dtls_peer_certificate_chain = func(stream: Transport<uint8[list], uint8[list]>) -> Result<uint8[list][list]>
+.[NoDiscard, Since("0.3.1")] export let dtls_peer_certificate_chain = func(stream: Transport<List<uint8>, List<uint8>>) -> Result<List<List<uint8>>>
 ```
 
 ## `Std.Net.Tls.Spiffe`
@@ -11283,7 +11283,7 @@ export const MaxTrustDomainLength: int = 255
   export last path: string
   export const init = func(seal: Seal, domain: string, path_text: string)
   .Pure export const member_of = func(domain: string) -> bool
-  .NoDiscard export const segments = func -> string[list]
+  .NoDiscard export const segments = func -> List<string>
   .NoDiscard export const trust_domain_id = func -> SpiffeId
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
@@ -11328,8 +11328,8 @@ export const TlsConfig = class (
   export last client_ca_file: string
   export last handshake_timeout: Duration
   .Since("0.3.1") export last kernel_offload: bool
-  export const init = func(for_role: TlsRole, lowest: TlsVersion, highest: TlsVersion, alpn: string[list], name: string, ca: string, certificate: string, key: string, client_ca: string, timeout: Duration, offload: bool = false)
-  .NoDiscard export const alpn = func -> string[list]
+  export const init = func(for_role: TlsRole, lowest: TlsVersion, highest: TlsVersion, alpn: List<string>, name: string, ca: string, certificate: string, key: string, client_ca: string, timeout: Duration, offload: bool = false)
+  .NoDiscard export const alpn = func -> List<string>
   .Pure export const is_mutual = func -> bool
   .Pure export const allows_both_versions = func -> bool
   export override const equals = func(other: class) -> bool
@@ -11337,7 +11337,7 @@ export const TlsConfig = class (
   export override const to_string = func -> string
 .NotThreadSafe export const TlsConfigBuilder = class (
   export const set_versions = func(lowest_version: TlsVersion, highest_version: TlsVersion)
-  export const set_alpn = func(names: string[list])
+  export const set_alpn = func(names: List<string>)
   export const set_server_name = func(host_name: string)
   export const set_ca_file = func(path: string)
   export const set_certificate = func(certificate_path: string, key_path: string)
@@ -11348,7 +11348,7 @@ export const TlsConfig = class (
   .NoDiscard export const build_server = func -> Result<TlsConfig>
   export override const to_string = func -> string
 .NoDiscard export let builder = func -> TlsConfigBuilder
-.NoDiscard export let check_alpn = func(names: string[list]) -> Result<Unit>
+.NoDiscard export let check_alpn = func(names: List<string>) -> Result<Unit>
 .NoDiscard export let check_server_name = func(name: string) -> Result<Unit>
 ```
 
@@ -11373,15 +11373,15 @@ export const TlsConnector = class implements Connector<SocketAddr, TlsStream> (
   export last alpn: string
   export const init = func(opened: socket.Handle, dialed: SocketAddr?, selected: string)
   or func(opened: socket.Handle, dialed: SocketAddr?, selected: string, overlapping: bool)
-  .NoDiscard export const read = func(max: int) -> Result<uint8[list]>
-  .NoDiscard export const write = func(data: uint8[list]) -> Result<Unit>
-  .NoDiscard export const receive = func -> Result<uint8[list]?>
-  .NoDiscard export const send = func(data: uint8[list]) -> Result<Unit>
+  .NoDiscard export const read = func(max: int) -> Result<List<uint8>>
+  .NoDiscard export const write = func(data: List<uint8>) -> Result<Unit>
+  .NoDiscard export const receive = func -> Result<List<uint8>?>
+  .NoDiscard export const send = func(data: List<uint8>) -> Result<Unit>
   export const read_timeout = func -> Duration
   export const set_read_timeout = func(timeout: Duration)
   .Since("0.3.1") export const set_write_timeout = func(timeout: Duration)
   .[NoDiscard, Since("0.3.1")] export const write_timeout = func -> Duration
-  .[Since("0.3.1"), NoDiscard] export const peer_certificate_chain = func -> Result<uint8[list][list]>
+  .[Since("0.3.1"), NoDiscard] export const peer_certificate_chain = func -> Result<List<List<uint8>>>
   export const peer_address = func -> SocketAddr?
   .NoDiscard export const local_address = func -> Result<SocketAddr>
   .NoDiscard export const shutdown = func(how: Shutdown) -> Result<Unit>
@@ -11429,9 +11429,9 @@ export let Process = module (
   export const next_int_between = func(low: int, high: int) -> int
   export const next_float64 = func -> float64
   export const next_gaussian = func -> float64
-  export const fill_bytes = func(count: int) -> uint8[list]
-  export const shuffle = func<T>(items: T[list])
-  export const choose = func<T>(items: T[list]) -> T
+  export const fill_bytes = func(count: int) -> List<uint8>
+  export const shuffle = func<T>(items: List<T>)
+  export const choose = func<T>(items: List<T>) -> T
   export override const to_string = func -> string
 .[Pure, ThreadSafe] export let seeded = func(seed: uint64) -> Random
 .NoDiscard export let from_entropy = func -> Result<Random>
@@ -11445,7 +11445,7 @@ export let Process = module (
   let next_uint64 = func -> uint64
   let next_int_below = func(bound: int) -> int
   let next_float64 = func -> float64
-  let fill_bytes = func(count: int) -> uint8[list]
+  let fill_bytes = func(count: int) -> List<uint8>
 ```
 
 ## `Std.Random.SecureRandom`
@@ -11458,7 +11458,7 @@ export let Process = module (
   export const next_uint32 = func -> uint32
   export const next_int_below = func(bound: int) -> int
   export const next_float64 = func -> float64
-  export const fill_bytes = func(count: int) -> uint8[list]
+  export const fill_bytes = func(count: int) -> List<uint8>
   export override const to_string = func -> string
 .[NoDiscard, Since("0.3.1")] export let create = func -> Result<SecureRandom>
 ```
@@ -11469,7 +11469,7 @@ export let Process = module (
 .Since("0.1.0") export let Uuid = module (
 .[NoDiscard, Immutable, ThreadSafe] export const Uuid = class implements Comparable<Uuid> (
   export const init = func(high_bits: uint64, low_bits: uint64)
-  .Pure export const to_bytes = func -> uint8[list]
+  .Pure export const to_bytes = func -> List<uint8>
   .Pure export const compare_to = func(other: Uuid) -> Ordering
   export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
@@ -11484,10 +11484,10 @@ export let Process = module (
 .Since("0.3.0") export let Attributes = module (
 .Since("0.3.0") export let Attribute = model.Attribute
 .Since("0.3.0") export const AttributeTarget = enum (Type, Field, Variant, Method, Parameter)
-.Since("0.3.0") export let of_type = func(type: model.TypeDescriptor) -> Attribute[list]
-.Since("0.3.0") export let of_field = func(field: model.FieldInfo) -> Attribute[list]
-.Since("0.3.0") export let find = func(items: Attribute[list], tag: string) -> Attribute?
-.Since("0.3.0") export let has = func(items: Attribute[list], tag: string) -> bool
+.Since("0.3.0") export let of_type = func(type: model.TypeDescriptor) -> List<Attribute>
+.Since("0.3.0") export let of_field = func(field: model.FieldInfo) -> List<Attribute>
+.Since("0.3.0") export let find = func(items: List<Attribute>, tag: string) -> Attribute?
+.Since("0.3.0") export let has = func(items: List<Attribute>, tag: string) -> bool
 .Since("0.3.0") export let serial_name = func(field: model.FieldInfo) -> string
 .Since("0.3.0") export let skipped = func(field: model.FieldInfo) -> bool
 .Since("0.3.0") export let sensitive = func(field: model.FieldInfo) -> bool
@@ -11562,7 +11562,7 @@ export let Process = module (
 .Since("0.3.0") export let descriptor = func<T>() -> model.TypeDescriptor
 .Since("0.3.0") export let descriptor_of = func<T>(value: T) -> model.TypeDescriptor
 .Since("0.3.0") export let cursor = func<T>(value: T) -> cursors.ValueCursor
-.Since("0.3.0") export let cursor_mut = func<T>(value: T, steps: int[list]) -> cursors.ValueCursorMut
+.Since("0.3.0") export let cursor_mut = func<T>(value: T, steps: List<int>) -> cursors.ValueCursorMut
 ```
 
 ## `Std.Reflect.Core.TypeId`
@@ -11598,7 +11598,7 @@ export let Process = module (
 .Since("0.3.0") export let Variant = module (
 .Since("0.3.0") export let Variant = model.Variant
 .Since("0.3.0") export let of = func<T>(value: T) -> Variant
-.Since("0.3.0") export let construct = func(type: model.TypeDescriptor, selector: int, arguments: Variant[list]) -> Variant
+.Since("0.3.0") export let construct = func(type: model.TypeDescriptor, selector: int, arguments: List<Variant>) -> Variant
 ```
 
 ## `Std.Reflect.Ffi.Abi`
@@ -11620,7 +11620,7 @@ export let Process = module (
   export override let hash_code = func -> uint32
 .Since("0.3.0") export let CStruct = class (
   export last name: string
-  export last members: CMember[list]
+  export last members: List<CMember>
   export let init = func(label: string)
   export let scalar = func(label: string, type: CType) -> CStruct
   export let array = func(label: string, type: CType, count: int) -> CStruct
@@ -11630,8 +11630,8 @@ export let Process = module (
   export last target: Target
   export last size: int
   export last alignment: int
-  export last offsets: (string, int)[list]
-  export let init = func(on: Target, bytes: int, align: int, at: (string, int)[list])
+  export last offsets: List<(string, int)>
+  export let init = func(on: Target, bytes: int, align: int, at: List<(string, int)>)
   export let offset = func(name: string) -> int
   export override let to_string = func -> string
   export override let equals = func(other: class) -> bool
@@ -11642,7 +11642,7 @@ export let Process = module (
 .Since("0.3.0") export let align_of = func(type: CType, on: Target) -> int
 .Since("0.3.0") export let is_float = func(type: CType) -> bool
 .Since("0.3.0") export let layout = func(shape: CStruct, on: Target) -> AbiLayout
-.Since("0.3.0") export let classify = func(shape: CStruct, on: Target) -> ArgumentClass[list]
+.Since("0.3.0") export let classify = func(shape: CStruct, on: Target) -> List<ArgumentClass>
 ```
 
 ## `Std.Reflect.Ffi.ForeignCall`
@@ -11655,19 +11655,19 @@ export let Process = module (
   export last target: abi.Target
   export last returns_void: bool
   export last result: abi.CType
-  export last parameters: abi.CType[list]
-  export let init = func(label: string, at: segments.MemorySegment, on: abi.Target, no_result: bool, result_type: abi.CType, parameter_types: abi.CType[list])
+  export last parameters: List<abi.CType>
+  export let init = func(label: string, at: segments.MemorySegment, on: abi.Target, no_result: bool, result_type: abi.CType, parameter_types: List<abi.CType>)
   export let frame = func -> CallFrame
   export override let to_string = func -> string
 .Since("0.3.0") export let CallFrame = class (
   export last symbol: ForeignSymbol
-  export last arguments: model.Variant[list]
+  export last arguments: List<model.Variant>
   export let init = func(target: ForeignSymbol)
   export let push = func(value: model.Variant) -> CallFrame
   export let invoke = func -> model.Variant
   export override let to_string = func -> string
-.Since("0.3.0") export let lookup = func(name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> ForeignSymbol?
-.Since("0.3.0") export let lookup_in = func(library: lookups.SymbolLookup, name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: abi.CType[list]) -> ForeignSymbol?
+.Since("0.3.0") export let lookup = func(name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: List<abi.CType>) -> ForeignSymbol?
+.Since("0.3.0") export let lookup_in = func(library: lookups.SymbolLookup, name: string, on: abi.Target, returns_void: bool, result: abi.CType, parameters: List<abi.CType>) -> ForeignSymbol?
 .Since("0.3.0") export let value_layout = func(type: abi.CType, on: abi.Target) -> memory_layouts.MemoryLayout
 ```
 
@@ -11684,7 +11684,7 @@ export let Process = module (
 .Since("0.3.0") export const FieldFlags = record (constant: bool, last: bool, property: bool, secret: bool, skipped: bool)
 .Since("0.3.0") export let visibility = func(field: FieldInfo) -> Visibility
 .Since("0.3.0") export let flags = func(field: FieldInfo) -> FieldFlags
-.Since("0.3.0") export let properties = func(type: model.TypeDescriptor) -> FieldInfo[list]
+.Since("0.3.0") export let properties = func(type: model.TypeDescriptor) -> List<FieldInfo>
 ```
 
 ## `Std.Reflect.Member.ValueCursor`
@@ -11693,8 +11693,8 @@ export let Process = module (
 .Since("0.3.0") export let ValueCursor = module (
 .Since("0.3.0") export let ValueCursor = class (
   export last root: model.Variant
-  export last path: int[list]
-  export let init = func(value: model.Variant, steps: int[list])
+  export last path: List<int>
+  export let init = func(value: model.Variant, steps: List<int>)
   export let value = func -> model.Variant
   export let descriptor = func -> model.TypeDescriptor
   export let child = func(index: int) -> ValueCursor
@@ -11703,8 +11703,8 @@ export let Process = module (
   export override let hash_code = func -> uint32
 .Since("0.3.0") export let ValueCursorMut = class (
   export last root: model.Variant
-  export last path: int[list]
-  export let init = func(value: model.Variant, steps: int[list])
+  export last path: List<int>
+  export let init = func(value: model.Variant, steps: List<int>)
   export let value = func -> model.Variant
   export let write = func(replacement: model.Variant)
   export override let to_string = func -> string
@@ -11770,10 +11770,10 @@ export let assert_err = func<T>(r: Result<T>) -> error.Error
 .Since("0.1.0") export let Charsets = module (
 .Since("0.1.0") export const Charset = enum (Ascii, Latin1, Utf8, Utf16, Utf16Be, Utf16Le, Utf32, Utf32Be, Utf32Le)
 .[NoDiscard, Pure, ThreadSafe] export let for_name = func(name: string) -> result.Result<Charset>
-export let encode = func(text: string, charset: Charset) -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let try_encode = func(text: string, charset: Charset) -> result.Result<uint8[list]>
-export let decode = func(bytes: uint8[list], charset: Charset) -> string
-.[NoDiscard, Pure, ThreadSafe] export let try_decode = func(bytes: uint8[list], charset: Charset) -> result.Result<string>
+export let encode = func(text: string, charset: Charset) -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let try_encode = func(text: string, charset: Charset) -> result.Result<List<uint8>>
+export let decode = func(bytes: List<uint8>, charset: Charset) -> string
+.[NoDiscard, Pure, ThreadSafe] export let try_decode = func(bytes: List<uint8>, charset: Charset) -> result.Result<string>
 ```
 
 ## `Std.Text.Regex`
@@ -11790,7 +11790,7 @@ export let decode = func(bytes: uint8[list], charset: Charset) -> string
 .Since("0.1.0") export const RegexMatch = class (
   .Since("0.2.0") export last start: int { get }
   .Since("0.2.0") export last end: int { get }
-  export const init = func(text: string, captured: int[list], group_names: string[list])
+  export const init = func(text: string, captured: List<int>, group_names: List<string>)
   .[NoDiscard, Pure] export const text = func -> string
   export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
@@ -11801,15 +11801,15 @@ export let decode = func(bytes: uint8[list], charset: Charset) -> string
 .[Since("0.1.0"), NotThreadSafe] export const Regex = class (
   .Since("0.2.0") export last pattern: string { get }
   .Since("0.2.0") export last group_count: int { get }
-  export const init = func(text: string, compiled: machine.Program, group_names: string[list])
+  export const init = func(text: string, compiled: machine.Program, group_names: List<string>)
   export const is_match = func(input: string) -> bool
   export const matches_fully = func(input: string) -> bool
   export const find = func(input: string) -> RegexMatch?
   export const find_from = func(input: string, offset: int) -> RegexMatch?
-  export const find_all = func(input: string) -> RegexMatch[list]
+  export const find_all = func(input: string) -> List<RegexMatch>
   export const replace_all = func(input: string, replacement: string) -> string
   export const replace_first = func(input: string, replacement: string) -> string
-  export const split = func(input: string) -> string[list]
+  export const split = func(input: string) -> List<string>
   export override const equals = func(other: class) -> bool
   .Pure export override const hash_code = func -> uint32
   .Pure export override const to_string = func -> string
@@ -11850,8 +11850,8 @@ export const Replacement: uint32 = 65533
 .[Pure, ThreadSafe] export let byte_at = func(s: string, offset: int) -> uint8
 .[Pure, ThreadSafe] export let scalar_at = func(s: string, offset: int) -> uint32
 .[Pure, ThreadSafe] export let is_boundary = func(s: string, offset: int) -> bool
-.[Pure, ThreadSafe] export let scalars = func(s: string) -> uint32[list]
-.[Pure, ThreadSafe] export let scalar_offsets = func(s: string) -> (int, uint32)[list]
+.[Pure, ThreadSafe] export let scalars = func(s: string) -> List<uint32>
+.[Pure, ThreadSafe] export let scalar_offsets = func(s: string) -> List<(int, uint32)>
 .[Pure, ThreadSafe] export let slice = func(s: string, start: int, end: int) -> string
 .[Pure, ThreadSafe] export let slice_from = func(s: string, start: int) -> string
 .[Pure, ThreadSafe] export let equals = func(a: string, b: string) -> bool
@@ -11863,10 +11863,10 @@ export const Replacement: uint32 = 65533
 .[Pure, ThreadSafe] export let index_of = func(s: string, needle: string) -> int
 .[Pure, ThreadSafe] export let index_of_from = func(s: string, needle: string, from: int) -> int
 .[Pure, ThreadSafe] export let last_index_of = func(s: string, needle: string) -> int
-.[Pure, ThreadSafe] export let split = func(s: string, separator: string) -> string[list]
-.[Pure, ThreadSafe] export let split_limit = func(s: string, separator: string, limit: int) -> string[list]
-.[Pure, ThreadSafe] export let lines = func(s: string) -> string[list]
-.[Pure, ThreadSafe] export let join = func(parts: string[list], separator: string) -> string
+.[Pure, ThreadSafe] export let split = func(s: string, separator: string) -> List<string>
+.[Pure, ThreadSafe] export let split_limit = func(s: string, separator: string, limit: int) -> List<string>
+.[Pure, ThreadSafe] export let lines = func(s: string) -> List<string>
+.[Pure, ThreadSafe] export let join = func(parts: List<string>, separator: string) -> string
 .[NoDiscard, Pure, ThreadSafe] export let repeat = func(s: string, count: int) -> string
 .[NoDiscard, Pure, ThreadSafe] export let trim = func(s: string) -> string
 .[NoDiscard, Pure, ThreadSafe] export let trim_start = func(s: string) -> string
@@ -11881,10 +11881,10 @@ export const Replacement: uint32 = 65533
 .[NoDiscard, Pure, ThreadSafe] export let pad_start = func(s: string, width: int, pad: string) -> string
 .[NoDiscard, Pure, ThreadSafe] export let pad_end = func(s: string, width: int, pad: string) -> string
 .[NoDiscard, Pure, ThreadSafe] export let reverse = func(s: string) -> string
-.[Pure, ThreadSafe] export let to_bytes = func(s: string) -> uint8[list]
-.[NoDiscard, Pure, ThreadSafe] export let from_bytes = func(bytes: uint8[list]) -> result.Result<string>
-.[NoDiscard, Pure, ThreadSafe] export let from_bytes_lossy = func(bytes: uint8[list]) -> string
-.[Pure, ThreadSafe] export let from_scalars = func(values: uint32[list]) -> string
+.[Pure, ThreadSafe] export let to_bytes = func(s: string) -> List<uint8>
+.[NoDiscard, Pure, ThreadSafe] export let from_bytes = func(bytes: List<uint8>) -> result.Result<string>
+.[NoDiscard, Pure, ThreadSafe] export let from_bytes_lossy = func(bytes: List<uint8>) -> string
+.[Pure, ThreadSafe] export let from_scalars = func(values: List<uint32>) -> string
 ```
 
 ## `Std.Time.Clock`
@@ -12268,15 +12268,15 @@ export const PointerKind = enum (Mouse, Pen, Touch, Other)
 export let with_equality = func<T>(initial: T, same: func(T, T) -> bool) -> State<T>
 .NotThreadSafe export const Component = class (
   export let subscription: Subscription? = nil
-  export let children: Component[list] = new
+  export let children: List<Component> = new
   export let owner: Root? = nil
   export let dirty: bool = false
   export let view: View? = nil
   export let reconciled: class? = nil
   export let rendered_by: class? = nil
   export let rendered_pass: uint64 = 0
-  export let mount_actions: (func(Root) -> void)[list] = new
-  export let unmount_actions: (func() -> void)[list] = new
+  export let mount_actions: List<(func(Root) -> void)> = new
+  export let unmount_actions: List<(func() -> void)> = new
   export const init = func(render_view: func() -> View, attach: func(Component) -> Subscription)
   export const generation = func -> uint64
   export const is_mounted = func -> bool
@@ -12298,9 +12298,9 @@ export const RootEvent = enum (InputOverflow(uint32))
   export override const to_string = func -> string
 .NotThreadSafe export const Commit = class (
   export last sequence: uint64
-  export last rendered: Rendered[list]
+  export last rendered: List<Rendered>
   export last top: Component
-  export const init = func(sequence: uint64, rendered: Rendered[list], top: Component)
+  export const init = func(sequence: uint64, rendered: List<Rendered>, top: Component)
   export override const to_string = func -> string
 export let Host = interface (
   let open = func(target: string) -> result.Result<uint64>
@@ -12328,11 +12328,11 @@ export let Host = interface (
   export let stopped: bool = false
   export const stop = func
   export override const to_string = func -> string
-  export last nodes: Component[list] = new
-  export last old_children: (Component[list])[list] = new
-  export last old_views: View?[list] = new
-  export last attached: Component[list] = new
-  export last removed: Component[list] = new
+  export last nodes: List<Component> = new
+  export last old_children: List<(List<Component>)> = new
+  export last old_views: List<View?> = new
+  export last attached: List<Component> = new
+  export last removed: List<Component> = new
   export const rendering = func(node: Component)
   export const moved = func(child: Component) -> bool
   export const roll_back = func
@@ -12519,13 +12519,13 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export let is_special: bool = false
   export const init = func(listener: uint64, coalesce: bool, deliver: func() -> void, target: ui.Component? = nil)
   export override const to_string = func -> string
-  export last steps: Step[list] = new
+  export last steps: List<Step> = new
   export let barrier: bool = false
   export override const to_string = func -> string
 .Since("0.3.1") export let modifiers = func(alt: bool, ctrl: bool, meta: bool, shift: bool) -> ui.Modifiers
 .NotThreadSafe export const Host = class implements ui.Host, ui.TaskHost, ui.HistoryHost, ui.FocusHost (
   export let focused: string = ""
-  export last log: string[list] = new
+  export last log: List<string> = new
   export let refused: int = 0
   export const reconcile_commits = func
   export const set_root_limit = func(limit: int)

@@ -20,7 +20,7 @@ using ScopeLocation = std::pair<std::uint32_t, std::size_t>;
 using ScopePairs = std::map<const nvr::Exit*, ScopeLocation>;
 
 // The name of a type. An aggregate element may hold a collection of its own
-// aggregate (an enum with a payload such as Node[list]); inside its own name
+// aggregate (an enum with a payload such as List<Node>); inside its own name
 // that aggregate is named by its layout, as "agg L12".
 std::string type_name(const nvr::Image& image, std::uint32_t index, std::vector<std::uint32_t>& naming) {
     if (index >= image.types.size()) {

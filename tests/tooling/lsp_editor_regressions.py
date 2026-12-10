@@ -301,7 +301,7 @@ class EditorRegressionTests(unittest.TestCase):
                         self.labels('const work = func(text: string) { text.<cursor> };'))
         array = self.labels('const work = func(items: int[]) { items.<cursor> };')
         self.assertEqual(array, {'length', 'equals', 'hash_code', 'to_string'})
-        listing = self.complete('const work = func(items: int[list]) { items.<cursor> };')
+        listing = self.complete('const work = func(items: List<int>) { items.<cursor> };')
         self.assertEqual({item['label'] for item in listing},
                          {'length', 'version', 'append', 'remove_at', 'equals', 'hash_code', 'to_string'})
         self.assertEqual(next(item['detail'] for item in listing if item['label'] == 'remove_at'),

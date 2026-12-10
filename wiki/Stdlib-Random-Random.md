@@ -35,11 +35,11 @@ The following public declarations are taken from the module source; each links t
   The top 53 bits of one step times 2^-53: uniform in 0 up to but excluding 1.
 - **Random.Random** · [`export const next_gaussian = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L92)
   A standard normal value by Marsaglia's polar method: u and v are next_float64() * 2 - 1, drawn in pairs until s = u^2 + v^2 is below 1 and not 0; then m = sqrt(-2 log(s) / s) with Std.Math, u * m is returned and v * m is kept for the next call.
-- **Random.Random** · [`export const fill_bytes = func(count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L115)
+- **Random.Random** · [`export const fill_bytes = func(count: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L115)
   A new list of `count` bytes. Each step supplies 8 bytes, least significant first; a final partial group uses the low bytes. A negative count traps with "invalid argument: negative count".
-- **Random.Random** · [`export const shuffle = func<T>(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L133)
+- **Random.Random** · [`export const shuffle = func<T>(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L133)
   Fisher-Yates: for i from the last index down to 1, swaps i with next_int_below(i + 1).
-- **Random.Random** · [`export const choose = func<T>(items: T[list]) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L145)
+- **Random.Random** · [`export const choose = func<T>(items: List<T>) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L145)
   An element chosen with next_int_below. An empty list traps with "no such element".
 - **Random.Random** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L169)
   Names the generator; the state is never shown.

@@ -33,11 +33,11 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value, or `fallback` when the key is absent.
 - **ImmutableMap.ImmutableMap** · [`export const require = func(key: K) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L42)
   Returns the associated value. Traps with `no such element` when the key is absent.
-- **ImmutableMap.ImmutableMap** · [`export const keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L45)
+- **ImmutableMap.ImmutableMap** · [`export const keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L45)
   Copies the keys to a new built-in list in construction order.
-- **ImmutableMap.ImmutableMap** · [`export const values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L48)
+- **ImmutableMap.ImmutableMap** · [`export const values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L48)
   Copies the values to a new built-in list in construction order.
-- **ImmutableMap.ImmutableMap** · [`export const entries = func -> (K, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L51)
+- **ImmutableMap.ImmutableMap** · [`export const entries = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L51)
   Copies the `[key, value]` tuples to a new built-in list in construction order.
 - **ImmutableMap.ImmutableMap** · [`export const contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L54)
   Tests whether `value.equals(held_value)` is true for any entry.
@@ -51,7 +51,7 @@ The following public declarations are taken from the module source; each links t
   The wrapping sum over entries of the key hash exclusive-or the value hash.
 - **ImmutableMap.ImmutableMap** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L99)
   `{k: v, k2: v2}` in iteration order. The entries exist before the map, so it can never contain itself.
-- **ImmutableMap** · [`export let of = func<K, V>(entries: (K, V)[list]) -> ImmutableMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L104)
+- **ImmutableMap** · [`export let of = func<K, V>(entries: List<(K, V)>) -> ImmutableMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/immutable-map.nra#L104)
   Copies `entries`. Traps with "invalid argument: duplicate key" when two entries have equal keys.
 <!-- END SOURCE API -->
 

@@ -17,13 +17,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Utf8** · [`export let encode = func(s: string) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/utf8.nra#L14)
+- **Utf8** · [`export let encode = func(s: string) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/utf8.nra#L14)
   A copy of the string's bytes. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Utf8** · [`export let decode = func(bytes: uint8[list]) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/utf8.nra#L19)
+- **Utf8** · [`export let decode = func(bytes: List<uint8>) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/utf8.nra#L19)
   The text, or an Encoding error at the offset `validate` returns. The message is "invalid start byte", "invalid continuation byte", or "unexpected end of data". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Utf8** · [`export let decode_lossy = func(bytes: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/utf8.nra#L24)
+- **Utf8** · [`export let decode_lossy = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/utf8.nra#L24)
   The text with each maximal ill-formed subsequence (Unicode's maximal subpart practice) replaced by one U+FFFD. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Utf8** · [`export let validate = func(bytes: uint8[list]) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/utf8.nra#L32)
+- **Utf8** · [`export let validate = func(bytes: List<uint8>) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/utf8.nra#L32)
   -1 when the bytes are valid UTF-8; otherwise the offset of the first byte that cannot begin or continue a valid sequence's prefix, which is the length of the longest valid prefix. The neura.encoding.utf8_validate kernel scans the bytes (docs/runtime/Kernels.md); the Neura code it replaced is the oracle of tests/stdlib/utf8/kernel-oracle.nra. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

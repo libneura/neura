@@ -273,7 +273,7 @@ nvr::Image widening_image(bool array) {
     using Kind = nvr::TypeKind;
     using nvr::ValueKind;
     nvr::Image image;
-    // 0 void, 1 int32, 2 uint8, 3 uint8[list], 4 uint16, 5 text, 6 text[], 7 uint8[], 8 uint32
+    // 0 void, 1 int32, 2 uint8, 3 List<uint8>, 4 uint16, 5 text, 6 text[], 7 uint8[], 8 uint32
     image.types = {{Kind::Void},        {Kind::Signed, 32}, {Kind::Unsigned, 8}, {Kind::List, 0, 2},
                    {Kind::Unsigned, 16}, {Kind::Text},       {Kind::Array, 0, 5}, {Kind::Array, 0, 2},
                    {Kind::Unsigned, 32}};

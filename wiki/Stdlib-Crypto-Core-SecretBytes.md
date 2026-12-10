@@ -17,13 +17,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SecretBytes** · [`export const SecretBytes = class implements SecretMemory<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L20)
+- **SecretBytes** · [`export const SecretBytes = class implements SecretMemory<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L20)
   A private copy of secret bytes with identity equality and a fixed redacted display. A successful lock moves the held bytes to a dedicated host buffer and overwrites the original list. Host guarantees cover only that buffer. Copies exposed to Neura remain ordinary heap bytes. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export const init = func(material: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L29)
+- **SecretBytes.SecretBytes** · [`export const init = func(material: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L29)
   Copies the material, so the caller can wipe or reuse its own list. Since 0.3.0.
 - **SecretBytes.SecretBytes** · [`export const length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L38)
   The retained byte count, including after wiping. Since 0.3.0.
-- **SecretBytes.SecretBytes** · [`export const expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L46)
+- **SecretBytes.SecretBytes** · [`export const expose = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L46)
   Returns the held list itself before locking, a borrow and not a copy: a change to the returned list changes the secret, and zeroing it zeroes the secret without marking it wiped. A caller that edits or wipes what it gets copies it first. After locking it returns a new ordinary heap copy, which the caller may wipe. Traps with "invalid state: secret wiped" after wiping. Since 0.3.0.
 - **SecretBytes.SecretBytes** · [`export const wipe = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/core/secret-bytes.nra#L65)
   Overwrites the held heap bytes or releases the locked host buffer once. Since 0.3.0.

@@ -8251,7 +8251,7 @@ void Lowering::check_constructed(SymbolId cls, const Span& span, const Context& 
     throw error;
 }
 
-// `new([1, 2, 3])`, `new(0 .. count)`, `new int[list](...)`, and `new` alone:
+// `new([1, 2, 3])`, `new(0 .. count)`, `new List<int>(...)`, and `new` alone:
 // the list that the literal or range lowers to, built in place. The payload is
 // lowered exactly as the bare literal was before `new` was required, so the
 // emitted code is the same.

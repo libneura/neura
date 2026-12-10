@@ -37,11 +37,11 @@ The following public declarations are taken from the module source; each links t
   Formats the metadata as Kind(size, modified), with nil for an absent timestamp. Tagged `.Pure`.
 - **Fs** · [`export const CopyBufferSize: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L84)
   Bytes per read and write of copy_file and read_bytes.
-- **Fs** · [`export let read_bytes = func(path: Path) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L88)
+- **Fs** · [`export let read_bytes = func(path: Path) -> result.Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L88)
   Reads all bytes from the path and closes the file before returning. Tagged `.NoDiscard`.
 - **Fs** · [`export let read_text = func(path: Path) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L101)
   The file's text; invalid UTF-8 fails with InvalidData. Tagged `.NoDiscard`.
-- **Fs** · [`export let write_bytes = func(path: Path, data: uint8[list]) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L116)
+- **Fs** · [`export let write_bytes = func(path: Path, data: List<uint8>) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L116)
   Creates or truncates the file and writes the bytes. Tagged `.NoDiscard`.
 - **Fs** · [`export let write_text = func(path: Path, text: string) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L122)
   Creates or truncates the file and writes the UTF-8 bytes of the text. Tagged `.NoDiscard`.
@@ -51,7 +51,7 @@ The following public declarations are taken from the module source; each links t
   Ok(false) for NotFound; other failures are errors. Follows links. Tagged `.NoDiscard`.
 - **Fs** · [`export let metadata = func(path: Path) -> result.Result<FileMetadata>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L143)
   The kind, size in bytes, and last modification time of an entry, following links. Tagged `.NoDiscard`.
-- **Fs** · [`export let list = func(path: Path) -> result.Result<Path[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L152)
+- **Fs** · [`export let list = func(path: Path) -> result.Result<List<Path>>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L152)
   The directory's entries joined to `path`, sorted by name bytes. Tagged `.NoDiscard`.
 - **Fs** · [`export let create_directory = func(path: Path) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/fs.nra#L169)
   Creates a single directory. Missing parents and an existing entry are reported as errors. Tagged `.NoDiscard`.

@@ -25,17 +25,17 @@ The following public declarations are taken from the module source; each links t
   Wraps a byte sink and batches small writes. Tagged `.NotThreadSafe`.
 - **BufferedWriter.BufferedWriter** · [`export let buffered: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L30)
   The number of bytes waiting for flush. Read-only. Since 0.2.0.
-- **BufferedWriter.BufferedWriter** · [`export const init = func(output: func(uint8[list]) -> Result<Unit>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L34)
+- **BufferedWriter.BufferedWriter** · [`export const init = func(output: func(List<uint8>) -> Result<Unit>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L34)
   Use create or with_capacity.
-- **BufferedWriter.BufferedWriter** · [`export const write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L44)
+- **BufferedWriter.BufferedWriter** · [`export const write = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L44)
   Buffers small writes and forwards larger ones after flushing pending bytes. Tagged `.NoDiscard`.
 - **BufferedWriter.BufferedWriter** · [`export const flush = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L62)
   Passes the buffered bytes to the sink. Tagged `.NoDiscard`.
 - **BufferedWriter.BufferedWriter** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L73)
   Names the writer and the bytes it holds.
-- **BufferedWriter** · [`export let create = func(sink: func(uint8[list]) -> Result<Unit>) -> BufferedWriter`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L79)
+- **BufferedWriter** · [`export let create = func(sink: func(List<uint8>) -> Result<Unit>) -> BufferedWriter`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L79)
   A writer collecting up to 8,192 bytes. Tagged `.Pure`, `.ThreadSafe`.
-- **BufferedWriter** · [`export let with_capacity = func(sink: func(uint8[list]) -> Result<Unit>, capacity: int) -> BufferedWriter`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L84)
+- **BufferedWriter** · [`export let with_capacity = func(sink: func(List<uint8>) -> Result<Unit>, capacity: int) -> BufferedWriter`](https://github.com/libneura/neura/blob/main/stdlib/std/io/buffered-writer.nra#L84)
   A capacity below 16 traps with "invalid argument: capacity below 16". Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

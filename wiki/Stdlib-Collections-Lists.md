@@ -17,25 +17,25 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Lists** · [`export let copy = func<T>(items: T[list]) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L10)
+- **Lists** · [`export let copy = func<T>(items: List<T>) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L10)
   A new list with the same elements.
-- **Lists** · [`export let concat = func<T>(a: T[list], b: T[list]) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L22)
+- **Lists** · [`export let concat = func<T>(a: List<T>, b: List<T>) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L22)
   A new list with the elements of `a` followed by those of `b`.
-- **Lists** · [`export let reverse = func<T>(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L34)
+- **Lists** · [`export let reverse = func<T>(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L34)
   Reverses the list in place. Not structural.
-- **Lists** · [`export let swap = func<T>(items: T[list], i: int, j: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L47)
+- **Lists** · [`export let swap = func<T>(items: List<T>, i: int, j: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L47)
   Exchanges two elements. Not structural.
-- **Lists** · [`export let fill = func<T>(items: T[list], value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L54)
+- **Lists** · [`export let fill = func<T>(items: List<T>, value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L54)
   Replaces every element with `value`. Not structural.
-- **Lists** · [`export let insert_at = func<T>(items: T[list], index: int, value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L65)
+- **Lists** · [`export let insert_at = func<T>(items: List<T>, index: int, value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L65)
   Inserts `value` before position `index`, or appends when the index equals the length. Appends the last element again and shifts the suffix right by indexed writes.
-- **Lists** · [`export let truncate = func<T>(items: T[list], length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L86)
+- **Lists** · [`export let truncate = func<T>(items: List<T>, length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L86)
   Removes elements from the end until `length` remain. Traps with "invalid argument: negative size" or "invalid argument: size above current size".
-- **Lists** · [`export let clear = func<T>(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L99)
+- **Lists** · [`export let clear = func<T>(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L99)
   Removes every element from the end of the same list.
-- **Lists** · [`export let filled = func<T>(count: int, value: T) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L107)
+- **Lists** · [`export let filled = func<T>(count: int, value: T) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L107)
   A new list of `count` copies of `value`. Traps with "invalid argument: negative count".
-- **Lists** · [`export let from_array = func<T>(items: T[]) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L121)
+- **Lists** · [`export let from_array = func<T>(items: T[]) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L121)
   A new list with the array's elements.
 - **Lists** · [`export let same_elements = func<T>(a: list.ListView<T>, b: list.ListView<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/lists.nra#L134)
   Whether two lists of any classes have the same size and equal elements at each position, by equals with the element of `a` first.

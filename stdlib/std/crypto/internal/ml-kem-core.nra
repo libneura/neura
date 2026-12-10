@@ -2,7 +2,7 @@ import Std.Crypto.Internal.PqcKeccak as pqc_keccak;
 import Std.Crypto.Internal.Words as words;
 
 /// @brief The algorithms of FIPS 203 (ML-KEM) over byte lists, without policy checks or key objects. Internal:
-/// Std.Crypto.Pqc.MlKem wraps it. Polynomials are `int32[list]` of 256 coefficients in [0, q), q = 3329, and
+/// Std.Crypto.Pqc.MlKem wraps it. Polynomials are `List<int32>` of 256 coefficients in [0, q), q = 3329, and
 /// every product of two coefficients stays below 2^24, so no intermediate value leaves `int32`.
 .Since("0.3.0")
 export let MlKemCore = module (

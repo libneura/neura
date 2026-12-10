@@ -26,9 +26,9 @@ The following public declarations are taken from the module source; each links t
   True when this side opened the stream.
 - **QuicStream.QuicStream** · [`export const bidirectional = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L74)
   Whether data can flow both ways on this stream.
-- **QuicStream.QuicStream** · [`export const read = func(maximum: int) -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L79)
+- **QuicStream.QuicStream** · [`export const read = func(maximum: int) -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L79)
   Up to `maximum` (1 or more) bytes, or `None` once the peer finished the stream. Uses the connection's default timeout, or `timeout` (zero: none). Tagged `.NoDiscard`.
-- **QuicStream.QuicStream** · [`export const write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L86)
+- **QuicStream.QuicStream** · [`export const write = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L86)
   Sends all of `data`; complete once the provider has accepted every byte for sending. Uses the connection's default timeout, or `timeout`. Tagged `.NoDiscard`.
 - **QuicStream.QuicStream** · [`export const finish = func -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-stream.nra#L94)
   Finishes this side of the stream (a STREAM frame with FIN) and waits, within the default timeout or `timeout`, until the peer has acknowledged every byte written to it. `true` when it did, `false` when the timeout passed first (the FIN is still sent). Without a timeout it waits for the acknowledgment. Tagged `.NoDiscard`.

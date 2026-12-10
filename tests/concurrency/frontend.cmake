@@ -995,9 +995,9 @@ check_labels(tasks_all_ok_call_captures_an_object
 # through a Utf8Reader in a task; one that does ask for it cannot.
 set(reader_declarations "import Std.Io.Utf8Reader as readers;
 import Std.Core.Result as result;
-const nothing = func(max: int) -> result.Result<uint8[list]> {
-    let empty: uint8[list] = new;
-    return result.Result<uint8[list]>.Ok(empty);
+const nothing = func(max: int) -> result.Result<List<uint8>> {
+    let empty: List<uint8> = new;
+    return result.Result<List<uint8>>.Ok(empty);
 };
 const lines = func -> int => match (readers.create(nothing).read_line()) {
     result.Result.Ok(_) => 1,

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SeqPacketSocket** · [`export let SeqPacketSocket = interface<Addr>:Transport<uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/seq-packet-socket.nra#L14)
+- **SeqPacketSocket** · [`export let SeqPacketSocket = interface<Addr>:Transport<List<uint8>, List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/seq-packet-socket.nra#L14)
   A connected record-oriented socket between addresses of type `Addr`.
 <!-- END SOURCE API -->
 

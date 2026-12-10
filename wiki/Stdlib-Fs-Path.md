@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
   The file name without its extension. Tagged `.Pure`.
 - **Path.Path** · [`export const extension = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L86)
   The text after the last `.` of the file name, when that dot is not the name's first character. Tagged `.Pure`.
-- **Path.Path** · [`export const components = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L104)
+- **Path.Path** · [`export const components = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L104)
   The components in order, starting with the root ("/", or a drive root such as "C:/") for an absolute path. The path `.` has none. Tagged `.Pure`.
 - **Path.Path** · [`export const resolve_lexically = func -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L117)
   Removes each `..` together with the component before it, without consulting the file system. `..` directly below a root is removed; leading `..` of a relative path are kept. Tagged `.Pure`.

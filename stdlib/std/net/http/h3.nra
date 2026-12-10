@@ -349,7 +349,7 @@ export let H3 = module (
         Result<H3Connection>.Err(unavailable("HTTP/3 connection establishment is unavailable"));
 
     /// @brief Returns `Io(Unsupported)` because QPACK field compression is unavailable.
-    /// Since 0.3.1 this returns `Result<uint8[list]>` so callers can handle unavailable compression without
+    /// Since 0.3.1 this returns `Result<List<uint8>>` so callers can handle unavailable compression without
     /// trapping; the former unwrapped byte-list result never produced a value.
     /// @stub QPACK field compression is unavailable
     .[NoDiscard, Since("0.3.1")]

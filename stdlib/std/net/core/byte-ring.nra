@@ -3,7 +3,7 @@ import Std.Net.Core.IoSlice as slices;
 /// @brief A fixed-capacity byte ring buffer for socket I/O: bytes are written at the tail and read from the
 /// head, and the readable bytes are exposed as one or two `IoSlice` views for a gather write.
 ///
-/// The storage is one `uint8[list]` filled once to the capacity; writing and reading move indexes and copy
+/// The storage is one `List<uint8>` filled once to the capacity; writing and reading move indexes and copy
 /// only the bytes passed in or taken out. `readable_slices` returns views over that storage without copying
 /// (0 views when empty, otherwise 1, or 2 when the readable bytes wrap around the end). The views are valid
 /// only until the next `write`, `write_slice`, `read`, `skip` or `clear`: after that they may show other

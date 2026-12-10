@@ -211,7 +211,7 @@ private:
         for (const auto& argument : value.arguments) type(argument);
         // An optional suffix joins the type before it, and so does a
         // collection suffix after one: `C?`, `C??`, `C?[]`. Other collection
-        // suffixes keep their spacing (`class [list]`). A list written
+        // suffixes keep their spacing (`class []`). A list written
         // `List<T>` begins before its element, so it joins nothing:
         // `List<C?>` keeps the space before `List`.
         for (std::size_t i = 0; i < value.suffixes.size() && i < value.suffix_spans.size(); ++i) {

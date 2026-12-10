@@ -411,7 +411,7 @@ let Derived$k = class:Base$k (
 );
 
 const s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let items: Base$k[list] = new;
+    let items: List<Base$k> = new;
     for (let i: int32 = 0; i < size % 5 + $b; i++) {
         if (i % 2 == 0) {
             items.append(new Base$k());
@@ -488,7 +488,7 @@ def section_interfaces(p, k):
 const s${k}_through = func(op: Op$k, value: int64) -> int64 => op.apply(value) + op.apply(value + 1);
 
 const s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let ops: Op$k[list] = new;
+    let ops: List<Op$k> = new;
     $construct
     let check: int64 = 0;
     for (let round: int32 = 0; round < size * $m; round++) {
@@ -579,7 +579,7 @@ def section_collections(p, k):
 };
 
 const s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let items: $E[list] = new;
+    let items: List<$E> = new;
     for (let i: int32 = 0; i < size * $m + 3; i++) {
         items.append($make);
     }
@@ -614,7 +614,7 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
     for (let flag in marks) {
         flags = flags * 2 + (if (flag) 1 else 0);
     }
-    let words: string[list] = new;
+    let words: List<string> = new;
     for (let i: int32 = 0; i < size % 6 + 2; i++) {
         words.append("w" + i.to_string());
     }
@@ -656,7 +656,7 @@ def section_text(p, k):
     let text = builder.to_string();
     let parts = strings.split(text, "$sep");
     let check: int64 = 0;
-    let rebuilt: string[list] = new;
+    let rebuilt: List<string> = new;
     for (let part in parts) {
         last trimmed = strings.trim(part);
         rebuilt.append(trimmed);
@@ -686,7 +686,7 @@ def section_kernel(p, k):
     p.use("crc32", "sha256", "sorting", "strings")
     a, b = p.between(3, 31), p.between(1, 17)
     p.declarations.append(fill("""const s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let data: uint8[list] = new;
+    let data: List<uint8> = new;
     for (let i: int32 = 0; i < size * $m + 5; i++) {
         data.append(((i * $a + $b) % 251) as uint8);
     }
@@ -695,7 +695,7 @@ def section_kernel(p, k):
     for (let byte in digest) {
         check = mix(check, byte as int64);
     }
-    let keys: int64[list] = new;
+    let keys: List<int64> = new;
     let seed: int64 = $a;
     for (let i: int32 = 0; i < size + 4; i++) {
         seed = (seed * 1103515245 + 12345) & 2147483647;
@@ -825,7 +825,7 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
     }
     let fan: int64 = 0;
     scope {
-        let pending: tasks.Task<int64>[list] = new;
+        let pending: List<tasks.Task<int64>> = new;
         for (let id: int32 = 0; id < size % 4 + 2; id++) {
             pending.append(spawn s${k}_work(id, size + id));
         }
@@ -944,7 +944,7 @@ const s${k}_swap = func(x: (int32, int64)) -> (int64, int32) => (x[1], x[0]);
 let S${k}Holder = class (
     export let cursor: $S;
     export let marks: (int32, bool) = (0, false);
-    export let rows: $S[list] = new;
+    export let rows: List<$S> = new;
     export let init = func(start: $S) {
         cursor = start;
     };
@@ -970,7 +970,7 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
         acc = mix(acc, (holder.marks[0] as int64) + (if (holder.marks[1]) 11 else 1));
     }
     let table: $P[] = [$pm0, $pm1, $pm2];
-    let sums: $P[list] = new;
+    let sums: List<$P> = new;
     for (let i: int32 = 0; i < size % 4 + 2; i++) {
         sums.append($pm);
     }
@@ -1026,7 +1026,7 @@ def section_enums(p, k):
         ("Maybe", "Maybe(optional.Optional<int32>)",
          f"{E}.Maybe(if (i % 2 == 0) optional.Optional<int32>.Some(i) else optional.Optional<int32>.None)",
          "optional.value_or<int32>(o, 13) as int64", "\"maybe \" + optional.value_or<int32>(o, -1).to_string()"),
-        ("Rows", "Rows(int32[list])", f"{E}.Rows(new([i, i + 1, i * $c]))", "(rows.length + rows[0]) as int64",
+        ("Rows", "Rows(List<int32>)", f"{E}.Rows(new([i, i + 1, i * $c]))", "(rows.length + rows[0]) as int64",
          "\"rows \" + rows.length.to_string()"),
         ("Real", "Real(float64)", f"{E}.Real((i as float64) * 0.5)", "(r * 4.0) as int64",
          "\"real \" + r.to_string()"),
@@ -1061,7 +1061,7 @@ $texts
 let S${k}Holder = class (
     export let cursor: $E = $first;
     export let marks: (int32, $E) = (0, $first);
-    export let rows: $E[list] = new;
+    export let rows: List<$E> = new;
     export let put = func(next: $E, index: int32) {
         marks = (index, cursor);
         cursor = next;
@@ -1191,7 +1191,7 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
         check = mix(check, i as int64);
     }
     let marker: byte = b'$letter';
-    let items: S${k}Base[list] = new();
+    let items: List<S${k}Base> = new();
     items.append(new S${k}Base());
     items.append(new S${k}Leaf());
     for (let item in items) {

@@ -36,9 +36,9 @@ The following public declarations are taken from the module source; each links t
   Where it attaches.
 - **Ebpf.EbpfProgram** · [`export last license: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L60)
   The license string the kernel checks for GPL-only helpers.
-- **Ebpf.EbpfProgram** · [`export last instructions: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L62)
+- **Ebpf.EbpfProgram** · [`export last instructions: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L62)
   The bytecode, 8 bytes per instruction, in the target's byte order.
-- **Ebpf.EbpfProgram** · [`export const init = func(program_name: string, point: AttachPoint, program_license: string, code: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L65)
+- **Ebpf.EbpfProgram** · [`export const init = func(program_name: string, point: AttachPoint, program_license: string, code: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L65)
   A program (the bytecode is copied). Use `validate` before loading.
 - **Ebpf.EbpfProgram** · [`export const instruction_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L77)
   The number of instructions. Tagged `.NoDiscard`.
@@ -108,9 +108,9 @@ The following public declarations are taken from the module source; each links t
   Attaches an SkMsg program to a redirect map. Needs the host's eBPF service; a map the program is attached to already is `AlreadyExists`. Tagged `.NoDiscard`.
 - **Ebpf** · [`export let attach_netns = func(program: LoadedProgram, netns_path: string) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L286)
   Attaches an SkLookup program to the network namespace at `netns_path` (such as "/proc/self/ns/net"). Needs the host's eBPF service and the file capability for the path, as `attach_cgroup` does; a path that is not a namespace file is `InvalidInput`. Tagged `.NoDiscard`.
-- **Ebpf** · [`export let map_update = func(map: LoadedMap, key: uint8[list], socket_handle: int64) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L298)
+- **Ebpf** · [`export let map_update = func(map: LoadedMap, key: List<uint8>, socket_handle: int64) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L298)
   Stores the socket whose host ID is `socket_handle` under `key` in a redirect map (`neura.net.ebpf.map_update`). The key must have the map's key size, and the ID must name a TCP stream of this run that `TcpSocket.connect` or `TcpServer.accept` opened; any other number fails with InvalidInput. The library does not hand a program a socket's ID: `map_update_socket` is the form for a socket. Tagged `.NoDiscard`.
-- **Ebpf** · [`export let map_update_socket = func(map: LoadedMap, key: uint8[list], socket: tcp.TcpSocket) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L308)
+- **Ebpf** · [`export let map_update_socket = func(map: LoadedMap, key: List<uint8>, socket: tcp.TcpSocket) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L308)
   Stores a connected TCP socket under `key` in a redirect map, as `map_update`. Tagged `.NoDiscard`. Since 0.3.1.
 - **Ebpf** · [`export let detach = func(program: LoadedProgram) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/ebpf.nra#L314)
   Detaches everything the program attached and unloads it (`neura.net.ebpf.close`). A program closed already, or a handle that is not a program's, fails with InvalidInput. Tagged `.NoDiscard`.

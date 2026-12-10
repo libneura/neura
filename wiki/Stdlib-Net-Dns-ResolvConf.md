@@ -48,21 +48,21 @@ The following public declarations are taken from the module source; each links t
   Whether queries rotate among the servers.
 - **ResolvConf.ResolvConf** · [`export last edns0: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L72)
   Whether EDNS(0) is used.
-- **ResolvConf.ResolvConf** · [`export const init = func(nameservers: ips.IpAddr[list], search: string[list], dots: int, timeout: int, tries: int, round_robin: bool, use_edns0: bool, unknown_options: string[list], problems: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L80)
+- **ResolvConf.ResolvConf** · [`export const init = func(nameservers: List<ips.IpAddr>, search: List<string>, dots: int, timeout: int, tries: int, round_robin: bool, use_edns0: bool, unknown_options: List<string>, problems: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L80)
   A configuration with every value given. Values above the caps are capped and negative values trap with "invalid argument: resolver option".
-- **ResolvConf.ResolvConf** · [`export const nameservers = func -> ips.IpAddr[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L98)
+- **ResolvConf.ResolvConf** · [`export const nameservers = func -> List<ips.IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L98)
   The configured name servers, in file order; empty when the file names none. Tagged `.NoDiscard`.
-- **ResolvConf.ResolvConf** · [`export const effective_nameservers = func -> ips.IpAddr[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L102)
+- **ResolvConf.ResolvConf** · [`export const effective_nameservers = func -> List<ips.IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L102)
   The servers to query: the configured ones, or 127.0.0.1 when there are none. Tagged `.NoDiscard`.
-- **ResolvConf.ResolvConf** · [`export const nameserver_addresses = func(port: int) -> SocketAddr[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L113)
+- **ResolvConf.ResolvConf** · [`export const nameserver_addresses = func(port: int) -> List<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L113)
   The effective name servers as socket addresses on `port` (usually `DnsPort`). Tagged `.NoDiscard`.
-- **ResolvConf.ResolvConf** · [`export const search = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L123)
+- **ResolvConf.ResolvConf** · [`export const search = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L123)
   The search list (a `domain` line gives a one-entry list). Tagged `.NoDiscard`.
 - **ResolvConf.ResolvConf** · [`export const domain = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L127)
   The first search domain, or "" when the list is empty. Tagged `.NoDiscard`.
-- **ResolvConf.ResolvConf** · [`export const unknown_options = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L131)
+- **ResolvConf.ResolvConf** · [`export const unknown_options = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L131)
   Options the parser did not know, as written. Tagged `.NoDiscard`.
-- **ResolvConf.ResolvConf** · [`export const problems = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L135)
+- **ResolvConf.ResolvConf** · [`export const problems = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L135)
   The skipped lines and values, each "line N: reason". Tagged `.NoDiscard`.
 - **ResolvConf.ResolvConf** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/resolv-conf.nra#L139)
   Equal when the servers, search list and options are equal (unknown options and problems are not compared).

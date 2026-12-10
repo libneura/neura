@@ -188,8 +188,8 @@ A generic function is checked with each set of type arguments it is used with, a
 <!-- example: check -->
 ```neura
 .Pure
-const squares = func(count: int32) -> int64[list] {
-    let result: int64[list] = new;
+const squares = func(count: int32) -> List<int64> {
+    let result: List<int64> = new;
     for (let i = 0; i < count; i++) {
         result.append((i as int64) * (i as int64));
     }

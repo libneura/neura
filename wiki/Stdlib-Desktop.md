@@ -21,15 +21,15 @@ The following public declarations are taken from the module source; each links t
   The most windows open at once (D-1). `open_window` answers Busy beyond it. The window host refuses a package that raises D-1 or D-3, because this child keeps the defaults.
 - **Desktop** · [`export const Registry = class`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L64)
   The operation identifiers a desktop target's bridge serves, as `registry.json` lists them. An identifier has 1 to 128 bytes of lowercase ASCII letters, digits, `.`, `_` and `-`. The canonical text is `{"operations":[...],"schema":1}` with the identifiers in ascending byte order and no spaces; the host and the child compare the SHA-256 of exactly that text.
-- **Desktop.Registry** · [`export last operations: string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L66)
+- **Desktop.Registry** · [`export last operations: List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L66)
   The identifiers in ascending byte order.
-- **Desktop.Registry** · [`export const init = func(ids: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L70)
+- **Desktop.Registry** · [`export const init = func(ids: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L70)
   A registry of `ids`, which must be valid, distinct, and in ascending byte order. Traps with "invalid argument: registry operation" otherwise.
 - **Desktop.Registry** · [`export const contains = func(id: string) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L83)
   Whether `id` is listed.
 - **Desktop.Registry** · [`export const json = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L93)
   The canonical text of `registry.json`.
-- **Desktop.Registry** · [`export const digest = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L105)
+- **Desktop.Registry** · [`export const digest = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L105)
   The 32-byte SHA-256 of the canonical text.
 - **Desktop.Registry** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L107)
 - **Desktop.Registry** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L109)
@@ -54,11 +54,11 @@ The following public declarations are taken from the module source; each links t
   Replaces the clipboard's text. CapabilityDenied unless the package grants `desktop.clipboard_write`.
 - **Desktop.Host** · [`export const clipboard_read = func -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L277)
   The clipboard's text. CapabilityDenied unless the package grants `desktop.clipboard_read`.
-- **Desktop.Host** · [`export const set_menu = func(items: MenuItem[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L289)
+- **Desktop.Host** · [`export const set_menu = func(items: List<MenuItem>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L289)
   Replaces the application menu with `items`; an empty list removes it. Activating a `Native` item is a `MenuActivated` event for the child; a `Window` item goes to the focused window's page. InvalidInput for a menu the host refuses: an item identifier used twice, more than four levels, or more than 512 entries.
-- **Desktop.Host** · [`export const open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L300)
+- **Desktop.Host** · [`export const open_file_dialog = func(window: Window, filters: List<FileFilter>) -> Result<DialogOutcome<GrantedFile>>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L300)
   Asks the user for a file to read, over `window`: Chosen with a read grant, or Cancelled. The child learns the file's name, never its directory.
-- **Desktop.Host** · [`export const save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L305)
+- **Desktop.Host** · [`export const save_file_dialog = func(window: Window, suggested_name: string, filters: List<FileFilter>) -> Result<DialogOutcome<GrantedFile>>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L305)
   Asks the user where to save, over `window`, suggesting the file name `suggested_name`: Chosen with a write grant, or Cancelled. Choosing an existing file asks the system's own confirmation first.
 - **Desktop.Host** · [`export const quit = func(status: int) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L350)
   Ends the application with `status` (0 to 255). The host closes every window and the channel, so the calls in flight are cancelled and the process ends with `status`. Returns once the channel has ended; code after it in a bridge operation may not run.
@@ -92,9 +92,9 @@ The following public declarations are taken from the module source; each links t
   A group of file types a dialog offers, such as "Images" with `png` and `jpg`. An extension is 1 to 16 ASCII letters and digits, or `*` for every file.
 - **Desktop.FileFilter** · [`export last label: string`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L496)
   The text the dialog shows for the group.
-- **Desktop.FileFilter** · [`export last extensions: string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L498)
+- **Desktop.FileFilter** · [`export last extensions: List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L498)
   The extensions, without the dot.
-- **Desktop.FileFilter** · [`export const init = func(name: string, types: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L501)
+- **Desktop.FileFilter** · [`export const init = func(name: string, types: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L501)
   The group `name` of the files with `types`.
 - **Desktop.FileFilter** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L507)
   Filters are equal when the label and the extensions, in order, are.
@@ -117,9 +117,9 @@ The following public declarations are taken from the module source; each links t
   Whether the item can be activated.
 - **Desktop.MenuItem** · [`export last target: MenuTarget`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L549)
   Where activation goes.
-- **Desktop.MenuItem** · [`export last items: MenuItem[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L551)
+- **Desktop.MenuItem** · [`export last items: List<MenuItem>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L551)
   A submenu's entries.
-- **Desktop.MenuItem** · [`export const init = func(entry_kind: string, entry_id: string, text: string, shortcut: string, system_role: string, active: bool, destination: MenuTarget, entries: MenuItem[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L554)
+- **Desktop.MenuItem** · [`export const init = func(entry_kind: string, entry_id: string, text: string, shortcut: string, system_role: string, active: bool, destination: MenuTarget, entries: List<MenuItem>)`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L554)
   Use `action`, `role_item`, `separator` or `submenu`.
 - **Desktop.MenuItem** · [`export const with_accelerator = func(shortcut: string) -> MenuItem`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L567)
   The same entry with the keyboard shortcut `shortcut`.
@@ -136,7 +136,7 @@ The following public declarations are taken from the module source; each links t
   An item the system performs: `copy`, `paste`, `cut`, `undo`, `redo`, `select_all`, `quit` or `about`. Traps with "invalid argument: menu role" for any other.
 - **Desktop** · [`export let separator = func -> MenuItem`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L630)
   A separator line.
-- **Desktop** · [`export let submenu = func(label: string, items: MenuItem[list]) -> MenuItem`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L634)
+- **Desktop** · [`export let submenu = func(label: string, items: List<MenuItem>) -> MenuItem`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L634)
   A submenu labelled `label` holding `items`.
 - **Desktop** · [`export synchronized const GrantedFile = class implements closeable.Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L643)
   The capability to read or to write the one file the user chose in a dialog. It names the file and never its directory. The window host performs the reads and writes; the child needs no `fs` capability. A read grant only reads and a write grant only writes (PermissionDenied otherwise); the file is replaced at the first write. `close` revokes the grant, after which every use is InvalidInput and another `close` does nothing. Made by `open_file_dialog` and `save_file_dialog` of `Context` and of `Host`; its constructor is internal.
@@ -144,9 +144,9 @@ The following public declarations are taken from the module source; each links t
   The chosen file's name, without its directory.
 - **Desktop.GrantedFile** · [`export last writable: bool { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L654)
   Whether this is a write grant.
-- **Desktop.GrantedFile** · [`export const read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L672)
+- **Desktop.GrantedFile** · [`export const read = func(max: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L672)
   Up to `max` bytes (1 or more), fewer when they are all there is; empty at the end of the file.
-- **Desktop.GrantedFile** · [`export const write = func(data: uint8[list]) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L686)
+- **Desktop.GrantedFile** · [`export const write = func(data: List<uint8>) -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L686)
   Writes every byte of `data` after the bytes written before; answers the count.
 - **Desktop.GrantedFile** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L710)
   Revokes the grant. Closing again does nothing and answers Ok.
@@ -159,9 +159,9 @@ The following public declarations are taken from the module source; each links t
   The registry operation identifier.
 - **Desktop.Call** · [`export last deadline_nanos: int64 { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L738)
   Nanoseconds the caller still waited when the host forwarded the call (at most D-4).
-- **Desktop.Call** · [`export const init = func(call_id: uint32, from: Window, operation_id: string, body: uint8[list], nanos: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L749)
+- **Desktop.Call** · [`export const init = func(call_id: uint32, from: Window, operation_id: string, body: List<uint8>, nanos: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L749)
   A call of `operation_id` from `from` carrying `body`. Built by `Context.run` from a Call frame.
-- **Desktop.Call** · [`export const request = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L759)
+- **Desktop.Call** · [`export const request = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L759)
   The request: the JSON bytes of the contract operation.
 - **Desktop.Call** · [`export const text = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L762)
   The request as text, when it is UTF-8.
@@ -176,11 +176,11 @@ The following public declarations are taken from the module source; each links t
   The operations this dispatcher serves.
 - **Desktop.Dispatcher** · [`export const init = func(served: Registry)`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L808)
   A dispatcher for `served`, with no implementation yet.
-- **Desktop.Dispatcher** · [`export const add = func(operation: string, handler: func(Call) -> Result<uint8[list]>) -> Dispatcher`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L814)
+- **Desktop.Dispatcher** · [`export const add = func(operation: string, handler: func(Call) -> Result<List<uint8>>) -> Dispatcher`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L814)
   Adds the implementation of `operation`, which must be in the registry and not yet added. Traps with "invalid argument: dispatcher operation" otherwise.
 - **Desktop.Dispatcher** · [`export const on_event = func(handler: func(Event) -> void) -> Dispatcher`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L825)
   Has `Context.run` call `handler` with every window event, in the order the host observed them, after its own handling (a Closed window is no longer open). The handler runs on the task that called `run`, between calls, so it may use the context. Replaces an earlier handler.
-- **Desktop.Dispatcher** · [`export const dispatch = func(call: Call) -> (uint32, uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L848)
+- **Desktop.Dispatcher** · [`export const dispatch = func(call: Call) -> (uint32, List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L848)
   Runs `call` on the calling task: the status and reply bytes, 0 and the reply, or an error code and the UTF-8 message. `Context.run` runs each call as a task instead.
 - **Desktop.Dispatcher** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L866)
 - **Desktop** · [`export const Context = class`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L888)
@@ -197,7 +197,7 @@ The following public declarations are taken from the module source; each links t
   Opens a window of `width` by `height` pixels that shows the bundle's start route. Busy when D-1 windows are open.
 - **Desktop.Context** · [`export const open_window_at = func(title: string, width: int, height: int, min_width: int, min_height: int, route: string) -> Result<Window>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L945)
   Opens a window with a minimum size and the bundle route it starts on. Sizes are 0 to 65,535; a route starts with `/`. Busy when D-1 windows are open.
-- **Desktop.Context** · [`export const open_windows = func -> Window[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L961)
+- **Desktop.Context** · [`export const open_windows = func -> List<Window>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L961)
   The windows this context opened that it has not seen close, in the order they opened. Windows a bridge operation opened through its own `Host` are not listed.
 - **Desktop.Context** · [`export const data_directory = func -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L965)
   The application's own data directory (`$XDG_DATA_HOME/<id>` on Linux, `%LOCALAPPDATA%/<id>` on Windows).
@@ -207,11 +207,11 @@ The following public declarations are taken from the module source; each links t
   Replaces the clipboard's text. CapabilityDenied unless the package grants `desktop.clipboard_write`.
 - **Desktop.Context** · [`export const clipboard_read = func -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L976)
   The clipboard's text. CapabilityDenied unless the package grants `desktop.clipboard_read`.
-- **Desktop.Context** · [`export const set_menu = func(items: MenuItem[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L979)
+- **Desktop.Context** · [`export const set_menu = func(items: List<MenuItem>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L979)
   Replaces the application menu (see `Host.set_menu`).
-- **Desktop.Context** · [`export const open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L982)
+- **Desktop.Context** · [`export const open_file_dialog = func(window: Window, filters: List<FileFilter>) -> Result<DialogOutcome<GrantedFile>>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L982)
   Asks the user for a file to read (see `Host.open_file_dialog`).
-- **Desktop.Context** · [`export const save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L986)
+- **Desktop.Context** · [`export const save_file_dialog = func(window: Window, suggested_name: string, filters: List<FileFilter>) -> Result<DialogOutcome<GrantedFile>>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L986)
   Asks the user where to save (see `Host.save_file_dialog`).
 - **Desktop.Context** · [`export const next_event = func -> Result<Event>`](https://github.com/libneura/neura/blob/main/stdlib/std/desktop.nra#L991)
   The next window event, waiting for one. Bridge calls that arrive first wait for `run`. UnexpectedEnd once the host has closed the channel.

@@ -31,11 +31,11 @@ The following public declarations are taken from the module source; each links t
   Reports whether the set holds an element equal to the probe under its key operations.
 - **Set.Set** · [`export let add = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L53)
   Adds the element and returns false for a duplicate. The set keeps the element it holds.
-- **Set.Set** · [`export let add_all = func(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L64)
+- **Set.Set** · [`export let add_all = func(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L64)
   Adds each element in order.
 - **Set.Set** · [`export let remove = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L74)
   Removes the matching element. Returns false when absent.
-- **Set.Set** · [`export let to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L84)
+- **Set.Set** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L84)
   A new built-in list in insertion order.
 - **Set.Set** · [`export let iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L99)
   Returns a fail-fast iterator over the elements in insertion order.

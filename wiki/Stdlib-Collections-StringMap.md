@@ -43,11 +43,11 @@ The following public declarations are taken from the module source; each links t
   Removes the entry for `key`. Returns true if an entry was present.
 - **StringMap.StringMap** · [`export let remove = func(key: string) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L115)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **StringMap.StringMap** · [`export let keys = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L126)
+- **StringMap.StringMap** · [`export let keys = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L126)
   Copies the keys to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L141)
+- **StringMap.StringMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L141)
   Copies the values to a new built-in list in insertion order.
-- **StringMap.StringMap** · [`export let entries = func -> (string, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L156)
+- **StringMap.StringMap** · [`export let entries = func -> List<(string, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L156)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
 - **StringMap.StringMap** · [`export let iterator = func -> Iterator<(string, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L172)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.

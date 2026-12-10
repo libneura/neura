@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
   The largest offset a compression pointer can hold.
 - **Wire** · [`export const WireReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L25)
   A bounds-checked reader over one DNS message. Tagged `.NotThreadSafe`.
-- **Wire.WireReader** · [`export const init = func(message: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L32)
+- **Wire.WireReader** · [`export const init = func(message: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L32)
   A reader at offset 0 of `message`; or at `start`.
 - **Wire.WireReader** · [`export const offset = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L41)
   The offset of the next byte. Tagged `.NoDiscard`.
@@ -38,9 +38,9 @@ The following public declarations are taken from the module source; each links t
   A big-endian 16-bit value. Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export const read_u32 = func -> Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L83)
   A big-endian 32-bit unsigned value. Tagged `.NoDiscard`.
-- **Wire.WireReader** · [`export const read_bytes = func(count: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L97)
+- **Wire.WireReader** · [`export const read_bytes = func(count: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L97)
   The next `count` bytes. Tagged `.NoDiscard`.
-- **Wire.WireReader** · [`export const read_character_string = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L111)
+- **Wire.WireReader** · [`export const read_character_string = func -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L111)
   A character-string: a length byte and that many bytes (RFC 1035 section 3.3). Tagged `.NoDiscard`.
 - **Wire.WireReader** · [`export const read_name = func -> Result<names.DnsName>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L119)
   A domain name, following compression pointers; the reader moves past the name as written here (past the first pointer when there is one). Tagged `.NoDiscard`.
@@ -50,7 +50,7 @@ The following public declarations are taken from the module source; each links t
   A writer that builds one DNS message and remembers name offsets for compression. Tagged `.NotThreadSafe`.
 - **Wire.WireWriter** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L188)
   An empty writer.
-- **Wire.WireWriter** · [`export const bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L193)
+- **Wire.WireWriter** · [`export const bytes = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L193)
   The bytes written so far (the writer's own list). Tagged `.NoDiscard`.
 - **Wire.WireWriter** · [`export const length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L197)
   The number of bytes written. Tagged `.NoDiscard`.
@@ -60,9 +60,9 @@ The following public declarations are taken from the module source; each links t
   Appends a big-endian 16-bit value; outside 0-65535 traps with "invalid argument: u16".
 - **Wire.WireWriter** · [`export const write_u32 = func(value: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L217)
   Appends a big-endian 32-bit value; outside 0 to 2^32-1 traps with "invalid argument: u32".
-- **Wire.WireWriter** · [`export const write_bytes = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L228)
+- **Wire.WireWriter** · [`export const write_bytes = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L228)
   Appends bytes.
-- **Wire.WireWriter** · [`export const write_character_string = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L235)
+- **Wire.WireWriter** · [`export const write_character_string = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L235)
   Appends a character-string; more than 255 bytes traps with "invalid argument: character-string".
 - **Wire.WireWriter** · [`export const patch_u16 = func(at: int, value: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/wire.nra#L244)
   Overwrites a 16-bit value at `at` (for a length written after its data).

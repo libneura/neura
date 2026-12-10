@@ -49,7 +49,7 @@ The following public declarations are taken from the module source; each links t
   Removes all elements from both halves of the deque.
 - **ArrayDeque.ArrayDeque** · [`export let contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L183)
   Tests membership with `value.equals(element)`.
-- **ArrayDeque.ArrayDeque** · [`export let to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L198)
+- **ArrayDeque.ArrayDeque** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L198)
   A new built-in list from first to last.
 - **ArrayDeque.ArrayDeque** · [`export let iterator = func -> iterators.Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L212)
   Returns a fail-fast iterator from the front to the back.
@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
   Formats elements as `[a, b, c]` from first to last. The deque prints "(this collection)" where its own text reaches it again.
 - **ArrayDeque** · [`export let create = func<T> -> ArrayDeque<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L312)
   Creates an empty deque.
-- **ArrayDeque** · [`export let of = func<T>(items: T[list]) -> ArrayDeque<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L315)
+- **ArrayDeque** · [`export let of = func<T>(items: List<T>) -> ArrayDeque<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L315)
   Creates a deque from a shallow copy of `items`, in list order.
 <!-- END SOURCE API -->
 

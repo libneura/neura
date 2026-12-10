@@ -919,7 +919,7 @@ std::uint32_t Converter::element_type(const IrType& element, const Span& where) 
     if (const auto found = element_types_.find(key); found != element_types_.end()) return found->second;
     if (!building_elements_.insert(key).second) {
         // A component is a collection of this element, as in an enum with a
-        // payload Node[list]: the aggregate is named before its components
+        // payload List<Node>: the aggregate is named before its components
         // are known, and they are filled in below.
         const auto layout_index = static_cast<std::uint32_t>(image_.layouts.size());
         image_.layouts.push_back({absent, {}, {}});

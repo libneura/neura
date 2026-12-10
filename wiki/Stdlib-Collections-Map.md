@@ -43,11 +43,11 @@ The following public declarations are taken from the module source; each links t
   Removes the entry for `key`. Returns true if an entry was present.
 - **Map.Map** · [`export let remove = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L120)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **Map.Map** · [`export let keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L131)
+- **Map.Map** · [`export let keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L131)
   Copies the keys to a new built-in list in insertion order.
-- **Map.Map** · [`export let values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L146)
+- **Map.Map** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L146)
   Copies the values to a new built-in list in insertion order.
-- **Map.Map** · [`export let entries = func -> (K, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L161)
+- **Map.Map** · [`export let entries = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L161)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
 - **Map.Map** · [`export let iterator = func -> Iterator<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L177)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.

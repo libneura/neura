@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Pbkdf2** · [`export let derive = func<H: StreamingDigest<H>>(password: uint8[list], salt: uint8[list], iterations: int, length: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/pbkdf2.nra#L15)
+- **Pbkdf2** · [`export let derive = func<H: StreamingDigest<H>>(password: List<uint8>, salt: List<uint8>, iterations: int, length: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/pbkdf2.nra#L15)
   `length` bytes derived from the password and salt with `iterations` rounds of HMAC-H. Fewer than one iteration or a negative length traps. Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

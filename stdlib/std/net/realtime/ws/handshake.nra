@@ -14,7 +14,7 @@ import * from Std.Core.Unit;
 /// @brief The WebSocket opening handshake over HTTP/1.1 (RFC 6455 section 4), on plain header lists.
 ///
 /// The module builds and checks both sides of the handshake without an HTTP library: a header is a `Header`
-/// name and value, and a header list is a `Header[list]` whose names compare without ASCII case. Repeated
+/// name and value, and a header list is a `List<Header>` whose names compare without ASCII case. Repeated
 /// headers are read as one comma-separated list (RFC 9110 section 5.3). `request_text`, `response_text`,
 /// `parse_request_head` and `parse_response_head` read and write the HTTP/1.1 head that a byte transport
 /// carries. Failures are Custom errors with the code `ws.handshake`.

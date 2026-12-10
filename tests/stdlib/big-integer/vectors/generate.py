@@ -271,8 +271,8 @@ def main():
     ]
     for name, data, doc in sections:
         lines.append(f"    // {doc}")
-        lines.append(f"    export let {name} = func() -> uint32[list] {{")
-        lines.append("        let cases: uint32[list] = new([")
+        lines.append(f"    export let {name} = func() -> List<uint32> {{")
+        lines.append("        let cases: List<uint32> = new([")
         for i in range(0, len(data), 8):
             row = ", ".join(str(v) for v in data[i:i + 8])
             lines.append(f"            {row}{',' if i + 8 < len(data) else ''}")
@@ -281,8 +281,8 @@ def main():
         lines.append("    };")
         lines.append("")
     lines.append("    // The text of each text_values case in its radix.")
-    lines.append("    export let text_strings = func() -> string[list] {")
-    lines.append("        let cases: string[list] = new([")
+    lines.append("    export let text_strings = func() -> List<string> {")
+    lines.append("        let cases: List<string> = new([")
     for i, (x, radix, text) in enumerate(texts):
         lines.append(f'            "{text}"{"," if i + 1 < len(texts) else ""}')
     lines.append("        ]);")

@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
   One alternative service: a protocol, an optional host, a port and the parameters. Tagged `.NotThreadSafe`.
 - **AltSvc.Alternative** · [`export last protocol_id: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L32)
   The protocol-id as written (percent-encoded).
-- **AltSvc.Alternative** · [`export last protocol: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L34)
+- **AltSvc.Alternative** · [`export last protocol: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L34)
   The decoded ALPN protocol name.
 - **AltSvc.Alternative** · [`export last host: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L36)
   The host, or "" for the origin's own host.
@@ -34,11 +34,11 @@ The following public declarations are taken from the module source; each links t
   The `ma` parameter in seconds, 86400 when absent.
 - **AltSvc.Alternative** · [`export last persist: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L42)
   Whether `persist=1` is present.
-- **AltSvc.Alternative** · [`export last parameter_names: string[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L44)
+- **AltSvc.Alternative** · [`export last parameter_names: List<string> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L44)
   The names of the other parameters, in order.
-- **AltSvc.Alternative** · [`export last parameter_values: string[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L46)
+- **AltSvc.Alternative** · [`export last parameter_values: List<string> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L46)
   The values of the other parameters (unquoted), parallel to `parameter_names`.
-- **AltSvc.Alternative** · [`export const init = func(written_id: string, decoded: uint8[list], alt_host: string, alt_port: int, ma: int64, keep: bool, names: string[list], values: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L49)
+- **AltSvc.Alternative** · [`export const init = func(written_id: string, decoded: List<uint8>, alt_host: string, alt_port: int, ma: int64, keep: bool, names: List<string>, values: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L49)
   Stores the fields; the parameter lists are copied.
 - **AltSvc.Alternative** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L67)
   The alternative as written in a field value, with `ma` only when it is not the default.
@@ -66,11 +66,11 @@ The following public declarations are taken from the module source; each links t
   The hash of the field value.
 - **AltSvc** · [`export let parse = func(text: string) -> Result<AltSvc>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L147)
   Parses an `Alt-Svc` field value (section 3); see the module description for the errors. Tagged `.NoDiscard`.
-- **AltSvc** · [`export let preferred = func(value: AltSvc, supported: uint8[list][list]) -> Alternative?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L167)
+- **AltSvc** · [`export let preferred = func(value: AltSvc, supported: List<List<uint8>>) -> Alternative?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L167)
   The first alternative, in the server's preference order, whose protocol is one of `supported`; None for `clear` or when none matches. Tagged `.NoDiscard`.
-- **AltSvc** · [`export let encode_protocol_id = func(name: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L182)
+- **AltSvc** · [`export let encode_protocol_id = func(name: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L182)
   The protocol-id of an ALPN name (section 3): token characters other than `%` stay, every other byte becomes `%XX` with uppercase hex digits. Tagged `.Pure`, `.ThreadSafe`.
-- **AltSvc** · [`export let decode_protocol_id = func(text: string) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L200)
+- **AltSvc** · [`export let decode_protocol_id = func(text: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L200)
   The ALPN name of a protocol-id: `%XX` escapes (either case) decoded, other bytes kept. Err (InvalidCharacter) at a byte that is not a token character or at a broken escape. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 

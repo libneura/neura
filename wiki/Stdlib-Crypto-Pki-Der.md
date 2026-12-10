@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
   A `Parse` error of the kind at the offset. Tagged `.NoDiscard`. Since 0.3.0.
 - **Der** · [`export const Element = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L97)
   One DER element: a view of a tag, a length and contents inside an input list. Since 0.3.0.
-- **Der.Element** · [`export last data: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L99)
+- **Der.Element** · [`export last data: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L99)
   The whole input. Do not change it.
 - **Der.Element** · [`export last offset: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L101)
   The position of the first identifier byte.
@@ -79,15 +79,15 @@ The following public declarations are taken from the module source; each links t
   The nesting depth: 0 for an element that `parse` returned.
 - **Der.Element** · [`export last max_depth: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L115)
   The nesting limit that applies below this element.
-- **Der.Element** · [`export const init = func(input: uint8[list], at: int, header: int, content_length: int, class_bits: int, is_constructed: bool, number: int, level: int, limit: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L118)
+- **Der.Element** · [`export const init = func(input: List<uint8>, at: int, header: int, content_length: int, class_bits: int, is_constructed: bool, number: int, level: int, limit: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L118)
   Records a checked element; `parse` and `Reader` build elements.
 - **Der.Element** · [`export const content_offset = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L132)
   The position of the first content byte.
 - **Der.Element** · [`export const end = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L135)
   The position after the last content byte.
-- **Der.Element** · [`export const content = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L138)
+- **Der.Element** · [`export const content = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L138)
   A copy of the content bytes.
-- **Der.Element** · [`export const encoded = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L141)
+- **Der.Element** · [`export const encoded = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L141)
   A copy of the whole encoding: identifier, length and content.
 - **Der.Element** · [`export const is_universal = func(number: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L144)
   Whether the tag is the universal tag with the number.
@@ -95,15 +95,15 @@ The following public declarations are taken from the module source; each links t
   Whether the tag is the context-specific tag [number].
 - **Der.Element** · [`export const reader = func -> Reader`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L150)
   A reader over the contents of a constructed element.
-- **Der.Element** · [`export const children = func -> Result<Element[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L154)
+- **Der.Element** · [`export const children = func -> Result<List<Element>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L154)
   The elements inside a constructed element. Tagged `.NoDiscard`.
 - **Der.Element** · [`export const explicit_inner = func -> Result<Element>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L166)
   The single element inside an explicitly tagged element. Tagged `.NoDiscard`.
 - **Der.Element** · [`export const boolean = func -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L176)
   The value of a BOOLEAN: one content byte, 0x00 or 0xFF. Tagged `.NoDiscard`.
-- **Der.Element** · [`export const integer = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L193)
+- **Der.Element** · [`export const integer = func -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L193)
   The two's-complement content of an INTEGER, checked to be minimal. Tagged `.NoDiscard`.
-- **Der.Element** · [`export const integer_content = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L200)
+- **Der.Element** · [`export const integer_content = func -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L200)
   The two's-complement content of an implicitly tagged INTEGER, checked to be minimal. Tagged `.NoDiscard`.
 - **Der.Element** · [`export const is_negative = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L215)
   Whether an INTEGER (already checked) is negative.
@@ -117,7 +117,7 @@ The following public declarations are taken from the module source; each links t
   The value of a BIT STRING (or of an implicitly tagged one when `implicit` is true). Tagged `.NoDiscard`.
 - **Der.Element** · [`export const bit_string_content = func -> Result<BitString>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L272)
   The value of an implicitly tagged BIT STRING. Tagged `.NoDiscard`.
-- **Der.Element** · [`export const octet_string = func -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L292)
+- **Der.Element** · [`export const octet_string = func -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L292)
   The content of an OCTET STRING. Tagged `.NoDiscard`.
 - **Der.Element** · [`export const is_string = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L298)
   Whether the tag is one of the string types `text` reads.
@@ -138,7 +138,7 @@ The following public declarations are taken from the module source; each links t
   The position of the next element.
 - **Der.Reader** · [`export last limit: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L468)
   The end of the range.
-- **Der.Reader** · [`export const init = func(input: uint8[list], start: int, stop: int, level: int, limit_depth: int, inside_checked: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L477)
+- **Der.Reader** · [`export const init = func(input: List<uint8>, start: int, stop: int, level: int, limit_depth: int, inside_checked: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L477)
   A reader over input[start, end) at the nesting depth, with the nesting limit. `checked` says that the range was already checked in full (as inside a parsed element), so constructed elements are not checked again; pass false for any other input.
 - **Der.Reader** · [`export const has_more = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L488)
   Whether bytes remain.
@@ -156,13 +156,13 @@ The following public declarations are taken from the module source; each links t
   Fails when bytes remain. Tagged `.NoDiscard`.
 - **Der.Reader** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L564)
   "Reader(<position>..<limit>)".
-- **Der** · [`export let parse = func(input: uint8[list]) -> Result<Element>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L569)
+- **Der** · [`export let parse = func(input: List<uint8>) -> Result<Element>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L569)
   Parses an input that holds exactly one DER element, with the default nesting limit. Tagged `.NoDiscard`. Since 0.3.0.
-- **Der** · [`export let parse_with_depth = func(input: uint8[list], max_depth: int) -> Result<Element>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L573)
+- **Der** · [`export let parse_with_depth = func(input: List<uint8>, max_depth: int) -> Result<Element>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L573)
   Parses an input that holds exactly one DER element; nesting deeper than `max_depth` is an error. Tagged `.NoDiscard`. Since 0.3.0.
-- **Der** · [`export let copy_range = func(input: uint8[list], start: int, stop: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L746)
+- **Der** · [`export let copy_range = func(input: List<uint8>, start: int, stop: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L746)
   A copy of input[start, end). Tagged `.NoDiscard`. Since 0.3.0.
-- **Der** · [`export let hash_range = func(input: uint8[list], start: int, stop: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L756)
+- **Der** · [`export let hash_range = func(input: List<uint8>, start: int, stop: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/der.nra#L756)
   A hash of input[start, end). Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 

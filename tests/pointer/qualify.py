@@ -590,7 +590,7 @@ const scoped = func(owner: SharedPointer<Node>) -> Result<Unit> {
         console.println("{} {}", alive(weak), weak.is_alive());
         let data: int64[] = [10, 20, 30];
         let numbers: SharedPointer<int64[]> = new(data);
-        let items: SharedPointer<int64[list]> = new(new([4, 5]));
+        let items: SharedPointer<List<int64>> = new(new([4, 5]));
         console.println("{} {}", numbers.read()[1], items.read().length);
         if (args.length != 0) {
             if (args[0] == "twice") {
@@ -717,12 +717,12 @@ const keep = func(item: Registered) {
             "const take = func -> SharedPointer<Node> => new(new Node());",
             "const take = func -> SharedPointer<Node> {\n    let node = new Node();\n    return new(node);\n};",
             "const take = func -> SharedPointer<int[]> {\n    let data: int[] = [1, 2];\n    return new(data);\n};",
-            "const take = func -> SharedPointer<int[list]> => new(new([1, 2]));",
+            "const take = func -> SharedPointer<List<int>> => new(new([1, 2]));",
             # A range literal is a fresh list, whatever its bounds read: they are copied integers (M7b).
-            "const take = func(n: int64) -> SharedPointer<int64[list]> => new(new(0 .. n));",
-            "const take = func(source: SharedPointer<Node>) -> SharedPointer<int64[list]> =>\n"
+            "const take = func(n: int64) -> SharedPointer<List<int64>> => new(new(0 .. n));",
+            "const take = func(source: SharedPointer<Node>) -> SharedPointer<List<int64>> =>\n"
             "    new(new(0 .. source.read().value));",
-            "const take = func -> SharedPointer<int64[list]> {\n    let items: int64[list] = new(0 .. 3);\n"
+            "const take = func -> SharedPointer<List<int64>> {\n    let items: List<int64> = new(0 .. 3);\n"
             "    return new(items);\n};",
         ):
             with self.subTest(accepted=body):
@@ -736,10 +736,10 @@ const keep = func(item: Registered) {
              "'node' is used again elsewhere"),
             ("constructor keeps it", "const take = func -> SharedPointer<Registered> => new(new Registered());",
              "new(new Registered())", "the constructor of 'Registered' keeps its receiver"),
-            ("named range used twice", "const take = func -> SharedPointer<int64[list]> {\n"
-             "    let items: int64[list] = new(0 .. 3);\n    items.append(9);\n    return new(items);\n};",
+            ("named range used twice", "const take = func -> SharedPointer<List<int64>> {\n"
+             "    let items: List<int64> = new(0 .. 3);\n    items.append(9);\n    return new(items);\n};",
              "return new(items)", "'items' is used again elsewhere"),
-            ("list parameter", "const take = func(items: int64[list]) -> SharedPointer<int64[list]> => new(items);",
+            ("list parameter", "const take = func(items: List<int64>) -> SharedPointer<List<int64>> => new(items);",
              "new(items)", None),
         ):
             with self.subTest(rejected=name):
@@ -862,7 +862,7 @@ const use = func -> int {
     SOFT_DECLARATIONS = """import Std.Core.Optional as optional;
 
 let Blob = class (
-    export last values: int64[list];
+    export last values: List<int64>;
     export let init = func(size: int64) {
         values = new(0 .. size);
     };
@@ -903,7 +903,7 @@ const upgraded = func(weak: WeakPointer<Blob>) -> string {
 const pressure = func(rounds: int, size: int64) -> int {
     let total = 0;
     for (let round: int = 0; round < rounds; round++) {
-        let block: int64[list] = new(0 .. size);
+        let block: List<int64> = new(0 .. size);
         total += block.length;
     }
     return total;
@@ -1027,11 +1027,11 @@ const pressure = func(rounds: int, size: int64) -> int {
         let strong = make(1000);
         let cache: SoftPointer<Blob> = new(strong);
         strong.release();
-        let kept: int64[list] = new;
+        let kept: List<int64> = new;
         let changed = -1;
         for (let round: int = 0; round < 400; round++) {
             let before = cache.is_available();
-            let block: int64[list] = new(0 .. 200);
+            let block: List<int64> = new(0 .. 200);
             kept.append(block.length as int64);
             let after = cache.is_available();
             if (before != after) {
@@ -1123,7 +1123,7 @@ let Pad = class (
 """, self.SOFT_DECLARATIONS + """
 // Pure: it writes only the list it allocates.
 const measure = func(size: int) -> int {
-    let values: int64[list] = new([""" + literal + """]);
+    let values: List<int64> = new([""" + literal + """]);
     return values.length + size;
 };
 """))
@@ -1674,7 +1674,7 @@ const reject = func {
         for name, body in (
             ("pointer", "        let ptr: Pointer<int64> = new(cell.of<int64>(1));\n"
                         "        console.println(\"{}\", ptr.as_const().read());\n"),
-            ("list view", "        let list: int64[list] = new([1, 2]);\n"
+            ("list view", "        let list: List<int64> = new([1, 2]);\n"
                           "        let view: ListPointer<int64> = new(list, 0, 2);\n"
                           "        console.println(\"{}\", view.value_at(1));\n"),
         ):

@@ -24,15 +24,15 @@ The following public declarations are taken from the module source; each links t
   The longest name in wire bytes, length bytes and root byte included (RFC 1035 section 2.3.4).
 - **Name** · [`export const DnsName = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L23)
   An absolute domain name.
-- **Name.DnsName** · [`export const init = func(labels: uint8[list][list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L30)
+- **Name.DnsName** · [`export const init = func(labels: List<List<uint8>>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L30)
   A name of `labels` (leftmost first; empty for the root). An empty label, a label above 63 bytes or a name above 255 wire bytes traps with "invalid argument: dns name"; use `from_labels` to get an error instead.
 - **Name.DnsName** · [`export const label_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L43)
   The number of labels; 0 for the root. Tagged `.NoDiscard`.
-- **Name.DnsName** · [`export const label = func(index: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L47)
+- **Name.DnsName** · [`export const label = func(index: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L47)
   The bytes of label `index` (a copy). An index out of range traps. Tagged `.NoDiscard`.
 - **Name.DnsName** · [`export const label_text = func(index: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L51)
   Label `index` as escaped text. Tagged `.NoDiscard`.
-- **Name.DnsName** · [`export const labels = func -> uint8[list][list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L55)
+- **Name.DnsName** · [`export const labels = func -> List<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L55)
   The labels (copies). Tagged `.NoDiscard`.
 - **Name.DnsName** · [`export const is_root = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L65)
   Whether this is the root name. Tagged `.NoDiscard`.
@@ -56,11 +56,11 @@ The following public declarations are taken from the module source; each links t
   The master-file text with a trailing dot ("www.example.com."); "." for the root.
 - **Name** · [`export let root = func -> DnsName`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L175)
   The root name. Tagged `.NoDiscard`.
-- **Name** · [`export let from_labels = func(labels: uint8[list][list]) -> Result<DnsName>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L180)
+- **Name** · [`export let from_labels = func(labels: List<List<uint8>>) -> Result<DnsName>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L180)
   A name of `labels`; Err (Parse, OutOfRange) for an empty label, a label above 63 bytes or a name above 255 wire bytes. Tagged `.NoDiscard`.
 - **Name** · [`export let parse = func(text: string) -> Result<DnsName>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L193)
   Parses master-file text: labels separated by dots, an optional trailing dot, `\.`, `\\` and `\DDD` escapes. "" and "." are the root. Err (Parse) for an empty label, a bad escape, a label above 63 bytes or a name above 255 wire bytes. Tagged `.NoDiscard`.
-- **Name** · [`export let same_label = func(a: uint8[list], b: uint8[list]) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L254)
+- **Name** · [`export let same_label = func(a: List<uint8>, b: List<uint8>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L254)
   Whether two labels are equal ignoring ASCII case. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

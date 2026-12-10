@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
   Uniform in 0 up to but excluding `bound` (`ChaCha20Drbg.next_below`: 32-bit draws above the largest multiple of `bound` are rejected). A bound below 1 traps with "invalid argument: bound must be positive".
 - **SecureRandom.SecureRandom** · [`export const next_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L46)
   The top 53 bits of one step times 2^-53: uniform in 0 up to but excluding 1.
-- **SecureRandom.SecureRandom** · [`export const fill_bytes = func(count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L50)
+- **SecureRandom.SecureRandom** · [`export const fill_bytes = func(count: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L50)
   A new list of `count` DRBG bytes. A negative count traps with "invalid argument: negative count".
 - **SecureRandom.SecureRandom** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/random/secure-random.nra#L58)
   Names the generator; the state is never shown.

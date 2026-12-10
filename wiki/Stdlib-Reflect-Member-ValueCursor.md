@@ -14,8 +14,8 @@ The following public declarations are taken from the module source; each links t
 - **ValueCursor** · [`export let ValueCursor = class`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L11)
   A read-only position in a value. Since 0.3.0.
 - **ValueCursor.ValueCursor** · [`export last root: model.Variant`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L12)
-- **ValueCursor.ValueCursor** · [`export last path: int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L13)
-- **ValueCursor.ValueCursor** · [`export let init = func(value: model.Variant, steps: int[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L15)
+- **ValueCursor.ValueCursor** · [`export last path: List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L13)
+- **ValueCursor.ValueCursor** · [`export let init = func(value: model.Variant, steps: List<int>)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L15)
 - **ValueCursor.ValueCursor** · [`export let value = func -> model.Variant`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L21)
   The value at the cursor.
 - **ValueCursor.ValueCursor** · [`export let descriptor = func -> model.TypeDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L30)
@@ -28,8 +28,8 @@ The following public declarations are taken from the module source; each links t
 - **ValueCursor** · [`export let ValueCursorMut = class`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L49)
   A position whose field can be written: the last step names a field of the object the rest of the path reaches. Since 0.3.0.
 - **ValueCursor.ValueCursorMut** · [`export last root: model.Variant`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L50)
-- **ValueCursor.ValueCursorMut** · [`export last path: int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L51)
-- **ValueCursor.ValueCursorMut** · [`export let init = func(value: model.Variant, steps: int[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L53)
+- **ValueCursor.ValueCursorMut** · [`export last path: List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L51)
+- **ValueCursor.ValueCursorMut** · [`export let init = func(value: model.Variant, steps: List<int>)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L53)
 - **ValueCursor.ValueCursorMut** · [`export let value = func -> model.Variant`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L59)
   The value at the cursor.
 - **ValueCursor.ValueCursorMut** · [`export let write = func(replacement: model.Variant)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/member/value-cursor.nra#L62)

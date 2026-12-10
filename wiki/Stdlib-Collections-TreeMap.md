@@ -43,11 +43,11 @@ The following public declarations are taken from the module source; each links t
   Removes the entry for `key`. Returns true if an entry was present.
 - **TreeMap.TreeMap** · [`export let remove = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L133)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **TreeMap.TreeMap** · [`export let keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L144)
+- **TreeMap.TreeMap** · [`export let keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L144)
   Copies the keys to a new built-in list in ascending key order.
-- **TreeMap.TreeMap** · [`export let values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L155)
+- **TreeMap.TreeMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L155)
   Copies the values to a new built-in list in ascending key order.
-- **TreeMap.TreeMap** · [`export let entries = func -> (K, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L166)
+- **TreeMap.TreeMap** · [`export let entries = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L166)
   Copies the `[key, value]` tuples to a new built-in list in ascending key order.
 - **TreeMap.TreeMap** · [`export let iterator = func -> iterators.Iterator<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L178)
   Returns a fail-fast iterator over `[key, value]` tuples in ascending key order.
@@ -75,13 +75,13 @@ The following public declarations are taken from the module source; each links t
   Removes and returns the entry with the least key. Traps with "no such element" when empty.
 - **TreeMap.TreeMap** · [`export let remove_last = func -> (K, V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L354)
   Removes and returns the entry with the greatest key. Traps with "no such element" when empty.
-- **TreeMap.TreeMap** · [`export let range = func(from: K, to: K) -> (K, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L367)
+- **TreeMap.TreeMap** · [`export let range = func(from: K, to: K) -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L367)
   Returns a new list of entries in ascending key order from `from` inclusive to `to` exclusive. Returns an empty list when `to` is at or below `from`.
-- **TreeMap.TreeMap** · [`export let key_range = func(from: K, to: K) -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L379)
+- **TreeMap.TreeMap** · [`export let key_range = func(from: K, to: K) -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L379)
   Copies the keys from `from` inclusive to `to` exclusive in ascending order.
-- **TreeMap.TreeMap** · [`export let descending = func -> (K, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L390)
+- **TreeMap.TreeMap** · [`export let descending = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L390)
   Copies entries into a new list in descending key order.
-- **TreeMap.TreeMap** · [`export let descending_keys = func -> K[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L402)
+- **TreeMap.TreeMap** · [`export let descending_keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L402)
   Copies the keys into a new list in descending order.
 - **TreeMap.TreeMap** · [`export let floor = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L414)
   Returns the greatest key at most `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.

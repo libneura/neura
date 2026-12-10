@@ -22,13 +22,13 @@ The following public declarations are taken from the module source; each links t
   Selects ASCII, Latin-1, UTF-8, or a UTF-16 or UTF-32 byte-order policy. Since 0.1.0.
 - **Charsets** · [`export let for_name = func(name: string) -> result.Result<Charset>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L20)
   Resolves a supported charset name or alias without regard to ASCII case. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Charsets** · [`export let encode = func(text: string, charset: Charset) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L54)
+- **Charsets** · [`export let encode = func(text: string, charset: Charset) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L54)
   Encodes text, substituting a question mark for unrepresentable ASCII or Latin-1 scalars.
-- **Charsets** · [`export let try_encode = func(text: string, charset: Charset) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L59)
+- **Charsets** · [`export let try_encode = func(text: string, charset: Charset) -> result.Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L59)
   Encodes strictly and returns an Encoding error for the first unrepresentable scalar. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Charsets** · [`export let decode = func(bytes: uint8[list], charset: Charset) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L63)
+- **Charsets** · [`export let decode = func(bytes: List<uint8>, charset: Charset) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L63)
   Decodes bytes, substituting U+FFFD for malformed input.
-- **Charsets** · [`export let try_decode = func(bytes: uint8[list], charset: Charset) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L68)
+- **Charsets** · [`export let try_decode = func(bytes: List<uint8>, charset: Charset) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/text/charsets.nra#L68)
   Decodes strictly and returns an Encoding error at the first malformed input. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
 | `Utf16`, `Utf16Be`, `Utf16Le` | `UTF-16`, `UTF-16BE`, `UTF-16LE` |
 | `Utf32`, `Utf32Be`, `Utf32Le` | `UTF-32`, `UTF-32BE`, `UTF-32LE` |
 
-`value.get_bytes()` returns a UTF-8 copy. Pass a charset value or a case-insensitive name to select another encoding. `string.decode_bytes(bytes)` decodes a `uint8[list]` as UTF-8. Its two-argument forms take a charset value or name. Common aliases include `ascii`, `latin1`, `utf8`, and the UTF-16 and UTF-32 names without hyphens. `Std.Text.Charsets.for_name` returns an error for an unsupported name. `get_bytes` and `decode_bytes` trap on an unsupported name.
+`value.get_bytes()` returns a UTF-8 copy. Pass a charset value or a case-insensitive name to select another encoding. `string.decode_bytes(bytes)` decodes a `List<uint8>` as UTF-8. Its two-argument forms take a charset value or name. Common aliases include `ascii`, `latin1`, `utf8`, and the UTF-16 and UTF-32 names without hyphens. `Std.Text.Charsets.for_name` returns an error for an unsupported name. `get_bytes` and `decode_bytes` trap on an unsupported name.
 
 When encoding to ASCII or Latin-1, an unrepresentable scalar becomes `?`. Decoding replaces each malformed unit or truncated tail with U+FFFD, using Unicode maximal subparts for UTF-8. `try_get_bytes` and `try_decode_bytes` return `Result` errors instead of replacing or trapping. An encoding error points to the first invalid byte offset in the input text or bytes. The inherited `from_bytes` remains the strict UTF-8 decoder.
 

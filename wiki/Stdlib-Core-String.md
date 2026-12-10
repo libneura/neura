@@ -69,27 +69,27 @@ The following public declarations are taken from the module source; each links t
   Returns the Unicode scalar ending at the supplied byte boundary. Tagged `.Pure`, `.ThreadSafe`.
 - **String** · [`export let code_point_count = func(s: string, start: int, end: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L167)
   Counts Unicode scalars in a half-open UTF-8 byte range. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let code_points = func(s: string) -> uint32[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L172)
+- **String** · [`export let code_points = func(s: string) -> List<uint32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L172)
   Copies all Unicode scalars into a list in order. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let get_bytes = func(s: string) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L175)
+- **String** · [`export let get_bytes = func(s: string) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L175)
   Copies the UTF-8 bytes into a new list.
-- **String** · [`export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L185)
+- **String** · [`export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L185)
   Encodes strictly and reports the byte offset of an unrepresentable scalar. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export let decode_bytes = func(bytes: uint8[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L195)
+- **String** · [`export let decode_bytes = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L195)
   Decodes UTF-8, substituting U+FFFD for each maximal malformed subpart.
-- **String** · [`export let try_decode_bytes = func(bytes: uint8[list]) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L204)
+- **String** · [`export let try_decode_bytes = func(bytes: List<uint8>) -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L204)
   Decodes UTF-8 strictly, returning an error at the first invalid sequence. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **String** · [`export let utf16_length = func(s: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L218)
   Explicit UTF-16 adapters. Other positional operations use UTF-8. Tagged `.Pure`, `.ThreadSafe`.
 - **String** · [`export let char_at = func(s: string, index: int) -> uint16`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L233)
   Returns a UTF-16 code unit by index, including either half of a surrogate pair. Invalid indexes trap. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let to_char_array = func(s: string) -> uint16[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L253)
+- **String** · [`export let to_char_array = func(s: string) -> List<uint16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L253)
   Copies the text into UTF-16 code units in a new list. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let chars = func(s: string) -> uint16[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L257)
+- **String** · [`export let chars = func(s: string) -> List<uint16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L257)
   Returns the UTF-16 code units as a list. Tagged `.Pure`, `.ThreadSafe`.
 - **String** · [`export let get_chars = func(s: string, start: int, end: int, destination: uint16[], destination_start: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L260)
   Copies a half-open UTF-16 code-unit range into an existing array or list. Invalid ranges trap.
-- **String** · [`export let from_char_array = func(units: uint16[list]) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L275)
+- **String** · [`export let from_char_array = func(units: List<uint16>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L275)
   Decodes UTF-16 code units. Unpaired surrogates trap. Tagged `.Pure`, `.ThreadSafe`.
 - **String** · [`export let offset_by_code_points = func(s: string, offset: int, count: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L300)
   Moves a byte offset by a signed number of Unicode scalars. Invalid offsets or positions trap. Tagged `.Pure`, `.ThreadSafe`.
@@ -103,7 +103,7 @@ The following public declarations are taken from the module source; each links t
   Removes leading whitespace using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **String** · [`export let strip_trailing = func(s: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L347)
   Removes trailing whitespace using the companion's Unicode whitespace set. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **String** · [`export override let lines = func(s: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L361)
+- **String** · [`export override let lines = func(s: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L361)
   CR, LF, and CRLF each end a line. An empty string has no lines. Tagged `.Pure`, `.ThreadSafe`.
 - **String** · [`export let indent = func(s: string, count: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L386)
   Positive counts add spaces. Negative counts remove up to that many leading whitespace code points. Each resulting line ends with LF. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
@@ -117,11 +117,11 @@ The following public declarations are taken from the module source; each links t
   Replaces all regex matches. An invalid pattern or replacement traps. Tagged `.NoDiscard`.
 - **String** · [`export let replace_first_regex = func(s: string, pattern: string, replacement: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L454)
   Replaces the first regex match. An invalid pattern or replacement traps. Tagged `.NoDiscard`.
-- **String** · [`export let split_regex = func(s: string, pattern: string) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L458)
+- **String** · [`export let split_regex = func(s: string, pattern: string) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L458)
   Splits at regex matches and keeps empty pieces.
-- **String** · [`export let split_regex_limit = func(s: string, pattern: string, limit: int) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L462)
+- **String** · [`export let split_regex_limit = func(s: string, pattern: string, limit: int) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L462)
   Splits into at most the positive limit of pieces, leaving the remainder in the last one.
-- **String** · [`export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L466)
+- **String** · [`export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L466)
   Splits into at most the positive limit of pieces and interleaves the matched delimiters.
 - **String** · [`export let formatted = func(s: string, args: ...) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L470)
   Formats the arguments into text with the console format grammar. Invalid formats trap.
@@ -152,9 +152,9 @@ Text positions and range lengths count UTF-8 bytes except in the explicit UTF-16
 | `index_of_range(s, needle, start, end)`, `last_index_of_from(s, needle, from)` | Return a byte offset or -1. The first searches inside the checked range. The second searches backward from a valid UTF-8 boundary, including that boundary. |
 | `index_of_code_point(s, scalar)`, `last_index_of_code_point(s, scalar)`, `replace_code_point(s, target, replacement)` | Search for or replace a Unicode scalar. Invalid scalar values trap. |
 | `code_point_at(s, offset)`, `code_point_before(s, offset)`, `code_point_count(s, start, end)`, `offset_by_code_points(s, offset, count)` | Read or count Unicode scalars, or move a byte offset by a signed number of scalars. Invalid boundaries and moves outside the text trap. |
-| `code_points(s)`, `get_bytes(s)` | Copy the Unicode scalars to a `uint32[list]` or the UTF-8 bytes to a `uint8[list]`. |
-| `utf16_length(s)`, `char_at(s, index)`, `chars(s)`, `to_char_array(s)` | Count UTF-16 code units, read one code unit as `uint16`, or copy the units to a new `uint16[list]`. The two halves of a supplementary scalar can be read separately. Invalid indexes trap. |
-| `get_chars(s, start, end, destination, destination_start)`, `from_char_array(units)` | Copy a UTF-16 code-unit range into an existing `uint16[]` or `uint16[list]`, or decode a `uint16[list]` into a string. Invalid ranges and unpaired surrogates trap. |
+| `code_points(s)`, `get_bytes(s)` | Copy the Unicode scalars to a `List<uint32>` or the UTF-8 bytes to a `List<uint8>`. |
+| `utf16_length(s)`, `char_at(s, index)`, `chars(s)`, `to_char_array(s)` | Count UTF-16 code units, read one code unit as `uint16`, or copy the units to a new `List<uint16>`. The two halves of a supplementary scalar can be read separately. Invalid indexes trap. |
+| `get_chars(s, start, end, destination, destination_start)`, `from_char_array(units)` | Copy a UTF-16 code-unit range into an existing `uint16[]` or `List<uint16>`, or decode a `List<uint16>` into a string. Invalid ranges and unpaired surrogates trap. |
 | `trim(s)`, `strip(s)`, `strip_leading(s)`, `strip_trailing(s)`, `is_blank(s)` | `trim` removes values through U+0020 at either end. The other operations use the whitespace definition below. An empty string is blank. |
 | `lines(s)` | Split at CR, LF, or CRLF. The empty string gives no lines. A terminal separator contributes no extra line. |
 | `indent(s, count)`, `strip_indent(s)` | `indent` adds spaces for positive counts or removes up to the magnitude in leading whitespace scalars for negative counts, then ends each line with LF. `strip_indent` removes the indentation common to nonblank lines and the final line, strips trailing whitespace from each line, and normalizes separators to LF. A terminal separator fixes the common indentation at zero. |
@@ -188,7 +188,7 @@ The casing tables are pinned to Unicode 17.0.0. The no-locale forms of `to_lower
 | `Utf16`, `Utf16Be`, `Utf16Le` | `UTF-16`, `UTF-16BE`, `UTF-16LE` |
 | `Utf32`, `Utf32Be`, `Utf32Le` | `UTF-32`, `UTF-32BE`, `UTF-32LE` |
 
-`value.get_bytes()` returns a UTF-8 copy. Pass a charset value or a case-insensitive name to select another encoding. `string.decode_bytes(bytes)` decodes a `uint8[list]` as UTF-8. Its two-argument forms take a charset value or name. Common aliases include `ascii`, `latin1`, `utf8`, and the UTF-16 and UTF-32 names without hyphens. `Std.Text.Charsets.for_name` returns an error for an unsupported name. `get_bytes` and `decode_bytes` trap on an unsupported name.
+`value.get_bytes()` returns a UTF-8 copy. Pass a charset value or a case-insensitive name to select another encoding. `string.decode_bytes(bytes)` decodes a `List<uint8>` as UTF-8. Its two-argument forms take a charset value or name. Common aliases include `ascii`, `latin1`, `utf8`, and the UTF-16 and UTF-32 names without hyphens. `Std.Text.Charsets.for_name` returns an error for an unsupported name. `get_bytes` and `decode_bytes` trap on an unsupported name.
 
 When encoding to ASCII or Latin-1, an unrepresentable scalar becomes `?`. Decoding replaces each malformed unit or truncated tail with U+FFFD, using Unicode maximal subparts for UTF-8. `try_get_bytes` and `try_decode_bytes` return `Result` errors instead of replacing or trapping. An encoding error points to the first invalid byte offset in the input text or bytes. The inherited `from_bytes` remains the strict UTF-8 decoder.
 

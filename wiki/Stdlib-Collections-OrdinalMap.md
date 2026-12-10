@@ -43,11 +43,11 @@ The following public declarations are taken from the module source; each links t
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
 - **OrdinalMap.OrdinalMap** · [`export let remove = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L158)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **OrdinalMap.OrdinalMap** · [`export let keys = func -> int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L169)
+- **OrdinalMap.OrdinalMap** · [`export let keys = func -> List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L169)
   Copies the keys to a new built-in list in ascending key order.
-- **OrdinalMap.OrdinalMap** · [`export let values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L183)
+- **OrdinalMap.OrdinalMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L183)
   Copies the values to a new built-in list in ascending key order.
-- **OrdinalMap.OrdinalMap** · [`export let entries = func -> (int, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L198)
+- **OrdinalMap.OrdinalMap** · [`export let entries = func -> List<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L198)
   Copies the `[key, value]` tuples to a new built-in list in ascending key order.
 - **OrdinalMap.OrdinalMap** · [`export let iterator = func -> iterators.Iterator<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L213)
   Returns a fail-fast iterator over `[key, value]` tuples in ascending key order.

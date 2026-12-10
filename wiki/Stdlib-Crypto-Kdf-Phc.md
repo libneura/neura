@@ -23,15 +23,15 @@ The following public declarations are taken from the module source; each links t
   The function identifier, such as "argon2id".
 - **Phc.PhcString** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L29)
   The `v=` version, or -1.
-- **Phc.PhcString** · [`export last salt: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L33)
+- **Phc.PhcString** · [`export last salt: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L33)
   The salt bytes (empty when absent).
-- **Phc.PhcString** · [`export last hash: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L35)
+- **Phc.PhcString** · [`export last hash: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L35)
   The hash bytes (empty when absent).
-- **Phc.PhcString** · [`export const init = func(id: string, version_number: int, parameter_names: string[list], parameter_values: string[list], salt_bytes: uint8[list], hash_bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L40)
+- **Phc.PhcString** · [`export const init = func(id: string, version_number: int, parameter_names: List<string>, parameter_values: List<string>, salt_bytes: List<uint8>, hash_bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L40)
   Builds a PHC string; parameter names and values are given in order. An invalid identifier, name or value, lists of different lengths, or a hash without a salt traps with "invalid argument: PHC ...".
 - **Phc.PhcString** · [`export const parameter = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L65)
   The value of the named parameter.
-- **Phc.PhcString** · [`export const parameter_names = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L75)
+- **Phc.PhcString** · [`export const parameter_names = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L75)
   The parameter names, in order.
 - **Phc.PhcString** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L83)
 - **Phc.PhcString** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/phc.nra#L107)

@@ -260,7 +260,7 @@ def main() -> int:
         compare(neura, directory, "error-chain", lambda n: error_chain(n, "missing"), False, problems,
                 1_000, "E0304")
         compare(neura, directory, "restart-chain",
-                lambda n: error_chain(n, '(n.checked_add(1)?.to_string() ?? "x")'), False, problems,
+                lambda n: error_chain(n, '((n.checked_add(1) ?? 0)?.to_string() ?? "x")'), False, problems,
                 1_000, "E0494")
         fixed = directory / f"append-fix-{SMALL}.nra"
         if fixed.read_text(encoding="utf-8").count("t += a + a;") != SMALL:

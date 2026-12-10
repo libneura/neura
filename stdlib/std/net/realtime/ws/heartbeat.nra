@@ -81,11 +81,11 @@ export let Heartbeat = module (
 
         /// @brief The monotonic time of the next action: the ping deadline, or the timeout of the outstanding ping.
         .NoDiscard
-        export let next_deadline = func -> Duration => waiting ? ping_sent_at.plus(timeout) : last_heard.plus(interval);
+        export let next_deadline = func -> Duration => if (waiting) ping_sent_at.plus(timeout) else last_heard.plus(interval);
 
         /// @brief The interval, timeout and state.
         export override let to_string = func -> string =>
             "Heartbeat(every " .. interval.to_string() .. ", timeout " .. timeout.to_string() .. ", "
-            .. (dead ? "dead" : (waiting ? "awaiting pong" : "idle")) .. ")";
+            .. (if (dead) "dead" else (if (waiting) "awaiting pong" else "idle")) .. ")";
     );
 );

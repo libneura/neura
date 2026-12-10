@@ -154,7 +154,7 @@ STEPS = """import Std.Io.Console as console;
 import Std.Program as program;
 
 let join = func(a: string, b: string) -> string => a + (b + a);
-""" + MAIN.replace('BODY', """        console.print_line(join(LEFT, RIGHT) == "" ? "empty" : "joined");""")
+""" + MAIN.replace('BODY', """        console.print_line(if (join(LEFT, RIGHT) == "") "empty" else "joined");""")
 
 IR = """let joined = func(a: string, b: string, c: string) -> string => (a + b) + ("x" + "y") + (c .. "z");
 let literal = func() -> string => "x" + "y";

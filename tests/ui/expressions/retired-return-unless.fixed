@@ -1,0 +1,12 @@
+// `return v unless g;` is retired for `return unless (g) v;` (E0280,
+// CoreLanguage.md, Return forms). The fix moves the value and the guard as
+// they are written, a line break and a comment inside the guard included,
+// and adds no parentheses around a guard that has them.
+let pick = func(x: int, a: bool, b: bool) -> int {
+    return unless (x > 3) 1;
+    return unless (x > 5) (2);
+    return unless (a // the first half
+        && b) x *
+        2;
+    return 0;
+};

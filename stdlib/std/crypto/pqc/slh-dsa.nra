@@ -70,8 +70,8 @@ export let SlhDsa = module (
     /// @brief The standard's name of the parameter set, such as "SLH-DSA-SHAKE-128f".
     .[NoDiscard, Since("0.3.0")]
     export let name = func(set: ParameterSet) -> string {
-        last family = uses_shake(set) ? "SHAKE" : "SHA2";
-        last variant = is_small(set) ? "s" : "f";
+        last family = if (uses_shake(set)) "SHAKE" else "SHA2";
+        last variant = if (is_small(set)) "s" else "f";
         return "SLH-DSA-" .. family .. "-" .. (security_bytes(set) * 8).to_string() .. variant;
     };
 
@@ -115,7 +115,7 @@ export let SlhDsa = module (
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
         export override let equals = func(other: class) -> bool {
-            if (other is not key: SlhDsaPublicKey) {
+            if (other !is key: SlhDsaPublicKey) {
                 return false;
             }
             if (key.parameter_set != parameter_set) {

@@ -98,7 +98,7 @@ export let H3 = module (
 
         /// @brief Equal values and offsets.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Decoded) {
+            if (other !is that: Decoded) {
                 return false;
             }
             return value == that.value && next == that.next;
@@ -132,7 +132,7 @@ export let H3 = module (
 
         /// @brief Equal fields.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FrameHeader) {
+            if (other !is that: FrameHeader) {
                 return false;
             }
             return frame_type == that.frame_type && length == that.length && payload_offset == that.payload_offset;
@@ -177,7 +177,7 @@ export let H3 = module (
 
         /// @brief Equal settings in the same order.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Settings) {
+            if (other !is that: Settings) {
                 return false;
             }
             return to_string() == that.to_string();

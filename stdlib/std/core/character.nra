@@ -90,7 +90,7 @@ export let Character = module (
 
         /// @brief Tests whether another Character holds the same code point.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Character) {
+            if (other !is that: Character) {
                 return false;
             }
             return code_point == that.code_point;
@@ -219,7 +219,7 @@ export let Character = module (
 
         /// @brief The number of UTF-16 code units, 1 or 2.
         .Pure
-        export let char_count = func -> int => code_point >= MinSupplementaryCodePoint ? 2 : 1;
+        export let char_count = func -> int => if (code_point >= MinSupplementaryCodePoint) 2 else 1;
 
         /// @brief The number of UTF-8 bytes, 1 through 4.
         .Pure
@@ -254,7 +254,7 @@ export let Character = module (
                     }
                     return GeneralCategory.OtherLetter;
                 }
-                return if (index < 6) -> GeneralCategory.NonspacingMark else -> GeneralCategory.SpacingMark;
+                return if (index < 6) GeneralCategory.NonspacingMark else GeneralCategory.SpacingMark;
             }
             if (index < 11) {
                 if (index < 9) {
@@ -263,7 +263,7 @@ export let Character = module (
                     }
                     return GeneralCategory.DecimalNumber;
                 }
-                return if (index < 10) -> GeneralCategory.LetterNumber else -> GeneralCategory.OtherNumber;
+                return if (index < 10) GeneralCategory.LetterNumber else GeneralCategory.OtherNumber;
             }
             if (index < 13) {
                 if (index < 12) {
@@ -271,7 +271,7 @@ export let Character = module (
                 }
                 return GeneralCategory.DashPunctuation;
             }
-            return if (index < 14) -> GeneralCategory.OpenPunctuation else -> GeneralCategory.ClosePunctuation;
+            return if (index < 14) GeneralCategory.OpenPunctuation else GeneralCategory.ClosePunctuation;
         }
         if (index < 22) {
             if (index < 18) {
@@ -284,20 +284,20 @@ export let Character = module (
                 return GeneralCategory.OtherPunctuation;
             }
             if (index < 20) {
-                return if (index < 19) -> GeneralCategory.MathSymbol else -> GeneralCategory.CurrencySymbol;
+                return if (index < 19) GeneralCategory.MathSymbol else GeneralCategory.CurrencySymbol;
             }
-            return if (index < 21) -> GeneralCategory.ModifierSymbol else -> GeneralCategory.OtherSymbol;
+            return if (index < 21) GeneralCategory.ModifierSymbol else GeneralCategory.OtherSymbol;
         }
         if (index < 26) {
             if (index < 24) {
-                return if (index < 23) -> GeneralCategory.SpaceSeparator else -> GeneralCategory.LineSeparator;
+                return if (index < 23) GeneralCategory.SpaceSeparator else GeneralCategory.LineSeparator;
             }
-            return if (index < 25) -> GeneralCategory.ParagraphSeparator else -> GeneralCategory.Control;
+            return if (index < 25) GeneralCategory.ParagraphSeparator else GeneralCategory.Control;
         }
         if (index < 28) {
-            return if (index < 27) -> GeneralCategory.Format else -> GeneralCategory.Surrogate;
+            return if (index < 27) GeneralCategory.Format else GeneralCategory.Surrogate;
         }
-        return if (index < 29) -> GeneralCategory.PrivateUse else -> GeneralCategory.Unassigned;
+        return if (index < 29) GeneralCategory.PrivateUse else GeneralCategory.Unassigned;
     };
 
     /// @brief The bidi class with a declaration ordinal.
@@ -309,46 +309,46 @@ export let Character = module (
                     if (index < 1) {
                         return BidiClass.LeftToRight;
                     }
-                    return if (index < 2) -> BidiClass.RightToLeft else -> BidiClass.ArabicLetter;
+                    return if (index < 2) BidiClass.RightToLeft else BidiClass.ArabicLetter;
                 }
                 if (index < 4) {
                     return BidiClass.EuropeanNumber;
                 }
-                return if (index < 5) -> BidiClass.EuropeanSeparator else -> BidiClass.EuropeanTerminator;
+                return if (index < 5) BidiClass.EuropeanSeparator else BidiClass.EuropeanTerminator;
             }
             if (index < 9) {
                 if (index < 7) {
                     return BidiClass.ArabicNumber;
                 }
-                return if (index < 8) -> BidiClass.CommonSeparator else -> BidiClass.NonspacingMark;
+                return if (index < 8) BidiClass.CommonSeparator else BidiClass.NonspacingMark;
             }
             if (index < 10) {
                 return BidiClass.BoundaryNeutral;
             }
-            return if (index < 11) -> BidiClass.ParagraphSeparator else -> BidiClass.SegmentSeparator;
+            return if (index < 11) BidiClass.ParagraphSeparator else BidiClass.SegmentSeparator;
         }
         if (index < 18) {
             if (index < 15) {
                 if (index < 13) {
                     return BidiClass.WhiteSpace;
                 }
-                return if (index < 14) -> BidiClass.OtherNeutral else -> BidiClass.LeftToRightEmbedding;
+                return if (index < 14) BidiClass.OtherNeutral else BidiClass.LeftToRightEmbedding;
             }
             if (index < 16) {
                 return BidiClass.LeftToRightOverride;
             }
-            return if (index < 17) -> BidiClass.RightToLeftEmbedding else -> BidiClass.RightToLeftOverride;
+            return if (index < 17) BidiClass.RightToLeftEmbedding else BidiClass.RightToLeftOverride;
         }
         if (index < 21) {
             if (index < 19) {
                 return BidiClass.PopDirectionalFormat;
             }
-            return if (index < 20) -> BidiClass.LeftToRightIsolate else -> BidiClass.RightToLeftIsolate;
+            return if (index < 20) BidiClass.LeftToRightIsolate else BidiClass.RightToLeftIsolate;
         }
         if (index < 22) {
             return BidiClass.FirstStrongIsolate;
         }
-        return if (index < 23) -> BidiClass.PopDirectionalIsolate else -> BidiClass.Undefined;
+        return if (index < 23) BidiClass.PopDirectionalIsolate else BidiClass.Undefined;
     };
 
     // Values
@@ -361,7 +361,7 @@ export let Character = module (
     /// @brief The Character of a Unicode scalar value, or None for a surrogate or a value above 0x10FFFF.
     .[NoDiscard, Pure, ThreadSafe]
     export let try_of = func(code_point: uint32) -> Optional<Character> =>
-        ucd.is_scalar(code_point) ? Optional<Character>.Some(new(code_point)) : Optional<Character>.None;
+        if (ucd.is_scalar(code_point)) Optional<Character>.Some(new(code_point)) else Optional<Character>.None;
 
     /// @brief The Character of a string that holds exactly one scalar value, or None.
     .[NoDiscard, Pure, ThreadSafe]
@@ -606,7 +606,7 @@ export let Character = module (
     .[Pure, ThreadSafe]
     export let numeric_value_text = func(code_point: uint32) -> Optional<string> {
         last index = ucd.numeric_index(code_point);
-        return index == 0 ? Optional<string>.None : Optional<string>.Some(ucd.numeric_text(index));
+        return if (index == 0) Optional<string>.None else Optional<string>.Some(ucd.numeric_text(index));
     };
 
     // Names
@@ -628,7 +628,7 @@ export let Character = module (
             return Optional<string>.None;
         }
         last name = unicode_names.java_name(code_point);
-        return name.byte_length == 0 ? Optional<string>.None : Optional<string>.Some(name);
+        return if (name.byte_length == 0) Optional<string>.None else Optional<string>.Some(name);
     };
 
     /// @brief The Unicode Name property (Python's unicodedata.name), or None when the code point has none:
@@ -642,7 +642,7 @@ export let Character = module (
             return Optional<string>.None;
         }
         last name = unicode_names.unicode_name(code_point);
-        return name.byte_length == 0 ? Optional<string>.None : Optional<string>.Some(name);
+        return if (name.byte_length == 0) Optional<string>.None else Optional<string>.Some(name);
     };
 
     /// @brief Java's codePointOf: the code point with a name that get_name or unicode_name returns, compared
@@ -663,7 +663,7 @@ export let Character = module (
     .[Pure, ThreadSafe]
     export let try_code_point_of = func(name: string) -> Optional<uint32> {
         last found = unicode_names.code_point_of(name);
-        return found < 0 ? Optional<uint32>.None : Optional<uint32>.Some(found as uint32);
+        return if (found < 0) Optional<uint32>.None else Optional<uint32>.Some(found as uint32);
     };
 
     // Code points and encodings
@@ -706,7 +706,7 @@ export let Character = module (
     /// not validate, a pair that is not one traps with "invalid argument: not a surrogate pair".
     .[Pure, ThreadSafe]
     export let to_code_point = func(high: uint32, low: uint32) -> uint32 {
-        if (not is_surrogate_pair(high, low)) {
+        if (!is_surrogate_pair(high, low)) {
             trap_with_message("invalid argument: not a surrogate pair");
         }
         return ((high - MinHighSurrogate) << 10) + (low - MinLowSurrogate) + MinSupplementaryCodePoint;
@@ -730,7 +730,7 @@ export let Character = module (
     /// @brief The number of UTF-16 code units of a code point: 2 from U+10000, otherwise 1. Like Java's
     /// charCount it does not validate the value.
     .[Pure, ThreadSafe]
-    export let char_count = func(code_point: uint32) -> int => code_point >= MinSupplementaryCodePoint ? 2 : 1;
+    export let char_count = func(code_point: uint32) -> int => if (code_point >= MinSupplementaryCodePoint) 2 else 1;
 
     /// @brief The UTF-16 code units of a code point, one for a BMP code point (a surrogate code point gives
     /// itself) and a surrogate pair from U+10000 (Java's toChars). A value above 0x10FFFF traps with
@@ -852,7 +852,7 @@ export let Character = module (
 
     /// @brief The number of UTF-8 bytes of a value below 0x110000.
     let utf8_bytes = func(code_point: uint32) -> int =>
-        code_point < 128 ? 1 : code_point < 2048 ? 2 : code_point < 65536 ? 3 : 4;
+        if (code_point < 128) 1 else if (code_point < 2048) 2 else if (code_point < 65536) 3 else 4;
 
     /// @brief Decodes the scalar value at offset 0 of valid UTF-8 text.
     let lead_scalar = func(text: string) -> uint32 {
@@ -880,11 +880,11 @@ export let Character = module (
 
     /// @brief Orders two code points.
     let order = func(left: uint32, right: uint32) -> Ordering =>
-        left < right ? Ordering.Less : left > right ? Ordering.Greater : Ordering.Equal;
+        if (left < right) Ordering.Less else if (left > right) Ordering.Greater else Ordering.Equal;
 
     /// @brief Traps unless the value is U+10000 through U+10FFFF.
     let check_supplementary = func(code_point: uint32) {
-        if (not is_supplementary(code_point)) {
+        if (!is_supplementary(code_point)) {
             trap_with_message("invalid argument: not a supplementary code point");
         }
     };

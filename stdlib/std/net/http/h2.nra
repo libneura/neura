@@ -170,7 +170,7 @@ export let H2 = module (
 
         /// @brief Equal fields.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FrameHeader) {
+            if (other !is that: FrameHeader) {
                 return false;
             }
             return length == that.length && frame_type == that.frame_type && flags == that.flags
@@ -221,7 +221,7 @@ export let H2 = module (
 
         /// @brief Equal settings in the same order.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Settings) {
+            if (other !is that: Settings) {
                 return false;
             }
             return to_string() == that.to_string();
@@ -378,7 +378,7 @@ export let H2 = module (
         /// stream identifiers return PROTOCOL_ERROR. Frames remain limited to 16,384 payload bytes.
         .[Since("0.3.1"), NoDiscard]
         export let send_frame = func(header: FrameHeader, payload: uint8[list]) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("HTTP/2 connection", authority)) unless open_now;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("HTTP/2 connection", authority));
             validate_frame(header, payload)?;
             last start = (system_clock.create().monotonic()?).to_nanos();
             match (write_bytes(id, frame_bytes(header, payload), start, timeout_nanos, authority)) {
@@ -399,7 +399,7 @@ export let H2 = module (
         /// A negative `error_code` returns InvalidInput without closing.
         .[Since("0.3.1"), NoDiscard]
         export let close = func(error_code: int) -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             if (error_code < 0) {
                 return Result<Unit>.Err(host_error.io(4, "negative HTTP/2 error code", authority));
             }
@@ -421,7 +421,7 @@ export let H2 = module (
         };
 
         let abort = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.tls_close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -540,12 +540,12 @@ export let H2 = module (
             return Result<H2Connection>.Err(error.custom("h2.authority", "empty host"));
         }
         last port = optional.value_or<int>(normalized.port, 443);
-        last name = config.server_name.byte_length == 0 ? target : config.server_name;
+        last name = if (config.server_name.byte_length == 0) target else config.server_name;
         last clock = system_clock.create();
         last start = (clock.monotonic()?).to_nanos();
         last opened = connect_tls(target, port, budget, name, protocols, config.ca_file,
-            config.min_version == tls_config.TlsVersion.Tls12 ? 12 : 13,
-            config.max_version == tls_config.TlsVersion.Tls12 ? 12 : 13,
+            if (config.min_version == tls_config.TlsVersion.Tls12) 12 else 13,
+            if (config.max_version == tls_config.TlsVersion.Tls12) 12 else 13,
             config.certificate_file, config.key_file, config.kernel_offload);
         match (opened) {
             host.TlsOutcome.Error(code) => {
@@ -602,7 +602,7 @@ export let H2 = module (
         last headers: header_map.Headers = new;
         for (let field in fields) {
             let [name, value] = field;
-            if (not header_map.is_token(name) || not header_map.is_valid_value(value)) {
+            if (!header_map.is_token(name) || !header_map.is_valid_value(value)) {
                 return Result<header_map.Headers>.Err(error.custom("PROTOCOL_ERROR", "field cannot be represented by Headers"));
             }
             headers.add(name, value);
@@ -683,7 +683,7 @@ export let H2 = module (
             || (kind == FrameSettings && ((header.has_flag(FlagAck) && header.length != 0) || header.length % 6 != 0))) {
             return Result<Unit>.Err(error.custom("FRAME_SIZE_ERROR", "invalid fixed-size frame payload"));
         }
-        if (kind == FrameSettings && not header.has_flag(FlagAck)) {
+        if (kind == FrameSettings && !header.has_flag(FlagAck)) {
             decode_settings(payload)?;
         }
         if (kind == FrameWindowUpdate && ((payload[0] & 127) | payload[1] | payload[2] | payload[3]) == 0) {
@@ -811,8 +811,8 @@ export let H2 = module (
         if (windows > wanted) {
             wanted = windows;
         }
-        return wanted < 65535 ? 65535 : wanted > (session.MaxConnectionBuffer as int64)
-            ? session.MaxConnectionBuffer : wanted as int;
+        return if (wanted < 65535) 65535 else if (wanted > (session.MaxConnectionBuffer as int64))
+            session.MaxConnectionBuffer else wanted as int;
     };
 
     /// @brief The hard cap of `H2Settings.connection_buffer`, 64 MiB.
@@ -837,9 +837,9 @@ export let H2 = module (
         /// @brief Up to 16,384 bytes, or `None` once the peer closed its side.
         export let receive = func -> Result<Optional<uint8[list]>> {
             last chunk = stream.read(16384)?;
-            return chunk.length == 0
-                ? Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                : Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
+            return if (chunk.length == 0)
+                Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
+                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
         };
 
         /// @brief Writes every byte.
@@ -892,7 +892,7 @@ export let H2 = module (
         /// own timeout; a negative timeout traps with "invalid argument: negative timeout".
         .Since("0.3.1")
         export let set_read_timeout = func(timeout: duration.Duration) {
-            wait = timeout.is_zero() ? Optional<duration.Duration>.None : Optional<duration.Duration>.Some(checked_wait(timeout));
+            wait = if (timeout.is_zero()) Optional<duration.Duration>.None else Optional<duration.Duration>.Some(checked_wait(timeout));
         };
 
         /// @brief Ends the waits that `next` and `send` make for this stream `budget` from now, on the monotonic
@@ -905,15 +905,15 @@ export let H2 = module (
         .Since("0.3.1")
         export let set_deadline = func(budget: duration.Duration) {
             deadline = deadline_after(budget);
-            if (not optional.is_some<duration.Duration>(deadline)) {
-                set_read_timeout(budget.is_zero() ? duration.of_nanos(1) : budget);
+            if (!optional.is_some<duration.Duration>(deadline)) {
+                set_read_timeout(if (budget.is_zero()) duration.of_nanos(1) else budget);
             }
         };
 
         /// @brief Sends `data`, ending the request when `end_stream`; waits for flow control as needed.
         .NoDiscard
         export let send = func(data: uint8[list], end_stream: bool) -> Result<Unit> {
-            return Result<Unit>.Err(deadline_passed()) unless not is_past(deadline);
+            return unless (!is_past(deadline)) Result<Unit>.Err(deadline_passed());
             last previous = bound_wait(connection, wait, deadline);
             last sent = connection.send_data(state, data, end_stream);
             restore_wait(connection, previous);
@@ -933,7 +933,7 @@ export let H2 = module (
                     },
                     Optional.None => {},
                 }
-                if (state.has_fields && not fields_given) {
+                if (state.has_fields && !fields_given) {
                     fields_given = true;
                     return Result<StreamEvent>.Ok(StreamEvent.Fields(state.fields));
                 }
@@ -941,11 +941,11 @@ export let H2 = module (
                     return Result<StreamEvent>.Ok(StreamEvent.Data(connection.take_data(state)));
                 }
                 if (state.ended) {
-                    if (state.trailers.length > 0 && not trailers_given) {
+                    if (state.trailers.length > 0 && !trailers_given) {
                         trailers_given = true;
                         return Result<StreamEvent>.Ok(StreamEvent.Trailers(state.trailers));
                     }
-                    if (not finished) {
+                    if (!finished) {
                         finished = true;
                         if (state.state == session.StreamState.Closed) {
                             connection.drop(state);
@@ -953,7 +953,7 @@ export let H2 = module (
                     }
                     return Result<StreamEvent>.Ok(StreamEvent.End);
                 }
-                if (not pump_within(connection, wait, deadline)?) {
+                if (!pump_within(connection, wait, deadline)?) {
                     return Result<StreamEvent>.Err(error.custom(session.ClosedCode, "the server closed the connection"));
                 }
             }
@@ -971,7 +971,7 @@ export let H2 = module (
         export let reset_code = func -> int => state.reset_code;
 
         /// @brief Whether the whole response arrived and the stream did not fail.
-        export let response_complete = func -> bool => state.has_fields && state.ended && not state.optional_failed();
+        export let response_complete = func -> bool => state.has_fields && state.ended && !state.optional_failed();
 
         /// @brief Gives the stream up after an error of this end: resets it while it is open, and drops it.
         export let abandon = func {
@@ -1029,7 +1029,7 @@ export let H2 = module (
         /// @brief Ends this end's side with an empty END_STREAM, and closes the connection when the transport owns
         /// it. Closing again does nothing.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless not ended_here;
+            return unless (!ended_here) bytes.ok();
             ended_here = true;
             last ended = stream.send(new, true);
             match (owner) {
@@ -1071,8 +1071,8 @@ export let H2 = module (
         /// limits, and whether extended CONNECT is allowed, are known only after.
         .NoDiscard
         export let await_settings = func -> Result<Unit> {
-            while (not connection.peer_settings_received) {
-                if (not connection.pump()?) {
+            while (!connection.peer_settings_received) {
+                if (!connection.pump()?) {
                     return Result<Unit>.Err(error.custom(session.ClosedCode, "the server closed the connection"));
                 }
             }
@@ -1121,7 +1121,7 @@ export let H2 = module (
         /// @brief Opens a stream within `until`, when it is set.
         let open_until = func(fields: [string, string][list], end_stream: bool, max_body: int,
             until: Optional<duration.Duration>) -> Result<session.Stream> {
-            return Result<session.Stream>.Err(deadline_passed()) unless not is_past(until);
+            return unless (!is_past(until)) Result<session.Stream>.Err(deadline_passed());
             last previous = bound_wait(connection, Optional<duration.Duration>.None, until);
             last opened = connection.open(fields, end_stream, max_body);
             restore_wait(connection, previous);
@@ -1132,8 +1132,8 @@ export let H2 = module (
         let bounded_stream = func(opened: session.Stream, until: Optional<duration.Duration>, budget: duration.Duration)
             -> H2Stream {
             last stream = new H2Stream(Seal.Value, connection, opened, until);
-            if (not optional.is_some<duration.Duration>(until)) {
-                stream.set_read_timeout(budget.is_zero() ? duration.of_nanos(1) : budget);
+            if (!optional.is_some<duration.Duration>(until)) {
+                stream.set_read_timeout(if (budget.is_zero()) duration.of_nanos(1) else budget);
             }
             return stream;
         };
@@ -1176,7 +1176,7 @@ export let H2 = module (
                 match (stream.send(body_out, true)) {
                     Result.Ok(_) => {},
                     Result.Err(problem) => {
-                        if (not stream.response_complete()) {
+                        if (!stream.response_complete()) {
                             return Result<messages.HttpResponse<uint8[list]>>.Err(problem);
                         }
                     },
@@ -1219,7 +1219,7 @@ export let H2 = module (
         /// connection under the server. Closing again does nothing.
         .NoDiscard
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless not connection.closed;
+            return unless (!connection.closed) bytes.ok();
             connection.goaway();
             last wire = connection.transport();
             drain(wire, connection.limits.connection_buffer);
@@ -1257,10 +1257,10 @@ export let H2 = module (
                     request.url .. " is not on this connection (" .. client.scheme .. "://" .. client.authority .. ")"));
             }
             last method = methods.parse(request.method);
-            if (not optional.is_some<methods.HttpMethod>(method)) {
+            if (!optional.is_some<methods.HttpMethod>(method)) {
                 return Result<http.Response>.Err(error.custom("h2.method", "invalid method " .. request.method));
             }
-            last target = (parsed.path.byte_length == 0 ? "/" : parsed.path) .. match (parsed.query) {
+            last target = (if (parsed.path.byte_length == 0) "/" else parsed.path) .. match (parsed.query) {
                 Optional.Some(text) => "?" .. text,
                 Optional.None => "",
             };
@@ -1290,8 +1290,8 @@ export let H2 = module (
     export let connect_cleartext = func(host: string, port: int, timeout: duration.Duration, settings: H2Settings)
         -> Result<H2Client> {
         last stream = tcp.connect(host, port, timeout)?;
-        last authority = host.byte_length > 0 && strings.index_of(host, ":") >= 0
-            ? "[" .. host .. "]:" .. port.to_string() : host .. ":" .. port.to_string();
+        last authority = if (host.byte_length > 0 && strings.index_of(host, ":") >= 0)
+            "[" .. host .. "]:" .. port.to_string() else host .. ":" .. port.to_string();
         return client_over(new TcpTransport(stream), authority, "http", settings);
     }
     /// @brief As the other form, with `authority` as `host`, `host:port`, or an IPv6 address in brackets with an
@@ -1300,7 +1300,7 @@ export let H2 = module (
     or func(authority: string, timeout: duration.Duration, settings: H2Settings) -> Result<H2Client> {
         let host = authority;
         let port_text = "";
-        if (authority.byte_length > 0 && authority.byte_at(0) == '[') {
+        if (authority.byte_length > 0 && authority.byte_at(0) == b'[') {
             last close = strings.index_of(authority, "]");
             if (close < 0) {
                 return Result<H2Client>.Err(error.custom("h2.authority", "an IPv6 authority without its closing bracket: "
@@ -1309,7 +1309,7 @@ export let H2 = module (
             host = authority.slice(1, close);
             last rest = authority.slice(close + 1, authority.byte_length);
             if (rest.byte_length > 0) {
-                if (rest.byte_at(0) != ':') {
+                if (rest.byte_at(0) != b':') {
                     return Result<H2Client>.Err(error.custom("h2.authority", "text after an IPv6 authority's bracket: "
                         .. authority));
                 }
@@ -1344,12 +1344,12 @@ export let H2 = module (
         let value = 0;
         for (let i = 0; i < text.byte_length; i++) {
             last b = text.byte_at(i);
-            if (b < '0' || b > '9') {
+            if (b < b'0' || b > b'9') {
                 return Optional<int>.None;
             }
-            value = value * 10 + ((b - '0') as int);
+            value = value * 10 + ((b - b'0') as int);
         }
-        return value > 65535 ? Optional<int>.None : Optional<int>.Some(value);
+        return if (value > 65535) Optional<int>.None else Optional<int>.Some(value);
     };
 
     /// @brief A TLS client connection to `authority` with ALPN h2 and system trust, within a thirty-second
@@ -1379,10 +1379,10 @@ export let H2 = module (
         last normalized = parsed.normalize()?;
         last target = normalized.decoded_host()?;
         last port = optional.value_or<int>(normalized.port, 443);
-        last name = config.server_name.byte_length == 0 ? target : config.server_name;
+        last name = if (config.server_name.byte_length == 0) target else config.server_name;
         match (connect_tls(target, port, budget, name, protocols, config.ca_file,
-            config.min_version == tls_config.TlsVersion.Tls12 ? 12 : 13,
-            config.max_version == tls_config.TlsVersion.Tls12 ? 12 : 13, config.certificate_file, config.key_file,
+            if (config.min_version == tls_config.TlsVersion.Tls12) 12 else 13,
+            if (config.max_version == tls_config.TlsVersion.Tls12) 12 else 13, config.certificate_file, config.key_file,
             config.kernel_offload)) {
             host.TlsOutcome.Error(code) => {
                 return Result<H2Client>.Err(host_error.io(code, "HTTP/2 TLS connect failed", authority));
@@ -1415,7 +1415,7 @@ export let H2 = module (
         handler: func(messages.HttpRequest<uint8[list]>) -> Result<messages.HttpResponse<uint8[list]>>,
         settings: H2Settings) -> Result<Unit> {
         last connection = new session.Session(transport, true, limits_of(settings));
-        if (not begin_serving(connection, transport, settings)?) {
+        if (!begin_serving(connection, transport, settings)?) {
             return bytes.ok();
         }
         while (true) {
@@ -1429,7 +1429,7 @@ export let H2 = module (
                     }
                 },
                 Optional.None => {
-                    if (not pump_or_end(connection)?) {
+                    if (!pump_or_end(connection)?) {
                         return bytes.ok();
                     }
                 },
@@ -1446,11 +1446,11 @@ export let H2 = module (
         match (connection.start()) {
             Result.Ok(_) => {},
             Result.Err(problem) => {
-                return timed_out(problem) ? quiet_end(connection) : Result<bool>.Err(connection.end_after(problem));
+                return if (timed_out(problem)) quiet_end(connection) else Result<bool>.Err(connection.end_after(problem));
             },
         }
-        while (not connection.peer_settings_received) {
-            if (not pump_or_end(connection)?) {
+        while (!connection.peer_settings_received) {
+            if (!pump_or_end(connection)?) {
                 return Result<bool>.Ok(false);
             }
         }
@@ -1502,9 +1502,9 @@ export let H2 = module (
         export let set_deadline = func(deadline: Optional<duration.Duration>) {
             last had = optional.is_some<duration.Duration>(stream_deadline);
             last has = optional.is_some<duration.Duration>(deadline);
-            if (has && not had) {
+            if (has && !had) {
                 saved_write = write_timeout_of(wire);
-            } else if (had && not has) {
+            } else if (had && !has) {
                 match (saved_write) {
                     Optional.Some(own) => {
                         set_write_timeout_of(wire, own);
@@ -1545,10 +1545,10 @@ export let H2 = module (
             } else if (idle.is_zero() || (count_streams && open_streams > 0)) {
                 idle_since = Optional<duration.Duration>.None;
                 idle_reads = 0;
-            } else if (not count_streams) {
+            } else if (!count_streams) {
                 limit = Optional<duration.Duration>.Some(idle);
             } else {
-                if (not optional.is_some<duration.Duration>(idle_since)) {
+                if (!optional.is_some<duration.Duration>(idle_since)) {
                     idle_since = now_reading();
                 }
                 match (idle_since) {
@@ -1575,7 +1575,7 @@ export let H2 = module (
                 Optional.Some(wait) => {
                     limit = match (limit) {
                         Optional.Some(other) => Optional<duration.Duration>.Some(
-                            other.to_nanos() < wait.to_nanos() ? other : wait),
+                            if (other.to_nanos() < wait.to_nanos()) other else wait),
                         Optional.None => Optional<duration.Duration>.Some(wait),
                     };
                 },
@@ -1589,7 +1589,7 @@ export let H2 = module (
                     }
                     limit = match (limit) {
                         Optional.Some(other) => Optional<duration.Duration>.Some(
-                            other.to_nanos() < left.to_nanos() ? other : left),
+                            if (other.to_nanos() < left.to_nanos()) other else left),
                         Optional.None => Optional<duration.Duration>.Some(left),
                     };
                 },
@@ -1605,12 +1605,12 @@ export let H2 = module (
         export let before_write = func {
             match (stream_deadline) {
                 Optional.Some(at) => {
-                    match (optional.is_some<duration.Duration>(saved_write) ? saved_write : write_timeout_of(wire)) {
+                    match (if (optional.is_some<duration.Duration>(saved_write)) saved_write else write_timeout_of(wire)) {
                         Optional.Some(own) => {
                             last left = left_until(at);
                             let timeout = own;
                             if (own.is_zero() || left.to_nanos() < own.to_nanos()) {
-                                timeout = left.to_nanos() < 1000000 ? duration.of_millis(1) : left;
+                                timeout = if (left.to_nanos() < 1000000) duration.of_millis(1) else left;
                             }
                             set_write_timeout_of(wire, timeout);
                         },
@@ -1679,8 +1679,8 @@ export let H2 = module (
         return match (system_clock.create().monotonic()) {
             // A budget past the int64 range from now (such as grpc-timeout's largest, 99,999,999 hours) is the
             // latest reading there is.
-            Result.Ok(now) => Optional<duration.Duration>.Some(checked.to_nanos() > 9223372036854775807 - now.to_nanos()
-                ? duration.of_nanos(9223372036854775807) : now.plus(checked)),
+            Result.Ok(now) => Optional<duration.Duration>.Some(if (checked.to_nanos() > 9223372036854775807 - now.to_nanos())
+                duration.of_nanos(9223372036854775807) else now.plus(checked)),
             Result.Err(_) => Optional<duration.Duration>.None,
         };
     };
@@ -1705,7 +1705,7 @@ export let H2 = module (
             tcp_wire.stream.read_timeout = timeout;
         } else if (transport is tls_wire: tls_stream.TlsStream) {
             // Zero means 30 seconds to a TLS stream; the largest timeout is no limit to the provider.
-            tls_wire.set_read_timeout(timeout.is_zero() ? duration.of_nanos(9223372036854775807) : timeout);
+            tls_wire.set_read_timeout(if (timeout.is_zero()) duration.of_nanos(9223372036854775807) else timeout);
         }
     };
 
@@ -1714,11 +1714,11 @@ export let H2 = module (
     /// with INTERNAL_ERROR and the error. A connection a failed write closed, before or during the read, ends as
     /// `ended` says.
     let pump_or_end = func(connection: session.Session) -> Result<bool> {
-        return ended(connection) unless not connection.closed;
+        return unless (!connection.closed) ended(connection);
         return match (connection.pump()) {
             Result.Ok(more) => Result<bool>.Ok(more),
-            Result.Err(problem) => connection.closed && connection.peer_ended ? Result<bool>.Ok(false)
-                : timed_out(problem) ? quiet_end(connection) : Result<bool>.Err(connection.end_after(problem)),
+            Result.Err(problem) => if (connection.closed && connection.peer_ended) Result<bool>.Ok(false)
+                else if (timed_out(problem)) quiet_end(connection) else Result<bool>.Err(connection.end_after(problem)),
         };
     };
 
@@ -1737,7 +1737,7 @@ export let H2 = module (
     /// @brief The oldest complete request not yet handled.
     let ready_stream = func(connection: session.Session) -> Optional<session.Stream> {
         for (let stream in connection.streams) {
-            if (not stream.handled && stream.complete()) {
+            if (!stream.handled && stream.complete()) {
                 return Optional<session.Stream>.Some(stream);
             }
         }
@@ -1758,7 +1758,7 @@ export let H2 = module (
                     return answer(connection, stream, status_only(431));
                 }
                 // A field that is not UTF-8, or a body past the limit: the request cannot be served.
-                if (not stream.reset_by_peer) {
+                if (!stream.reset_by_peer) {
                     connection.reset(stream, session.ProtocolError);
                 } else {
                     connection.drop(stream);
@@ -1786,11 +1786,11 @@ export let H2 = module (
         }
         last headers: header_map.Headers = new;
         last request_method = methods.parse(method);
-        if (not optional.is_some<methods.HttpMethod>(request_method) || is_err(fill(headers, stream.fields, 0))) {
+        if (!optional.is_some<methods.HttpMethod>(request_method) || is_err(fill(headers, stream.fields, 0))) {
             return answer(connection, stream, status_only(400));
         }
-        if (authority.byte_length > 0 && not headers.contains("host")) {
-            if (not header_map.is_valid_value(authority)) {
+        if (authority.byte_length > 0 && !headers.contains("host")) {
+            if (!header_map.is_valid_value(authority)) {
                 return answer(connection, stream, status_only(400));
             }
             headers.add("host", authority);
@@ -1822,7 +1822,7 @@ export let H2 = module (
             Result.Ok(_) => {
                 // An answer before the request ended (such as a 431): the rest of the request is not wanted, and
                 // its frames are discarded after RST_STREAM NO_ERROR (RFC 9113 section 8.1).
-                if (not stream.ended) {
+                if (!stream.ended) {
                     connection.reset(stream, session.NoError);
                 } else {
                     connection.drop(stream);
@@ -1832,7 +1832,7 @@ export let H2 = module (
             Result.Err(problem) => {
                 if (connection.closed) {
                     // The client gone in order ends serving with `Ok` (`ended`); any other failure with the error.
-                    return connection.peer_ended ? bytes.ok() : Result<Unit>.Err(problem);
+                    return if (connection.peer_ended) bytes.ok() else Result<Unit>.Err(problem);
                 }
                 // The peer reset the stream, or the response could not be sent (such as a header list past the
                 // peer's limit): the stream ends here, with RST_STREAM unless the peer already reset it.
@@ -1882,7 +1882,7 @@ export let H2 = module (
 
         /// @brief As `H2Stream.set_read_timeout`, for the reads that `receive` and the sends do.
         export let set_read_timeout = func(timeout: duration.Duration) {
-            wait = timeout.is_zero() ? Optional<duration.Duration>.None : Optional<duration.Duration>.Some(checked_wait(timeout));
+            wait = if (timeout.is_zero()) Optional<duration.Duration>.None else Optional<duration.Duration>.Some(checked_wait(timeout));
         };
 
         /// @brief As `H2Stream.set_deadline`, for `receive`, `send`, `send_headers` and `send_trailers`: once the
@@ -1890,8 +1890,8 @@ export let H2 = module (
         .Since("0.3.1")
         export let set_deadline = func(budget: duration.Duration) {
             deadline = deadline_after(budget);
-            if (not optional.is_some<duration.Duration>(deadline)) {
-                set_read_timeout(budget.is_zero() ? duration.of_nanos(1) : budget);
+            if (!optional.is_some<duration.Duration>(deadline)) {
+                set_read_timeout(if (budget.is_zero()) duration.of_nanos(1) else budget);
             }
         };
 
@@ -1924,7 +1924,7 @@ export let H2 = module (
                 if (state.reset_by_peer) {
                     return Result<Optional<uint8[list]>>.Err(error.custom(session.ResetCode, "the peer reset the stream"));
                 }
-                if (not pump_within(connection, wait, deadline)?) {
+                if (!pump_within(connection, wait, deadline)?) {
                     return Result<Optional<uint8[list]>>.Err(error.custom(session.ClosedCode,
                         "the client closed the connection"));
                 }
@@ -1944,7 +1944,7 @@ export let H2 = module (
             if (state.reset_by_peer) {
                 return Result<Unit>.Err(error.custom(session.ResetCode, "the peer reset the stream"));
             }
-            return Result<Unit>.Err(deadline_passed()) unless not is_past(deadline);
+            return unless (!is_past(deadline)) Result<Unit>.Err(deadline_passed());
             last previous = bound_wait(connection, wait, deadline);
             last sent = connection.send_fields(state, fields, end_stream);
             restore_wait(connection, previous);
@@ -1954,7 +1954,7 @@ export let H2 = module (
         /// @brief Sends `data` as DATA, ending the stream when `end_stream`; waits for flow control as needed.
         .NoDiscard
         export let send = func(data: uint8[list], end_stream: bool) -> Result<Unit> {
-            return Result<Unit>.Err(deadline_passed()) unless not is_past(deadline);
+            return unless (!is_past(deadline)) Result<Unit>.Err(deadline_passed());
             last previous = bound_wait(connection, wait, deadline);
             last sent = connection.send_data(state, data, end_stream);
             restore_wait(connection, previous);
@@ -2000,19 +2000,19 @@ export let H2 = module (
         handler: func(H2ServerStream) -> Result<Unit>, settings: H2Settings) -> Result<Unit> {
         last connection = new session.Session(transport, true, limits_of(settings));
         connection.hold_queued = true;
-        if (not begin_serving(connection, transport, settings)?) {
+        if (!begin_serving(connection, transport, settings)?) {
             return bytes.ok();
         }
         while (true) {
             match (opened_stream(connection)) {
                 Optional.Some(stream) => {
                     stream.handled = true;
-                    if (not serve_live(connection, stream, handler)?) {
+                    if (!serve_live(connection, stream, handler)?) {
                         return bytes.ok();
                     }
                 },
                 Optional.None => {
-                    if (not pump_or_end(connection)?) {
+                    if (!pump_or_end(connection)?) {
                         return bytes.ok();
                     }
                 },
@@ -2023,7 +2023,7 @@ export let H2 = module (
     /// @brief The oldest stream whose header fields arrived, or that failed, not yet handled.
     let opened_stream = func(connection: session.Session) -> Optional<session.Stream> {
         for (let stream in connection.streams) {
-            if (not stream.handled && (stream.has_fields || stream.optional_failed())) {
+            if (!stream.handled && (stream.has_fields || stream.optional_failed())) {
                 return Optional<session.Stream>.Some(stream);
             }
         }
@@ -2046,7 +2046,7 @@ export let H2 = module (
                     answer(connection, stream, status_only(431))?;
                     return still_open(connection);
                 }
-                if (not stream.reset_by_peer) {
+                if (!stream.reset_by_peer) {
                     connection.reset(stream, session.ProtocolError);
                 } else {
                     connection.drop(stream);
@@ -2067,7 +2067,7 @@ export let H2 = module (
                 return Result<bool>.Ok(false);
             }
             return match (outcome) {
-                Result.Err(problem) => closed_by_client(problem) ? Result<bool>.Ok(false) : Result<bool>.Err(problem),
+                Result.Err(problem) => if (closed_by_client(problem)) Result<bool>.Ok(false) else Result<bool>.Err(problem),
                 Result.Ok(_) => Result<bool>.Ok(false),
             };
         }
@@ -2087,7 +2087,7 @@ export let H2 = module (
     /// @brief Whether serving goes on after a stream was closed: true while the connection is open, and otherwise
     /// as `ended`.
     let still_open = func(connection: session.Session) -> Result<bool> {
-        return Result<bool>.Ok(true) unless connection.closed;
+        return unless (connection.closed) Result<bool>.Ok(true);
         return ended(connection);
     };
 
@@ -2095,7 +2095,7 @@ export let H2 = module (
     /// ended at a frame boundary or the connection was reset after its GOAWAY, and otherwise the failed write
     /// that closed it.
     let ended = func(connection: session.Session) -> Result<bool> {
-        return Result<bool>.Ok(false) unless not connection.peer_ended;
+        return unless (!connection.peer_ended) Result<bool>.Ok(false);
         return Result<bool>.Err(optional.value_or<error.Error>(connection.write_failure,
             error.custom(session.ClosedCode, "the HTTP/2 connection is closed")));
     };
@@ -2254,10 +2254,10 @@ export let H2 = module (
     let fill = func(headers: header_map.Headers, list: [string, string][list], from: int) -> Result<Unit> {
         for (let i = from; i < list.length; i++) {
             let [name, value] = list[i];
-            if (name.byte_length > 0 && name.byte_at(0) == ':') {
+            if (name.byte_length > 0 && name.byte_at(0) == b':') {
                 continue;
             }
-            if (not header_map.is_token(name) || not header_map.is_valid_value(value)) {
+            if (!header_map.is_token(name) || !header_map.is_valid_value(value)) {
                 return Result<Unit>.Err(error.custom("PROTOCOL_ERROR", "a field that Headers cannot hold"));
             }
             headers.add(name, value);
@@ -2269,7 +2269,7 @@ export let H2 = module (
     let int_of = func(text: string) -> int {
         let value = 0;
         for (let i = 0; i < text.byte_length; i++) {
-            value = value * 10 + ((text.byte_at(i) - '0') as int);
+            value = value * 10 + ((text.byte_at(i) - b'0') as int);
         }
         return value;
     };

@@ -16,7 +16,7 @@ let GeneratorReentry = module:program.Entry (
         yield 1;
         console.print_line("advancing itself");
         last items = holder.items;
-        if (not items) {
+        if (!items) {
             trap_with_message("expected a generator iterator");
         }
         yield items.next();

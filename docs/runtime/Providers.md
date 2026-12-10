@@ -211,7 +211,7 @@ import Std.Core.Result as result;
 let load_projects = func -> string {
     return match (http.request("GET", "https://api.example.com/projects")
             .with_header("Accept", "application/json").send()) {
-        result.Result.Ok(response) => response.ok() ? result.value_or<string>(response.text(), "") : "",
+        result.Result.Ok(response) => if (response.ok()) result.value_or<string>(response.text(), "") else "",
         result.Result.Err(problem) => "failed: " + http.failure_of(problem).to_string(),
     };
 };

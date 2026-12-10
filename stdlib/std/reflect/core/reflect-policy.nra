@@ -21,7 +21,7 @@ export let ReflectPolicy = module (
         if (text == "strip") {
             return Level.Strip;
         }
-        return if (text == "layout") -> Level.Layout;
-        else -> Level.Full;
+        return if (text == "layout") Level.Layout
+        else Level.Full;
     };
 );

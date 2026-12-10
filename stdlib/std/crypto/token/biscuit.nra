@@ -33,10 +33,10 @@ export let Biscuit = module (
     export let ExternalFunction = externals.ExternalFunction;
 
     let kind = func(algorithm: KeyAlgorithm) -> keys.SignatureAlgorithm =>
-        algorithm == KeyAlgorithm.Ed25519 ? keys.SignatureAlgorithm.Ed25519 : keys.SignatureAlgorithm.P256;
+        if (algorithm == KeyAlgorithm.Ed25519) keys.SignatureAlgorithm.Ed25519 else keys.SignatureAlgorithm.P256;
 
     let require_algorithm = func(algorithm: keys.SignatureAlgorithm) -> Result<Unit> {
-        if (not keys.allowed(algorithm)) {
+        if (!keys.allowed(algorithm)) {
             return datalog.fail<Unit>("biscuit.unsupported", "the crypto policy denies the Biscuit key algorithm");
         }
         return Result<Unit>.Ok(Unit.Value);

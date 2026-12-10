@@ -138,8 +138,8 @@ export let Lists = module (
         last left = a.iterator();
         last right = b.iterator();
         while (left.has_next() && right.has_next()) {
-            return false unless left.next().equals(right.next());
+            return unless (left.next().equals(right.next())) false;
         }
-        return not left.has_next() && not right.has_next();
+        return !left.has_next() && !right.has_next();
     };
 );

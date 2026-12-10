@@ -174,13 +174,13 @@ let IdnaTests = module (
         test.assert(idna.is_valid_label("b\u{FC}cher"));
         test.assert(idna.is_valid_label("xn--bcher-kva"));
         test.assert(idna.is_valid_label("\u{5D0}\u{5D1}"));
-        test.assert(not idna.is_valid_label("\u{5D0}0\u{660}"));
-        test.assert(not idna.is_valid_label("a\u{200D}b"));
-        test.assert(not idna.is_valid_label("\u{301}a"));
-        test.assert(not idna.is_valid_label("a.b"));
-        test.assert(not idna.is_valid_label("a\u{3002}"));
-        test.assert(not idna.is_valid_label(""));
-        test.assert(not idna.is_valid_label("B\u{DC}CHER"));
+        test.assert(!idna.is_valid_label("\u{5D0}0\u{660}"));
+        test.assert(!idna.is_valid_label("a\u{200D}b"));
+        test.assert(!idna.is_valid_label("\u{301}a"));
+        test.assert(!idna.is_valid_label("a.b"));
+        test.assert(!idna.is_valid_label("a\u{3002}"));
+        test.assert(!idna.is_valid_label(""));
+        test.assert(!idna.is_valid_label("B\u{DC}CHER"));
     };
 
     export let test_std3_rules = func {

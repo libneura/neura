@@ -89,7 +89,7 @@ let board = html(title: string, rows: string[], columns: int32[], show: bool, di
         } @else {
             <p>{ "hidden " + title }</p>
         }
-        <footer>{ cell("end") }{ 100 / divisor }{ rows[(divisor == 0) ? 9 : 0] }</footer>
+        <footer>{ cell("end") }{ 100 / divisor }{ rows[if (divisor == 0) 9 else 0] }</footer>
     </section>
 };
 

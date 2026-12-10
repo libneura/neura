@@ -1,0 +1,16 @@
+// The retired `is not` after a postfix `?` (E0291): the fix writes `!is`,
+// which tests the propagated value.
+import * from Std.Core.Result;
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+let get = func() -> Result<Shape> => Result<Shape>.Ok(new Shape());
+let test = func() -> Result<bool> {
+    let b = get()? !is Circle;
+    let c = get()? !is // a comment after `not`
+        Circle;
+    return Result<bool>.Ok(b && c);
+};

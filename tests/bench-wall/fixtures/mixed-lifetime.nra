@@ -59,7 +59,7 @@ export let MixedLifetime = module:program.Entry (
         let random: int64 = 20261123;
         for (let i = 0; i < requests; i++) {
             random = (random * 1103515245 + 12345) & 2147483647;
-            last key_range = i % 4 == 0 ? directory.length : capacity / 2;
+            last key_range = if (i % 4 == 0) directory.length else capacity / 2;
             last key = ((random >> 8) % (key_range as int64)) as int;
             let entry = directory[key];
             last missed = entry == root;
@@ -85,7 +85,7 @@ export let MixedLifetime = module:program.Entry (
 
             last changed = missed || i % 5 == 0;
             last old = entry.page.value;
-            last value = changed ? (old * 33 + random + (key as int64)) & Mask : old;
+            last value = if (changed) (old * 33 + random + (key as int64)) & Mask else old;
             last sample: Snapshot = new(key, value);
             if (changed) {
                 entry.page = sample;

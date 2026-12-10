@@ -19,14 +19,14 @@ import Std.Text.Strings as strings;
 export let Main = module:program.Entry (
     // The value of a hex digit, or -1.
     let hex_value = func(b: uint8) -> int {
-        if (b >= '0' && b <= '9') {
-            return (b - '0') as int;
+        if (b >= b'0' && b <= b'9') {
+            return (b - b'0') as int;
         }
-        if (b >= 'A' && b <= 'F') {
-            return (b - 'A') as int + 10;
+        if (b >= b'A' && b <= b'F') {
+            return (b - b'A') as int + 10;
         }
-        if (b >= 'a' && b <= 'f') {
-            return (b - 'a') as int + 10;
+        if (b >= b'a' && b <= b'f') {
+            return (b - b'a') as int + 10;
         }
         return -1;
     };
@@ -91,16 +91,16 @@ export let Main = module:program.Entry (
         let failures = 0;
         for (let line in strings.lines(text)) {
             last hash = strings.index_of(line, "#");
-            last body = strings.trim(hash >= 0 ? line.slice(0, hash) : line);
+            last body = strings.trim(if (hash >= 0) line.slice(0, hash) else line);
             if (body.byte_length == 0) {
                 continue;
             }
             last columns = strings.split(body, ";");
             last source_scalars = decode_column(strings.trim(columns[0]));
             last to_unicode_column = strings.trim(columns[1]);
-            last to_unicode_scalars = to_unicode_column.byte_length == 0 ? source_scalars : decode_column(to_unicode_column);
+            last to_unicode_scalars = if (to_unicode_column.byte_length == 0) source_scalars else decode_column(to_unicode_column);
             last ascii_column = strings.trim(columns[3]);
-            last expected_scalars = ascii_column.byte_length == 0 ? to_unicode_scalars : decode_column(ascii_column);
+            last expected_scalars = if (ascii_column.byte_length == 0) to_unicode_scalars else decode_column(ascii_column);
             if (has_surrogate(source_scalars) || has_surrogate(to_unicode_scalars) || has_surrogate(expected_scalars)) {
                 skipped++;
                 continue;
@@ -109,7 +109,7 @@ export let Main = module:program.Entry (
             last expected = strings.from_scalars(expected_scalars);
             last unicode_status = strings.trim(columns[2]);
             last ascii_status_column = strings.trim(columns[4]);
-            last status = ascii_status_column.byte_length == 0 ? unicode_status : ascii_status_column;
+            last status = if (ascii_status_column.byte_length == 0) unicode_status else ascii_status_column;
             last should_fail = status.byte_length > 0 && status != "[]";
             rows++;
             last outcome = idna.to_ascii_strict(idna.map_uts46(source));
@@ -123,17 +123,17 @@ export let Main = module:program.Entry (
                 kept_root++;
             }
             last passed = root_kept || match (outcome) {
-                result.Result.Ok(value) => not should_fail && value == expected,
+                result.Result.Ok(value) => !should_fail && value == expected,
                 result.Result.Err(_) => should_fail,
             };
-            if (not passed) {
+            if (!passed) {
                 failures++;
                 if (failures <= 20) {
                     console.print_line("FAIL line: " + line);
                     console.print_line("  got: " + match (outcome) {
                         result.Result.Ok(value) => value,
                         result.Result.Err(problem) => problem.to_string(),
-                    } + "; expected " + (should_fail ? status : expected));
+                    } + "; expected " + (if (should_fail) status else expected));
                 }
             }
         }

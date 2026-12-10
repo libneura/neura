@@ -545,7 +545,9 @@ private:
         if (condition && !post_test) read(*condition, flow);
         if (foreach) hide(stmt.declaration->name);
 
-        const std::size_t keyword = stmt.kind == StmtKind::While ? 5 : stmt.kind == StmtKind::Do ? 2 : 3;
+        const std::size_t keyword = stmt.kind == StmtKind::While ? 5
+                                    : stmt.kind == StmtKind::Do ? (stmt.keyword.length != 0 ? stmt.keyword.length : 2)
+                                                                : 3;
         loops_.push_back({head(stmt.span, keyword)});
         auto iteration = fork(flow);
         if (!post_test) iteration.reachable &= known.value_or(true);

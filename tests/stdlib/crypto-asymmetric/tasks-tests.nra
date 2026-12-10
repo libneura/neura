@@ -24,7 +24,7 @@ let TasksTests = module (
         last signature = signer.sign(new([n as uint8]));
         last ec = new ecdsa.EcdsaSigner(new ecdsa.EcPrivateKey(ecdsa.Curve.P256, seed(n)));
         last der = ec.sign(signature);
-        return (signer.verify(new([n as uint8]), signature) && ec.verify(signature, der)) ? 1 : 0;
+        return if (signer.verify(new([n as uint8]), signature) && ec.verify(signature, der)) 1 else 0;
     };
 
     export let test_primitives_in_tasks = func {

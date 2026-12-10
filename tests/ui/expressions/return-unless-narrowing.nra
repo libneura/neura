@@ -1,0 +1,12 @@
+// A narrowing binding in a guard is E0265; its help shows the guard written
+// as an 'if' that leaves, which binds the name after it.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+let radius = func(s: Shape) -> int {
+    return unless (s is c: Circle) 0;
+    return c.radius;
+};

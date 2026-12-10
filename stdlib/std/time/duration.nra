@@ -45,7 +45,7 @@ export let Duration = module (
         /// @brief Returns the nonnegative magnitude. The most negative duration traps.
         .Pure
         export let abs = func -> Duration {
-            return if (total < 0) -> new(-total) else -> new(total);
+            return if (total < 0) new(-total) else new(total);
         };
 
         /// @brief Reports whether the nanosecond count is zero.
@@ -83,13 +83,13 @@ export let Duration = module (
             if (total < other.total) {
                 return Ordering.Less;
             }
-            return if (total > other.total) -> Ordering.Greater else -> Ordering.Equal;
+            return if (total > other.total) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of signed nanosecond counts.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Duration) {
+            if (other !is that: Duration) {
                 return false;
             }
             return total == that.total;
@@ -125,7 +125,7 @@ export let Duration = module (
             if (seconds > 0 || nanos > 0) {
                 text ..= seconds.to_string() .. trimmed_fraction(nanos) .. "S";
             }
-            return total < 0 ? "-" .. text : text;
+            return if (total < 0) "-" .. text else text;
         };
     );
 
@@ -177,7 +177,7 @@ export let Duration = module (
         }
         scan.expect(80, "'P'");
         // The magnitude may reach 2^63 only for a negative duration.
-        last limit: uint64 = negative ? 9223372036854775808 : 9223372036854775807;
+        last limit: uint64 = if (negative) 9223372036854775808 else 9223372036854775807;
         last state = new Accumulator(limit);
         let has_days = false;
         if (scan.peek_digit()) {
@@ -218,11 +218,11 @@ export let Duration = module (
                     more = false;
                 }
             }
-        } else if (not has_days) {
+        } else if (!has_days) {
             scan.unexpected("digit or 'T'");
         }
         scan.finish();
-        return result.Result<Duration>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<Duration>.Err(scan.failure());
         return result.Result<Duration>.Ok(new Duration(signed_of(state.magnitude, negative)));
     };
 
@@ -240,7 +240,7 @@ export let Duration = module (
 
         /// @brief Adds value * unit + extra, or reports OutOfRange at `start`.
         export let add = func(scan: calendar.Scanner, start: int, value: uint64, unit: uint64, extra: uint64) {
-            if (not scan.ok()) {
+            if (!scan.ok()) {
                 return;
             }
             if (value > (limit - extra) / unit) {
@@ -264,18 +264,18 @@ export let Duration = module (
         if (stage == 0) {
             return "'H', 'M', 'S', or '.'";
         }
-        return if (stage == 1) -> "'M', 'S', or '.'" else -> "'S' or '.'";
+        return if (stage == 1) "'M', 'S', or '.'" else "'S' or '.'";
     };
 
     /// @brief |value| as uint64; the most negative value needs no negation.
     let magnitude_of = func(value: int64) -> uint64 {
-        return if (value >= 0) -> value as uint64 else -> ((-(value + 1)) as uint64) + 1;
+        return if (value >= 0) value as uint64 else ((-(value + 1)) as uint64) + 1;
     };
 
     /// @brief The inverse of magnitude_of; the magnitude is within the sign's limit.
     let signed_of = func(magnitude: uint64, negative: bool) -> int64 {
-        return magnitude as int64 unless negative;
-        return if (magnitude == 0) -> 0 else -> -((magnitude - 1) as int64) - 1;
+        return unless (negative) magnitude as int64;
+        return if (magnitude == 0) 0 else -((magnitude - 1) as int64) - 1;
     };
 
     /// @brief Nine digits without trailing zeros, after a point; empty for zero.

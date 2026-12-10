@@ -39,7 +39,8 @@ The complete language as of Neura 0.2.0, in the order you need it. The specifica
 - Reserved words include `let`, `const`, `func`, `return`, `if`, `else`, `while`, `do`, `for`, `in`, `break`, `continue`, `module`, `class`, `interface`, `implements`, `enum`, `singleton`, `match`, `new`, `destroy`, `import`, `export`, `static`, `super`, `as`, `is`, `nil`, `true`, `false`, `and`, `or`. `record`, `last`, `virtual`, `extension`, `defer`, `using`, `scope`, `spawn`, `select`, `iterator`, `loop`, `unless`, `with`, `mut`, `sealed`, and `synchronized` are reserved too: they name only a member (after `.`, a member's declared name, or a label naming a member), and any other name spelled so is `E0284` (`neura check --fix` renames it to the word plus `_`). `get`, `set`, and `value` are contextual inside accessor clauses.
 - Integer literals are decimal digits only. No hexadecimal, octal, binary, digit separators, or suffixes. A leading `-` belongs to the literal, so `-128` is a valid `int8`.
 - Float literals need a fraction or exponent: `1.5`, `1e3`, `2.5e-4`. There are no literals for infinity or NaN (`1.0 / 0.0` and `0.0 / 0.0` produce them).
-- String literals use double quotes with escapes `\"`, `\\`, `\t`, `\r`, `\n`. There are no character literals and no string interpolation; use `+` with `to_string()`, or `Console.format`.
+- String literals use double quotes with escapes `\"`, `\\`, `\t`, `\r`, `\n`. Use `+` with `to_string()`, or `Console.format`, to build text.
+- A byte literal `b'A'` is a `byte` (escapes `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"`, `\xHH`); write `b'A' as int32` for another integer type. The character literal `'A'` is retired (`E0290`); `neura check --fix` writes the byte literal.
 - **Every declaration ends with `;`**, including one whose value is a block or `( )` body: `let f = func { ... };`, `let C = class ( ... );`, an overload group after its last alternative. A missing one is `E0201`; `neura check --fix` inserts it.
 - **Statement blocks take no `;`**: `if`/`else`, `while`, `do`, `for`, `match` statements, `scope`, `select`, and a bare `{ }`. A `;` after one is `E0204`. Blocks use `{ }`. Class, module, interface, and enum bodies use `( )`.
 - `#Name` before a declaration is a [tag](#tags).
@@ -223,7 +224,7 @@ let walk = func(limit: int32, names: string[list]) -> int32 {
         break;
     }
 
-    do {                                   // no trailing while: loops forever
+    loop {                                 // until break, return or a trap
         break;
     }
     return total;
@@ -231,11 +232,12 @@ let walk = func(limit: int32, names: string[list]) -> int32 {
 ```
 
 - Conditions must be `bool`. Bodies always need braces (`if (x) return 1;` fails with `expected '{'`).
-- A `while` that directly follows a bare `do { ... }` block is parsed as that block's condition (`do { } while (c);`). Put a `while` loop before an infinite `do`, or separate them with another statement.
+- `loop { ... }` repeats until `break`, `return` or a trap. `do` begins only `do { ... } while (c);`: a `do` block without its `while` is `E0281`, whose fix writes `loop`.
 - Three-part `for`: the initializer may declare a binding visible in the loop only; `for (;;)` loops forever. The step cannot contain `break`, `continue`, or `return`.
 - For-each evaluates the source once. It accepts an array, a list, or any `Std.Collections.Iterable<T>` (every standard collection). The element binding cannot destructure: write `for (let entry in map) { entry[0] ... }` for a map's `[K, V]` tuples.
 - Appending to or removing from a list while a for-each visits it traps (reason 5), even through another alias. Assigning elements by index is fine.
-- `cond ? a : b` evaluates only the chosen arm and associates to the right.
+- `return unless (guard) value;` returns `value` when `guard` is false; the guard is evaluated first, and a `void` function writes `return unless (guard);`. The old `return value unless guard;` is `E0280`, whose fix moves the guard first.
+- `if (cond) a else b` is an expression wherever an expression stands but at the start of a statement; it evaluates only the chosen arm, and `else if` nests to the right. `return if (c) a else b;` returns its value. The conditional operator `cond ? a : b` and `return if (c) -> a; else -> b;` are retired (E0278, E0279).
 
 ## Operators
 
@@ -258,7 +260,7 @@ Precedence, tightest first:
 | 13 | `&&` |
 | 14 | `\|\|` |
 | 15 | `..` with optional `: step` |
-| 16 | `? :` |
+| 16 | `if (c) a else b` |
 
 - Assignments are statements, not expressions: `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `^=`, `|=`, `<<=`, `>>=`. A compound assignment evaluates the target's receiver and index once.
 - `++x` yields the new value, `x++` the old one. They need a mutable numeric binding, field, or element.
@@ -644,7 +646,7 @@ let Rank = class implements Comparable<Rank>, Labeled (
     export let name = func -> string => title;        // must be exported
 );
 
-let best = func<T: Comparable<T>>(a: T, b: T) -> T => a.compare_to(b) >= 0 ? a : b;
+let best = func<T: Comparable<T>>(a: T, b: T) -> T => if (a.compare_to(b) >= 0) a else b;
 
 let pick = func -> string {
     let low: Rank = new;

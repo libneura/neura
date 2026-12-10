@@ -196,7 +196,7 @@ export let Sss = module (
         let output: uint8[list] = new;
         while (output.length < count) {
             last remaining = count - output.length;
-            last size = remaining > 1048576 ? 1048576 : remaining;
+            last size = if (remaining > 1048576) 1048576 else remaining;
             match (entropy.os_bytes(size)) {
                 Result.Ok(chunk) => {
                     words.append_all(output, chunk);

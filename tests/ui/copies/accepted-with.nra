@@ -1,0 +1,14 @@
+// `with(source) { field: value, ... }` copies a record without `new`
+// (Types.md, Records): it builds the copy `new with` builds, a copy
+// may hold a copy, and a comment and a line break may stand inside it.
+let User = record (id: int64, name: string, active: bool);
+let user = new User(7, "Ada", true);
+let renamed = with(user) { name: "Grace" };
+let same = with(user) {};
+let twice = with(with(user) { id: 1 }) { name: "x" };
+let typed: User = with (user) { };
+let spaced = with( // the source
+    user)
+{
+    active: false, // the only change
+};

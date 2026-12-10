@@ -42,7 +42,7 @@ let DeferStatements = module:program.Entry (
 
     let repeat = func(times: int) -> void {
         let count = 0;
-        do {
+        loop {
             defer say("end of round " + count.to_string());
             count = count + 1;
             if (count == times) {

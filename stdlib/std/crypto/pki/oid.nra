@@ -31,7 +31,7 @@ export let Oid = module (
         export let matches = func(text: string) -> bool => dotted == text;
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Oid) {
+            if (other !is that: Oid) {
                 return false;
             }
             return dotted == that.dotted;
@@ -79,7 +79,7 @@ export let Oid = module (
                 group_start = true;
             }
         }
-        return fail(offset + bytes.length - 1, "truncated OBJECT IDENTIFIER subidentifier") unless group_start;
+        return unless (group_start) fail(offset + bytes.length - 1, "truncated OBJECT IDENTIFIER subidentifier");
         let copy: uint8[list] = new;
         for (let b in bytes) {
             copy.append(b);
@@ -255,7 +255,7 @@ export let Oid = module (
             groups.append(0);
         }
         for (let i = groups.length - 1; i >= 0; i--) {
-            out.append((i > 0 ? groups[i] | 128 : groups[i]) as uint8);
+            out.append((if (i > 0) groups[i] | 128 else groups[i]) as uint8);
         }
     };
 );

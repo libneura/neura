@@ -186,7 +186,7 @@ std::vector<ReferenceFieldInitialization> reference_fields(const Declaration& de
 struct ClosureEnvironment;
 
 // Bool remains an inference hint for truth-test operands.
-enum class ValueUse { Ordinary, TruthOperand, NotOperand };
+enum class ValueUse { Ordinary, TruthOperand };
 
 struct Context {
     SymbolId owner;
@@ -3455,6 +3455,37 @@ IrNode Lowering::allocate(const Expr& expr, Context& context, const IrType* targ
     return finish_call(std::move(result));
 }
 
+// A retired character literal that lowering typed (E0290): the text that
+// replaces it, `b'A'` for a `byte` and `b'A' as T` for another integer type,
+// in parentheses where an operator or a postfix binds the literal. It is a
+// note in the sink, so a path that lowering abandons drops it; lower()
+// gathers the notes into one fix per literal.
+void note_character_typing(const Expr& expr, const IrType& type) {
+    auto* sink = DiagnosticSink::current();
+    const auto text = source_text(expr.span);
+    if (!sink || !text) return;
+    auto fix = byte_literal_spelling(*text);
+    if (type.name != uint8_type.name) {
+        fix += " as " + type.name;
+        if (expr.character_wrapped) fix = "(" + fix + ")";
+    }
+    auto typing = Diagnostic(expr.span, "the character literal is written " + fix).with_code("E0290");
+    typing.arg("fix", fix);
+    typing.edit().severity = Severity::Note;
+    sink->report(std::move(typing));
+}
+
+// A retired character literal whose typed fix would not compile where it
+// stands (E0290): lower() reports it without a fix, with `reason`.
+void decline_character_fix(const Expr& expr, const std::string& reason) {
+    auto* sink = DiagnosticSink::current();
+    if (!sink) return;
+    auto declined = Diagnostic(expr.span, "the character literal has no fix here").with_code("E0290");
+    declined.arg("declined", reason);
+    declined.edit().severity = Severity::Note;
+    sink->report(std::move(declined));
+}
+
 IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* signed_span) {
     const bool floating = expr.kind == ExprKind::Float;
     auto kind = floating ? TypeKind::Float : TypeKind::Integer;
@@ -3504,9 +3535,11 @@ IrNode Lowering::number(const Expr& expr, const IrType* expected, const Span* si
         magnitude > limit || (negative && !signed_integer && (!suffixed || magnitude != 0))) {
         auto error = Diagnostic(diagnostic_span, "integer literal is outside the range of " + name).with_code("E0424");
         if (expr.character) error.note("a character literal is the integer " + expr.text);
+        if (expr.byte_literal) error.note("a byte literal is the byte " + expr.text);
         throw error;
     }
     if (negative && !signed_integer) result.text = expr.text;
+    if (expr.character) note_character_typing(expr, result.type);
     return result;
 }
 
@@ -4323,6 +4356,11 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
             if (expr.text == "defer")
                 error.help("to defer a call, write 'defer f();' without parentheses around the call; "
                            "a callee in parentheses is bound to a name first");
+            // `with(source)` with no braces after it is not a copy
+            // (Types.md, Copy construction), so it reads as a call.
+            if (expr.text == "with")
+                error.help("a copy lists its replacements in braces after the source, which may be empty: "
+                           "'with(source) { }'");
             throw error;
         }
         if (symbol(id).kind == SymbolKind::Function &&
@@ -4366,9 +4404,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
             return number(child, expected, &expr.span);
         const bool logical = expr.text == "!";
         // The synthetic negation in a guarded return takes a bool guard.
-        const auto operand_use = expr.implicit ? ValueUse::Ordinary
-                               : expr.spelled_not && !expr.is_not ? ValueUse::NotOperand
-                                                                : ValueUse::TruthOperand;
+        const auto operand_use = expr.implicit ? ValueUse::Ordinary : ValueUse::TruthOperand;
         auto input = logical ? value(child, context, &bool_type, false, operand_use)
                              : value(child, context, expected);
         if (logical && class_reference(input.type)) return nil_test(std::move(input), expr.span, true);
@@ -4569,12 +4605,9 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     }
     if (use != ValueUse::Ordinary) {
         if (!assignable(result.type, bool_type) && !class_reference(result.type)) {
-            auto error = Diagnostic(expr.span, "expected bool or a class or interface reference, got " +
-                                                   describe(result.type))
+            throw Diagnostic(expr.span, "expected bool or a class or interface reference, got " +
+                                            describe(result.type))
                 .with_code("E0403").label("expected bool or a class or interface reference");
-            if (use == ValueUse::NotOperand)
-                error.note("'not' requires a bool or a class or interface reference operand, as '!' does");
-            throw error;
         }
         return result;
     }
@@ -4582,6 +4615,18 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     if (expected && call_argument && !assignable(result.type, *expected)) {
         if (const auto method = cast_method(result.type, *expected, context); method != no_symbol)
             return cast_call(method, std::move(result), *expected, expr.span);
+    }
+    if (expected && expr.byte_literal && expected->kind == TypeKind::Integer && !assignable(result.type, *expected)) {
+        // A byte literal is a `byte` whatever the context; another integer
+        // type takes it through `as` (docs/lang/CoreLanguage.md, Byte
+        // literals).
+        try {
+            require_type(result.type, *expected, expr.span, origin ? &*origin : nullptr);
+        } catch (Diagnostic& error) {
+            if (const auto text = source_text(expr.span))
+                error.help("a byte literal is a 'byte'; convert it with 'as': " + *text + " as " + expected->name);
+            throw;
+        }
     }
     if (expected) require_type(result.type, *expected, expr.span, origin ? &*origin : nullptr);
     return result;
@@ -5415,6 +5460,10 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
                     .with_code("E0406").label("return without a value");
                 if (result_span != result_spans_.end())
                     error.label(result_span->second, "the function returns " + describe(expected));
+                // A guarded return (`keyword` is its `unless`) gives its
+                // value after the guard's ')'.
+                if (stmt.keyword.length != 0)
+                    error.help("a guarded return writes its value after the guard: 'return unless (g) v;'");
                 throw error;
             }
         } else {
@@ -7175,21 +7224,84 @@ IrProgram lower(const std::vector<ParsedFile>& files) {
     return lower(files, {});
 }
 
+// Every retired character literal of `files` (E0290), with the fix that the
+// typings lowering noted at or after `mark` give it: one text per literal.
+// A literal that lowering did not type has no fix: code after an error that
+// stopped lowering, and a tag argument or a version literal, which lowering
+// does not type. (A generic body is lowered once whether or not anything
+// instantiates it, so its literals are typed.)
+// Typings that give one literal different texts leave it without a fix; no
+// construct is known to do that, so that path is defensive and untested.
+std::vector<Diagnostic> retired_character_literals(const std::vector<ParsedFile>& files, DiagnosticSink* sink,
+                                                   std::size_t mark) {
+    std::map<std::pair<std::string, std::size_t>, std::set<std::string>> typed;
+    std::map<std::pair<std::string, std::size_t>, std::string> declined;
+    if (sink)
+        for (const auto& note : sink->take_notes(mark, "E0290")) {
+            if (const auto* fix = note.argument("fix")) typed[{note.span.file, note.span.offset}].insert(*fix);
+            if (const auto* reason = note.argument("declined")) declined[{note.span.file, note.span.offset}] = *reason;
+        }
+    std::vector<Diagnostic> result;
+    // A template file that two files read is in the literals of both.
+    std::set<std::pair<std::string, std::size_t>> seen;
+    for (const auto& file : files) {
+        for (const auto& site : file.character_literals) {
+            if (!seen.emplace(site.file, site.offset).second) continue;
+            const auto text = source_text(site).value_or("'?'");
+            const auto found = typed.find({site.file, site.offset});
+            if (const auto reason = declined.find({site.file, site.offset}); reason != declined.end()) {
+                result.push_back(retired_character_literal(site, text, nullptr, reason->second));
+            } else if (found == typed.end()) {
+                result.push_back(retired_character_literal(
+                    site, text, nullptr, "lowering did not reach this literal, so the type that its fix depends on is "
+                                         "not known"));
+            } else if (found->second.size() == 1) {
+                result.push_back(retired_character_literal(site, text, &*found->second.begin()));
+            } else {
+                std::string texts;
+                for (const auto& fix : found->second) texts += (texts.empty() ? "" : " and ") + fix;
+                result.push_back(retired_character_literal(
+                    site, text, nullptr, "lowering gives this literal more than one type, so no one text replaces "
+                                         "it: " + texts));
+            }
+        }
+    }
+    return result;
+}
+
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
     auto* sink = DiagnosticSink::current();
     const auto mark = sink ? sink->size() : 0;
+    // The retired character literals are gathered once, at the end of
+    // lowering or at the error that stops it.
+    bool characters_taken = false;
+    const auto characters = [&] {
+        characters_taken = true;
+        return retired_character_literals(files, sink, mark);
+    };
     // An error that stops lowering carries the retired forms reported
     // before it, each once and in source order after it, so that they
     // are not lost and not printed again from the sink.
     const auto with_retired_forms = [&](Diagnostic& error) {
-        if (!sink) return;
-        sink->deduplicate(mark);
-        auto deferred = sink->take_deferred(mark);
-        sort_by_source(deferred);
-        for (auto& retired : deferred) error.also(std::move(retired));
+        auto retired = characters_taken ? std::vector<Diagnostic>{} : characters();
+        if (sink) {
+            sink->deduplicate(mark);
+            auto deferred = sink->take_deferred(mark);
+            retired.insert(retired.end(), std::make_move_iterator(deferred.begin()),
+                           std::make_move_iterator(deferred.end()));
+        }
+        sort_by_source(retired);
+        for (auto& form : retired) error.also(std::move(form));
     };
     try {
         auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
+        // A program with a retired character literal is never returned.
+        if (auto retired = characters(); !retired.empty()) {
+            sort_by_source(retired);
+            auto error = std::move(retired.front());
+            for (std::size_t index = 1; index < retired.size(); ++index) error.also(std::move(retired[index]));
+            throw error;
+        }
         insert_polls(program);
         return program;
     } catch (const MissingPrimitiveWrapper&) {

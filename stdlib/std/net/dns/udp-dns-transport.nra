@@ -44,7 +44,7 @@ export let UdpDnsTransport = module (
         /// @brief Sends the query and waits for the matching datagram.
         export let exchange = func(query: messages.Message) -> Result<messages.Message> {
             last bytes = messages.encode(query)?;
-            last local = ips.family(server.ip) == AddressFamily.Ipv6 ? "::" : "";
+            last local = if (ips.family(server.ip) == AddressFamily.Ipv6) "::" else "";
             return match (host.udp_bind(local, 0)) {
                 host.IdOutcome.Ok(socket) => finish(socket, send_and_receive(socket, bytes, query.header.id)),
                 host.IdOutcome.Error(code) => Result<messages.Message>.Err(host_error.io(code, "dns udp bind failed",
@@ -94,7 +94,7 @@ export let UdpDnsTransport = module (
             }
             match (ips.parse(sender)) {
                 Result.Ok(ip) => {
-                    return false unless ips.equals(ip, server.ip);
+                    return unless (ips.equals(ip, server.ip)) false;
                 },
                 Result.Err(_) => {
                     return false;

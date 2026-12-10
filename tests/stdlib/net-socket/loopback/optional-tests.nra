@@ -107,7 +107,7 @@ let OptionalSocketFeatures = module (
     let checksum = func(data: uint8[list], start: int) -> int {
         let sum = 0;
         for (let i = start; i < data.length; i = i + 2) {
-            last low = i + 1 < data.length ? data[i + 1] as int : 0;
+            last low = if (i + 1 < data.length) data[i + 1] as int else 0;
             sum = sum + (data[i] as int) * 256 + low;
         }
         while (sum > 65535) {
@@ -243,7 +243,7 @@ let OptionalSocketFeatures = module (
         test.assert_ok<unit.Unit>(client.send(new([4])));
         test.assert_ok<unit.Unit>(client.send(new([5, 6, 7, 8, 9])));
         check_bytes(new([1, 2, 3]), receive_one(served));
-        test.assert(not served.truncated);
+        test.assert(!served.truncated);
         check_bytes(new([4]), receive_one(served));
         last cut = test.assert_some<uint8[list]>(
             test.assert_ok<optional.Optional<uint8[list]>>(served.receive_record(2)));

@@ -151,9 +151,9 @@ export let Macaroon = module (
             last derived = derive(root_key);
             last verified = verify_inner(derived, context, false);
             words.wipe(derived);
-            return false unless verified;
+            return unless (verified) false;
             for (let predicate in context.predicates) {
-                if (not check(words.copy(predicate))) {
+                if (!check(words.copy(predicate))) {
                     return false;
                 }
             }
@@ -181,7 +181,7 @@ export let Macaroon = module (
         /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not Macaroon) {
+            if (other !is Macaroon) {
                 return false;
             }
             return constant_time.ct_eq(serialize_binary(WireFormat.V2),
@@ -250,7 +250,7 @@ export let Macaroon = module (
                 if (caveat.vid.length == 0) {
                     context.predicates.append(caveat.id);
                 } else {
-                    if (not check_discharge(caveat, prefixes[prefix_at], context)) {
+                    if (!check_discharge(caveat, prefixes[prefix_at], context)) {
                         return false;
                     }
                     prefix_at++;
@@ -464,7 +464,7 @@ export let Macaroon = module (
         export let peek = func(value: uint8) -> bool => at < bytes.length && bytes[at] == value;
 
         export let end_section = func -> Result<bool> {
-            if (not peek(0)) {
+            if (!peek(0)) {
                 return invalid<bool>("missing macaroon v2 section terminator");
             }
             at++;
@@ -472,7 +472,7 @@ export let Macaroon = module (
         };
 
         export let v2 = func(tag: uint8, optional: bool) -> Result<uint8[list]> {
-            if (not peek(tag)) {
+            if (!peek(tag)) {
                 if (optional) {
                     return Result<uint8[list]>.Ok(new);
                 }
@@ -521,7 +521,7 @@ export let Macaroon = module (
         };
 
         export let v1 = func(name: string, optional: bool) -> Result<uint8[list]> {
-            if (not has_v1(name)) {
+            if (!has_v1(name)) {
                 if (optional) {
                     return Result<uint8[list]>.Ok(new);
                 }
@@ -562,7 +562,7 @@ export let Macaroon = module (
 
     let checked_token = func(location: uint8[list], id: uint8[list], caveats: CaveatRecord[list],
         signature: uint8[list], reader: Reader) -> Result<Macaroon> {
-        if (id.length == 0 || signature.length != 32 || not reader.done()) {
+        if (id.length == 0 || signature.length != 32 || !reader.done()) {
             return invalid<Macaroon>("invalid macaroon identifier, signature or trailing data");
         }
         return Result<Macaroon>.Ok(new Macaroon(location, id, caveats, signature));
@@ -574,7 +574,7 @@ export let Macaroon = module (
         last id = reader.v2(2, false)?;
         let _ = reader.end_section()?;
         let caveats: CaveatRecord[list] = new;
-        while (not reader.peek(0)) {
+        while (!reader.peek(0)) {
             if (caveats.length >= MaxCaveats) {
                 return invalid<Macaroon>("too many macaroon caveats");
             }

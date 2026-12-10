@@ -62,7 +62,7 @@ export let X25519 = module (
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: X25519PublicKey) {
+            if (other !is that: X25519PublicKey) {
                 return false;
             }
             return constant_time.ct_eq(encoded, that.to_bytes());

@@ -37,7 +37,7 @@ export let JsonCodecSupport = module (
     let number_text = func(value: json.JsonValue, path: string) -> Result<string> {
         match (value) {
             json.JsonValue.Number(text) => {
-                return Result<string>.Err(error.custom("json.codec.range", path .. ": invalid JSON number text")) unless json.is_number_text(text);
+                return unless (json.is_number_text(text)) Result<string>.Err(error.custom("json.codec.range", path .. ": invalid JSON number text"));
                 return Result<string>.Ok(text);
             },
             _ => {
@@ -143,7 +143,7 @@ export let JsonCodecSupport = module (
 
     .[NoDiscard, Pure, ThreadSafe]
     export let encode_float16 = func(value: float16, path: string) -> Result<json.JsonValue> {
-        return not_finite<json.JsonValue>(path) unless float16s.is_finite(value);
+        return unless (float16s.is_finite(value)) not_finite<json.JsonValue>(path);
         return Result<json.JsonValue>.Ok(json.JsonValue.Number(value.to_string()));
     };
 
@@ -151,13 +151,13 @@ export let JsonCodecSupport = module (
     export let decode_float16 = func(value: json.JsonValue, path: string) -> Result<float16> {
         last text = number_text(value, path)?;
         last decoded = number_result<float16>(float16s.parse(text), path, "float16")?;
-        return not_finite<float16>(path) unless float16s.is_finite(decoded);
+        return unless (float16s.is_finite(decoded)) not_finite<float16>(path);
         return Result<float16>.Ok(decoded);
     };
 
     .[NoDiscard, Pure, ThreadSafe]
     export let encode_bfloat16 = func(value: bfloat16, path: string) -> Result<json.JsonValue> {
-        return not_finite<json.JsonValue>(path) unless bfloat16s.is_finite(value);
+        return unless (bfloat16s.is_finite(value)) not_finite<json.JsonValue>(path);
         return Result<json.JsonValue>.Ok(json.JsonValue.Number(value.to_string()));
     };
 
@@ -165,13 +165,13 @@ export let JsonCodecSupport = module (
     export let decode_bfloat16 = func(value: json.JsonValue, path: string) -> Result<bfloat16> {
         last text = number_text(value, path)?;
         last decoded = number_result<bfloat16>(bfloat16s.parse(text), path, "bfloat16")?;
-        return not_finite<bfloat16>(path) unless bfloat16s.is_finite(decoded);
+        return unless (bfloat16s.is_finite(decoded)) not_finite<bfloat16>(path);
         return Result<bfloat16>.Ok(decoded);
     };
 
     .[NoDiscard, Pure, ThreadSafe]
     export let encode_float32 = func(value: float32, path: string) -> Result<json.JsonValue> {
-        return not_finite<json.JsonValue>(path) unless float32s.is_finite(value);
+        return unless (float32s.is_finite(value)) not_finite<json.JsonValue>(path);
         return Result<json.JsonValue>.Ok(json.JsonValue.Number(value.to_string()));
     };
 
@@ -179,13 +179,13 @@ export let JsonCodecSupport = module (
     export let decode_float32 = func(value: json.JsonValue, path: string) -> Result<float32> {
         last text = number_text(value, path)?;
         last decoded = number_result<float32>(float32s.parse(text), path, "float32")?;
-        return not_finite<float32>(path) unless float32s.is_finite(decoded);
+        return unless (float32s.is_finite(decoded)) not_finite<float32>(path);
         return Result<float32>.Ok(decoded);
     };
 
     .[NoDiscard, Pure, ThreadSafe]
     export let encode_float64 = func(value: float64, path: string) -> Result<json.JsonValue> {
-        return not_finite<json.JsonValue>(path) unless float64s.is_finite(value);
+        return unless (float64s.is_finite(value)) not_finite<json.JsonValue>(path);
         return Result<json.JsonValue>.Ok(json.JsonValue.Number(value.to_string()));
     };
 
@@ -193,7 +193,7 @@ export let JsonCodecSupport = module (
     export let decode_float64 = func(value: json.JsonValue, path: string) -> Result<float64> {
         last text = number_text(value, path)?;
         last decoded = number_result<float64>(float64s.parse(text), path, "float64")?;
-        return not_finite<float64>(path) unless float64s.is_finite(decoded);
+        return unless (float64s.is_finite(decoded)) not_finite<float64>(path);
         return Result<float64>.Ok(decoded);
     };
 );

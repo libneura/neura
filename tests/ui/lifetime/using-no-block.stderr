@@ -4,6 +4,6 @@ error[E0220]: expected a block after 'using (...)'
 12 |     return Result<int>.Ok(0);
    |     ^^^^^^ expected '{', found 'return'
    |
-   = help: the resource is closed when its block is left: using (name = value) { ... }
+   = help: the resource is closed when its block is left: using (const name = value) { ... }
 
 For more information about this error, try `neura explain E0220`.

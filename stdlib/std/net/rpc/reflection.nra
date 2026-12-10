@@ -59,7 +59,7 @@ export let Reflection = module (
 
         /// @brief Equal when every part is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: MethodDescriptor) {
+            if (other !is that: MethodDescriptor) {
                 return false;
             }
             return name == that.name && input_type == that.input_type && output_type == that.output_type
@@ -69,11 +69,11 @@ export let Reflection = module (
         /// @brief Combines the parts.
         export override let hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             strings.hash(name), strings.hash(input_type)), strings.hash(output_type)),
-            (client_streaming ? 2 : 0) + (server_streaming ? 1 : 0));
+            (if (client_streaming) 2 else 0) + (if (server_streaming) 1 else 0));
 
         /// @brief `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
-        export override let to_string = func -> string => name .. "(" .. (client_streaming ? "stream " : "")
-            .. input_type .. ") returns (" .. (server_streaming ? "stream " : "") .. output_type .. ")";
+        export override let to_string = func -> string => name .. "(" .. (if (client_streaming) "stream " else "")
+            .. input_type .. ") returns (" .. (if (server_streaming) "stream " else "") .. output_type .. ")";
     );
 
     /// @brief Registered services and their methods.
@@ -259,8 +259,8 @@ export let Reflection = module (
             return Result<uint8[list]>.Ok(out);
         }
         last error = proto.writer();
-        error.write_int32(1, kind == 0 ? 3 : 12);
-        error.write_string(2, kind == 0 ? "the request asks for nothing" : NoDescriptors);
+        error.write_int32(1, if (kind == 0) 3 else 12);
+        error.write_string(2, if (kind == 0) "the request asks for nothing" else NoDescriptors);
         response.write_message(7, error);
         return Result<uint8[list]>.Ok(response.to_bytes());
     };
@@ -281,7 +281,7 @@ export let Reflection = module (
                             seen = true;
                         }
                     }
-                    if (not seen) {
+                    if (!seen) {
                         names.append(method.service);
                     }
                 },

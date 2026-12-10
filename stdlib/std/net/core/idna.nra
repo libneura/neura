@@ -227,7 +227,7 @@ export let Idna = module (
         }
         last result: string;
         if (strings.starts_with(lowered, "xn--")) {
-            if (not ascii) {
+            if (!ascii) {
                 return failed(ParseErrorKind.InvalidCharacter, label.offset, "non-ASCII scalar in an xn-- label");
             }
             check_label(decode_ace(lowered, label.offset)?, std3, label.offset)?;
@@ -247,8 +247,8 @@ export let Idna = module (
                 }
             }
         }
-        return if (result.byte_length > MaxLabelLength) -> failed(ParseErrorKind.OutOfRange, label.offset, "label longer than 63 bytes")
-            else -> Result<string>.Ok(result);
+        return if (result.byte_length > MaxLabelLength) failed(ParseErrorKind.OutOfRange, label.offset, "label longer than 63 bytes")
+            else Result<string>.Ok(result);
     };
 
     /// @brief The U-label scalars of a label that label_to_ascii accepted: an `xn--` label decoded.
@@ -275,13 +275,13 @@ export let Idna = module (
         for (let s in scalars) {
             below_marks = below_marks && s < 768;
         }
-        if (not below_marks) {
+        if (!below_marks) {
             last normalized = mapping.nfc(scalars);
             let same = normalized.length == scalars.length;
             for (let i = 0; same && i < scalars.length; i++) {
                 same = normalized[i] == scalars[i];
             }
-            if (not same) {
+            if (!same) {
                 return invalid(offset, "label is not in Unicode Normalization Form C");
             }
         }
@@ -304,14 +304,14 @@ export let Idna = module (
                 return invalid(offset, "'.' in a decoded xn-- label");
             }
             // Criterion 6: valid or deviation. ASCII controls are refused even without the STD3 rules.
-            if (not mapping.is_valid(s) || s < 32 || s == 127) {
+            if (!mapping.is_valid(s) || s < 32 || s == 127) {
                 return invalid(offset, "U+" .. hex4(s) .. " needs UTS 46 mapping or is disallowed");
             }
-            if (std3 && s < 128 && not is_ldh(s)) {
+            if (std3 && s < 128 && !is_ldh(s)) {
                 return invalid(offset, "STD3 rules allow only letters, digits, and '-'");
             }
             // Criterion 7: CheckJoiners (RFC 5892 appendices A.1 and A.2).
-            if ((s == ZeroWidthNonJoiner || s == ZeroWidthJoiner) && not joiner_allowed(scalars, i)) {
+            if ((s == ZeroWidthNonJoiner || s == ZeroWidthJoiner) && !joiner_allowed(scalars, i)) {
                 return invalid(offset, "U+" .. hex4(s) .. " is not allowed in this context");
             }
         }
@@ -330,7 +330,7 @@ export let Idna = module (
         while (before >= 0 && mapping.joining_type(scalars[before]) == JoiningT) {
             before--;
         }
-        if (before < 0 || not (mapping.joining_type(scalars[before]) == JoiningL or JoiningD)) {
+        if (before < 0 || !(mapping.joining_type(scalars[before]) == JoiningL or JoiningD)) {
             return false;
         }
         let after = index + 1;
@@ -344,7 +344,7 @@ export let Idna = module (
     let check_bidi = func(scalars: uint32[list], offset: int) -> Result<int> {
         last count = scalars.length;
         last first = mapping.bidi_class(scalars[0]);
-        if (not (first == BidiL or BidiR or BidiAL)) {
+        if (!(first == BidiL or BidiR or BidiAL)) {
             return invalid(offset, "a label in a right-to-left name starts with a weak or neutral scalar");
         }
         last rtl = first != BidiL;
@@ -356,18 +356,18 @@ export let Idna = module (
         let has_an = false;
         for (let i = 0; i < count; i++) {
             last kind = mapping.bidi_class(scalars[i]);
-            last allowed = rtl
-                ? (kind == BidiR or BidiAL or BidiAN or BidiEN or BidiES or BidiCS or BidiET or BidiON or BidiBN or BidiNSM)
-                : (kind == BidiL or BidiEN or BidiES or BidiCS or BidiET or BidiON or BidiBN or BidiNSM);
-            if (not allowed) {
+            last allowed = if (rtl)
+                (kind == BidiR or BidiAL or BidiAN or BidiEN or BidiES or BidiCS or BidiET or BidiON or BidiBN or BidiNSM)
+                else (kind == BidiL or BidiEN or BidiES or BidiCS or BidiET or BidiON or BidiBN or BidiNSM);
+            if (!allowed) {
                 return invalid(offset, "U+" .. hex4(scalars[i]) .. " has a bidirectional class this label cannot hold");
             }
             has_en = has_en || kind == BidiEN;
             has_an = has_an || kind == BidiAN;
         }
         last end = mapping.bidi_class(scalars[last_strong]);
-        last end_allowed = rtl ? (end == BidiR or BidiAL or BidiEN or BidiAN) : (end == BidiL or BidiEN);
-        if (not end_allowed) {
+        last end_allowed = if (rtl) (end == BidiR or BidiAL or BidiEN or BidiAN) else (end == BidiL or BidiEN);
+        if (!end_allowed) {
             return invalid(offset, "a label in a right-to-left name ends with a scalar of the wrong direction");
         }
         if (rtl && has_en && has_an) {
@@ -401,7 +401,7 @@ export let Idna = module (
             Result.Ok(value) => value == body,
             Result.Err(e) => false,
         };
-        if (not non_ascii || not same) {
+        if (!non_ascii || !same) {
             return Result<uint32[list]>.Err(Error.Parse {
                 kind: ParseErrorKind.Syntax, offset: offset,
                 message: "xn-- label is not a canonical encoding of a non-ASCII label"
@@ -425,8 +425,8 @@ export let Idna = module (
         if (lead < 224) {
             return 2;
         }
-        return if (lead < 240) -> 3
-            else -> 4;
+        return if (lead < 240) 3
+            else 4;
     };
 
     /// @brief At least four uppercase hex digits.

@@ -89,7 +89,7 @@ let MathKernelOracle = module (
             bits.append(source.next_uint64());
             let mantissa = source.next_uint64() & 4503599627370495;
             let exponent = (1023 - 40 + source.next_int_below(81)) as uint64;
-            let sign: uint64 = source.next_bool() ? 9223372036854775808 : 0;
+            let sign: uint64 = if (source.next_bool()) 9223372036854775808 else 0;
             bits.append(sign | (exponent << 52) | mantissa);
         }
         return bits;

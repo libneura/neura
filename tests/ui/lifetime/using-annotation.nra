@@ -1,4 +1,5 @@
-// Edge case 30: a 'using' binding has no type annotation.
+// Edge case 30, revised (CoreLanguage.md, Resources): a 'using' binding takes
+// an annotation only in the form 'using (const name: Type = value)'.
 import Std.Io.Closeable as closeable;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;

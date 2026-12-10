@@ -13,7 +13,7 @@ import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        console.print_line(registry.find_name("Uri.Seal") == nil ? "no Uri.Seal" : "Uri.Seal");
+        console.print_line(if (registry.find_name("Uri.Seal") == nil) "no Uri.Seal" else "Uri.Seal");
         last real = result.expect<uri.Uri>(uri.parse("http://example.com/a"), "parse");
         last none = optional.Optional<string>.None;
         last parts: variants.Variant[list] = new([variants.of(0 as int32),

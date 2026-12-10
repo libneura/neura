@@ -1,0 +1,64 @@
+error[E0261]: unknown escape in byte literal
+ --> $DIR/byte-literal-escapes.nra:4:17
+  |
+4 | let unicode = b'\u{41}';
+  |                 ^^^^^^ a byte literal has no \u escape
+  |
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
+  = help: write the byte as \x41, as in b'\x41'
+
+error[E0261]: unknown escape in byte literal
+ --> $DIR/byte-literal-escapes.nra:5:15
+  |
+5 | let above = b'\u{100}';
+  |               ^^^^^^^ a byte literal has no \u escape
+  |
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
+  = help: a byte literal writes a byte as \xHH, with two hexadecimal digits up to FF
+
+error[E0260]: byte literal is not one byte
+ --> $DIR/byte-literal-escapes.nra:6:14
+  |
+6 | let accent = b'é';
+  |              ^^^^ this character is not ASCII
+  |
+  = note: a byte literal names one byte; \xHH writes any byte
+  = help: use a string literal for text
+
+error[E0261]: unknown escape in byte literal
+ --> $DIR/byte-literal-escapes.nra:7:17
+  |
+7 | let unknown = b'\q';
+  |                 ^^ unknown escape
+  |
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
+
+error[E0261]: invalid \x escape in byte literal
+ --> $DIR/byte-literal-escapes.nra:8:15
+  |
+8 | let short = b'\x4';
+  |               ^^^ \x takes exactly two hexadecimal digits
+  |
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
+
+error[E0261]: empty byte literal
+ --> $DIR/byte-literal-escapes.nra:9:13
+  |
+9 | let empty = b'';
+  |             ^^^ a byte literal holds one character
+  |
+  = help: write one character or one escape, such as b'a' or b'\0'
+
+error[E0261]: byte literal holds more than one character
+  --> $DIR/byte-literal-escapes.nra:10:15
+   |
+10 | let several = b'ab';
+   |               ^^^^^ a byte literal holds one character
+   |
+help: use double quotes for a string
+   |
+10 | let several = "ab";
+   |               ~~~~
+
+Some errors have detailed explanations: E0260, E0261.
+For more information about an error, try `neura explain E0260`.

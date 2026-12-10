@@ -8,6 +8,6 @@ let Resource = class implements closeable.Closeable (
 );
 let open = func() -> Resource => new Resource();
 let work = func() -> Result<int> {
-    using (x = 1) { }
+    using (const x = 1) { }
     return Result<int>.Ok(0);
 };

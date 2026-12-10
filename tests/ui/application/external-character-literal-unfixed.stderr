@@ -1,0 +1,31 @@
+error[E0277]: the operator 'not' is retired; write '!'
+ --> $DIR/view.html:1:27
+  |
+1 | <p>{'A'.to_string()} @if (not on) {<b>x</b>}</p>
+  |                           ^^^ write '!' here
+  |
+help: replace 'not' with '!'
+  |
+1 | <p>{'A'.to_string()} @if (!on) {<b>x</b>}</p>
+  |                           ~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/view.html:1:5
+  |
+1 | <p>{'A'.to_string()} @if (not on) {<b>x</b>}</p>
+  |     ^^^ write b'A', with 'as' where the literal stands for another integer type
+  |
+  = note: the fix comes from lowering, which knows the literal's type; it did not run on this file
+  = help: write b'A' where the literal is a 'byte', and b'A' as T where it stands for another integer type T, as in b'A' as int32
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/external-character-literal-unfixed.nra:4:21
+  |
+4 | let initial: byte = 'C';
+  |                     ^^^ write b'C', with 'as' where the literal stands for another integer type
+  |
+  = note: the fix comes from lowering, which knows the literal's type; it did not run on this file
+  = help: write b'C' where the literal is a 'byte', and b'C' as T where it stands for another integer type T, as in b'C' as int32
+
+Some errors have detailed explanations: E0277, E0290.
+For more information about an error, try `neura explain E0277`.

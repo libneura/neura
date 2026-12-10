@@ -8,7 +8,7 @@ let note = func(text: string, value: int) -> int {
 };
 
 let down = func(n: int) -> int {
-    return n > 0 ? down(n - 1) : 7;
+    return if (n > 0) down(n - 1) else 7;
 };
 
 export let Main = module : program.Entry (

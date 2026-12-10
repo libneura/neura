@@ -165,7 +165,7 @@ let SignatureEntrypointTests = module (
         // The source fixture keeps apostrophes for quotes and angle brackets for braces.
         let json: uint8[list] = new;
         for (let byte in utf8.encode(ct_vectors.sth[0])) {
-            json.append(byte == 39 ? 34 : (byte == 60 ? 123 : (byte == 62 ? 125 : byte)));
+            json.append(if (byte == 39) 34 else (if (byte == 60) 123 else (if (byte == 62) 125 else byte)));
         }
         last sth = test.assert_ok(transparency.parse_sth_json(utf8.decode_lossy(json)));
         let _ = test.assert_ok(transparency.verify_sth(sth, log));

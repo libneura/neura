@@ -1293,12 +1293,14 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 if (!take(")")) throw std::runtime_error("expected ')'");
             } else {
                 space();
-                if (position < input.size() && input[position] == '\'') {
-                    // A character literal is the integer of its byte
-                    // (docs/design/Expressions030.md); the lexer checks it.
-                    // Through the closing quote; an escape's next byte never
-                    // closes it, so '\'' ends at its third quote.
-                    auto close = position + 1;
+                const bool byte = position + 1 < input.size() && input[position] == 'b' && input[position + 1] == '\'';
+                if (position < input.size() && (input[position] == '\'' || byte)) {
+                    // A byte literal b'A' is the integer of its byte
+                    // (docs/lang/CoreLanguage.md); the lexer checks it, and
+                    // a character literal is reported. Through the closing quote; an
+                    // escape's next byte never closes it, so '\'' ends at
+                    // its third quote.
+                    auto close = position + (byte ? 2 : 1);
                     if (close < input.size() && input[close] == '\\') close += 2;
                     while (close < input.size() && input[close] != '\'') ++close;
                     const auto width = std::min(close + 1, input.size()) - position;
@@ -1308,8 +1310,14 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                         tokens = lex(literal, "<expression>");
                     } catch (const Diagnostic&) {
                     }
-                    if (tokens.size() != 2 || !is_character_literal(tokens.front()))
+                    if (tokens.size() != 2 || !(is_character_literal(tokens.front()) || is_byte_literal(tokens.front())))
                         throw std::runtime_error("invalid character literal");
+                    // A character literal is retired (E0290): the
+                    // evaluator has no expected type, so it names the
+                    // byte literal and evaluates nothing.
+                    if (!byte)
+                        throw std::runtime_error("a character literal is retired; write the byte literal " +
+                                                 byte_literal_spelling(literal));
                     position += width;
                     const auto value = decode_character_literal(literal);
                     result = {{type(nvr::TypeKind::Unsigned, 64), value, true, std::to_string(value), 0}};
@@ -1364,21 +1372,8 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
             --depth;
             return result;
         }
-        // `not` is `!` spelled as a word (docs/design/Expressions030.md).
-        bool take_not() {
-            space();
-            if (input.substr(position, 3) != "not") return false;
-            if (position + 3 < input.size()) {
-                const char next = input[position + 3];
-                if ((next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || (next >= '0' && next <= '9') ||
-                    next == '_')
-                    return false;
-            }
-            position += 3;
-            return true;
-        }
         InspectedValue unary() {
-            if (take("!") || take_not()) {
+            if (take("!")) {
                 const auto operand = unary();
                 return boolean(evaluating && !truth(operand));
             }

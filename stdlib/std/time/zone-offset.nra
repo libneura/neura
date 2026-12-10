@@ -26,13 +26,13 @@ export let ZoneOffset = module (
             if (total_seconds < other.total_seconds) {
                 return Ordering.Less;
             }
-            return if (total_seconds > other.total_seconds) -> Ordering.Greater else -> Ordering.Equal;
+            return if (total_seconds > other.total_seconds) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of offsets in seconds.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ZoneOffset) {
+            if (other !is that: ZoneOffset) {
                 return false;
             }
             return total_seconds == that.total_seconds;
@@ -74,7 +74,7 @@ export let ZoneOffset = module (
         last scan = new calendar.Scanner(text);
         last total = calendar.read_offset(scan);
         scan.finish();
-        return result.Result<ZoneOffset>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<ZoneOffset>.Err(scan.failure());
         return result.Result<ZoneOffset>.Ok(new ZoneOffset(total));
     };
 );

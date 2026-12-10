@@ -1,8 +1,8 @@
-error[E0572]: 'new with' copies a record, and this is the interface 'Named'
- --> $DIR/interface-source.nra:7:21
+error[E0572]: 'with' copies a record, and this is the interface 'Named'
+ --> $DIR/interface-source.nra:7:17
   |
-7 | let copy = new with(named) { };
-  |                     ^^^^^ not a value of a record type
+7 | let copy = with(named) { };
+  |                 ^^^^^ not a value of a record type
   |
   = help: copy a value whose static type is a record
 

@@ -1,0 +1,7 @@
+// A conditional used as a whole statement (E0278) becomes an 'if'
+// statement, since 'if' at the start of a statement begins one.
+let say = func(n: int32) -> void {};
+let run = func(flag: bool) -> void {
+    flag ? say(1) : say(2);
+    (flag) ? say(3) : say(4);
+};

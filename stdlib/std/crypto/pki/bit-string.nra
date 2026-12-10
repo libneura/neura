@@ -40,7 +40,7 @@ export let BitString = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: BitString) {
+            if (other !is that: BitString) {
                 return false;
             }
             if (that.unused_bits != unused_bits || that.bytes.length != bytes.length) {

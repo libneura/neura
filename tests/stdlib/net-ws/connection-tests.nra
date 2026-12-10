@@ -444,7 +444,7 @@ let ConnectionTests = module (
         peer.add(strings.to_bytes(deflate_request()));
         peer.add(compressed_hello());
         last socket = test.assert_ok<ws.WebSocket>(ws.accept(peer, new, random.seeded(7), ws.default_options()));
-        test.assert(not strings.contains(strings.from_bytes_lossy(peer.sent), "Sec-WebSocket-Extensions"));
+        test.assert(!strings.contains(strings.from_bytes_lossy(peer.sent), "Sec-WebSocket-Extensions"));
         test.assert_none<deflate.DeflateParams>(socket.deflate);
         // RSV1 without the extension: 1002.
         test.assert_equal<int>(1002, failure_status(socket));

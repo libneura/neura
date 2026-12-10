@@ -148,7 +148,7 @@ let RsaTests = module (
         last rows = vectors.oaep_wycheproof;
         last keys: rsa.RsaPrivateKey[list] = new([private_key("2048"), private_key("3072"), private_key("4096")]);
         for (let i = 0; i < rows.length; i += 7) {
-            last key = keys[rows[i + 1] == "2048" ? 0 : (rows[i + 1] == "3072" ? 1 : 2)];
+            last key = keys[if (rows[i + 1] == "2048") 0 else (if (rows[i + 1] == "3072") 1 else 2)];
             last outcome = new rsa_oaep.RsaOaep(hash_of(rows[i + 2])).decrypt(key, decode(rows[i + 3]), decode(rows[i + 4]));
             if (rows[i + 6] == "valid") {
                 test.assert_equal_string(rows[i + 5], hex.encode(test.assert_ok(outcome)));

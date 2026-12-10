@@ -1,0 +1,93 @@
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+ --> $DIR/retired-conditional.nra:4:55
+  |
+4 | let pick = func(a: int32, b: int32) -> int32 => a > b ? a : b;
+  |                                                       ^ retired conditional operator
+  |
+help: write an 'if' expression
+  |
+4 | let pick = func(a: int32, b: int32) -> int32 => if (a > b) a else b;
+  |                                                 ++++     ~   ~~~~
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+ --> $DIR/retired-conditional.nra:6:35
+  |
+6 |     return x > 9 ? "high" : x > 4 ? "mid" : "low";
+  |                                   ^ retired conditional operator
+  |
+help: write an 'if' expression
+  |
+6 |     return x > 9 ? "high" : if (x > 4) "mid" else "low";
+  |                             ++++     ~       ~~~~
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+ --> $DIR/retired-conditional.nra:6:18
+  |
+6 |     return x > 9 ? "high" : x > 4 ? "mid" : "low";
+  |                  ^ retired conditional operator
+  |
+help: write an 'if' expression
+  |
+6 |     return if (x > 9) "high" else x > 4 ? "mid" : "low";
+  |            ++++     ~        ~~~~
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+  --> $DIR/retired-conditional.nra:10:9
+   |
+10 |         ? a
+   |         ^ retired conditional operator
+   |
+help: write an 'if' expression
+   |
+ 9 |     let x = if (c) // the test
+   |             ++++ +
+10 |         ? a
+   |         --
+11 |         else b;
+   |         ~~~~
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+  --> $DIR/retired-conditional.nra:12:17
+   |
+12 |     let y = (c) ? a : // the second
+   |                 ^ retired conditional operator
+   |
+help: write an 'if' expression
+   |
+12 |     let y = if (c) a else // the second
+   |             +++      ~~~~
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+  --> $DIR/retired-conditional.nra:14:19
+   |
+14 |     return pick(c ? x : y, !c ? x : y);
+   |                   ^ retired conditional operator
+   |
+help: write an 'if' expression
+   |
+14 |     return pick(if (c) x else y, !c ? x : y);
+   |                 ++++ ~   ~~~~
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+  --> $DIR/retired-conditional.nra:14:31
+   |
+14 |     return pick(c ? x : y, !c ? x : y);
+   |                               ^ retired conditional operator
+   |
+help: write an 'if' expression
+   |
+14 |     return pick(c ? x : y, if (!c) x else y);
+   |                            ++++  ~   ~~~~
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+  --> $DIR/retired-conditional.nra:18:20
+   |
+18 |     for (let i in c?{0 .. 3}:{1 .. 4}) {
+   |                    ^ retired conditional operator
+   |
+help: write an 'if' expression
+   |
+18 |     for (let i in if (c) ({0 .. 3} else ({1 .. 4})) {
+   |                   ++++ ~~+        ~~~~~~+        +
+
+For more information about this error, try `neura explain E0278`.

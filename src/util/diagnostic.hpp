@@ -248,6 +248,14 @@ public:
             return entry.severity() == Severity::Error && !entry.deferred();
         });
     }
+    // Removes and returns the notes with `code` at or after `from`, in
+    // order: what a stage noted for its own end, such as lowering's typing
+    // of a retired character literal (E0290).
+    std::vector<Diagnostic> take_notes(std::size_t from, std::string_view code) {
+        return take(from, [&](const Diagnostic& entry) {
+            return entry.severity() == Severity::Note && entry.code() == code;
+        });
+    }
     // Removes and returns the deferred errors at or after `from`, in order.
     std::vector<Diagnostic> take_deferred(std::size_t from) {
         return take(from, [](const Diagnostic& entry) { return entry.deferred(); });

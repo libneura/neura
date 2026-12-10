@@ -15,7 +15,7 @@ let Resource = class implements closeable.Closeable (
 
 let UsingTrap = module:program.Entry (
     let work = func(divisor: int) -> Result<int> {
-        using (source = new Resource()) {
+        using (const source = new Resource()) {
             console.print_line("body");
             return Result<int>.Ok(10 / divisor);
         }

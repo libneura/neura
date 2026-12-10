@@ -15,12 +15,12 @@ let Resource = class implements closeable.Closeable (
 );
 
 let find = func(present: bool) -> Resource {
-    return present ? new Resource() : nil;
+    return if (present) new Resource() else nil;
 };
 
 let UsingNil = module:program.Entry (
     let work = func(present: bool) -> Result<int> {
-        using (source = find(present)) {
+        using (const source = find(present)) {
             console.print_line("body");
             return Result<int>.Ok(1);
         }

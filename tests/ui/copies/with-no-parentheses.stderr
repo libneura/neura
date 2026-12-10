@@ -1,0 +1,7 @@
+error[E0202]: expected '('
+ --> $DIR/with-no-parentheses.nra:5:17
+  |
+5 | let copy = with user { name: "G" };
+  |                 ^^^^ expected '(', found 'user'
+
+For more information about this error, try `neura explain E0202`.

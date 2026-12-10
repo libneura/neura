@@ -21,7 +21,7 @@ let Shapes = module (
     export extension let count = func<T>(items: T[list]) -> int => items.length;
     // An enum, a tuple and a bool value take extension functions too.
     export let Light = enum (Red, Green);
-    export extension let next = func(light: Light) -> Light => light == Light.Red ? Light.Green : Light.Red;
+    export extension let next = func(light: Light) -> Light => if (light == Light.Red) Light.Green else Light.Red;
     export extension let first = func(pair: [int, string]) -> int => pair[0];
     export extension let flipped = func(flag: bool) -> bool => !flag;
 );

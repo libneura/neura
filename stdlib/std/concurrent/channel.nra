@@ -49,7 +49,7 @@ export let Channel = module (
             if (code == 0) {
                 return TrySendOutcome.Sent;
             }
-            return if (code == 1) -> TrySendOutcome.Closed else -> TrySendOutcome.Full;
+            return if (code == 1) TrySendOutcome.Closed else TrySendOutcome.Full;
         };
 
         /// @brief What a select waits on for this end. Used by the select statement.
@@ -62,7 +62,7 @@ export let Channel = module (
             if (code == 0) {
                 return SendOutcome.Sent;
             }
-            return if (code == 1) -> SendOutcome.Closed else -> SendOutcome.Cancelled;
+            return if (code == 1) SendOutcome.Closed else SendOutcome.Cancelled;
         };
 
         /// @brief Names the sending end.
@@ -89,7 +89,7 @@ export let Channel = module (
             if (code == 0) {
                 return TryReceived<T>.Value(take<T>());
             }
-            return if (code == 1) -> TryReceived<T>.Closed else -> TryReceived<T>.Empty;
+            return if (code == 1) TryReceived<T>.Closed else TryReceived<T>.Empty;
         };
 
         /// @brief What a select waits on for this end. Used by the select statement.
@@ -102,7 +102,7 @@ export let Channel = module (
             if (code == 0) {
                 return Received<T>.Value(take<T>());
             }
-            return if (code == 1) -> Received<T>.Closed else -> Received<T>.Cancelled;
+            return if (code == 1) Received<T>.Closed else Received<T>.Cancelled;
         };
 
         /// @brief Names the receiving end.

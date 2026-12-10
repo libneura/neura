@@ -64,7 +64,7 @@ export let ImmutableMap = module (
         /// @brief Another ImmutableMap of the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ImmutableMap<K, V>) {
+            if (other !is that: ImmutableMap<K, V>) {
                 return false;
             }
             if (that.size() != associations.size()) {
@@ -77,7 +77,7 @@ export let ImmutableMap = module (
                 let [key, value] = items[i];
                 match (associations.get(key)) {
                     optional.Optional.Some(held) => {
-                        if (not (held === value)) {
+                        if (!(held === value)) {
                             return false;
                         }
                     },

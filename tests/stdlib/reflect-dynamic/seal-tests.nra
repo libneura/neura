@@ -57,7 +57,7 @@ let SealTests = module (
         last finish = types.of<grpc.ServerStream>().method("finish");
         test.assert(finish != nil);
         test.assert(finish.exported);
-        test.assert(not finish.invocable);
+        test.assert(!finish.invocable);
         test.assert_equal_string("?", finish.parameters[0].type_name());
     };
 

@@ -88,13 +88,13 @@ export let Deflate = module (
     };
 
     /// @brief The extra bits of literal/length symbol 257 + `index`.
-    let length_extra = func(index: int) -> int => index < 8 || index == 28 ? 0 : (index - 4) / 4;
+    let length_extra = func(index: int) -> int => if (index < 8 || index == 28) 0 else (index - 4) / 4;
 
     /// @brief The base distance of distance symbol `index`.
-    let distance_base = func(index: int) -> int => index < 4 ? index + 1 : ((2 + (index & 1)) << (index / 2 - 1)) + 1;
+    let distance_base = func(index: int) -> int => if (index < 4) index + 1 else ((2 + (index & 1)) << (index / 2 - 1)) + 1;
 
     /// @brief The extra bits of distance symbol `index`.
-    let distance_extra = func(index: int) -> int => index < 4 ? 0 : index / 2 - 1;
+    let distance_extra = func(index: int) -> int => if (index < 4) 0 else index / 2 - 1;
 
     /// @brief The index of the highest set bit of a positive value.
     let top_bit = func(value: int) -> int {
@@ -134,7 +134,7 @@ export let Deflate = module (
     let fixed_literal_lengths = func -> int[list] {
         let lengths: int[list] = new;
         for (let i = 0; i < 288; i++) {
-            lengths.append(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8);
+            lengths.append(if (i < 144) 8 else if (i < 256) 9 else if (i < 280) 7 else 8);
         }
         return lengths;
     };
@@ -145,7 +145,7 @@ export let Deflate = module (
         let b: int64 = 0;
         let i = 0;
         while (i < bytes.length) {
-            last end = i + 5552 < bytes.length ? i + 5552 : bytes.length;
+            last end = if (i + 5552 < bytes.length) i + 5552 else bytes.length;
             while (i < end) {
                 a += bytes[i] as int64;
                 b += a;
@@ -301,7 +301,7 @@ export let Deflate = module (
         export let inflate_from = func(data: uint8[list], from: int, max_output: int) -> Result<uint8[list]> {
             input = data;
             position = from;
-            limit = max_output < 0 ? 0 : max_output;
+            limit = if (max_output < 0) 0 else max_output;
             output_start = buffer.length;
             problem = "";
             exceeded = false;
@@ -707,10 +707,10 @@ export let Deflate = module (
             }
             last shift = start - (start & (window_size - 1));
             for (let h = 0; h < HashSize; h++) {
-                head[h] = head[h] >= shift ? head[h] - shift : -1;
+                head[h] = if (head[h] >= shift) head[h] - shift else -1;
             }
             for (let s = 0; s < window_size; s++) {
-                chain[s] = chain[s] >= shift ? chain[s] - shift : -1;
+                chain[s] = if (chain[s] >= shift) chain[s] - shift else -1;
             }
             inserted -= shift;
             start -= shift;
@@ -738,7 +738,7 @@ export let Deflate = module (
                 return 0;
             }
             last here = start + i;
-            last max_length = data.length - i < MaxMatch ? data.length - i : MaxMatch;
+            last max_length = if (data.length - i < MaxMatch) data.length - i else MaxMatch;
             let best_length = 2;
             let best_distance = 0;
             let candidate = head[hash_at(i)];
@@ -768,7 +768,7 @@ export let Deflate = module (
             if (best_length == 3 && best_distance > 4096) {
                 return 0;
             }
-            return best_length < 3 ? 0 : (best_length << 16) | best_distance;
+            return if (best_length < 3) 0 else (best_length << 16) | best_distance;
         };
 
         /// @brief Writes the low `count` bits of the value, least significant first.
@@ -847,19 +847,19 @@ export let Deflate = module (
             let dynamic_bits: int64 = 3 + 14 + 3 * (header_count as int64);
             for (let k = 0; k < header_symbols.length; k++) {
                 last s = header_symbols[k];
-                dynamic_bits += (header_lengths[s] + (s == 16 ? 2 : s == 17 ? 3 : s == 18 ? 7 : 0)) as int64;
+                dynamic_bits += (header_lengths[s] + (if (s == 16) 2 else if (s == 17) 3 else if (s == 18) 7 else 0)) as int64;
             }
             dynamic_bits += data_bits(literal_lengths, distance_lengths);
             last fixed_bits = 3 + data_bits(fixed_literal, fixed_distance);
             last raw = to - from;
-            last stored_blocks = raw == 0 ? 1 : (raw + StoredMax - 1) / StoredMax;
+            last stored_blocks = if (raw == 0) 1 else (raw + StoredMax - 1) / StoredMax;
             last stored_bits = (stored_blocks as int64) * 48 + 8 * (raw as int64);
 
             if (stored_bits <= fixed_bits && stored_bits <= dynamic_bits) {
                 let at = from;
                 for (let n = 0; n < stored_blocks; n++) {
-                    last size = to - at < StoredMax ? to - at : StoredMax;
-                    write_bits(last_block && n == stored_blocks - 1 ? 1 : 0, 1);
+                    last size = if (to - at < StoredMax) to - at else StoredMax;
+                    write_bits(if (last_block && n == stored_blocks - 1) 1 else 0, 1);
                     write_bits(0, 2);
                     align();
                     out.append((size & 255) as uint8);
@@ -872,11 +872,11 @@ export let Deflate = module (
                     at += size;
                 }
             } else if (fixed_bits <= dynamic_bits) {
-                write_bits(last_block ? 1 : 0, 1);
+                write_bits(if (last_block) 1 else 0, 1);
                 write_bits(1, 2);
                 write_symbols(fixed_literal, fixed_distance);
             } else {
-                write_bits(last_block ? 1 : 0, 1);
+                write_bits(if (last_block) 1 else 0, 1);
                 write_bits(2, 2);
                 write_bits(literal_count - 257, 5);
                 write_bits(distance_count - 1, 5);
@@ -991,9 +991,9 @@ export let Deflate = module (
             }
         }
         if (used.length < 2) {
-            last only = used.length == 1 ? used[0] : 0;
+            last only = if (used.length == 1) used[0] else 0;
             lengths[only] = 1;
-            lengths[only == 0 ? 1 : 0] = 1;
+            lengths[if (only == 0) 1 else 0] = 1;
             return lengths;
         }
         // Sort by frequency, then symbol, ascending (insertion sort: at most 286 symbols).
@@ -1044,7 +1044,7 @@ export let Deflate = module (
                 overflow++;
             }
             if (k < m) {
-                last bits = depth[k] > max_bits ? max_bits : depth[k];
+                last bits = if (depth[k] > max_bits) max_bits else depth[k];
                 per_length[bits] = per_length[bits] + 1;
             }
         }
@@ -1084,7 +1084,7 @@ export let Deflate = module (
             i += run;
             if (value == 0) {
                 while (run >= 11) {
-                    last r = run < 138 ? run : 138;
+                    last r = if (run < 138) run else 138;
                     symbols.append(18);
                     extras.append(r - 11);
                     run -= r;
@@ -1099,7 +1099,7 @@ export let Deflate = module (
                 extras.append(0);
                 run--;
                 while (run >= 3) {
-                    last r = run < 6 ? run : 6;
+                    last r = if (run < 6) run else 6;
                     symbols.append(16);
                     extras.append(r - 3);
                     run -= r;
@@ -1131,7 +1131,7 @@ export let Deflate = module (
 
     /// @brief The decoded bytes when the stream ended with a final block followed by exactly `trailer` bytes.
     let finish = func(inflater: Inflater, length: int, trailer: int, bytes: uint8[list]) -> Result<uint8[list]> {
-        if (not inflater.finished) {
+        if (!inflater.finished) {
             return Result<uint8[list]>.Err(malformed(length, "unexpected end of data"));
         }
         if (inflater.unused < trailer) {

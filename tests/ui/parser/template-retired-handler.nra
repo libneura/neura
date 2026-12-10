@@ -1,0 +1,33 @@
+// The statement forms that are retired (E0279, E0280, E0281, E0282) inside
+// a function literal in a template hole keep their codes and fixes.
+import Std.Ui as ui;
+import Std.Io.Console as console;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+let Resource = class implements closeable.Closeable (
+    export let flush = func() -> void {};
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+let open = func() -> Resource => new Resource();
+let view = html(count: int32) {
+    <button type="button" on:click={ new func(event: ui.ClickEvent) {
+        let pick = func(c: bool) -> int32 {
+            return if (c) -> 1; else -> 2;
+        };
+        let guard = func(c: bool) -> int32 {
+            return 1 unless c;
+            return 3;
+        };
+        do {
+            console.print_line("once");
+            break;
+        }
+        let use = func() -> Result<int32> {
+            using (source = open()) {
+                source.flush();
+            }
+            return Result<int32>.Ok(1);
+        };
+    } }>go</button>
+};

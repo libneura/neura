@@ -13,19 +13,19 @@ let Circle = class : Shape (
 
 let describe = func(shape: Shape, a: bool, b: bool) -> string {
     let parts = "";
-    if (not a) {
+    if (!a) {
         parts = parts + " not a";
     }
-    while (not b) {
+    while (!b) {
         b = true;
         parts = parts + " loop";
     }
-    parts = parts + " " + (a ? not b : b).to_string();
-    return parts + " " + check(shape is not Circle).to_string();
+    parts = parts + " " + (if (a) !b else b).to_string();
+    return parts + " " + check(shape !is Circle).to_string();
 };
 
 let check = func(value: bool) -> bool {
-    return not value;
+    return !value;
 };
 
 export let Main = module : program.Entry (

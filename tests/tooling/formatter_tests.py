@@ -102,6 +102,97 @@ import c("m.h", "libm.a") as m;
 import "lib.nir".Helpers;
 """)
 
+    def test_negated_type_test(self):
+        # docs/lang/Expressions.md, Type tests: `!is` is one operator, written
+        # with a space before '!' and none between '!' and 'is'; a '!' in
+        # its subject stays a prefix operator. A comment or a line break
+        # after it is kept.
+        self.assertEqual(self.formatted("let a = f( !b )!is  T;\n"), "let a = f(!b) !is T;\n")
+        self.assertIn("if (x !is t: T) {", self.formatted("let f = func(x: S) {\n    if (x!is t:T) {\n        return;\n    }\n};\n"))
+        formatted = self.formatted("let a = x !is // why\n    T;\n")
+        self.assertIn("x !is // why\n", formatted)
+        self.assertIn("T;", formatted)
+        formatted = self.formatted("let a = x\n    !is T;\n")
+        self.assertIn("!is T;", formatted)
+
+    def test_bang_spacing(self):
+        # docs/lang/CoreLanguage.md, Negation: `!` touches its operand, a
+        # group, a doubled `!` and an indexed list literal included, as the
+        # retired `not` cases did before the rewrite.
+        source = """let Shape=class();let Circle=class:Shape();
+let f=func(a:bool,b:bool,s:Shape)->bool=>! a||! (a&&b)||! !b||!a||s !is   Circle;
+let g=func(a:bool)->bool=>! [a][0];
+let h=func(x:bool)->bool=>!(x)&&!![x][0];"""
+        formatted = self.formatted(source)
+        self.assertIn('=> !a || !(a && b) || !!b || !a || s !is Circle;', formatted)
+        self.assertIn('=> ![a][0];', formatted)
+        self.assertIn('=> !(x) && !![x][0];', formatted)
+
+    def test_if_expressions(self):
+        # docs/lang/CoreLanguage.md, Conditional values: an 'if' expression
+        # is spaced as an 'if' statement's head, its first arm follows the
+        # condition's ')' after a space even when it begins with '(' or '[',
+        # and a braced range in parentheses stays inline. A comment or a
+        # line break inside it is kept.
+        self.assertEqual(self.formatted("let a=if(c)x else if(d)[y][0] else(z);\n"),
+                         "let a = if (c) x else if (d) [y][0] else (z);\n")
+        self.assertEqual(self.formatted("let r=if (c)({0 .. 3}) else ({1 .. 4});\n"),
+                         "let r = if (c) ({0 .. 3}) else ({1 .. 4});\n")
+        formatted = self.formatted("let f = func(c: bool) -> int {\n    return if (c) // why\n        1\n        else 2;\n};\n")
+        self.assertIn("return if (c) // why\n", formatted)
+        self.assertIn("else 2;", formatted)
+
+    def test_return_unless(self):
+        # docs/lang/CoreLanguage.md, Return forms: the guard's '(' is spaced
+        # as an `if`'s is, and so is a value after its ')'.
+        self.assertEqual(self.formatted("let f=func(x:int)->int{return unless(x>3)1;return unless(x>4)(2);return 0;};\n"),
+                         "let f = func(x: int) -> int {\n    return unless (x > 3) 1;\n    return unless (x > 4) (2);\n    return 0;\n};\n")
+
+    def test_using_const(self):
+        # docs/lang/CoreLanguage.md, Resources: `using (const name: T = value)`
+        # is spaced as a `const` declaration is.
+        self.assertEqual(self.formatted("let f=func()->Result<int>{using(const a:Resource=open()){a.flush();}return r;};\n"),
+                         "let f = func() -> Result<int> {\n    using (const a: Resource = open()) {\n        a.flush();\n    }\n    return r;\n};\n")
+
+    def test_with_copy(self):
+        # docs/lang/Types.md, Records: `with(source) { ... }` is laid
+        # out as `new with` is.
+        self.assertEqual(self.formatted("let a=with(user){name:\"G\"};\nlet b=with(user){};\n"),
+                         "let a = with(user) { name: \"G\" };\nlet b = with(user) {};\n")
+
+    def test_loop(self):
+        # docs/lang/CoreLanguage.md, Loops: `loop` is spaced as `while` is,
+        # and a `while` after its block begins a statement of its own.
+        self.assertEqual(self.formatted("let f=func()->void{loop{break;}while(false){}};\n"),
+                         "let f = func() -> void {\n    loop {\n        break;\n    }\n    while (false) {}\n};\n")
+
+    def test_byte_literal(self):
+        # docs/lang/CoreLanguage.md, Byte literals: a byte literal is one
+        # token, spaced as a number is, also where a comment or a line break
+        # follows it, in an interpolated string's hole and in a template.
+        self.assertEqual(self.formatted("let a=b'}';// c\nlet q=$\"{b'}'}{b'\\''}\";\n"
+                                        "let v=[b'{',\n  b'\"'];\nlet t=b'a'.to_string();\nlet n=-(b'A' as int32);\n"),
+                         "let a = b'}'; // c\nlet q = $\"{b'}'}{b'\\''}\";\nlet v = [b'{',\n    b'\"'];\n"
+                         "let t = b'a'.to_string();\nlet n = -(b'A' as int32);\n")
+        source = ("import Std.Ui as ui;\nlet view = html() {\n    <p title={b'}'.to_string()}>{b'\"'.to_string()}</p>\n"
+                  "    @if (b'{' == 123 // a comment\n        && true) {\n        <p>{b'}' // a comment\n"
+                  "            .to_string()}</p>\n    }\n};\n")
+        self.assertEqual(self.formatted(source), source)
+
+    def test_returned_if_expression_layout(self):
+        # A returned 'if' expression's 'else' that begins a line at the column
+        # of its 'return' stays at the statement's indent, also after a '}'
+        # (where the retired 'else -> b;' stood); one written further in is a
+        # wrapped line. A parenthesised arm inside parentheses keeps its space.
+        source = ("let f = func(c: bool, d: bool) -> int {\n"
+                  "    return if (c) match (d) {\n        _ => 1,\n    }\n"
+                  "    else if (d) 3\n    else 4;\n};\n"
+                  "let g = func(c: bool) -> int {\n    return if (c) 1\n        else 2;\n};\n"
+                  "let h = func(c: bool, l: bool) -> bool => if (c) l else (if (c) (!l) else l);\n")
+        self.assertEqual(self.formatted(source), source)
+        self.assertEqual(self.formatted("let g=func(c:bool)->int{\n  return if(c)1\n  else 2;\n};\n"),
+                         "let g = func(c: bool) -> int {\n    return if (c) 1\n    else 2;\n};\n")
+
     def test_modifiers_split_by_a_comment_stay_in_place(self):
         source = "static // made at startup\nexport let made: int = 0;\n"
         formatted = self.formatted(source)
@@ -115,7 +206,7 @@ import "lib.nir".Helpers;
         source = '''let read=func(pet:Pet)->string=>pet  ?.  owner?.name??"x";
 let run=func(text:string)->Result<int>{
 let x=parse(text) ? ;
-let y=ready?1:2;
+let y=if (ready) 1 else 2;
 return Result<int>.Ok(x+y);
 };
 let area=func(shape:Shape)->int=>match(shape){
@@ -131,7 +222,7 @@ _=>0,
         expected = '''let read = func(pet: Pet) -> string => pet?.owner?.name ?? "x";
 let run = func(text: string) -> Result<int> {
     let x = parse(text)?;
-    let y = ready ? 1 : 2;
+    let y = if (ready) 1 else 2;
     return Result<int>.Ok(x + y);
 };
 let area = func(shape: Shape) -> int => match (shape) {
@@ -149,7 +240,7 @@ let kind = func(v: class) -> int => match.is (v) {
 
     def test_defer_using_generators_and_yield(self):
         # docs/design/Lifetime030.md, Tooling: `defer` and one space before
-        # its call, joined when split; `using (name = value) {` with one
+        # its call, joined when split; `using (const name = value) {` with one
         # space before `(`, while a call `using(x)` keeps none; `iterator(`
         # and `iterator<T>(` with none; `yield` and one space.
         source = """let squares=iterator<T>(items:T[list])->T{
@@ -160,7 +251,7 @@ yield(item);
 let run=func(log:Log)->Result<int>{
 defer
 log.end();
-using(source=open()){
+using(const source=open()){
 using(source);
 }
 return Result<int>.Ok(0);
@@ -173,7 +264,7 @@ return Result<int>.Ok(0);
 };
 let run = func(log: Log) -> Result<int> {
     defer log.end();
-    using (source = open()) {
+    using (const source = open()) {
         using(source);
     }
     return Result<int>.Ok(0);
@@ -281,44 +372,45 @@ let reference=func(value:&int)->&int=>value;'''
         formatted = self.formatted('let a="\\u{1F600}\\xC3\\xA9\\0\\\'";let c=\'\\u{e9}\';')
         self.assertIn('let a = "\\u{1F600}\\xC3\\xA9\\0\\\'";', formatted)
         self.assertIn("let c = '\\u{e9}';", formatted)
-        # docs/design/Expressions030.md, Return forms: a guard keeps its line,
-        # also after a '}', and a ';' after an arm puts the next arm on its own
-        # line at the statement's indent.
-        formatted = self.formatted('let f=func(x:int)->int{return 1 unless x>9;return match(x){_=>1,} unless x>2;'
-                                   'return if(x>0)->1;else ->2;};')
-        self.assertIn('    return 1 unless x > 9;', formatted)
-        self.assertIn('    } unless x > 2;', formatted)
-        self.assertIn('    return if (x > 0) -> 1;\n    else -> 2;', formatted)
+        # docs/lang/CoreLanguage.md, Return forms: a guarded return keeps its
+        # value on the guard's line, a 'match' too; a returned 'if'
+        # expression stays on one line.
+        formatted = self.formatted('let f=func(x:int)->int{return unless(x>9)1;return unless(x>2)match(x){_=>1,};'
+                                   'return if(x>0)1 else  2;};')
+        self.assertIn('    return unless (x > 9) 1;', formatted)
+        self.assertIn('    return unless (x > 2) match (x) {', formatted)
+        self.assertIn('    return if (x > 0) 1 else 2;\n', formatted)
 
-    def test_negation_words_keep_their_spelling(self):
-        # docs/design/Expressions030.md, Tooling: `not` and `!` stay as written.
+    def test_negation_spacing(self):
+        # docs/lang/CoreLanguage.md, Operators: prefix '!' against its
+        # operand, and '!is' as one operator.
         source = """let Shape=class();let Circle=class:Shape();
-let f=func(a:bool,b:bool,s:Shape)->bool=>not a||not(a&&b)||!not b||!a||s is   not Circle;
-let g=func(a:bool)->bool=>not   [a][0];"""
+let f=func(a:bool,b:bool,s:Shape)->bool=>!a||!(a&&b)||!!b||!a||s !is   Circle;
+let g=func(a:bool)->bool=>![a][0];"""
         formatted = self.formatted(source)
-        self.assertIn('=> not a || not (a && b) || !not b || !a || s is not Circle;', formatted)
-        self.assertIn('=> not [a][0];', formatted)
+        self.assertIn('=> !a || !(a && b) || !!b || !a || s !is Circle;', formatted)
+        self.assertIn('=> ![a][0];', formatted)
 
     def test_narrowing_colon_spacing(self):
-        # docs/design/Expressions030.md, Tooling: `x is y: T`, and `?:` unchanged.
+        # docs/design/Expressions030.md, Tooling: `x is y: T`, and an `is` test in an `if` expression.
         source = """let Shape=class();let Circle=class:Shape(export let radius:int=1;);
-let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s is not c3:Circle){return 0;}if(c?s is Circle:c){return 1;}return 2;};"""
+let f=func(s:Shape,c:bool)->int{if(s is   c2 :Circle&&c2.radius>0){return c2.radius;}if(s !is c3:Circle){return 0;}if(if (c) s is Circle else c){return 1;}return 2;};"""
         formatted = self.formatted(source)
         self.assertIn('    if (s is c2: Circle && c2.radius > 0) {\n', formatted)
-        self.assertIn('    if (s is not c3: Circle) {\n', formatted)
-        self.assertIn('    if (c ? s is Circle : c) {\n', formatted)
+        self.assertIn('    if (s !is c3: Circle) {\n', formatted)
+        self.assertIn('    if (if (c) s is Circle else c) {\n', formatted)
 
     def test_character_literals_keep_their_spelling(self):
         # docs/design/Expressions030.md, Tooling: a character literal is
         # written back as written, and a quote in it hides no comment.
-        source = r"""let q='"';// a comment with " quote
-let t=['\t','\\','\'','\x41','\xff'];let n='a'..'z';let y=t[0]+'B';let s=$"{'}'}";"""
+        source = r"""let q=b'"';// a comment with " quote
+let t=[b'\t',b'\\',b'\'',b'\x41',b'\xff'];let n=b'a'..b'z';let y=t[0]+b'B';let s=$"{b'}'}";"""
         formatted = self.formatted(source)
-        self.assertIn("""let q = '"'; // a comment with " quote""", formatted)
-        self.assertIn(r"""let t = ['\t', '\\', '\'', '\x41', '\xff'];""", formatted)
-        self.assertIn("let n = 'a' .. 'z';", formatted)
-        self.assertIn("let y = t[0] + 'B';", formatted)
-        self.assertIn("""let s = $"{'}'}";""", formatted)
+        self.assertIn("""let q = b'"'; // a comment with " quote""", formatted)
+        self.assertIn(r"""let t = [b'\t', b'\\', b'\'', b'\x41', b'\xff'];""", formatted)
+        self.assertIn("let n = b'a' .. b'z';", formatted)
+        self.assertIn("let y = t[0] + b'B';", formatted)
+        self.assertIn("""let s = $"{b'}'}";""", formatted)
 
     def test_if_initializer_uses_inline_semicolon(self):
         source = 'let run=func{if(let ready=true;ready){return;}else if(let other=false;other){return;}};'
@@ -476,13 +568,13 @@ a,   b: float64, // after a group
         self.assertIn("// after a group", formatted)
         self.assertIn("a, b: float64,", formatted)
 
-    def test_typeof_and_not_after_the_rewrite(self):
+    def test_typeof_and_negation_after_the_rewrite(self):
         # docs/design/Expressions030.md: `typeof(x)` is written against its
-        # parenthesis like a call; `not` is a word and groups what follows.
-        formatted = self.formatted("let a=typeof (v).name;\nlet b=not(x);\nlet c=not [x];\n")
+        # parenthesis like a call; '!' is written against its operand.
+        formatted = self.formatted("let a=typeof (v).name;\nlet b=! (x);\nlet c=! [x];\n")
         self.assertIn("typeof(v).name", formatted)
-        self.assertIn("not (x)", formatted)
-        self.assertIn("not [x]", formatted)
+        self.assertIn("!(x)", formatted)
+        self.assertIn("![x]", formatted)
 
     def test_labels_defaults_interpolation_and_nameof(self):
         # docs/design/Calls030.md, Grammar: a label is written 'name: value',
@@ -490,7 +582,7 @@ a,   b: float64, // after a group
         # copied byte for byte. Labels are never added, removed or reordered.
         source = '''let schedule=func(job:string,retries:int=-3,urgent:bool=false,ratio:float64=-0.5)->string=>job;
 let first=schedule(urgent : true,job:"backup");
-let second=schedule("x",retries:ok?1:2);
+let second=schedule("x",retries:if (ok) 1 else 2);
 let text=$"{ job }:{retries:>4}  {{x}} {$"{a}"}";
 let name=nameof( schedule );
 let lengths=transform(names,func(word)=>word.byte_length);
@@ -499,7 +591,7 @@ let r=f(new(0..10:2));
         formatted = self.formatted(source)
         self.assertIn("func(job: string, retries: int = -3, urgent: bool = false, ratio: float64 = -0.5) -> string", formatted)
         self.assertIn('schedule(urgent: true, job: "backup")', formatted)
-        self.assertIn('schedule("x", retries: ok ? 1 : 2)', formatted)
+        self.assertIn('schedule("x", retries: if (ok) 1 else 2)', formatted)
         self.assertIn('$"{ job }:{retries:>4}  {{x}} {$"{a}"}"', formatted)
         self.assertIn("nameof(schedule)", formatted)
         self.assertIn("transform(names, func(word) => word.byte_length)", formatted)
@@ -533,17 +625,17 @@ let total = record(first);
         # docs/design/Records030.md, Formatter: a copy written on one line stays
         # on one line; written over several, it has one replacement per line
         # and a trailing comma.
-        source = '''let a=new with(user){name:"x",id:3};
-let b=new with(user){};
-let c=new with(user){
+        source = '''let a=with(user){name:"x",id:3};
+let b=with(user){};
+let c=with(user){
 name:"G",
 id:3
 };
 let with=1;
 '''
-        self.assertEqual(self.formatted(source), '''let a = new with(user) { name: "x", id: 3 };
-let b = new with(user) {};
-let c = new with(user) {
+        self.assertEqual(self.formatted(source), '''let a = with(user) { name: "x", id: 3 };
+let b = with(user) {};
+let c = with(user) {
     name: "G",
     id: 3,
 };

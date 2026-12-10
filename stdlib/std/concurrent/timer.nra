@@ -29,7 +29,7 @@ export let Timer = module (
         /// @brief The outcome of a wait that a select committed. Used by the select statement.
         .[Hidden, Pure]
         export let wait_selected = func(code: uint32) -> TimerOutcome {
-            return if (code == 0) -> TimerOutcome.Fired else -> TimerOutcome.Cancelled;
+            return if (code == 0) TimerOutcome.Fired else TimerOutcome.Cancelled;
         };
 
         /// @brief Names the timer.

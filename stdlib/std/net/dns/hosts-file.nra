@@ -60,10 +60,10 @@ export let HostsFile = module (
 
         /// @brief Equal when the addresses are equal and the names are equal in order (case-sensitively).
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HostsEntry) {
+            if (other !is that: HostsEntry) {
                 return false;
             }
-            if (not ips.equals(address, that.address) || names.length != that.names.length) {
+            if (!ips.equals(address, that.address) || names.length != that.names.length) {
                 return false;
             }
             for (let i = 0; i < names.length; i++) {
@@ -107,7 +107,7 @@ export let HostsFile = module (
 
         /// @brief Equal when the line number, text and reason are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HostsProblem) {
+            if (other !is that: HostsProblem) {
                 return false;
             }
             return line == that.line && text == that.text && reason == that.reason;
@@ -196,17 +196,17 @@ export let HostsFile = module (
 
         /// @brief Equal when the entries and the problems are equal, in order.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HostsFile) {
+            if (other !is that: HostsFile) {
                 return false;
             }
             if (table.length != that.table.length || skipped.length != that.skipped.length) {
                 return false;
             }
             for (let i = 0; i < table.length; i++) {
-                return false unless table[i].equals(that.table[i]);
+                return unless (table[i].equals(that.table[i])) false;
             }
             for (let i = 0; i < skipped.length; i++) {
-                return false unless skipped[i].equals(that.skipped[i]);
+                return unless (skipped[i].equals(that.skipped[i])) false;
             }
             return true;
         };
@@ -303,11 +303,11 @@ export let HostsFile = module (
                 if (length > 63) {
                     return "label longer than 63 bytes";
                 }
-                if (not is_alnum(body.byte_at(label_start)) || not is_alnum(body.byte_at(i - 1))) {
+                if (!is_alnum(body.byte_at(label_start)) || !is_alnum(body.byte_at(i - 1))) {
                     return "label must begin and end with a letter or digit";
                 }
                 label_start = i + 1;
-            } else if (not is_alnum(body.byte_at(i)) && body.byte_at(i) != 45) {
+            } else if (!is_alnum(body.byte_at(i)) && body.byte_at(i) != 45) {
                 return "invalid character";
             }
         }
@@ -319,8 +319,8 @@ export let HostsFile = module (
 
     /// @brief The name without one trailing dot.
     let drop_trailing_dot = func(name: string) -> string {
-        return if (name.byte_length > 0 && name.byte_at(name.byte_length - 1) == 46) -> name.slice(0, name.byte_length - 1)
-            else -> name;
+        return if (name.byte_length > 0 && name.byte_at(name.byte_length - 1) == 46) name.slice(0, name.byte_length - 1)
+            else name;
     };
 
     /// @brief Whether the byte is an ASCII letter or digit.
@@ -329,7 +329,7 @@ export let HostsFile = module (
     /// @brief The line up to its first `#`.
     let strip_comment = func(line: string) -> string {
         last hash = strings.index_of(line, "#");
-        return hash < 0 ? line : line.slice(0, hash);
+        return if (hash < 0) line else line.slice(0, hash);
     };
 
     /// @brief The fields of a line separated by spaces, tabs and carriage returns.

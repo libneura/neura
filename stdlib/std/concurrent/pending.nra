@@ -111,7 +111,7 @@ export let Pending = module (
     .NoDiscard
     export let start_sleep = func(span: Duration) -> Pending<Result<Unit>> {
         last nanos = span.to_nanos();
-        last request = start_sleep_for(nanos < 0 ? 0 : nanos);
+        last request = start_sleep_for(if (nanos < 0) 0 else nanos);
         return of<Result<Unit>>(started.Seal.Library, request.handle(), new func() -> Result<Unit> {
             return match (request.wait()) {
                 started.HostOutcome.Ok(_) => Result<Unit>.Ok(Unit.Value),

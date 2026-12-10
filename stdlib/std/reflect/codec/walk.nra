@@ -55,13 +55,13 @@ export let Walk = module (
             if (asked == WalkControl.Stop) {
                 return WalkControl.Stop;
             }
-            if (asked != WalkControl.SkipChildren && not value.is_nil()) {
+            if (asked != WalkControl.SkipChildren && !value.is_nil()) {
                 last type = value.descriptor();
                 last object = type.kind == kinds.TypeKind.Class || type.kind == kinds.TypeKind.Record;
                 if (object) {
                     open.append(value);
                     for (let field in type.fields) {
-                        if (not field.exported || not field.dynamic) {
+                        if (!field.exported || !field.dynamic) {
                             continue;
                         }
                         if (visit(path .. "." .. field.name, value.field(field.index), visitor, open) == WalkControl.Stop) {
@@ -93,12 +93,12 @@ export let Walk = module (
             }
             open.append(value);
             for (let field in type.fields) {
-                if (not field.exported || not field.dynamic) {
+                if (!field.exported || !field.dynamic) {
                     continue;
                 }
                 last current = value.field(field.index);
                 last replaced = visitor.visit_field(value, field, current);
-                if (not replaced.equals(current)) {
+                if (!replaced.equals(current)) {
                     value.set_field(field.index, replaced);
                 }
                 rewrite(replaced, visitor, open);

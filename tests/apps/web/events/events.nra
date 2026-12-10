@@ -16,8 +16,8 @@ const EventStyles = css {
 };
 
 let flags = func(modifiers: ui.Modifiers) -> string =>
-    (modifiers.alt ? "alt " : "") + (modifiers.ctrl ? "ctrl " : "") + (modifiers.meta ? "meta " : "")
-    + (modifiers.shift ? "shift " : "");
+    (if (modifiers.alt) "alt " else "") + (if (modifiers.ctrl) "ctrl " else "") + (if (modifiers.meta) "meta " else "")
+    + (if (modifiers.shift) "shift " else "");
 
 let pointer_kind = func(kind: ui.PointerKind) -> string => match (kind) {
     ui.PointerKind.Mouse => "mouse",

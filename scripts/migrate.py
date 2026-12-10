@@ -188,6 +188,106 @@ CATEGORIES = {
         # statement is written.
         spelling=r"\b(?:let|const)(?:\.(?:promote|extensions))?\s+\w+\s*=\s*import:[^;]*;",
     ),
+    # The retired prefix word 'not' (E0277) becomes '!'. The meaning tests
+    # of negation and narrowing are moved to the new spelling by hand
+    # (MIGRATION §1.5), and the page of the release keeps the old form.
+    "not": Category(
+        codes=("E0277",),
+        skip=HISTORY + ("tests/ui/expressions/narrowing-*", "tests/ui/expressions/accepted-negation*",
+                        "docs/diagnostics/E0277.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*(?<![\w.])not\b[^`\n]*`",
+        # The word where an operand follows an operator, a '(' or 'return',
+        # so that English text in a test's strings and comments does not
+        # match.
+        spelling=r"(?:[(=!?|&>]|\breturn)[ \t]*\bnot\b",
+    ),
+    # The retired 'is not' of a type test (E0291) becomes '!is'. The same
+    # tests as for 'not' are moved by hand.
+    "is-not": Category(
+        codes=("E0291",),
+        skip=HISTORY + ("tests/ui/expressions/narrowing-*", "tests/ui/expressions/accepted-negation*",
+                        "docs/diagnostics/E0291.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\bis not\b[^`\n]*`",
+        # 'is not' before a type or a narrowing's name, not Python's
+        # 'is not None' or English.
+        spelling=r"\bis\s+not\s+(?!None\b)(?:[A-Z]\w*|\w+\s*:|(?:u?int\d*|string|bool|float\d*|byte)\b)",
+    ),
+    # The retired conditional operator 'c ? a : b' (E0278) becomes the 'if'
+    # expression 'if (c) a else b'.
+    "ternary": Category(
+        codes=("E0278",),
+        skip=HISTORY + ("docs/diagnostics/E0278.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\? [^`\n]*:[^`\n]*`",
+        # From the start of the condition, which the fix's 'if (' precedes,
+        # to the ':': a line's text up to a ';', '{' or '}' before the '?'.
+        spelling=r"[^;{}\n]*[^?\s.]\s*\?\s*[^\s.?:][^;{}\n]*:",
+    ),
+    # The retired 'return if (c) -> a; else -> b;' (E0279) becomes 'return if
+    # (c) a else b;'. The tests of E0264, the form's own errors, keep it.
+    "return-if": Category(
+        codes=("E0279",),
+        skip=HISTORY + ("tests/ui/expressions/return-if-*", "docs/diagnostics/E0279.md", "docs/diagnostics/E0264.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*->[^`\n]*else[^`\n]*`|\breturn if\b[^\n]*->",
+        # The arrow after a 'return if' condition or an 'else', and the ';'
+        # before an 'else'.
+        spelling=r"\breturn\s+if\s*\([^\n]*?\)\s*->|\belse\s*->|;\s*(?=else\b)",
+    ),
+    # The retired bare 'do { ... }' loop (E0281), a 'do' block that no
+    # 'while' follows, becomes 'loop { ... }'.
+    "loop": Category(
+        codes=("E0281",),
+        skip=HISTORY + ("tests/ui/expressions/retired-bare-do*", "docs/diagnostics/E0281.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`do \{(?![^`\n]*\bwhile\b)[^`\n]*`|\bbare `?do\b",
+        # The word 'do' before a block, which the fix replaces.
+        spelling=r"\bdo(?=\s*(?://[^\n]*\n\s*)?\{)",
+    ),
+    # The retired 'return v unless g;' (E0280) becomes 'return unless (g) v;'.
+    # The tests of the old form's own errors keep it.
+    "return-unless": Category(
+        codes=("E0280",),
+        skip=HISTORY + ("tests/ui/expressions/retired-return-unless*", "docs/diagnostics/E0280.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`return\b(?! unless)[^`\n]*\bunless\b[^`\n]*`",
+        # From the value after 'return' to the guard's end: the fix rewrites
+        # the whole span.
+        spelling=r"\breturn\b[^;{}\n]*?\bunless\b[^;{}]*",
+    ),
+    # The retired 'using (name = value)' (E0282) becomes 'using (const name =
+    # value)'.
+    "using-const": Category(
+        codes=("E0282",),
+        skip=HISTORY + ("tests/ui/lifetime/retired-using*", "docs/diagnostics/E0282.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`using \((?!const\b)[^`\n]*`",
+        # The name after 'using (', before which the fix writes 'const '.
+        spelling=r"(?<=\busing \()\s*(?:\s*//[^\n]*\n)*\s*(?=[A-Za-z_]\w*\s*=)",
+    ),
+    # The retired 'new with(source) { ... }' (E0283) becomes 'with(source)
+    # { ... }'. Its own tests keep 'new with', and so does the test whose
+    # subject is that 'new with' always begins a copy.
+    "with": Category(
+        codes=("E0283",),
+        skip=HISTORY + ("tests/ui/copies/retired-new-with*", "tests/ui/copies/class-named-with*",
+                        "docs/diagnostics/E0283.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\bnew\s+with\b[^`\n]*`",
+        # The word 'new' before 'with', and the blanks after it.
+        spelling=r"\bnew[ \t]*(?=(?://[^\n]*)?\s*\bwith\s*\()|[ \t]+new(?=\s*\n\s*with\s*\()",
+    ),
+    # The retired character literal 'A' (E0290) becomes the byte literal
+    # b'A', or b'A' as T where lowering types it as another integer type T: a
+    # typed fix. Its own tests keep it: the lexer's rejection tests of the
+    # literal, whose rewrite as tests of b'...' is by hand, and the tests of
+    # the byte literal that show a name before a character literal.
+    "char-literal": Category(
+        codes=("E0290",),
+        skip=HISTORY + ("tests/ui/expressions/character-*", "tests/ui/lexer/escape-not-scalar*",
+                        "tests/ui/expressions/byte-literal-*", "docs/diagnostics/E0290.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*(?<![\w'])'(?:\\[^`\n]{1,8}|[^'\\`\n])'[^`\n]*`",
+        # The literal from its quote to its closing quote, which the fix
+        # replaces, not a digit separator (1'000) nor a byte literal.
+        spelling=r"(?<![\w'])'(?:\\u\{[0-9A-Fa-f]+\}|\\x[0-9A-Fa-f]{2}|\\[^\n]|[^'\\\n])'",
+    ),
 }
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).
@@ -752,8 +852,20 @@ def main() -> int:
         # `<name>.files` directory belongs to the area of its test.
         areas = sorted({str(Path(*Path(path).parts[:3])) for path in report.changed if path.startswith("tests/ui/")})
         for area in areas:
+            # A skipped test keeps its retired form, and so its expectation:
+            # the compiler that writes the category reports the form, which
+            # the category's commit still accepts.
+            kept = {path: (ROOT / path).read_bytes() for path in tracked([area + "/"])
+                    if path.endswith((".stderr", ".fixed")) and skipped(category, path)}
             subprocess.run([sys.executable, str(ROOT / "scripts" / "ui-test.py"), "--neura", str(neura), "--bless",
                             area], cwd=ROOT, check=False, capture_output=True)
+            for path, data in kept.items():
+                (ROOT / path).write_bytes(data)
+            for path in tracked([area + "/"]):
+                fixed = (ROOT / path).with_suffix(".fixed")
+                if path.endswith(".nra") and skipped(category, path) and fixed.is_file() and \
+                        str(fixed.relative_to(ROOT)) not in kept:
+                    fixed.unlink()
         if areas:
             shift = subprocess.run([sys.executable, str(ROOT / "scripts" / "check-expectation-shift.py"), "HEAD",
                                     "--worktree", "--paths", *areas], cwd=ROOT, capture_output=True, text=True)

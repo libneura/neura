@@ -19,6 +19,6 @@ export let TypeKind = module (
             TypeKind.Interface, TypeKind.Record, TypeKind.Enum, TypeKind.Tuple, TypeKind.Array, TypeKind.List,
             TypeKind.Function, TypeKind.Any, TypeKind.TypeParameter, TypeKind.Other
         ];
-        return ordinal >= 0 && ordinal < kinds.length ? kinds[ordinal] : TypeKind.Other;
+        return if (ordinal >= 0 && ordinal < kinds.length) kinds[ordinal] else TypeKind.Other;
     };
 );

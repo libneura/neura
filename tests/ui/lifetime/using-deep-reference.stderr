@@ -3,7 +3,7 @@ error[E0473]: 'using' cannot carry the returned 'Result<E1>' through its close
    |
 22 | let read = func<T>(make: func() -> T) -> Result<T> {
    | ----------------------------------------------------... 'read<E1>' returns 'Result<E1>' with the type arguments it is called with
-23 |     using (source = new Resource()) {
+23 |     using (const source = new Resource()) {
    |     ^^^^^
    |
    = note: a return inside 'using' passes its value to the close, which may replace it with the close error

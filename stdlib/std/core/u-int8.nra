@@ -21,15 +21,15 @@ export let UInt8 = module implements Additive<uint8>, Multiplicative<uint8>, Ord
 
     /// @brief Returns zero for zero and one for every other value.
     .[Pure, ThreadSafe]
-    export let sign = func(v: uint8) -> int => v == 0 ? 0 : 1;
+    export let sign = func(v: uint8) -> int => if (v == 0) 0 else 1;
 
     /// @brief Returns the smaller of the two operands.
     .[Pure, ThreadSafe]
-    export let min = func(a: uint8, b: uint8) -> uint8 => b < a ? b : a;
+    export let min = func(a: uint8, b: uint8) -> uint8 => if (b < a) b else a;
 
     /// @brief Returns the larger of the two operands.
     .[Pure, ThreadSafe]
-    export let max = func(a: uint8, b: uint8) -> uint8 => b > a ? b : a;
+    export let max = func(a: uint8, b: uint8) -> uint8 => if (b > a) b else a;
 
     /// @brief Traps with "invalid argument: low exceeds high".
     .[Pure, ThreadSafe]
@@ -40,7 +40,7 @@ export let UInt8 = module implements Additive<uint8>, Multiplicative<uint8>, Ord
         if (v < low) {
             return low;
         }
-        return if (v > high) -> high else -> v;
+        return if (v > high) high else v;
     };
 
     /// @brief The natural order; usable as a comparator.
@@ -49,7 +49,7 @@ export let UInt8 = module implements Additive<uint8>, Multiplicative<uint8>, Ord
         if (a < b) {
             return Ordering.Less;
         }
-        return if (a > b) -> Ordering.Greater else -> Ordering.Equal;
+        return if (a > b) Ordering.Greater else Ordering.Equal;
     };
 
     /// @brief Square-and-multiply with checked multiplication (an overflow traps with reason 1).
@@ -92,31 +92,31 @@ export let UInt8 = module implements Additive<uint8>, Multiplicative<uint8>, Ord
     /// @brief None where the operator would trap. Each test runs before the operation, so nothing overflows.
     .[NoDiscard, Pure, ThreadSafe]
     export let checked_add = func(a: uint8, b: uint8) -> Optional<uint8> {
-        return if (b > Max - a) -> Optional<uint8>.None else -> Optional<uint8>.Some(a + b);
+        return if (b > Max - a) Optional<uint8>.None else Optional<uint8>.Some(a + b);
     };
 
     /// @brief Returns the difference in Some, or None when it falls outside the type's range.
     .[NoDiscard, Pure, ThreadSafe]
     export let checked_sub = func(a: uint8, b: uint8) -> Optional<uint8> {
-        return if (a < b) -> Optional<uint8>.None else -> Optional<uint8>.Some(a - b);
+        return if (a < b) Optional<uint8>.None else Optional<uint8>.Some(a - b);
     };
 
     /// @brief Returns the product in Some, or None when it falls outside the type's range.
     .[NoDiscard, Pure, ThreadSafe]
     export let checked_mul = func(a: uint8, b: uint8) -> Optional<uint8> {
-        return if (a != 0 && b > Max / a) -> Optional<uint8>.None else -> Optional<uint8>.Some(a * b);
+        return if (a != 0 && b > Max / a) Optional<uint8>.None else Optional<uint8>.Some(a * b);
     };
 
     /// @brief Returns the quotient in Some, or None when the divisor is zero.
     .[NoDiscard, Pure, ThreadSafe]
     export let checked_div = func(a: uint8, b: uint8) -> Optional<uint8> {
-        return if (b == 0) -> Optional<uint8>.None else -> Optional<uint8>.Some(a / b);
+        return if (b == 0) Optional<uint8>.None else Optional<uint8>.Some(a / b);
     };
 
     /// @brief Returns the remainder in Some, or None when the divisor is zero.
     .[NoDiscard, Pure, ThreadSafe]
     export let checked_rem = func(a: uint8, b: uint8) -> Optional<uint8> {
-        return if (b == 0) -> Optional<uint8>.None else -> Optional<uint8>.Some(a % b);
+        return if (b == 0) Optional<uint8>.None else Optional<uint8>.Some(a % b);
     };
 
     /// @brief The result modulo 2^Bits (section 7.2): the operands are widened to uint64, where a sum is below
@@ -142,19 +142,19 @@ export let UInt8 = module implements Additive<uint8>, Multiplicative<uint8>, Ord
     /// @brief Clamp to Min or Max instead of overflowing.
     .[Pure, ThreadSafe]
     export let saturating_add = func(a: uint8, b: uint8) -> uint8 {
-        return if (b > Max - a) -> Max else -> a + b;
+        return if (b > Max - a) Max else a + b;
     };
 
     /// @brief Subtracts and clamps an out-of-range result to the nearest representable bound.
     .[Pure, ThreadSafe]
     export let saturating_sub = func(a: uint8, b: uint8) -> uint8 {
-        return if (a < b) -> Min else -> a - b;
+        return if (a < b) Min else a - b;
     };
 
     /// @brief Multiplies and clamps an out-of-range result to the nearest representable bound.
     .[Pure, ThreadSafe]
     export let saturating_mul = func(a: uint8, b: uint8) -> uint8 {
-        return if (a != 0 && b > Max / a) -> Max else -> a * b;
+        return if (a != 0 && b > Max / a) Max else a * b;
     };
 
     /// @brief For unsigned operands these are the ordinary quotient and remainder. A zero divisor traps (reason
@@ -229,14 +229,14 @@ export let UInt8 = module implements Additive<uint8>, Multiplicative<uint8>, Ord
     .[Pure, ThreadSafe]
     export let rotate_left = func(v: uint8, n: int) -> uint8 {
         last count = rotation(n);
-        return if (count == 0) -> v else -> (v << count) | (v >> (Bits - count));
+        return if (count == 0) v else (v << count) | (v >> (Bits - count));
     };
 
     /// @brief Rotates the bits right, reducing the distance modulo the bit width.
     .[Pure, ThreadSafe]
     export let rotate_right = func(v: uint8, n: int) -> uint8 {
         last count = rotation(n);
-        return if (count == 0) -> v else -> (v >> count) | (v << (Bits - count));
+        return if (count == 0) v else (v >> count) | (v << (Bits - count));
     };
 
     /// @brief The identity: every integer module has both conversions.
@@ -302,7 +302,7 @@ export let UInt8 = module implements Additive<uint8>, Multiplicative<uint8>, Ord
     /// @brief `n` modulo Bits, between 0 and Bits - 1.
     let rotation = func(n: int) -> int {
         last count = n % Bits;
-        return if (count < 0) -> count + Bits else -> count;
+        return if (count < 0) count + Bits else count;
     };
 
     /// @brief The additive identity, 0 (Std.Core.Arithmetic.Additive).

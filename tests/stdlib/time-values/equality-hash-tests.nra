@@ -23,10 +23,10 @@ let EqualityHashTests = module (
         agree(instant.of_epoch_seconds(10, 5), instant.of_epoch_seconds(10, 5));
         agree(local_date.of_epoch_day(100), local_date.of_epoch_day(100));
         agree(local_time.of_nano_of_day(5000), local_time.of_nano_of_day(5000));
-        test.assert(not duration.of_seconds(1).equals(duration.of_seconds(2)));
-        test.assert(not duration.of_seconds(1).equals(instant.of_epoch_seconds(1, 0)));
-        test.assert(not local_date.of_epoch_day(1).equals(local_time.of_nano_of_day(1)));
-        test.assert(not zone_offset.of_hours_minutes(1, 0).equals(duration.of_seconds(3600)));
+        test.assert(!duration.of_seconds(1).equals(duration.of_seconds(2)));
+        test.assert(!duration.of_seconds(1).equals(instant.of_epoch_seconds(1, 0)));
+        test.assert(!local_date.of_epoch_day(1).equals(local_time.of_nano_of_day(1)));
+        test.assert(!zone_offset.of_hours_minutes(1, 0).equals(duration.of_seconds(3600)));
     };
 
     export let test_local_date_time_agrees = func() -> void {

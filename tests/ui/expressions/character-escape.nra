@@ -1,6 +1,6 @@
-// Unknown and short escapes in a character literal are E0261 at the escape
-// (docs/design/Expressions030.md, edge case 26).
-let unknown = '\q';
-let short = '\x4';
-let wrong = '\x4G';
-let wide = '\é';
+// Unknown and short escapes in a byte literal are E0261 at the escape
+// (docs/design/Expressions030.md, edge case 26; DESIGN-surface 12).
+let unknown = b'\q';
+let short = b'\x4';
+let wrong = b'\x4G';
+let wide = b'\é';

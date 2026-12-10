@@ -9,12 +9,12 @@ import Std.Core.Error as errors;
 import * from Std.Core.Error;
 let failure = errors.custom("E1", "bad");
 let calls = 0;
-let parse = func(t: string) -> Result<int> => t == "bad" ? Result<int>.Err(failure) : Result<int>.Ok(1);
+let parse = func(t: string) -> Result<int> => if (t == "bad") Result<int>.Err(failure) else Result<int>.Ok(1);
 let next = func() -> Result<bool> {
     calls += 1;
-    return calls < 3 ? Result<bool>.Ok(true) : calls == 3 ? Result<bool>.Ok(false) : Result<bool>.Err(failure);
+    return if (calls < 3) Result<bool>.Ok(true) else if (calls == 3) Result<bool>.Ok(false) else Result<bool>.Err(failure);
 };
-let step = func(i: int) -> Result<int> => i < 4 ? Result<int>.Ok(1) : Result<int>.Err(failure);
+let step = func(i: int) -> Result<int> => if (i < 4) Result<int>.Ok(1) else Result<int>.Err(failure);
 let bare = func(r: Result<int>) -> Result<int> {
     r?;
     let unused = r?;
@@ -54,7 +54,7 @@ let captured = func(tree: Tree) -> int {
     return add(1);
 };
 let show = func(r: Result<int>) -> string => match (r) { Result.Ok(v) => "Ok(" + v.to_string() + ")", Result.Err(_) => "Err", };
-let showb = func(r: Result<bool>) -> string => match (r) { Result.Ok(v) => v ? "Ok(true)" : "Ok(false)", Result.Err(_) => "Err", };
+let showb = func(r: Result<bool>) -> string => match (r) { Result.Ok(v) => if (v) "Ok(true)" else "Ok(false)", Result.Err(_) => "Err", };
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(show(bare(Result<int>.Ok(1))) + " " + show(bare(Result<int>.Err(failure))));

@@ -1,0 +1,11 @@
+// The retired 'return if' arrows with braced-range arms (E0279): the fix
+// puts an arm that begins with '{' in parentheses, as E0278's fix does, so
+// that it is not a block arm.
+let first = func(c: bool) -> int[] {
+    return if (c) ({0 .. 3}) else ({1 .. 4});
+};
+let second = func(c: bool, d: bool) -> int[] {
+    return if (c) ({0 .. 3})  else if (d) // a comment after the arrow
+        ({1 .. 4}) else ({2
+        .. 5});
+};

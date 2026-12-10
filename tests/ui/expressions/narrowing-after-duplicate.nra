@@ -10,7 +10,7 @@ let Other = class (
 );
 let check = func(shape: Shape) -> int {
     let circle = 3;
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         return 0;
     }
     return circle;

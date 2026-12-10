@@ -95,7 +95,7 @@ export let Punycode = module (
             n++;
         }
         let [valid, text] = string.from_utf8(output);
-        if (not valid) {
+        if (!valid) {
             trap_with_message("invalid state: punycode output is not ASCII");
         }
         return Result<string>.Ok(text);
@@ -131,7 +131,7 @@ export let Punycode = module (
         let i: int64 = 0;
         let bias = InitialBias;
         // RFC 3492 section 6.2: the last delimiter is consumed only when basic code points precede it.
-        let position = delimiter > 0 ? delimiter + 1 : 0;
+        let position = if (delimiter > 0) delimiter + 1 else 0;
         while (position < length) {
             last old_i = i;
             let w: int64 = 1;
@@ -194,13 +194,13 @@ export let Punycode = module (
         if (k <= bias) {
             return TMin;
         }
-        return if (k >= bias + TMax) -> TMax
-            else -> k - bias;
+        return if (k >= bias + TMax) TMax
+            else k - bias;
     };
 
     /// @brief Bias adaptation (RFC 3492 section 6.1).
     let adapt = func(delta_in: int64, num_points: int64, first_time: bool) -> int64 {
-        let delta = first_time ? delta_in / Damp : delta_in / 2;
+        let delta = if (first_time) delta_in / Damp else delta_in / 2;
         delta += delta / num_points;
         let k: int64 = 0;
         while (delta > ((Base - TMin) * TMax) / 2) {
@@ -211,7 +211,7 @@ export let Punycode = module (
     };
 
     /// @brief The ASCII byte of a digit value 0-35: a-z then 0-9.
-    let digit_byte = func(d: int64) -> uint8 => d < 26 ? (d + 97) as uint8 : (d + 22) as uint8;
+    let digit_byte = func(d: int64) -> uint8 => if (d < 26) (d + 97) as uint8 else (d + 22) as uint8;
 
     /// @brief The value of a base-36 digit in either case, or -1.
     let digit_value = func(b: uint8) -> int64 {
@@ -221,8 +221,8 @@ export let Punycode = module (
         if (b >= 65 && b <= 90) {
             return (b as int64) - 65;
         }
-        return if (b >= 97 && b <= 122) -> (b as int64) - 97
-            else -> -1;
+        return if (b >= 97 && b <= 122) (b as int64) - 97
+            else -1;
     };
 
     /// @brief Inserts the value at the index, shifting later values right.

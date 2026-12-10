@@ -29,8 +29,8 @@ export let PercentEncoding = module (
     /// @brief Tests whether a byte is ALPHA, DIGIT, `-`, `.`, `_`, or `~` (RFC 3986 section 2.3).
     .[Pure, ThreadSafe]
     export let is_unreserved = func(b: uint8) -> bool {
-        return if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)) -> true
-            else -> b == 45 or 46 or 95 or 126;
+        return if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)) true
+            else b == 45 or 46 or 95 or 126;
     };
 
     /// @brief Tests whether a byte is one of the sub-delims `!$&'()*+,;=` (RFC 3986 section 2.2).
@@ -48,7 +48,7 @@ export let PercentEncoding = module (
             EncodeSet.PathSegment => is_pchar(b),
             EncodeSet.Path => is_pchar(b) || b == 47,
             EncodeSet.Query => is_pchar(b) || b == 47 or 63,
-            EncodeSet.QueryComponent => (is_pchar(b) || b == 47 or 63) && not (b == 38 or 61 or 43),
+            EncodeSet.QueryComponent => (is_pchar(b) || b == 47 or 63) && !(b == 38 or 61 or 43),
             EncodeSet.Fragment => is_pchar(b) || b == 47 or 63,
             EncodeSet.Form => (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
                 || b == 42 or 45 or 46 or 95,
@@ -103,8 +103,8 @@ export let PercentEncoding = module (
         last output: uint8[list] = new;
         last offsets: int[list] = new;
         last bad = decode_into(text, plus_as_space: false, output: output, offsets: offsets);
-        return if (bad >= 0) -> Result<uint8[list]>.Err(bad_triplet(bad))
-            else -> Result<uint8[list]>.Ok(output);
+        return if (bad >= 0) Result<uint8[list]>.Err(bad_triplet(bad))
+            else Result<uint8[list]>.Ok(output);
     };
 
     /// @brief The offset of the first byte that is neither kept by the set nor the start of a well-formed
@@ -116,7 +116,7 @@ export let PercentEncoding = module (
         while (i < count) {
             last b = text.byte_at(i);
             if (b == 37) {
-                return i unless is_triplet(text, i);
+                return unless (is_triplet(text, i)) i;
                 i += 3;
             } else if (is_allowed(b, set)) {
                 i++;
@@ -151,7 +151,7 @@ export let PercentEncoding = module (
             }
         }
         let [valid, result] = string.from_utf8(output);
-        if (not valid) {
+        if (!valid) {
             trap_with_message("invalid state: percent-encoding normalization broke UTF-8");
         }
         return result;
@@ -160,8 +160,8 @@ export let PercentEncoding = module (
     /// @brief Tests whether the text has a well-formed `%XX` triplet at the offset.
     .[Pure, ThreadSafe]
     export let is_triplet = func(text: string, offset: int) -> bool {
-        return if (offset + 2 >= text.byte_length || text.byte_at(offset) != 37) -> false
-            else -> hex_value(text.byte_at(offset + 1)) >= 0 && hex_value(text.byte_at(offset + 2)) >= 0;
+        return if (offset + 2 >= text.byte_length || text.byte_at(offset) != 37) false
+            else hex_value(text.byte_at(offset + 1)) >= 0 && hex_value(text.byte_at(offset + 2)) >= 0;
     };
 
     /// @brief The value of an ASCII hex digit in either case, or -1.
@@ -173,8 +173,8 @@ export let PercentEncoding = module (
         if (b >= 65 && b <= 70) {
             return (b as int) - 55;
         }
-        return if (b >= 97 && b <= 102) -> (b as int) - 87
-            else -> -1;
+        return if (b >= 97 && b <= 102) (b as int) - 87
+            else -1;
     };
 
     // Internal helpers.
@@ -199,7 +199,7 @@ export let PercentEncoding = module (
             last b = text.byte_at(i);
             offsets.append(i);
             if (b == 37) {
-                return i unless is_triplet(text, i);
+                return unless (is_triplet(text, i)) i;
                 output.append(((hex_value(text.byte_at(i + 1)) * 16) + hex_value(text.byte_at(i + 2))) as uint8);
                 i += 3;
             } else if (plus_as_space && b == 43) {
@@ -298,7 +298,7 @@ export let PercentEncoding = module (
     /// @brief The text of bytes known to be ASCII.
     let ascii_text = func(bytes: uint8[list]) -> string {
         let [valid, result] = string.from_utf8(bytes);
-        if (not valid) {
+        if (!valid) {
             trap_with_message("invalid state: percent-encoded output is not ASCII");
         }
         return result;

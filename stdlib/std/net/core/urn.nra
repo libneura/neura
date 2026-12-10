@@ -67,7 +67,7 @@ export let Urn = module (
 
         /// @brief URN-equivalence (RFC 8141 section 3).
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Urn) {
+            if (other !is that: Urn) {
                 return false;
             }
             return equivalence_key() == that.equivalence_key();
@@ -94,7 +94,7 @@ export let Urn = module (
         if (length == 0) {
             return failed(ParseErrorKind.Empty, 0, "empty URN");
         }
-        if (length < 4 || not strings.equals_ignore_ascii_case(text.slice(0, 4), "urn:")) {
+        if (length < 4 || !strings.equals_ignore_ascii_case(text.slice(0, 4), "urn:")) {
             return failed(ParseErrorKind.Syntax, 0, "a URN starts with \"urn:\"");
         }
         // NID: (alphanum) 0*30(ldh) (alphanum), then ':'.
@@ -121,7 +121,7 @@ export let Urn = module (
         let q = optional.Optional<string>.None;
         let f = optional.Optional<string>.None;
         if (position < length && text.byte_at(position) == 63) {
-            if (position + 1 >= length || not (text.byte_at(position + 1) == 43 or 61)) {
+            if (position + 1 >= length || !(text.byte_at(position + 1) == 43 or 61)) {
                 return failed(ParseErrorKind.Syntax, position, "'?' must start '?+' or '?='");
             }
             if (text.byte_at(position + 1) == 43) {

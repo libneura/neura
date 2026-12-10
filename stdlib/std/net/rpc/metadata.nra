@@ -31,7 +31,7 @@ export let Metadata = module (
         }
         for (let i = 0; i < name.byte_length; i++) {
             last b = name.byte_at(i);
-            return false unless(b >= 48 && b <= 57) || (b >= 97 && b <= 122) || b == 95 || b == 45 || b == 46;
+            return unless ((b >= 48 && b <= 57) || (b >= 97 && b <= 122) || b == 95 || b == 45 || b == 46) false;
         }
         return true;
     };
@@ -92,11 +92,11 @@ export let Metadata = module (
         .NoDiscard
         export let add = func(name: string, value: string) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
-            return invalid("invalid metadata name '" .. name .. "'") unless is_valid_name(lower);
+            return unless (is_valid_name(lower)) invalid("invalid metadata name '" .. name .. "'");
             if (is_binary_name(lower)) {
                 return invalid("metadata name '" .. lower .. "' is binary; use add_binary");
             }
-            return invalid("invalid metadata value for '" .. lower .. "'") unless is_valid_ascii_value(value);
+            return unless (is_valid_ascii_value(value)) invalid("invalid metadata value for '" .. lower .. "'");
             names.append(lower);
             values.append(value);
             return Result<Unit>.Ok(Unit.Value);
@@ -106,7 +106,7 @@ export let Metadata = module (
         .NoDiscard
         export let add_binary = func(name: string, value: uint8[list]) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
-            if (not is_valid_name(lower) || not is_binary_name(lower)) {
+            if (!is_valid_name(lower) || !is_binary_name(lower)) {
                 return invalid("binary metadata name '" .. name .. "' must be valid and end in -bin");
             }
             names.append(lower);
@@ -210,7 +210,7 @@ export let Metadata = module (
 
         /// @brief Equal when the entries are equal in order.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Metadata) {
+            if (other !is that: Metadata) {
                 return false;
             }
             last pairs = that.entries();
@@ -256,7 +256,7 @@ export let Metadata = module (
         last out: Metadata = new;
         for (let pair in pairs) {
             last lower = strings.to_ascii_lower(pair[0]);
-            if (not is_valid_name(lower)) {
+            if (!is_valid_name(lower)) {
                 continue;
             }
             if (is_binary_name(lower)) {

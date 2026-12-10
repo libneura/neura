@@ -9,7 +9,7 @@ import Std.Program as program;
 let EmptyLoop = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("looping");
-        do {
+        loop {
         }
         return program.ExitCode.Ok;
     };

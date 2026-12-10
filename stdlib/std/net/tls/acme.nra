@@ -46,8 +46,8 @@ export let Acme = module (
 
     /// @brief The wire name of a challenge type: "http-01", "dns-01" or "tls-alpn-01".
     .Pure
-    export let type_name = func(challenge: ChallengeType) -> string => challenge == ChallengeType.Http01 ? "http-01"
-        : challenge == ChallengeType.Dns01 ? "dns-01" : "tls-alpn-01";
+    export let type_name = func(challenge: ChallengeType) -> string => if (challenge == ChallengeType.Http01) "http-01"
+        else if (challenge == ChallengeType.Dns01) "dns-01" else "tls-alpn-01";
 
     /// @brief The RFC 7638 thumbprint of an RSA public key given as the base64url `n` and `e` members:
     /// base64url(SHA-256 of `{"e":..,"kty":"RSA","n":..}`).
@@ -150,7 +150,7 @@ export let Acme = module (
         if (request.method == "POST") {
             fields.set("Content-Length", content.length.to_string());
         }
-        let target = parsed.path == "" ? "/" : parsed.path;
+        let target = if (parsed.path == "") "/" else parsed.path;
         match (parsed.query) {
             Optional.Some(query) => {
                 target ..= "?" .. query;
@@ -163,7 +163,7 @@ export let Acme = module (
         }
         last limits = new wire.Limits(16384, 100, 1048576, 4096, 16384, false, ["GET", "HEAD", "POST"]);
         last reader = new wire.HeadReader(limits);
-        while (not reader.is_complete()) {
+        while (!reader.is_complete()) {
             reader.feed(read_more(stream)?)?;
         }
         last head = reader.response_head()?;
@@ -172,7 +172,7 @@ export let Acme = module (
         }
         if (head.headers.contains("Transfer-Encoding")) {
             last encodings = head.headers.list_elements("Transfer-Encoding");
-            if (encodings.length != 1 || not strings.equals_ignore_ascii_case(encodings[0], "chunked")
+            if (encodings.length != 1 || !strings.equals_ignore_ascii_case(encodings[0], "chunked")
                 || head.headers.contains("Content-Length")) {
                 return fail<http.Response>("acme.transport", "ambiguous or unsupported HTTP body encoding");
             }
@@ -202,7 +202,7 @@ export let Acme = module (
             wire.BodyFraming.Chunked => {
                 last decoder = new chunked.ChunkedDecoder(limits);
                 last output = decoder.feed(first)?;
-                while (not decoder.is_done()) {
+                while (!decoder.is_done()) {
                     append_body(output, decoder.feed(read_more(stream)?)?, limits.max_body_bytes)?;
                 }
                 if (decoder.remainder().length != 0) {
@@ -275,7 +275,7 @@ export let Acme = module (
             signing_key: AccountSigner = nil, account: string = "") {
             directory_url = directory;
             account_thumbprint = thumbprint;
-            transport = https == nil ? new HttpsTransport() : https;
+            transport = if (https == nil) new HttpsTransport() else https;
             signer = signing_key;
             account_url = account;
         };
@@ -409,7 +409,7 @@ export let Acme = module (
             ready()?;
             checked_url(directory_url, url)?;
             last account_key = public_fields(signer, account_thumbprint)?;
-            if (not use_jwk) {
+            if (!use_jwk) {
                 if (account_url.byte_length == 0) {
                     return fail<http.Response>("acme.account", "register an account or supply a registered account URL");
                 }
@@ -458,7 +458,7 @@ export let Acme = module (
         last base_host = optional_text(base.host);
         last target_host = optional_text(target.host);
         if (optional_text(base.scheme) != "https" || optional_text(target.scheme) != "https" || base_host == ""
-            || not strings.equals_ignore_ascii_case(base_host, target_host) || https_port(base.port) != https_port(target.port)
+            || !strings.equals_ignore_ascii_case(base_host, target_host) || https_port(base.port) != https_port(target.port)
             || https_port(target.port) < 1 || https_port(target.port) > 65535 || present(target.userinfo) || present(target.fragment)) {
             return fail<string>("acme.url", "ACME resources must be HTTPS URLs under the directory's origin without userinfo or fragments");
         }
@@ -501,7 +501,7 @@ export let Acme = module (
             actual = rsa_thumbprint(n, e);
         } else if (kind == "EC") {
             last curve = jose.required_text(fields, "crv", "acme.key")?;
-            if (not ((curve == "P-256" && signer.algorithm == "ES256") || (curve == "P-384" && signer.algorithm == "ES384")
+            if (!((curve == "P-256" && signer.algorithm == "ES256") || (curve == "P-384" && signer.algorithm == "ES384")
                 || (curve == "P-521" && signer.algorithm == "ES512"))) {
                 return fail<[string, json.JsonValue][list]>("acme.key", "the account algorithm must match the public key curve");
             }
@@ -531,7 +531,7 @@ export let Acme = module (
 
     let get_header = func(response: http.Response, name: string) -> string {
         last values = response.headers.get_all(name);
-        return values.length == 1 ? values[0] : "";
+        return if (values.length == 1) values[0] else "";
     };
 
     let response_text = func(response: http.Response) -> Result<string> => strings.from_bytes(response.body());
@@ -585,7 +585,7 @@ export let Acme = module (
         while (i < token.byte_length) {
             last c = token.byte_at(i);
             last valid = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95;
-            return Result<bool>.Err(errors.custom("acme.token", "the token is not base64url text")) unless valid;
+            return unless (valid) Result<bool>.Err(errors.custom("acme.token", "the token is not base64url text"));
             i++;
         }
         return Result<bool>.Ok(true);

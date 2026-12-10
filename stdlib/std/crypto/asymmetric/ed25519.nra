@@ -48,7 +48,7 @@ export let Ed25519 = module (
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Ed25519PublicKey) {
+            if (other !is that: Ed25519PublicKey) {
                 return false;
             }
             return constant_time.ct_eq(encoded, that.to_bytes());
@@ -189,8 +189,8 @@ export let Ed25519 = module (
 
     /// @brief Traps unless the context fits: 1 to 255 bytes for Ed25519ctx, 0 to 255 for Ed25519ph.
     let check_context = func(context: uint8[list], prehashed: bool) {
-        if (context.length > 255 || (not prehashed && context.length == 0)) {
-            trap_with_message("invalid argument: Ed25519 context must be " .. (prehashed ? "0" : "1") .. " to 255 bytes");
+        if (context.length > 255 || (!prehashed && context.length == 0)) {
+            trap_with_message("invalid argument: Ed25519 context must be " .. (if (prehashed) "0" else "1") .. " to 255 bytes");
         }
     };
 

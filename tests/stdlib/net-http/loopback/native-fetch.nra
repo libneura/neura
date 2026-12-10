@@ -38,7 +38,7 @@ let NativeFetch = module:program.Entry (
                 match (problem) {
                     errors.Error.Io { kind, message: _, path } => {
                         // An origin outside the grant is the error's path.
-                        if (kind == errors.IoErrorKind.CapabilityDenied && not strings.contains(path, " ")) {
+                        if (kind == errors.IoErrorKind.CapabilityDenied && !strings.contains(path, " ")) {
                             return "Io:" .. kind.to_string() .. ":" .. path;
                         }
                         return "Io:" .. kind.to_string();
@@ -112,9 +112,9 @@ let NativeFetch = module:program.Entry (
     };
 
     let send = func(api: string, url: string, mode: string) -> result.Result<string> {
-        last limit = mode == "deadline" ? duration.of_millis(400)
-            : mode == "short" || mode == "post-blocked" ? duration.of_millis(200) : duration.of_seconds(3);
-        last method = mode == "post-blocked" || mode == "post" ? "POST" : "GET";
+        last limit = if (mode == "deadline") duration.of_millis(400)
+            else if (mode == "short" || mode == "post-blocked") duration.of_millis(200) else duration.of_seconds(3);
+        last method = if (mode == "post-blocked" || mode == "post") "POST" else "GET";
         let body: uint8[list] = new;
         if (mode == "post-blocked") {
             // Larger than a normal TCP send queue; the fixture deliberately

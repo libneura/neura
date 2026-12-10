@@ -19,7 +19,7 @@ let Request = enum (
 // reach `prices`. The request channel's capacity bounds the backlog.
 let price_owner = func(requests: channels.Receiver<Request>) {
     last prices = maps.create<string, int>();
-    do {
+    loop {
         match (requests.receive()) {
             channels.Received.Value(request) => {
                 match (request) {

@@ -95,7 +95,7 @@ let PemTests = module (
         // A line of 65 characters (joining the first two lines' characters).
         let long_line = lines[0] + "\n" + lines[1] + lines[2].slice(0, 1) + "\n";
         for (let i = 2; i < lines.length; i++) {
-            long_line += (i == 2 ? lines[2].slice(1, lines[2].byte_length) : lines[i]) + "\n";
+            long_line += (if (i == 2) lines[2].slice(1, lines[2].byte_length) else lines[i]) + "\n";
         }
         last e1 = test.assert_err(pem.decode_all(long_line));
         test.assert_equal_int32(lines[0].byte_length + 1, error_offset(e1) as int32);

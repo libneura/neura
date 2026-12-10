@@ -60,8 +60,8 @@ export let UnixStream = module (
         .NoDiscard
         export let receive = func -> Result<Optional<uint8[list]>> {
             last chunk = stream.read(ReceiveChunk)?;
-            return if (chunk.length == 0) -> Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else -> Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
+            return if (chunk.length == 0) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
+                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
         };
 
         /// @brief Sends every byte; the `Std.Net.Transport` form of `write`.
@@ -84,7 +84,7 @@ export let UnixStream = module (
         /// For accepted streams the host reports the bound address.
         .NoDiscard
         export let local_address = func -> Result<UnixAddr> {
-            return Result<UnixAddr>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<UnixAddr>.Err(bytes.closed("socket", label));
             return match (known_local) {
                 Optional.Some(address) => Result<UnixAddr>.Ok(address),
                 Optional.None => match (host.local_address(id)) {
@@ -98,8 +98,8 @@ export let UnixStream = module (
         /// @brief Ends reading, writing or both on the connected Unix stream.
         .NoDiscard
         export let shutdown = func(how: Shutdown) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("socket", label)) unless open_now;
-            last code = how == Shutdown.Read ? 0 : how == Shutdown.Write ? 1 : 2;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
+            last code = if (how == Shutdown.Read) 0 else if (how == Shutdown.Write) 1 else 2;
             return match (host.shutdown(id, code)) {
                 host.DoneOutcome.Ok => bytes.ok(),
                 host.DoneOutcome.Error(failure) => Result<Unit>.Err(host_error.io(failure, "shutdown failed", label)),

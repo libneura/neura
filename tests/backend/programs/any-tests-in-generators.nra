@@ -58,7 +58,7 @@ let Main = module : program.Entry (
                 }
                 yield "text " .. text;
             }
-            if (item is not other: int) {
+            if (item !is other: int) {
                 yield "not an int";
             } else {
                 yield "an int " .. other.to_string();
@@ -88,7 +88,7 @@ let Main = module : program.Entry (
             if (keep && item is n: int) {
                 yield n;
             }
-            if (item is not m: int) {
+            if (item !is m: int) {
                 continue;
             }
             yield m + 100;

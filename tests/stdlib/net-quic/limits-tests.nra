@@ -25,7 +25,7 @@ let LimitsTests = module (
         if (server) {
             builder.set_certificate("server.pem", "server.key");
         }
-        last built = result.expect<tls.TlsConfig>(server ? builder.build_server() : builder.build_client(), "tls");
+        last built = result.expect<tls.TlsConfig>(if (server) builder.build_server() else builder.build_client(), "tls");
         return result.expect<config.QuicConfig>(config.create(built, bidirectional, connections.StackStreamLimit,
             datagrams, duration.of_seconds(30), 1200, congestion, early), "config");
     };

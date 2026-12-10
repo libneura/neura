@@ -80,9 +80,9 @@ let JweEcdhTests = module (
         last plaintext = bytes(row[offset + 8]);
         last protected = text(row[offset + 9]);
         last token = row[offset + 10];
-        last expected = alg == jwe.EcdhAlgorithm.Es
-            ? jwe.seal_with(sender, plaintext, ephemeral, iv, protected)
-            : jwe.seal_with(sender, plaintext, ephemeral, bytes(row[offset + 6]), iv, protected);
+        last expected = if (alg == jwe.EcdhAlgorithm.Es)
+            jwe.seal_with(sender, plaintext, ephemeral, iv, protected)
+            else jwe.seal_with(sender, plaintext, ephemeral, bytes(row[offset + 6]), iv, protected);
         test.assert_equal_string(token, test.assert_ok(expected));
         test.assert_equal_string(row[offset + 8], hex.encode(test.assert_ok(jwe.open(receiver, token))));
     };

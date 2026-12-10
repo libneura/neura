@@ -148,7 +148,7 @@ export let PrivateKeyInfo = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: EncryptedPrivateKeyInfo) {
+            if (other !is that: EncryptedPrivateKeyInfo) {
                 return false;
             }
             if (that.der_bytes.length != der_bytes.length) {
@@ -183,7 +183,7 @@ export let PrivateKeyInfo = module (
         if (dotted == oids.Aes128Cbc || dotted == oids.Aes128Gcm) {
             return 16;
         }
-        return if (dotted == oids.Aes192Cbc || dotted == oids.Aes192Gcm) -> 24 else -> 32;
+        return if (dotted == oids.Aes192Cbc || dotted == oids.Aes192Gcm) 24 else 32;
     };
 
     let derive = func(prf: string, password: uint8[list], salt: uint8[list], iterations: int, length: int)
@@ -207,7 +207,7 @@ export let PrivateKeyInfo = module (
     .[NoDiscard, Since("0.3.0")]
     export let parse = func(bytes: uint8[list]) -> Result<PrivateKeyInfo> {
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return fail<PrivateKeyInfo>(0, "OneAsymmetricKey must be a SEQUENCE");
         }
         let r = top.reader();
@@ -217,7 +217,7 @@ export let PrivateKeyInfo = module (
         let attributes: uint8[list] = new;
         match (r.optional_context(0)?) {
             Optional.Some(a) => {
-                return fail<PrivateKeyInfo>(a.offset, "attributes must be constructed") unless a.constructed;
+                return unless (a.constructed) fail<PrivateKeyInfo>(a.offset, "attributes must be constructed");
                 attributes = a.encoded();
             },
             Optional.None => {},
@@ -250,29 +250,29 @@ export let PrivateKeyInfo = module (
     .[NoDiscard, Since("0.3.0")]
     export let parse_encrypted = func(bytes: uint8[list]) -> Result<EncryptedPrivateKeyInfo> {
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return fail<EncryptedPrivateKeyInfo>(0, "EncryptedPrivateKeyInfo must be a SEQUENCE");
         }
         let r = top.reader();
         last scheme = identifiers.parse(r.next_universal(der.TagSequence, "encryptionAlgorithm")?)?;
         last data = (r.next_universal(der.TagOctetString, "encryptedData")?).octet_string()?;
         r.finish()?;
-        if (not scheme.oid.matches(oids.Pbes2)) {
+        if (!scheme.oid.matches(oids.Pbes2)) {
             return unsupported<EncryptedPrivateKeyInfo>("only PBES2 is supported");
         }
         last params = der.parse(scheme.parameters)?;
-        if (not params.is_universal(der.TagSequence)) {
+        if (!params.is_universal(der.TagSequence)) {
             return fail<EncryptedPrivateKeyInfo>(0, "PBES2-params must be a SEQUENCE");
         }
         let pr = params.reader();
         last kdf = identifiers.parse(pr.next_universal(der.TagSequence, "keyDerivationFunc")?)?;
         last enc = identifiers.parse(pr.next_universal(der.TagSequence, "encryptionScheme")?)?;
         pr.finish()?;
-        if (not kdf.oid.matches(oids.Pbkdf2)) {
+        if (!kdf.oid.matches(oids.Pbkdf2)) {
             return unsupported<EncryptedPrivateKeyInfo>("only PBKDF2 is supported");
         }
         last kp = der.parse(kdf.parameters)?;
-        if (not kp.is_universal(der.TagSequence)) {
+        if (!kp.is_universal(der.TagSequence)) {
             return fail<EncryptedPrivateKeyInfo>(0, "PBKDF2-params must be a SEQUENCE");
         }
         let kr = kp.reader();
@@ -292,7 +292,7 @@ export let PrivateKeyInfo = module (
         match (kr.optional_universal(der.TagSequence)?) {
             Optional.Some(p) => {
                 last id = identifiers.parse(p)?;
-                if (id.has_parameters() && not id.has_null_parameters()) {
+                if (id.has_parameters() && !id.has_null_parameters()) {
                     return fail<EncryptedPrivateKeyInfo>(p.offset, "PRF parameters must be NULL or absent");
                 }
                 prf = id.oid;
@@ -310,7 +310,7 @@ export let PrivateKeyInfo = module (
             }
         } else if (is_gcm(cipher)) {
             last gp = der.parse(enc.parameters)?;
-            if (not gp.is_universal(der.TagSequence)) {
+            if (!gp.is_universal(der.TagSequence)) {
                 return fail<EncryptedPrivateKeyInfo>(0, "GCMParameters must be a SEQUENCE");
             }
             let gr = gp.reader();
@@ -342,26 +342,26 @@ export let PrivateKeyInfo = module (
         if (iterations < 1 || salt.length == 0) {
             trap_with_message("invalid argument: PBES2 needs a salt and at least one iteration");
         }
-        if (not (prf == oids.HmacWithSha224 || prf == oids.HmacWithSha256 || prf == oids.HmacWithSha384
+        if (!(prf == oids.HmacWithSha224 || prf == oids.HmacWithSha256 || prf == oids.HmacWithSha384
             || prf == oids.HmacWithSha512)) {
             trap_with_message("invalid argument: unsupported PBKDF2 PRF");
         }
         last gcm_mode = is_gcm(cipher);
-        if (not gcm_mode && not (cipher == oids.Aes128Cbc || cipher == oids.Aes192Cbc || cipher == oids.Aes256Cbc)) {
+        if (!gcm_mode && !(cipher == oids.Aes128Cbc || cipher == oids.Aes192Cbc || cipher == oids.Aes256Cbc)) {
             trap_with_message("invalid argument: unsupported PBES2 cipher");
         }
-        if (iv.length != (gcm_mode ? 12 : 16)) {
+        if (iv.length != (if (gcm_mode) 12 else 16)) {
             trap_with_message("invalid argument: PBES2 IV or nonce has the wrong length");
         }
         last key = must_derive(prf, password, salt, iterations, aes_key_size(cipher));
         last plain = info.encode();
-        last data = gcm_mode ? new gcm.AesGcm(key).seal(iv, plain.expose(), new) : cbc.encrypt(key, iv, plain.expose());
+        last data = if (gcm_mode) new gcm.AesGcm(key).seal(iv, plain.expose(), new) else cbc.encrypt(key, iv, plain.expose());
         plain.wipe();
         last kdf = writer.sequence(new([writer.oid(oid_module.of(oids.Pbkdf2)), writer.sequence(new([
             writer.octet_string(salt), writer.integer(iterations as int64),
             writer.sequence(new([writer.oid(oid_module.of(prf)), writer.null()]))]))]));
-        last parameters = gcm_mode ? writer.sequence(new([writer.octet_string(iv), writer.integer(16)]))
-            : writer.octet_string(iv);
+        last parameters = if (gcm_mode) writer.sequence(new([writer.octet_string(iv), writer.integer(16)]))
+            else writer.octet_string(iv);
         last scheme = writer.sequence(new([writer.oid(oid_module.of(cipher)), parameters]));
         last encoded = writer.sequence(new([writer.sequence(new([writer.oid(oid_module.of(oids.Pbes2)),
             writer.sequence(new([kdf, scheme]))])), writer.octet_string(data)]));

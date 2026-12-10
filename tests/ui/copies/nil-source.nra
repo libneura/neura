@@ -1,2 +1,2 @@
 // nil is not a record (edge case 50).
-let copy = new with(nil) { };
+let copy = with(nil) { };

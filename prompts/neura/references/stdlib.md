@@ -165,7 +165,7 @@ let parse_port = func(text: string) -> result.Result<int> {
 };
 
 let find_user = func(id: int) -> optional.Optional<string> {
-    return id == 1 ? optional.Optional<string>.Some("ada") : optional.Optional<string>.None;
+    return if (id == 1) optional.Optional<string>.Some("ada") else optional.Optional<string>.None;
 };
 
 let App = module:program.Entry (

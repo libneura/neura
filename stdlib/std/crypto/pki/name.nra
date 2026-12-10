@@ -42,12 +42,12 @@ export let Name = module (
             value_tag = tag;
             text = value_text;
             is_text = string_valued;
-            normalized = string_valued ? normalize(value_text) : "";
+            normalized = if (string_valued) normalize(value_text) else "";
         };
 
         /// @brief RFC 5280 section 7.1 comparison.
         export let matches = func(other: AttributeTypeAndValue) -> bool {
-            if (not type.equals(other.type) || is_text != other.is_text) {
+            if (!type.equals(other.type) || is_text != other.is_text) {
                 return false;
             }
             if (is_text) {
@@ -60,13 +60,13 @@ export let Name = module (
             && matches(other as AttributeTypeAndValue);
 
         export override let hash_code = func -> uint32 =>
-            ((type.hash_code() as uint64) * 31 + ((is_text ? normalized.hash_code() : der.hash_range(value_der, 0,
+            ((type.hash_code() as uint64) * 31 + ((if (is_text) normalized.hash_code() else der.hash_range(value_der, 0,
                 value_der.length)) as uint64) & 4294967295) as uint32;
 
         /// @brief `<type>=<value>` in RFC 4514 form.
         export override let to_string = func -> string {
             last label = short_name(type.dotted);
-            return label .. "=#" .. hex.encode(value_der) unless is_text;
+            return unless (is_text) label .. "=#" .. hex.encode(value_der);
             return label .. "=" .. escape(text);
         };
     );
@@ -114,7 +114,7 @@ export let Name = module (
                 return false;
             }
             for (let i = 0; i < prefix.rdns.length; i++) {
-                if (not rdn_matches(rdns[i], prefix.rdns[i])) {
+                if (!rdn_matches(rdns[i], prefix.rdns[i])) {
                     return false;
                 }
             }
@@ -122,7 +122,7 @@ export let Name = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Name) {
+            if (other !is that: Name) {
                 return false;
             }
             return that.rdns.length == rdns.length && starts_with(that);
@@ -173,13 +173,13 @@ export let Name = module (
         for (let pair in a) {
             let found = false;
             for (let i = 0; i < b.length; i++) {
-                if (not matched[i] && pair.matches(b[i])) {
+                if (!matched[i] && pair.matches(b[i])) {
                     matched[i] = true;
                     found = true;
                     break;
                 }
             }
-            return false unless found;
+            return unless (found) false;
         }
         return true;
     };
@@ -247,17 +247,17 @@ export let Name = module (
     /// SEQUENCE { OBJECT IDENTIFIER, value } is a `Parse` error; a string value must be valid for its type.
     .[NoDiscard, Since("0.3.0")]
     export let parse = func(element: der.Element) -> Result<Name> {
-        if (not element.is_universal(der.TagSequence)) {
+        if (!element.is_universal(der.TagSequence)) {
             return fail<Name>(element.offset, "Name must be a SEQUENCE");
         }
         let rdns: AttributeTypeAndValue[list][list] = new;
         for (let rdn in element.children()?) {
-            if (not rdn.is_universal(der.TagSet)) {
+            if (!rdn.is_universal(der.TagSet)) {
                 return fail<Name>(rdn.offset, "RDN must be a SET");
             }
             let pairs: AttributeTypeAndValue[list] = new;
             for (let pair in rdn.children()?) {
-                if (not pair.is_universal(der.TagSequence)) {
+                if (!pair.is_universal(der.TagSequence)) {
                     return fail<Name>(pair.offset, "attribute must be a SEQUENCE");
                 }
                 let r = pair.reader();
@@ -295,9 +295,9 @@ export let Name = module (
         for (let i = 0; i < types.length; i++) {
             last dotted = dotted_of(types[i]);
             last type = oid_module.of(dotted);
-            last value = dotted == oids.Country || dotted == oids.SerialNumber ? writer.printable_string(values[i])
-                : (dotted == oids.EmailAddress || dotted == oids.DomainComponent ? writer.ia5_string(values[i])
-                : writer.utf8_string(values[i]));
+            last value = if (dotted == oids.Country || dotted == oids.SerialNumber) writer.printable_string(values[i])
+                else (if (dotted == oids.EmailAddress || dotted == oids.DomainComponent) writer.ia5_string(values[i])
+                else writer.utf8_string(values[i]));
             encoded_rdns.append(writer.set(new([writer.sequence(new([writer.oid(type), value]))])));
         }
         match (parse_der(writer.sequence(encoded_rdns))) {

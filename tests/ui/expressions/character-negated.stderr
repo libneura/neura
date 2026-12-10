@@ -1,9 +1,9 @@
 error[E0424]: integer literal is outside the range of uint8
- --> $DIR/character-negated.nra:4:16
+ --> $DIR/character-negated.nra:4:15
   |
-4 | let negated = -'A';
-  |                ^^^
+4 | let negated = -b'A';
+  |               ^^^^^
   |
-  = note: a character literal is the integer 65
+  = note: a byte literal is the byte 65
 
 For more information about this error, try `neura explain E0424`.

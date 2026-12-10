@@ -70,7 +70,7 @@ export let UnixSeqPacketSocket = module (
             if (max < 1) {
                 trap_with_message("invalid argument: max");
             }
-            return Result<Optional<uint8[list]>>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<Optional<uint8[list]>>.Err(bytes.closed("socket", label));
             return match (host.seqpacket_receive(id, max, timeout_nanos)) {
                 host.RecordOutcome.Ok(received) => record_of(received),
                 host.RecordOutcome.Error(code) => Result<Optional<uint8[list]>>.Err(
@@ -82,14 +82,14 @@ export let UnixSeqPacketSocket = module (
         /// tell from the end of the connection.
         .NoDiscard
         export let send = func(data: uint8[list]) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             if (data.length == 0) {
                 return Result<Unit>.Err(bytes.io(errors.IoErrorKind.InvalidInput,
                     "a sequenced-packet record cannot be empty", label));
             }
             return match (host.write(id, data)) {
-                host.CountOutcome.Ok(count) => count == data.length ? bytes.ok()
-                    : Result<Unit>.Err(bytes.no_progress("record send failed", label)),
+                host.CountOutcome.Ok(count) => if (count == data.length) bytes.ok()
+                    else Result<Unit>.Err(bytes.no_progress("record send failed", label)),
                 host.CountOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "record send failed", label)),
             };
         };
@@ -108,7 +108,7 @@ export let UnixSeqPacketSocket = module (
         /// @brief The listener's address for an accepted socket; otherwise the host's report of the bound address.
         .NoDiscard
         export let local_address = func -> Result<UnixAddr> {
-            return Result<UnixAddr>.Err(bytes.closed("socket", label)) unless open_now;
+            return unless (open_now) Result<UnixAddr>.Err(bytes.closed("socket", label));
             return match (known_local) {
                 Optional.Some(address) => Result<UnixAddr>.Ok(address),
                 Optional.None => match (host.local_address(id)) {
@@ -121,7 +121,7 @@ export let UnixSeqPacketSocket = module (
 
         /// @brief Releases the connection. Closing again returns Ok.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -139,8 +139,8 @@ export let UnixSeqPacketSocket = module (
         let record_of = func(received: [uint8[list], bool]) -> Result<Optional<uint8[list]>> {
             let [data, cut] = received;
             truncated = cut;
-            return if (data.length == 0 && not cut) -> Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else -> Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(data));
+            return if (data.length == 0 && !cut) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
+                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(data));
         };
     );
 

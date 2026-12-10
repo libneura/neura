@@ -34,14 +34,14 @@ export let HostName = module (
     /// @brief `matches_dns` for a certificate the caller has just parsed from its encoding.
     .[Internal, NoDiscard]
     export let dns_in = func(certificate: Certificate, host: string) -> bool {
-        if (not ascii(host)) {
+        if (!ascii(host)) {
             return false;
         }
         let reference = lower(host);
         if (reference.byte_length > 0 && reference.byte_at(reference.byte_length - 1) == 46) {
             reference = reference.slice(0, reference.byte_length - 1);
         }
-        if (not is_dns_name(reference, false)) {
+        if (!is_dns_name(reference, false)) {
             return false;
         }
         match (certificate.subject_alt_names) {
@@ -104,7 +104,7 @@ export let HostName = module (
     .[Internal, NoDiscard]
     export let email_in = func(certificate: Certificate, address: string) -> bool {
         last at = last_at(address);
-        if (at <= 0 || not ascii(address)) {
+        if (at <= 0 || !ascii(address)) {
             return false;
         }
         match (certificate.subject_alt_names) {
@@ -146,7 +146,7 @@ export let HostName = module (
     let dns_matches = func(presented: string, reference: string) -> bool {
         if (presented.byte_length > 2 && presented.byte_at(0) == 42 && presented.byte_at(1) == 46) {
             last suffix = presented.slice(1, presented.byte_length);
-            if (not is_dns_name(presented.slice(2, presented.byte_length), false) || labels(suffix) < 2) {
+            if (!is_dns_name(presented.slice(2, presented.byte_length), false) || labels(suffix) < 2) {
                 return false;
             }
             // One whole label before the suffix.
@@ -155,7 +155,7 @@ export let HostName = module (
             }
             last head = reference.slice(0, reference.byte_length - suffix.byte_length);
             return reference.slice(reference.byte_length - suffix.byte_length, reference.byte_length) == suffix
-                && head.byte_length > 0 && not contains_dot(head);
+                && head.byte_length > 0 && !contains_dot(head);
         }
         return is_dns_name(presented, false) && presented == reference;
     };
@@ -195,7 +195,7 @@ export let HostName = module (
                     last c = name.byte_at(j);
                     last letter = (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
                     last digit = c >= 48 && c <= 57;
-                    if (not (letter || digit || (c == 45 && j != start && j != i - 1))) {
+                    if (!(letter || digit || (c == 45 && j != start && j != i - 1))) {
                         return false;
                     }
                 }
@@ -333,7 +333,7 @@ export let HostName = module (
             }
         }
         last groups = head.length + tail.length + v4.length / 2;
-        if ((seen_gap && groups > 7) || (not seen_gap && groups != 8)) {
+        if ((seen_gap && groups > 7) || (!seen_gap && groups != 8)) {
             return Optional<uint8[list]>.None;
         }
         let out: uint8[list] = new;
@@ -360,7 +360,7 @@ export let HostName = module (
         let out: uint8[list] = new;
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            out.append(c >= 65 && c <= 90 ? c + 32 : c);
+            out.append(if (c >= 65 && c <= 90) c + 32 else c);
         }
         return utf8.decode_lossy(out);
     };

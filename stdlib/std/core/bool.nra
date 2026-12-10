@@ -8,7 +8,7 @@ import * from Std.Core.Result;
 export let Bool = module implements Ordered<bool>, Parseable<bool> (
     /// @brief 1 for true, 0 for false.
     .[Inline, Pure, ThreadSafe]
-    export let to_int = func(v: bool) -> int => v ? 1 : 0;
+    export let to_int = func(v: bool) -> int => if (v) 1 else 0;
 
     /// @brief Returns true when exactly one operand is true.
     .[Inline, Pure, ThreadSafe]
@@ -20,7 +20,7 @@ export let Bool = module implements Ordered<bool>, Parseable<bool> (
         if (a == b) {
             return Ordering.Equal;
         }
-        return if (b) -> Ordering.Less else -> Ordering.Greater;
+        return if (b) Ordering.Less else Ordering.Greater;
     };
 
     /// @brief 1231 for true and 1237 for false (section 5.2).
@@ -30,7 +30,7 @@ export let Bool = module implements Ordered<bool>, Parseable<bool> (
     /// @brief Returns the lowercase text `true` or `false`.
     .[Pure, ThreadSafe]
     export let to_string = func(v: bool) -> string {
-        return if (v) -> "true" else -> "false";
+        return if (v) "true" else "false";
     };
 
     /// @brief Accepts exactly `true` and `false`.

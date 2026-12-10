@@ -105,9 +105,9 @@ let MacTests = module (
             last xof = rows[i + 1] == "true";
             let out: uint8[list] = new;
             if (rows[i] == "128") {
-                out = xof ? kmac.kmac128_xof(key, data, length, custom) : kmac.kmac128(key, data, length, custom);
+                out = if (xof) kmac.kmac128_xof(key, data, length, custom) else kmac.kmac128(key, data, length, custom);
             } else {
-                out = xof ? kmac.kmac256_xof(key, data, length, custom) : kmac.kmac256(key, data, length, custom);
+                out = if (xof) kmac.kmac256_xof(key, data, length, custom) else kmac.kmac256(key, data, length, custom);
             }
             test.assert_equal_string(rows[i + 6], hex.encode(out));
         }

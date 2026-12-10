@@ -43,7 +43,7 @@ export let Handshake = module (
 
         /// @brief Equal when the names match without ASCII case and the values match exactly.
         export override let equals = func(other: class) -> bool {
-            if (other is not header: Header) {
+            if (other !is header: Header) {
                 return false;
             }
             return strings.equals_ignore_ascii_case(name, header.name) && value == header.value;
@@ -176,7 +176,7 @@ export let Handshake = module (
 
         /// @brief Equal when the chosen protocol and the extension response are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ServerAcceptance) {
+            if (other !is that: ServerAcceptance) {
                 return false;
             }
             return optionals.equals<string>(protocol, that.protocol) && extensions == that.extensions;
@@ -281,11 +281,11 @@ export let Handshake = module (
         let joined = "";
         for (let header in headers) {
             if (strings.equals_ignore_ascii_case(header.name, name)) {
-                joined = found ? joined .. ", " .. header.value : header.value;
+                joined = if (found) joined .. ", " .. header.value else header.value;
                 found = true;
             }
         }
-        return found ? Optional<string>.Some(joined) : Optional<string>.None;
+        return if (found) Optional<string>.Some(joined) else Optional<string>.None;
     };
 
     /// @brief The trimmed, non-empty elements of a comma-separated header value.
@@ -323,15 +323,15 @@ export let Handshake = module (
         if (head.method != "GET") {
             return fail<ClientOffer>("the method must be GET, not " .. head.method);
         }
-        return fail<ClientOffer>("the HTTP version must be 1.1 or later, not " .. head.version) unless is_http11_or_later(head.version);
+        return unless (is_http11_or_later(head.version)) fail<ClientOffer>("the HTTP version must be 1.1 or later, not " .. head.version);
         last host = header_value(head.headers, "Host");
-        if (not is_some<string>(host)) {
+        if (!is_some<string>(host)) {
             return fail<ClientOffer>("the Host header is missing");
         }
-        return fail<ClientOffer>("the Upgrade header must contain websocket") unless list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket");
-        return fail<ClientOffer>("the Connection header must contain Upgrade") unless list_contains(text_or_empty(header_value(head.headers, "Connection")), "Upgrade");
+        return unless (list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket")) fail<ClientOffer>("the Upgrade header must contain websocket");
+        return unless (list_contains(text_or_empty(header_value(head.headers, "Connection")), "Upgrade")) fail<ClientOffer>("the Connection header must contain Upgrade");
         last key = text_or_empty(header_value(head.headers, "Sec-WebSocket-Key"));
-        return fail<ClientOffer>("the Sec-WebSocket-Key header must be base64 of 16 bytes") unless is_valid_key(key);
+        return unless (is_valid_key(key)) fail<ClientOffer>("the Sec-WebSocket-Key header must be base64 of 16 bytes");
         last version = text_or_empty(header_value(head.headers, "Sec-WebSocket-Version"));
         if (version != Version) {
             return fail<ClientOffer>("unsupported Sec-WebSocket-Version \"" .. version .. "\" (expected 13)");
@@ -374,8 +374,8 @@ export let Handshake = module (
         if (head.status != 101) {
             return fail<ServerAcceptance>("the status must be 101, not " .. head.status.to_string());
         }
-        return fail<ServerAcceptance>("the Upgrade header must contain websocket") unless list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket");
-        return fail<ServerAcceptance>("the Connection header must contain Upgrade") unless list_contains(text_or_empty(header_value(head.headers, "Connection")), "Upgrade");
+        return unless (list_contains(text_or_empty(header_value(head.headers, "Upgrade")), "websocket")) fail<ServerAcceptance>("the Upgrade header must contain websocket");
+        return unless (list_contains(text_or_empty(header_value(head.headers, "Connection")), "Upgrade")) fail<ServerAcceptance>("the Connection header must contain Upgrade");
         last accept = text_or_empty(header_value(head.headers, "Sec-WebSocket-Accept"));
         if (accept != accept_key(request.key)) {
             return fail<ServerAcceptance>("the Sec-WebSocket-Accept header does not match the key");
@@ -391,7 +391,7 @@ export let Handshake = module (
                         offered = true;
                     }
                 }
-                return fail<ServerAcceptance>("the server chose a subprotocol the client did not offer: " .. chosen) unless offered;
+                return unless (offered) fail<ServerAcceptance>("the server chose a subprotocol the client did not offer: " .. chosen);
                 protocol = Optional<string>.Some(chosen);
             },
             Optional.None => {},
@@ -406,7 +406,7 @@ export let Handshake = module (
                         known = true;
                     }
                 }
-                return fail<ServerAcceptance>("the server accepted an extension the client did not offer: " .. name) unless known;
+                return unless (known) fail<ServerAcceptance>("the server accepted an extension the client did not offer: " .. name);
             }
         }
         return Result<ServerAcceptance>.Ok(new ServerAcceptance(protocol, extensions));
@@ -418,7 +418,7 @@ export let Handshake = module (
         last names: string[list] = new;
         for (let element in split_list(value)) {
             last semicolon = strings.index_of(element, ";");
-            last name = semicolon < 0 ? element : strings.trim(element.slice(0, semicolon));
+            last name = if (semicolon < 0) element else strings.trim(element.slice(0, semicolon));
             names.append(name);
         }
         return names;
@@ -489,7 +489,7 @@ export let Handshake = module (
             return fail<ResponseHead>("empty response head");
         }
         last parts = strings.split_limit(lines[0], " ", 3);
-        if (parts.length < 2 || not strings.starts_with(parts[0], "HTTP/") || parts[1].byte_length != 3) {
+        if (parts.length < 2 || !strings.starts_with(parts[0], "HTTP/") || parts[1].byte_length != 3) {
             return fail<ResponseHead>("malformed status line: " .. lines[0]);
         }
         let status = 0;
@@ -500,7 +500,7 @@ export let Handshake = module (
             }
             status = status * 10 + ((digit - 48) as int);
         }
-        last reason = parts.length == 3 ? parts[2] : "";
+        last reason = if (parts.length == 3) parts[2] else "";
         last headers: Header[list] = new;
         for (let i = 1; i < lines.length; i++) {
             match (parse_header_line(lines[i])) {
@@ -533,8 +533,8 @@ export let Handshake = module (
             return fail<Header>("malformed header line: " .. line);
         }
         last name = line.slice(0, colon);
-        return if (strings.contains(name, " ") || strings.contains(name, "\t")) -> fail<Header>("malformed header name: " .. name)
-            else -> Result<Header>.Ok(new Header(name, strings.trim(line.slice(colon + 1, line.byte_length))));
+        return if (strings.contains(name, " ") || strings.contains(name, "\t")) fail<Header>("malformed header name: " .. name)
+            else Result<Header>.Ok(new Header(name, strings.trim(line.slice(colon + 1, line.byte_length))));
     };
 
     /// @brief Whether the version text is HTTP/1.1 or a later HTTP version.
@@ -542,7 +542,7 @@ export let Handshake = module (
         if (version == "HTTP/1.1") {
             return true;
         }
-        if (not strings.starts_with(version, "HTTP/") || version.byte_length < 6) {
+        if (!strings.starts_with(version, "HTTP/") || version.byte_length < 6) {
             return false;
         }
         last major = version.byte_at(5);

@@ -51,7 +51,7 @@ let FlatBuffersTests = module (
         test.assert_equal_string("Sidekick", text_at(friend, 1));
         // Schema evolution: a slot past the friend's vtable reads as its default.
         test.assert_equal<int32>(150, test.assert_ok<int32>(friend.int32_at(9, 150)));
-        test.assert(not test.assert_ok<bool>(friend.has(4)));
+        test.assert(!test.assert_ok<bool>(friend.has(4)));
         last scores = test.assert_some<flat.FlatVector>(test.assert_ok<optional.Optional<flat.FlatVector>>(monster.vector_at(4)));
         test.assert_equal<int>(3, scores.length);
         test.assert_equal<int32>(1, test.assert_ok<int32>(scores.int32_at(0)));
@@ -169,7 +169,7 @@ let FlatBuffersTests = module (
         test.assert_equal<int64>(-9223372036854775807 - 1, test.assert_ok<int64>(table.int64_at(5, 0)));
         test.assert(test.assert_ok<float32>(table.float32_at(6, 0.0)) == 0.5);
         test.assert_equal<int16>(-32768, test.assert_ok<int16>(table.int16_at(7, 0)));
-        test.assert(not test.assert_ok<bool>(table.has(8)));
+        test.assert(!test.assert_ok<bool>(table.has(8)));
         test.assert_equal<int64>(42, test.assert_ok<int64>(table.int64_at(8, 42)));
         // A slot past the vtable is absent.
         test.assert_equal<int64>(7, test.assert_ok<int64>(table.int64_at(20, 7)));
@@ -213,7 +213,7 @@ let FlatBuffersTests = module (
             for (let change in changes) {
                 last damaged: uint8[list] = new;
                 for (let i = 0; i < reference.length; i++) {
-                    damaged.append(i == at ? change : reference[i]);
+                    damaged.append(if (i == at) change else reference[i]);
                 }
                 walk(damaged);
             }

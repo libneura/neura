@@ -1,8 +1,8 @@
-error[E0572]: 'new with' copies a record, and this is 'Shape'
- --> $DIR/class-source.nra:6:21
+error[E0572]: 'with' copies a record, and this is 'Shape'
+ --> $DIR/class-source.nra:6:17
   |
-6 | let copy = new with(shape) { };
-  |                     ^^^^^ not a value of a record type
+6 | let copy = with(shape) { };
+  |                 ^^^^^ not a value of a record type
   |
   = help: construct the class with 'new', or declare it as a record
 

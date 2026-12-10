@@ -99,7 +99,7 @@ export let Rsa = module (
         export let exponent = func -> uint8[list] => rsa_core.strip(mp.to_bytes_be(core.e, core.e.length * 4));
 
         export override let equals = func(other: class) -> bool {
-            if (other is not key: RsaPublicKey) {
+            if (other !is key: RsaPublicKey) {
                 return false;
             }
             return constant_time.ct_eq(modulus(), key.modulus()) && constant_time.ct_eq(exponent(), key.exponent());
@@ -139,7 +139,7 @@ export let Rsa = module (
             }
             core = new(public_key.core, parts[0], parts[1], parts[2], parts[3], parts[4]);
             material = new(serialize(public_key.core, parts, private_exponent));
-            if (not self_check(core)) {
+            if (!self_check(core)) {
                 trap_with_message("invalid argument: inconsistent RSA private key");
             }
         } or func(modulus: uint8[list], exponent: uint8[list], private_exponent: uint8[list],
@@ -152,7 +152,7 @@ export let Rsa = module (
             }
             core = new(public_key.core, parts[0], parts[1], parts[2], parts[3], parts[4]);
             material = new(serialize(public_key.core, parts, private_exponent));
-            if (not self_check(core)) {
+            if (!self_check(core)) {
                 trap_with_message("invalid argument: inconsistent RSA private key");
             }
         };
@@ -199,7 +199,7 @@ export let Rsa = module (
         last half_limbs = (n.length + 1) / 2 + 1;
         last p = mp.from_bytes_be(rsa_core.strip(prime_p), half_limbs);
         last q = mp.from_bytes_be(rsa_core.strip(prime_q), half_limbs);
-        if (not product_is(p, q, n) || (p[0] & 1) == 0 || (q[0] & 1) == 0) {
+        if (!product_is(p, q, n) || (p[0] & 1) == 0 || (q[0] & 1) == 0) {
             return new;
         }
         last d = mp.from_bytes_be(rsa_core.strip(private_exponent), n.length);
@@ -217,7 +217,7 @@ export let Rsa = module (
         last half_limbs = (n.length + 1) / 2 + 1;
         last p = mp.from_bytes_be(rsa_core.strip(prime_p), half_limbs);
         last q = mp.from_bytes_be(rsa_core.strip(prime_q), half_limbs);
-        if (not product_is(p, q, n) || (p[0] & 1) == 0 || (q[0] & 1) == 0 || coefficient.length > 4 * half_limbs
+        if (!product_is(p, q, n) || (p[0] & 1) == 0 || (q[0] & 1) == 0 || coefficient.length > 4 * half_limbs
             || exponent_p.length > 4 * half_limbs || exponent_q.length > 4 * half_limbs) {
             return new;
         }
@@ -236,7 +236,7 @@ export let Rsa = module (
         }
         last product = mp.mul_full(p, q);
         for (let i = 0; i < product.length; i++) {
-            if (product[i] != (i < n.length ? n[i] : 0)) {
+            if (product[i] != (if (i < n.length) n[i] else 0)) {
                 return false;
             }
         }
@@ -277,7 +277,7 @@ export let Rsa = module (
         if (problem != "") {
             return Result<RsaPublicKey>.Err(error.custom("crypto.invalid_key", problem));
         }
-        if (not size_allowed(modulus)) {
+        if (!size_allowed(modulus)) {
             return Result<RsaPublicKey>.Err(error.custom("crypto.policy", size_denied()));
         }
         return Result<RsaPublicKey>.Ok(new RsaPublicKey(modulus, exponent));
@@ -298,14 +298,14 @@ export let Rsa = module (
         if (problem != "") {
             return Result<RsaPrivateKey>.Err(error.custom("crypto.invalid_key", problem));
         }
-        if (not size_allowed(modulus)) {
+        if (!size_allowed(modulus)) {
             return Result<RsaPrivateKey>.Err(error.custom("crypto.policy", size_denied()));
         }
         last public_key = new RsaPublicKey(modulus, exponent);
         last crt = exponent_p.length > 0 && exponent_q.length > 0 && coefficient.length > 0;
-        last parts = crt ? given(public_key, prime_p, prime_q, exponent_p, exponent_q, coefficient)
-            : complete(public_key, private_exponent, prime_p, prime_q);
-        if (parts.length == 0 || not self_check(new rsa_core.PrivateCore(public_key.core, parts[0], parts[1], parts[2],
+        last parts = if (crt) given(public_key, prime_p, prime_q, exponent_p, exponent_q, coefficient)
+            else complete(public_key, private_exponent, prime_p, prime_q);
+        if (parts.length == 0 || !self_check(new rsa_core.PrivateCore(public_key.core, parts[0], parts[1], parts[2],
             parts[3], parts[4]))) {
             return Result<RsaPrivateKey>.Err(error.custom("crypto.invalid_key", "inconsistent RSA private key"));
         }
@@ -318,7 +318,7 @@ export let Rsa = module (
 
     /// @brief The Miller-Rabin rounds of FIPS 186-5 Table B.1 (error probability 2^-112 and below) for primes
     /// of a modulus of `bits` bits.
-    let rounds = func(bits: int) -> int => bits <= 2048 ? 5 : 4;
+    let rounds = func(bits: int) -> int => if (bits <= 2048) 5 else 4;
 
     /// @brief The odd primes below 2000, by a sieve.
     let small_primes = func -> uint32[list] {
@@ -328,7 +328,7 @@ export let Rsa = module (
         }
         let out: uint32[list] = new;
         for (let i = 3; i < 2000; i += 2) {
-            if (not composite[i]) {
+            if (!composite[i]) {
                 out.append(i as uint32);
                 for (let j = i * i; j < 2000; j += 2 * i) {
                     composite[j] = true;
@@ -401,7 +401,7 @@ export let Rsa = module (
                     break;
                 }
             }
-            return Result<bool>.Ok(false) unless passed;
+            return unless (passed) Result<bool>.Ok(false);
         }
         return Result<bool>.Ok(true);
     };
@@ -430,7 +430,7 @@ export let Rsa = module (
             w[0] = w[0] | 3;
             if (other.length > 0) {
                 // Step 5.5: reject |p - q| <= 2^(nlen/2 - 100).
-                last difference = mp.less(w, other) == 1 ? mp.plain_sub(other, w) : mp.plain_sub(w, other);
+                last difference = if (mp.less(w, other) == 1) mp.plain_sub(other, w) else mp.plain_sub(w, other);
                 if (mp.is_zero(difference) == 1
                     || mp.bit_length(mp.plain_sub(difference, mp.small(1, limbs))) <= half - 100) {
                     continue;

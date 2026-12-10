@@ -378,7 +378,7 @@ export let MlDsaCore = module (
             } else {
                 r1 = (r - r0) / (2 * gamma2);
             }
-            return r1 unless hint;
+            return unless (hint) r1;
             if (r0 > 0) {
                 return (r1 + 1) % m;
             }
@@ -542,7 +542,7 @@ export let MlDsaCore = module (
             for (let i = 0; i < t0_packed.length; i++) {
                 diff = diff | (t0_packed[i] ^ sk[at + i]);
             }
-            return if (diff != 0) -> new else -> pk;
+            return if (diff != 0) new else pk;
         };
 
         // ---- Signing (Algorithm 7) ----
@@ -634,7 +634,7 @@ export let MlDsaCore = module (
                     ok = norm_below(poly, gamma1 - beta);
                     z.append(poly);
                 }
-                if (not ok) {
+                if (!ok) {
                     continue;
                 }
                 // r0 = LowBits(w - c s2), checked against gamma2 - beta; then the hint.
@@ -666,7 +666,7 @@ export let MlDsaCore = module (
                     }
                     hints.append(row);
                 }
-                if (not ok || count > omega) {
+                if (!ok || count > omega) {
                     continue;
                 }
                 let sig = words.copy(c_tilde);
@@ -709,7 +709,7 @@ export let MlDsaCore = module (
             let z_hat: int64[list][list] = new;
             for (let s = 0; s < l; s++) {
                 let poly = unpack_signed(sig, at, gamma1_bits + 1, gamma1);
-                if (not norm_below(poly, gamma1 - beta)) {
+                if (!norm_below(poly, gamma1 - beta)) {
                     return false;
                 }
                 ntt(poly);

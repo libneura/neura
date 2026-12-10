@@ -16,7 +16,7 @@ let stash = func(body: func() -> Log) {
 };
 
 let work = func() -> Result<int> {
-    using (log = new Log()) {
+    using (const log = new Log()) {
         stash(func() -> Log => log);
     }
     return Result<int>.Ok(0);

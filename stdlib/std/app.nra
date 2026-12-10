@@ -125,7 +125,7 @@ export let App = module (
                 last none: uint8[list] = new;
                 return Result<uint8[list]>.Ok(none);
             }
-            match (server.read_body(max < 1 ? 1 : max)) {
+            match (server.read_body(if (max < 1) 1 else max)) {
                 server.BytesOutcome.Error(code) => {
                     return Result<uint8[list]>.Err(host_error.io(code, "request body read failed", ""));
                 },
@@ -224,7 +224,7 @@ export let App = module (
             }
             fields.append([name, value]);
             last copy = new Response(status, fields, body);
-            return streamed ? copy.with_stream(producer) : copy;
+            return if (streamed) copy.with_stream(producer) else copy;
         };
 
         /// @brief A copy whose body is written by `function` while the client receives it, instead of `body`;
@@ -371,7 +371,7 @@ export let App = module (
         .NoDiscard
         export let config = func(key: string) -> Optional<string> {
             return match (server.config(key)) {
-                server.ConfigOutcome.Ok(found) => found[0] ? Optional<string>.Some(found[1]) : Optional<string>.None,
+                server.ConfigOutcome.Ok(found) => if (found[0]) Optional<string>.Some(found[1]) else Optional<string>.None,
                 server.ConfigOutcome.Error(_) => Optional<string>.None,
             };
         };

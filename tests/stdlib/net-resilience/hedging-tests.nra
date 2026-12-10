@@ -52,8 +52,8 @@ let HedgingTests = module (
             -> func(string) -> result.Result<string> =>
         new func(request: string) -> result.Result<string> {
             last n = calls.add(1);
-            last finished = pause(n == slow_call ? slow : fast);
-            return result.Result<string>.Ok((finished ? "done " : "cancelled ") + n.to_string());
+            last finished = pause(if (n == slow_call) slow else fast);
+            return result.Result<string>.Ok((if (finished) "done " else "cancelled ") + n.to_string());
         };
 
     let fails_fast = func(request: string) -> result.Result<string> {

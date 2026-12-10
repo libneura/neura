@@ -1,13 +1,13 @@
-error[E0261]: control character in character literal
+error[E0261]: control character in byte literal
  --> $DIR/character-tab.nra:3:11
   |
-3 | let tab = '    ';
-  |           ^^^^^^ a tab is written \t
+3 | let tab = b'    ';
+  |           ^^^^^^^ a tab is written \t
   |
-  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits, and \u{H} with one to six hexadecimal digits and a value up to FF
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
 help: write the escape
   |
-3 | let tab = '\t';
-  |           ~~~~
+3 | let tab = b'\t';
+  |           ~~~~~
 
 For more information about this error, try `neura explain E0261`.

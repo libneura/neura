@@ -40,9 +40,9 @@ let deferred = func(n: int) -> int {
 
 let used = func(flag: bool, text: string) -> Result<int> {
     defer console.print_line("outer defer");
-    using (outer = new Resource("outer")) {
+    using (const outer = new Resource("outer")) {
         defer console.print_line("inner defer");
-        using (inner = new Resource("inner")) {
+        using (const inner = new Resource("inner")) {
             if (flag) {
                 return Result<int>.Ok(parse(text)? + 1);
             } else {

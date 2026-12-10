@@ -49,7 +49,7 @@ let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let parts: int32[] = [0, -1, 2];
         last rendered = pages.show(false, parts, "title", receive);
-        return rendered == nil ? program.ExitCode.Failure : program.ExitCode.Ok;
+        return if (rendered == nil) program.ExitCode.Failure else program.ExitCode.Ok;
     };
 );
 """
@@ -62,7 +62,7 @@ let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last numeric = view(42);
         last text = view("text");
-        return numeric == nil || text == nil ? program.ExitCode.Failure : program.ExitCode.Ok;
+        return if (numeric == nil || text == nil) program.ExitCode.Failure else program.ExitCode.Ok;
     };
 );
 """
@@ -191,6 +191,32 @@ def file_boundaries(root):
         neura(root, "check", "--error-format=short", source.name, error="E1011")
 
 
+def retired_forms(root):
+    # A retired form in a standalone template file is reported in the template's coordinates, and
+    # `check --fix` rewrites the template: the 'not' (E0277), and the character literal (E0290), whose
+    # typed fix needs lowering, which runs only once the template parses.
+    source = root / "retired.nra"
+    source.write_text('let view = html(on: bool) from "./retired.html";\n', encoding="utf-8")
+    template = root / "retired.html"
+    template.write_text("<p>{'A'.to_string()} @if (not on) {<b>x</b>}</p>\n", encoding="utf-8")
+    message = neura(root, "check", "--error-format=short", source.name, error="E0277")
+    for expected in ("retired.html:1:27: error[E0277]", "retired.html:1:5: error[E0290]"):
+        if expected not in message:
+            raise AssertionError(f"expected {expected}\n{message}")
+    neura(root, "check", "--fix", "--fix-only=E0277", source.name, error="E0290")
+    if template.read_text(encoding="utf-8") != "<p>{'A'.to_string()} @if (!on) {<b>x</b>}</p>\n":
+        raise AssertionError(f"E0277's fix in the template\n{template.read_text(encoding='utf-8')}")
+    message = neura(root, "check", "--error-format=short", source.name, error="E0290")
+    if "retired.html:1:5: error[E0290]" not in message:
+        raise AssertionError(f"expected E0290 in the template\n{message}")
+    neura(root, "check", "--fix", source.name)
+    if template.read_text(encoding="utf-8") != "<p>{b'A'.to_string()} @if (!on) {<b>x</b>}</p>\n":
+        raise AssertionError(f"E0290's fix in the template\n{template.read_text(encoding='utf-8')}")
+    neura(root, "check", source.name)
+    if source.read_text(encoding="utf-8") != 'let view = html(on: bool) from "./retired.html";\n':
+        raise AssertionError("the fixes changed the file that reads the template")
+
+
 def nesting(root):
     # A hole continues the count of the element that holds it, and reports the limit as E0809 at the construct
     # that passes it. An external template counts from its own first element; an inline one is three levels
@@ -270,6 +296,7 @@ def main():
         root.mkdir()
         compare_views(root)
         file_boundaries(root)
+        retired_forms(root)
         nesting(root)
         library_values(root)
         descriptor_limits(root)

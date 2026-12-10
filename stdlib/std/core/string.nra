@@ -93,7 +93,7 @@ export let String = module:strings (
     .[Pure, ThreadSafe]
     export let region_matches = func(s: string, start: int, other: string, other_start: int, byte_count: int)
         -> bool {
-        if (not valid_region(s, start, byte_count) || not valid_region(other, other_start, byte_count)) {
+        if (!valid_region(s, start, byte_count) || !valid_region(other, other_start, byte_count)) {
             return false;
         }
         return s.slice(start, start + byte_count) == other.slice(other_start, other_start + byte_count);
@@ -102,7 +102,7 @@ export let String = module:strings (
     /// @brief Compares valid byte ranges after folding ASCII letters. Invalid regions return false.
     export let region_matches_ignore_ascii_case =
         func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool {
-            if (not valid_region(s, start, byte_count) || not valid_region(other, other_start, byte_count)) {
+            if (!valid_region(s, start, byte_count) || !valid_region(other, other_start, byte_count)) {
                 return false;
             }
             return strings.equals_ignore_ascii_case(
@@ -113,7 +113,7 @@ export let String = module:strings (
     /// @brief Compares valid byte ranges using simple Unicode case mapping. Invalid regions return false.
     export let region_matches_ignore_case =
         func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool {
-            if (not valid_region(s, start, byte_count) || not valid_region(other, other_start, byte_count)) {
+            if (!valid_region(s, start, byte_count) || !valid_region(other, other_start, byte_count)) {
                 return false;
             }
             return equals_ignore_case(s.slice(start, start + byte_count),
@@ -124,7 +124,7 @@ export let String = module:strings (
     .[Pure, ThreadSafe]
     export let index_of_range = func(s: string, needle: string, start: int, end: int) -> int {
         last found = strings.index_of(s.slice(start, end), needle);
-        return found < 0 ? -1 : start + found;
+        return if (found < 0) -1 else start + found;
     };
 
     /// @brief Finds the first byte offset of the scalar, or returns -1.
@@ -221,7 +221,7 @@ export let String = module:strings (
         for (let i in 0 .. bytes) {
             last byte = s.byte_at(i);
             if ((byte & 192) != 128) {
-                length += byte >= 240 ? 2 : 1;
+                length += if (byte >= 240) 2 else 1;
             }
         }
         return length;
@@ -348,7 +348,7 @@ export let String = module:strings (
         let end = s.byte_length;
         while (end > 0) {
             last prev = previous_boundary(s, end);
-            if (not is_whitespace(strings.scalar_at(s, prev))) {
+            if (!is_whitespace(strings.scalar_at(s, prev))) {
                 break;
             }
             end = prev;
@@ -388,8 +388,8 @@ export let String = module:strings (
         if (parts.length == 0) {
             return "";
         }
-        last prefix = count > 0 ? strings.repeat(" ", count) : "";
-        last remove_count = count < 0 ? -(count as int64) : 0;
+        last prefix = if (count > 0) strings.repeat(" ", count) else "";
+        last remove_count = if (count < 0) -(count as int64) else 0;
         last changed: string[list] = new;
         for (let line in parts) {
             last start = leading_whitespace_end(line, remove_count);
@@ -410,7 +410,7 @@ export let String = module:strings (
         last final_byte = s.byte_at(s.byte_length - 1);
         last has_final_separator = final_byte == 10 || final_byte == 13;
         let common = 0;
-        if (not has_final_separator) {
+        if (!has_final_separator) {
             last final_line = parts[parts.length - 1];
             common = code_point_count(final_line, 0,
                 leading_whitespace_end(final_line, final_line.byte_length as int64));
@@ -501,7 +501,7 @@ export let String = module:strings (
             pos += 1;
             if (escape >= 48 && escape <= 55) {
                 let value = (escape as uint32) - 48;
-                let digits = escape <= 51 ? 2 : 1;
+                let digits = if (escape <= 51) 2 else 1;
                 while (digits > 0 && pos < s.byte_length) {
                     last digit = s.byte_at(pos);
                     if (digit < 48 || digit > 55) {
@@ -531,7 +531,7 @@ export let String = module:strings (
         strings.is_boundary(s, start + count);
 
     /// @brief Returns one for a BMP scalar and two for a supplementary scalar.
-    let utf16_width = func(scalar: uint32) -> int => scalar <= 65535 ? 1 : 2;
+    let utf16_width = func(scalar: uint32) -> int => if (scalar <= 65535) 1 else 2;
 
     /// @brief Returns the selected UTF-16 unit of a scalar, constructing a surrogate when needed.
     let utf16_unit = func(scalar: uint32, index: int) -> uint16 {
@@ -539,7 +539,7 @@ export let String = module:strings (
             return scalar as uint16;
         }
         last payload = scalar - 65536;
-        return (index == 0 ? 55296 + (payload >> 10) : 56320 + (payload & 1023)) as uint16;
+        return (if (index == 0) 55296 + (payload >> 10) else 56320 + (payload & 1023)) as uint16;
     };
 
     /// @brief Copies the half-open range of UTF-16 units, possibly selecting only one half of a surrogate pair.
@@ -575,7 +575,7 @@ export let String = module:strings (
 
     /// @brief Traps when the offset falls outside the text or inside a UTF-8 sequence.
     let check_boundary = func(s: string, offset: int) {
-        if (not strings.is_boundary(s, offset)) {
+        if (!strings.is_boundary(s, offset)) {
             trap_with_message("invalid argument: offset is not a character boundary");
         }
     };
@@ -602,7 +602,7 @@ export let String = module:strings (
         let remaining = count;
         while (end < s.byte_length && remaining != 0) {
             last scalar = strings.scalar_at(s, end);
-            if (not is_whitespace(scalar)) {
+            if (!is_whitespace(scalar)) {
                 break;
             }
             end += unicode_scalars.utf8_length(scalar);

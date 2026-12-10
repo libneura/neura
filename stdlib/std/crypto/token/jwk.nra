@@ -222,7 +222,7 @@ export let Jwk = module (
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
         export let init = func(key: rsa.RsaPublicKey, alg: RsaAlgorithm) {
-            crypto_policy.require(is_pss(alg) ? Algorithm.RsaPss : Algorithm.RsaPkcs1v15);
+            crypto_policy.require(if (is_pss(alg)) Algorithm.RsaPss else Algorithm.RsaPkcs1v15);
             crypto_policy.require(rsa_hash(alg));
             if (key.bits() < 2048) {
                 trap_with_message("invalid argument: JWS RSA key must have at least 2048 bits");
@@ -251,7 +251,7 @@ export let Jwk = module (
         /// @see [Std.Crypto.Token.Jwk](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not key: RsaKey) {
+            if (other !is key: RsaKey) {
                 return false;
             }
             return variant == key.variant && public_key.equals(key.public_key);
@@ -455,13 +455,13 @@ export let Jwk = module (
             },
             _ => {},
         }
-        return jose.fail<Unit>(InvalidKey, required == "sign" ? "key_ops must authorize signing" : "key_ops must authorize verification");
+        return jose.fail<Unit>(InvalidKey, if (required == "sign") "key_ops must authorize signing" else "key_ops must authorize verification");
     };
 
     let read_hmac = func(text: string, alg: HmacAlgorithm, operation: string) -> Result<uint8[list]> {
         last object = jose.parse_object(text, InvalidKey)?;
         metadata(object, "oct", hmac_name(alg), operation)?;
-        if (not crypto_policy.allows(Algorithm.Hmac) || not crypto_policy.allows(hmac_hash(alg))) {
+        if (!crypto_policy.allows(Algorithm.Hmac) || !crypto_policy.allows(hmac_hash(alg))) {
             return jose.fail<uint8[list]>(InvalidKey, "the crypto policy denies this algorithm");
         }
         let key = jose.required_bytes(object, "k", InvalidKey)?;
@@ -498,8 +498,8 @@ export let Jwk = module (
     export let parse_rsa = func(text: string, alg: RsaAlgorithm) -> Result<RsaKey> {
         last object = jose.parse_object(text, InvalidKey)?;
         metadata(object, "RSA", rsa_name(alg))?;
-        if (not crypto_policy.allows(is_pss(alg) ? Algorithm.RsaPss : Algorithm.RsaPkcs1v15)
-            || not crypto_policy.allows(rsa_hash(alg))) {
+        if (!crypto_policy.allows(if (is_pss(alg)) Algorithm.RsaPss else Algorithm.RsaPkcs1v15)
+            || !crypto_policy.allows(rsa_hash(alg))) {
             return jose.fail<RsaKey>(InvalidKey, "the crypto policy denies this algorithm");
         }
         last modulus = jose.required_bytes(object, "n", InvalidKey)?;
@@ -523,7 +523,7 @@ export let Jwk = module (
         if ((jose.required_text(object, "crv", InvalidKey)?) != ec_curve_name(curve)) {
             return jose.fail<EcKey>(InvalidKey, "the key's curve does not match the configured algorithm");
         }
-        if (not crypto_policy.allows(ecdsa.algorithm_of(curve)) || not crypto_policy.allows(ec_hash(curve))) {
+        if (!crypto_policy.allows(ecdsa.algorithm_of(curve)) || !crypto_policy.allows(ec_hash(curve))) {
             return jose.fail<EcKey>(InvalidKey, "the crypto policy denies this algorithm");
         }
         last x = jose.required_bytes(object, "x", InvalidKey)?;
@@ -543,7 +543,7 @@ export let Jwk = module (
     export let parse_ed25519 = func(text: string) -> Result<Ed25519Key> {
         last object = jose.parse_object(text, InvalidKey)?;
         metadata(object, "OKP", "EdDSA")?;
-        if ((jose.required_text(object, "crv", InvalidKey)?) != "Ed25519" || not crypto_policy.allows(Algorithm.Ed25519)) {
+        if ((jose.required_text(object, "crv", InvalidKey)?) != "Ed25519" || !crypto_policy.allows(Algorithm.Ed25519)) {
             return jose.fail<Ed25519Key>(InvalidKey, "the Ed25519 curve is required and must be allowed by policy");
         }
         last bytes = jose.required_bytes(object, "x", InvalidKey)?;
@@ -556,7 +556,7 @@ export let Jwk = module (
     export let parse_ed448 = func(text: string) -> Result<Ed448Key> {
         last object = jose.parse_object(text, InvalidKey)?;
         metadata(object, "OKP", "Ed448")?;
-        if ((jose.required_text(object, "crv", InvalidKey)?) != "Ed448" || not crypto_policy.allows(Algorithm.Ed448)) {
+        if ((jose.required_text(object, "crv", InvalidKey)?) != "Ed448" || !crypto_policy.allows(Algorithm.Ed448)) {
             return jose.fail<Ed448Key>(InvalidKey, "the Ed448 curve is required and must be allowed by policy");
         }
         last bytes = jose.required_bytes(object, "x", InvalidKey)?;

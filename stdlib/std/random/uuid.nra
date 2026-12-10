@@ -39,13 +39,13 @@ export let Uuid = module (
             if (high != other.high) {
                 return order(high < other.high);
             }
-            return if (low != other.low) -> order(low < other.low) else -> Ordering.Equal;
+            return if (low != other.low) order(low < other.low) else Ordering.Equal;
         };
 
         /// @brief Tests whether another UUID has the same two halves.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not id: Uuid) {
+            if (other !is id: Uuid) {
                 return false;
             }
             return high == id.high && low == id.low;
@@ -139,7 +139,7 @@ export let Uuid = module (
         if (b >= 97 && b <= 102) {
             return b - 87;
         }
-        return if (b >= 65 && b <= 70) -> b - 55 else -> -1;
+        return if (b >= 65 && b <= 70) b - 55 else -1;
     };
 
     /// @brief Eight bytes from `start`, big-endian.
@@ -161,5 +161,5 @@ export let Uuid = module (
     };
 
     /// @brief Converts an unequal comparison to Less or Greater.
-    let order = func(less: bool) -> Ordering => less ? Ordering.Less : Ordering.Greater;
+    let order = func(less: bool) -> Ordering => if (less) Ordering.Less else Ordering.Greater;
 );

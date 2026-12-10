@@ -1,9 +1,9 @@
 error[E0475]: 'source' cannot be a 'using' resource: the get clause of 'Resource' may keep it
   --> $DIR/using-kept-by-a-get-clause.nra:21:5
    |
-21 |     using (source = new Resource()) {
+21 |     using (const source = new Resource()) {
    |     ^^^^^
-   |            ------ the clause may keep its 'instance' past the block's close
+   |                  ------ the clause may keep its 'instance' past the block's close
    |
    = note: a get or set clause runs with the resource when the binding is admitted, when it is read and when the block closes it; it may return 'instance' or 'value', but not keep it anywhere else
    = help: make the clause keep nothing of the resource, or use a resource class without the clause

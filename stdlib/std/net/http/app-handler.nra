@@ -82,7 +82,7 @@ export let AppHandler = module (
         last fields: [string, string][list] = new;
         for (let i = 0; i < response.headers.size(); i++) {
             last name = response.headers.name_at(i);
-            if (not is_host_owned(name)) {
+            if (!is_host_owned(name)) {
                 fields.append([name, response.headers.value_at(i)]);
             }
         }

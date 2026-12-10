@@ -52,10 +52,10 @@ export let VegasLimit = module (
             if (initial < minimum || initial > maximum) {
                 trap_with_message("invalid argument: initial_limit");
             }
-            if (not (weight > 0.0 && weight <= 1.0)) {
+            if (!(weight > 0.0 && weight <= 1.0)) {
                 trap_with_message("invalid argument: smoothing");
             }
-            if (not ((alpha == 0 && beta == 0) || (alpha > 0 && alpha <= beta))) {
+            if (!((alpha == 0 && beta == 0) || (alpha > 0 && alpha <= beta))) {
                 trap_with_message("invalid argument: alpha");
             }
             min_limit = minimum;
@@ -96,8 +96,8 @@ export let VegasLimit = module (
                 if ((in_flight as float64) * 2.0 < estimate) {
                     return;
                 }
-                last alpha = (fixed_alpha == 0 ? 3 * log(current) : fixed_alpha) as float64;
-                last beta = (fixed_beta == 0 ? 6 * log(current) : fixed_beta) as float64;
+                last alpha = (if (fixed_alpha == 0) 3 * log(current) else fixed_alpha) as float64;
+                last beta = (if (fixed_beta == 0) 6 * log(current) else fixed_beta) as float64;
                 if (queue <= step) {
                     next = estimate + beta;
                 } else if (queue < alpha) {
@@ -126,7 +126,7 @@ export let VegasLimit = module (
                 return 1;
             }
             last value = maths.log10(x as float64) as int;
-            return value < 1 ? 1 : value;
+            return if (value < 1) 1 else value;
         };
     );
 

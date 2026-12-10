@@ -150,7 +150,7 @@ export let HpackHarness = module (
     /// @brief The Custom error's code, "unsupported" for an Unsupported I/O error, or the error's text.
     let code_of = func(failure: Error) -> string => match (failure) {
         Error.Custom(detail) => detail.code(),
-        Error.Io { kind, message: _, path: _ } => kind == IoErrorKind.Unsupported ? "unsupported" : "io",
+        Error.Io { kind, message: _, path: _ } => if (kind == IoErrorKind.Unsupported) "unsupported" else "io",
         _ => "other",
     };
 

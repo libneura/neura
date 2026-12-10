@@ -154,7 +154,7 @@ export let SlhDsaCore = module (
 
     /// @brief HMAC (FIPS 198-1) over SHA-256 or SHA-512.
     let hmac = func(sha512: Sha512, wide: bool, key: uint8[list], message: uint8[list]) -> uint8[list] {
-        last block = wide ? 128 : 64;
+        last block = if (wide) 128 else 64;
         let inner: uint8[list] = new;
         let outer: uint8[list] = new;
         for (let i = 0; i < block; i++) {

@@ -112,7 +112,7 @@ export let ProxyProtocol = module (
 
         /// @brief Equal when the type and every value byte are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Tlv) {
+            if (other !is that: Tlv) {
                 return false;
             }
             return type_code == that.type_code && same_bytes(value, that.value);
@@ -207,7 +207,7 @@ export let ProxyProtocol = module (
 
         /// @brief Equal when the bits, the verify result and the sub-TLVs are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SslInfo) {
+            if (other !is that: SslInfo) {
                 return false;
             }
             return client == that.client && verify == that.verify && same_tlvs(subs, that.subs);
@@ -302,8 +302,8 @@ export let ProxyProtocol = module (
         /// @brief The checksum carried in a `PP2_TYPE_CRC32C` TLV (already verified by the decoder).
         .NoDiscard
         export let crc32c = func -> Optional<uint32> => match (tlv(TypeCrc32c)) {
-            Optional.Some(bytes) => bytes.length == 4 ? Optional<uint32>.Some(get_u32(bytes, 0))
-                : Optional<uint32>.None,
+            Optional.Some(bytes) => if (bytes.length == 4) Optional<uint32>.Some(get_u32(bytes, 0))
+                else Optional<uint32>.None,
             Optional.None => Optional<uint32>.None,
         };
 
@@ -323,7 +323,7 @@ export let ProxyProtocol = module (
 
         /// @brief Equal when every field and TLV are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ProxyHeader) {
+            if (other !is that: ProxyHeader) {
                 return false;
             }
             return version == that.version && command == that.command && transport == that.transport
@@ -332,7 +332,7 @@ export let ProxyProtocol = module (
 
         /// @brief Combines the fields.
         export override let hash_code = func -> uint32 {
-            let hash = hashing.combine(version as uint32, command == Command.Local ? 1 : 2);
+            let hash = hashing.combine(version as uint32, if (command == Command.Local) 1 else 2);
             hash = hashing.combine(hash, transport_code(transport) as uint32);
             hash = hashing.combine(hash, addresses_text(addresses).hash_code());
             return hashing.combine(hash, hash_tlvs(tlvs));
@@ -340,7 +340,7 @@ export let ProxyProtocol = module (
 
         /// @brief Text such as "ProxyHeader(v2 PROXY STREAM 192.168.0.1:56324 -> 192.168.0.11:443, 0 TLVs)".
         export override let to_string = func -> string => "ProxyHeader(v" .. version.to_string() .. " "
-            .. (command == Command.Local ? "LOCAL" : "PROXY") .. " " .. transport_name(transport) .. " "
+            .. (if (command == Command.Local) "LOCAL" else "PROXY") .. " " .. transport_name(transport) .. " "
             .. addresses_text(addresses) .. ", " .. tlvs.length.to_string() .. " TLVs)";
 
         /// @brief The first TLV of type `code` as UTF-8 text.
@@ -378,8 +378,8 @@ export let ProxyProtocol = module (
     /// @brief The header in its own version's form; version 2 adds a CRC32C TLV when `with_crc` is true.
     .NoDiscard
     export let encode = func(header: ProxyHeader, with_crc: bool) -> Result<uint8[list]> {
-        return if (header.version == 1) -> Result<uint8[list]>.Ok(strings.to_bytes(encode_v1(header)?))
-            else -> encode_v2(header, with_crc);
+        return if (header.version == 1) Result<uint8[list]>.Ok(strings.to_bytes(encode_v1(header)?))
+            else encode_v2(header, with_crc);
     };
 
     /// @brief The version 1 line, CRLF included. Fails for LOCAL, for Unix or datagram addresses, for mixed
@@ -403,7 +403,7 @@ export let ProxyProtocol = module (
     .NoDiscard
     export let encode_v2 = func(header: ProxyHeader, with_crc: bool) -> Result<uint8[list]> {
         last out = signature();
-        out.append((header.command == Command.Local ? 32 : 33) as uint8);
+        out.append((if (header.command == Command.Local) 32 else 33) as uint8);
         last proto = transport_code(header.transport);
         last body: uint8[list] = new;
         let family = 0;
@@ -421,7 +421,7 @@ export let ProxyProtocol = module (
                     return Result<uint8[list]>.Err(custom("mesh.proxy_unencodable",
                         "source and destination families differ"));
                 }
-                family = a.length == 4 ? 1 : 2;
+                family = if (a.length == 4) 1 else 2;
                 append_all(body, a);
                 append_all(body, b);
                 put_u16(body, source.port);
@@ -439,7 +439,7 @@ export let ProxyProtocol = module (
         }
         out.append((family * 16 + proto) as uint8);
         for (let t in header.tlvs) {
-            if (not with_crc || t.type_code != TypeCrc32c) {
+            if (!with_crc || t.type_code != TypeCrc32c) {
                 put_tlv(body, t);
             }
         }
@@ -558,9 +558,9 @@ export let ProxyProtocol = module (
                     return V2FixedLength - n;
                 }
                 last total = V2FixedLength + get_u16(buffer, 14);
-                return total > n ? total - n : 1;
+                return if (total > n) total - n else 1;
             }
-            return kind == Detection.NotProxy ? 0 : 1;
+            return if (kind == Detection.NotProxy) 0 else 1;
         };
 
         /// @brief The bytes received after the header (empty before the header is decoded).
@@ -625,8 +625,8 @@ export let ProxyProtocol = module (
                     return Detection.NotProxy;
                 }
             }
-            return if (n < 13) -> Detection.NeedMore
-                else -> (bytes[start + 12] >> 4) == 2 ? Detection.V2 : Detection.NotProxy;
+            return if (n < 13) Detection.NeedMore
+                else if ((bytes[start + 12] >> 4) == 2) Detection.V2 else Detection.NotProxy;
         }
         last v1 = strings.to_bytes("PROXY ");
         for (let i = 0; i < 6 && i < n; i++) {
@@ -634,7 +634,7 @@ export let ProxyProtocol = module (
                 return Detection.NotProxy;
             }
         }
-        return n < 6 ? Detection.NeedMore : Detection.V1;
+        return if (n < 6) Detection.NeedMore else Detection.V1;
     };
 
     /// @brief The header starting at `start`, None when more bytes are needed, or the failure.
@@ -673,8 +673,8 @@ export let ProxyProtocol = module (
             }
         }
         if (end < 0) {
-            return if (n >= MaxV1Length) -> v1_failure(MaxV1Length, "no CRLF in the first 107 bytes")
-                else -> Result<Optional<Decoded>>.Ok(Optional<Decoded>.None);
+            return if (n >= MaxV1Length) v1_failure(MaxV1Length, "no CRLF in the first 107 bytes")
+                else Result<Optional<Decoded>>.Ok(Optional<Decoded>.None);
         }
         last line_bytes: uint8[list] = new;
         for (let i = 0; i < end; i++) {
@@ -698,8 +698,8 @@ export let ProxyProtocol = module (
         last offset_dport = offset_sport + parts[4].byte_length + 1;
         last source_ip = parse_ip(protocol, parts[2]);
         last destination_ip = parse_ip(protocol, parts[3]);
-        return v1_failure(offset_source, "bad " .. protocol .. " source address") unless has_ip(source_ip);
-        return v1_failure(offset_destination, "bad " .. protocol .. " destination address") unless has_ip(destination_ip);
+        return unless (has_ip(source_ip)) v1_failure(offset_source, "bad " .. protocol .. " source address");
+        return unless (has_ip(destination_ip)) v1_failure(offset_destination, "bad " .. protocol .. " destination address");
         last source_port = parse_port(parts[4]);
         if (source_port < 0) {
             return v1_failure(offset_sport, "bad source port");
@@ -739,23 +739,23 @@ export let ProxyProtocol = module (
         if (n < total) {
             return Result<Optional<Decoded>>.Ok(Optional<Decoded>.None);
         }
-        last block = fam == 1 ? 12 : (fam == 2 ? 36 : (fam == 3 ? 216 : 0));
+        last block = if (fam == 1) 12 else (if (fam == 2) 36 else (if (fam == 3) 216 else 0));
         if (length < block) {
             return v2_failure(14, "address length " .. length.to_string() .. " is shorter than the family's "
                 .. block.to_string() .. " bytes");
         }
-        last command = code == 0 ? Command.Local : Command.Proxy;
-        let transport = proto == 1 ? Transport.Stream : (proto == 2 ? Transport.Dgram : Transport.Unspec);
+        last command = if (code == 0) Command.Local else Command.Proxy;
+        let transport = if (proto == 1) Transport.Stream else (if (proto == 2) Transport.Dgram else Transport.Unspec);
         let addresses = Addresses.Unspecified;
         last at = start + V2FixedLength;
         if (command == Command.Local) {
             transport = Transport.Unspec;
         } else if (proto != 0 && (fam == 1 || fam == 2)) {
-            last size = fam == 1 ? 4 : 16;
-            last source_ip = fam == 1 ? ips.IpAddr.V4(v4.from_bytes(bytes, at))
-                : ips.IpAddr.V6(v6.from_bytes(bytes, at));
-            last destination_ip = fam == 1 ? ips.IpAddr.V4(v4.from_bytes(bytes, at + size))
-                : ips.IpAddr.V6(v6.from_bytes(bytes, at + size));
+            last size = if (fam == 1) 4 else 16;
+            last source_ip = if (fam == 1) ips.IpAddr.V4(v4.from_bytes(bytes, at))
+                else ips.IpAddr.V6(v6.from_bytes(bytes, at));
+            last destination_ip = if (fam == 1) ips.IpAddr.V4(v4.from_bytes(bytes, at + size))
+                else ips.IpAddr.V6(v6.from_bytes(bytes, at + size));
             addresses = Addresses.Inet {
                 source: new sockets.SocketAddr(source_ip, get_u16(bytes, at + 2 * size)),
                 destination: new sockets.SocketAddr(destination_ip, get_u16(bytes, at + 2 * size + 2)),
@@ -765,7 +765,7 @@ export let ProxyProtocol = module (
             last destination = read_unix(bytes, at + 108, 124)?;
             addresses = Addresses.Unix { source: source, destination: destination };
         } else {
-            transport = fam == 0 ? transport : Transport.Unspec;
+            transport = if (fam == 0) transport else Transport.Unspec;
         }
         last tlvs = read_tlvs(bytes, start, at + block, start + total, true)?;
         return found(new ProxyHeader(2, command, transport, addresses, tlvs), total);
@@ -835,7 +835,7 @@ export let ProxyProtocol = module (
     /// @brief A 108-byte Unix address at `at`: None for an unnamed socket, or the reason it is invalid.
     let read_unix = func(bytes: uint8[list], at: int, offset: int) -> Result<Optional<unixes.UnixAddr>> {
         last abstract_namespace = bytes[at] == 0;
-        last first = abstract_namespace ? at + 1 : at;
+        last first = if (abstract_namespace) at + 1 else at;
         last name: uint8[list] = new;
         let terminated = false;
         for (let i = first; i < at + 108; i++) {
@@ -848,7 +848,7 @@ export let ProxyProtocol = module (
         if (name.length == 0) {
             return Result<Optional<unixes.UnixAddr>>.Ok(Optional<unixes.UnixAddr>.None);
         }
-        if (not abstract_namespace && not terminated) {
+        if (!abstract_namespace && !terminated) {
             return Result<Optional<unixes.UnixAddr>>.Err(parse_failure(ParseErrorKind.Syntax, offset,
                 "PROXY v2: Unix path has no NUL in its 108 bytes"));
         }
@@ -890,11 +890,11 @@ export let ProxyProtocol = module (
         }
         last a = match (source.ip) {
             ips.IpAddr.V4(x) => x.to_string(),
-            ips.IpAddr.V6(x) => x.zone == "" ? v6_text(x) : "",
+            ips.IpAddr.V6(x) => if (x.zone == "") v6_text(x) else "",
         };
         last b = match (destination.ip) {
             ips.IpAddr.V4(x) => x.to_string(),
-            ips.IpAddr.V6(x) => x.zone == "" ? v6_text(x) : "",
+            ips.IpAddr.V6(x) => if (x.zone == "") v6_text(x) else "",
         };
         if (a == "" || b == "") {
             return Result<string>.Err(custom("mesh.proxy_unencodable", "version 1 cannot carry an IPv6 zone"));
@@ -903,7 +903,7 @@ export let ProxyProtocol = module (
         if (family != ips.family(destination.ip)) {
             return Result<string>.Err(custom("mesh.proxy_unencodable", "source and destination families differ"));
         }
-        last name = ips.octets(source.ip).length == 4 ? "TCP4" : "TCP6";
+        last name = if (ips.octets(source.ip).length == 4) "TCP4" else "TCP6";
         return Result<string>.Ok("PROXY " .. name .. " " .. a .. " " .. b .. " " .. source.port.to_string() .. " "
             .. destination.port.to_string() .. "\r\n");
     };
@@ -938,7 +938,7 @@ export let ProxyProtocol = module (
                 k += best_length;
                 continue;
             }
-            if (text != "" && not strings.ends_with(text, ":")) {
+            if (text != "" && !strings.ends_with(text, ":")) {
                 text ..= ":";
             }
             text ..= hex_group(groups[k] as int);
@@ -1012,7 +1012,7 @@ export let ProxyProtocol = module (
             }
             value = value * 10 + ((b - 48) as int);
         }
-        return value > 65535 ? -1 : value;
+        return if (value > 65535) -1 else value;
     };
 
     /// @brief A successful decode.
@@ -1157,7 +1157,7 @@ export let ProxyProtocol = module (
             return false;
         }
         for (let i = 0; i < a.length; i++) {
-            return false unless a[i].equals(b[i]);
+            return unless (a[i].equals(b[i])) false;
         }
         return true;
     };

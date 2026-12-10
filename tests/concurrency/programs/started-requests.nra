@@ -79,7 +79,7 @@ let cancelling = func -> string {
 
 // close() through `using` abandons the request at the end of the block.
 let abandon_by_using = func -> result.Result<Unit> {
-    using (scoped = pending.start_sleep(durations.of_seconds(60))) {
+    using (const scoped = pending.start_sleep(durations.of_seconds(60))) {
     }
     return result.Result<Unit>.Ok(Unit.Value);
 };

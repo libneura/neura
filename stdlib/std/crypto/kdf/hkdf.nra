@@ -16,7 +16,7 @@ export let Hkdf = module (
     .[NoDiscard, Since("0.3.0")]
     export let extract = func<H: StreamingDigest<H>>(salt: uint8[list], input_key: uint8[list]) -> uint8[list] {
         crypto_policy.require(Algorithm.Hkdf);
-        last key = salt.length == 0 ? words.zeros(H.output_length()) : salt;
+        last key = if (salt.length == 0) words.zeros(H.output_length()) else salt;
         return hmac.mac<H>(key, input_key);
     };
 

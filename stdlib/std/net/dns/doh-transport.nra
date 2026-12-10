@@ -43,7 +43,7 @@ export let DohTransport = module (
 
         /// @brief One DoH exchange.
         export let exchange = func(query: messages.Message) -> Result<messages.Message> {
-            last request = use_get ? get_request(url, query)? : post_request(url, query)?;
+            last request = if (use_get) get_request(url, query)? else post_request(url, query)?;
             last response = decode_response(client.send(request)?)?;
             response.header.id = query.header.id;
             return Result<messages.Message>.Ok(response);
@@ -51,7 +51,7 @@ export let DohTransport = module (
 
         /// @brief Text such as "DohTransport(POST https://dns.example/dns-query)".
         export override let to_string = func -> string =>
-            "DohTransport(" .. (use_get ? "GET " : "POST ") .. url .. ")";
+            "DohTransport(" .. (if (use_get) "GET " else "POST ") .. url .. ")";
     );
 
     /// @brief The query's wire form with DNS ID 0 (RFC 8484 section 4.1).
@@ -67,7 +67,7 @@ export let DohTransport = module (
     .NoDiscard
     export let get_url = func(endpoint: string, query: messages.Message) -> Result<string> {
         last text = base64.encode_url_unpadded(wire_query(query)?);
-        last separator = strings.contains(endpoint, "?") ? "&" : "?";
+        last separator = if (strings.contains(endpoint, "?")) "&" else "?";
         return Result<string>.Ok(endpoint .. separator .. "dns=" .. text);
     };
 
@@ -98,7 +98,7 @@ export let DohTransport = module (
                 .. response.status.to_string()));
         }
         last kind = strings.to_ascii_lower(strings.trim(content_type(response)));
-        if (kind != MediaType && not strings.starts_with(kind, MediaType .. ";")) {
+        if (kind != MediaType && !strings.starts_with(kind, MediaType .. ";")) {
             return Result<messages.Message>.Err(errors.custom("dns.doh_media_type", "DoH response is not "
                 .. MediaType));
         }

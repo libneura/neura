@@ -25,7 +25,7 @@ export let Main = module : program.Entry (
                 channels.Received.Value(value) => value,
                 _ => nil,
             };
-            if (not arrived) {
+            if (!arrived) {
                 trap_with_message("the record did not arrive on the channel");
             }
             console.print_line(measured.join().to_string() + " " + sent.join().to_string());

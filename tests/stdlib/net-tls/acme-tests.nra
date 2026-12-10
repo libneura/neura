@@ -202,7 +202,7 @@ let AcmeTests = module (
             }
             test.assert_equal_string(Origin .. "/cert/1", request.url);
             test.assert_equal_string("", body);
-            return response(200, "", nonce, wrong_chain ? "unexpected text" : vectors.Leaf);
+            return response(200, "", nonce, if (wrong_chain) "unexpected text" else vectors.Leaf);
         };
     );
 

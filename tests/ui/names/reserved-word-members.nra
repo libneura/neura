@@ -32,7 +32,7 @@ let Pair = enum (Both { first: int, last: int }, Neither);
 
 let made = func() -> Pair => Pair.Both { first: 1, last: 2 };
 
-let widen = func(span: Span) -> Span => new with (span) { last: 9 };
+let widen = func(span: Span) -> Span => with (span) { last: 9 };
 
 let sum = func(p: Pair) -> int {
     match (p) {

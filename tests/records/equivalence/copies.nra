@@ -28,28 +28,28 @@ export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let user = make();
         // Case 41: the children are shared.
-        let renamed = new with(user) { name: "Grace" };
+        let renamed = with(user) { name: "Grace" };
         console.print_line(renamed.to_string());
         console.print_line((renamed != user).to_string() + " " + (renamed.team == user.team).to_string());
         // Case 42.
-        let same = new with(user) { };
+        let same = with(user) { };
         console.print_line((same === user).to_string() + " " + (same == user).to_string());
         // Case 52: make once, then g, then h; the constructor receives h's,
         // g's and the read values in declaration order.
-        let ordered = new with(make()) { name: g(), id: h() };
+        let ordered = with(make()) { name: g(), id: h() };
         console.print_line(ordered.to_string());
         // Case 53.
-        let twice = new with(new with(user) { id: 1 }) { name: "x" };
+        let twice = with(with(user) { id: 1 }) { name: "x" };
         console.print_line(twice.to_string());
         // Case 54.
         let node = new Node(1, nil);
-        let linked = new with(node) { next: new with(node) { } };
+        let linked = with(node) { next: with(node) { } };
         console.print_line(linked.to_string());
         // Case 51: the trap comes before `h` runs, also when every field is
         // replaced.
         let nobody: User = nil;
         trace("before the nil copy");
-        let trapped = new with(nobody) { id: h(), name: g(), active: false, team: nil };
+        let trapped = with(nobody) { id: h(), name: g(), active: false, team: nil };
         trace("never printed");
         return program.ExitCode.Ok;
     };

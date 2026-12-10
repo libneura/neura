@@ -114,10 +114,10 @@ export let SevSnp = module (
         if ((guest_policy & 131072) == 0 || (guest_policy >> 26) != 0) {
             return "invalid reserved bits in the guest policy";
         }
-        if (words.load32_le(bytes, 48) > 3 || not is_zero(bytes, 76, 80) || not is_zero(bytes, 392, 416)
-            || bytes[491] != 0 || bytes[495] != 0 || not is_zero(bytes, 504, SignedLength)
-            || not is_zero(bytes, 720, 744) || not is_zero(bytes, 792, 816)
-            || not is_zero(bytes, SignatureEnd, ReportLength)) {
+        if (words.load32_le(bytes, 48) > 3 || !is_zero(bytes, 76, 80) || !is_zero(bytes, 392, 416)
+            || bytes[491] != 0 || bytes[495] != 0 || !is_zero(bytes, 504, SignedLength)
+            || !is_zero(bytes, 720, 744) || !is_zero(bytes, 792, 816)
+            || !is_zero(bytes, SignatureEnd, ReportLength)) {
             return "invalid privilege level or nonzero reserved or signature padding bytes";
         }
         return "";
@@ -162,7 +162,7 @@ export let SevSnp = module (
     let has_vcek_binding = func(certificate: certs.Certificate, report: uint8[list]) -> Result<bool> {
         last version = integer_extension(certificate, VcekOid .. "1")?;
         last product = der.parse(extension_data(certificate, VcekOid .. "2")?)?;
-        if (version != 0 || not product.is_universal(22)) {
+        if (version != 0 || !product.is_universal(22)) {
             return Result<bool>.Ok(false);
         }
         last name = product.text()?;
@@ -170,7 +170,7 @@ export let SevSnp = module (
             return Result<bool>.Ok(false);
         }
         last tcb = words.load64_le(report, 384);
-        if (not is_zero(report, 386, 390)
+        if (!is_zero(report, 386, 390)
             || (integer_extension(certificate, VcekOid .. "3.1")?) != spl_at(tcb, 0)
             || (integer_extension(certificate, VcekOid .. "3.2")?) != spl_at(tcb, 1)
             || (integer_extension(certificate, VcekOid .. "3.3")?) != spl_at(tcb, 6)
@@ -199,7 +199,7 @@ export let SevSnp = module (
     export let verify = func(bytes: uint8[list], vcek_der, ask_der, trusted_ark_der: uint8[list],
         at: time.Instant, expected_data, expected_measurement: uint8[list],
         minimum_tcb: uint64, allow_debug: bool = false) -> Result<Report> {
-        if (expected_data.length != 64 || expected_measurement.length != 48 || not valid_minimum(minimum_tcb)) {
+        if (expected_data.length != 64 || expected_measurement.length != 48 || !valid_minimum(minimum_tcb)) {
             trap_with_message("invalid argument: expected report data, measurement, or Milan TCB has the wrong format");
         }
         if (is_zero(expected_data, 0, 64)) {
@@ -207,10 +207,10 @@ export let SevSnp = module (
         }
         last parsed = parse(bytes)?;
         last report = parsed.to_bytes();
-        if (parsed.vmpl() != 0 || (words.load64_le(report, 8) & 262144) != 0 || (not allow_debug && parsed.debug_allowed())
-            || not min_tcb_met(parsed.reported_tcb(), minimum_tcb)
-            || not constant_time.ct_eq(expected_data, parsed.report_data())
-            || not constant_time.ct_eq(expected_measurement, parsed.measurement())) {
+        if (parsed.vmpl() != 0 || (words.load64_le(report, 8) & 262144) != 0 || (!allow_debug && parsed.debug_allowed())
+            || !min_tcb_met(parsed.reported_tcb(), minimum_tcb)
+            || !constant_time.ct_eq(expected_data, parsed.report_data())
+            || !constant_time.ct_eq(expected_measurement, parsed.measurement())) {
             return fail<Report>("the report does not meet the expected claims or guest policy");
         }
         last vcek = certs.parse(vcek_der)?;
@@ -222,7 +222,7 @@ export let SevSnp = module (
         }
         match (vcek.key_usage) {
             Optional.Some(usage) => {
-                if (not usage.has(extensions.DigitalSignature)) {
+                if (!usage.has(extensions.DigitalSignature)) {
                     return fail<Report>("the VCEK key usage does not allow digital signatures");
                 }
             },
@@ -232,16 +232,16 @@ export let SevSnp = module (
         // Historical VCEKs omit RFC 5280 profile metadata such as AuthorityKeyIdentifier.
         validation.strict_profile = false;
         last validated = paths.validate(vcek, new([ask]), new([trusted_ark]), validation)?;
-        if (validated.chain.length != 3 || not validated.chain[1].equals(ask)) {
+        if (validated.chain.length != 3 || !validated.chain[1].equals(ask)) {
             return fail<Report>("the VCEK is not chained through the provisioned ASK");
         }
         last signer = validated.chain[0];
-        if (not (has_vcek_binding(signer, report)?)) {
+        if (!(has_vcek_binding(signer, report)?)) {
             return fail<Report>("the VCEK does not match this report's chip, product and reported TCB");
         }
         last public_key = ecdsa.parse_public_key(ecdsa.Curve.P384, signer.public_key.key)?;
         last verifier = new ecdsa.EcdsaVerifier(public_key, Algorithm.Sha384);
-        if (not verifier.verify_raw(words.slice(report, 0, SignedLength), raw_signature(report))) {
+        if (!verifier.verify_raw(words.slice(report, 0, SignedLength), raw_signature(report))) {
             return fail<Report>("the VCEK report signature is invalid");
         }
         return Result<Report>.Ok(parsed);

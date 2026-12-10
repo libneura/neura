@@ -1,0 +1,29 @@
+// Byte literals (docs/lang/CoreLanguage.md, Byte literals): every escape,
+// the type `byte` whatever the context, `as` to another integer type,
+// ranges, a member and a prefix operator on one, and a byte literal that a
+// comment or a line break follows, in code, in an interpolated string's
+// hole, and in a template's hole and control head.
+import Std.Ui as ui;
+let escapes: byte[] = [b'A', b'\n', b'\r', b'\t', b'\'', b'\\', b'\"', b'"', b'\0', b'\x41', b'\xFF', b'\xfe', b' ', b'~'];
+let letter = b'A';
+let code: int32 = b'A' as int32;
+let wide = b'\xFF' as uint64;
+let next = b'A' + 1;
+let negated: int32 = -(b'A' as int32);
+let same: bool = letter == 65 && next == b'B';
+let lower = b'a' .. b'z';
+let upper: byte[] = b'A' .. b'Z' : 2;
+let text = b'a'.to_string();
+let commented = b'}' // a comment after a byte literal
+    ;
+let broken: byte[] = [b'{',
+    b'"'];
+let quoted = $"{b'}'} {b'{'} {b'"'} {b'\''} {b':'}";
+let view = html(on: bool) {
+    <p title={b'}'.to_string()}>{b'"'.to_string()}{b'\''.to_string()}</p>
+    @if (b'{' == 123 // a comment after a byte literal
+        && on) {
+        <p>{b'}' // a comment after a byte literal
+            .to_string()}</p>
+    }
+};

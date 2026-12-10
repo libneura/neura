@@ -29,7 +29,7 @@ export let Crc32c = module (
         for (let i = start; i < end; i++) {
             crc = crc ^ (bytes[i] as uint32);
             for (let k = 0; k < 8; k++) {
-                crc = (crc & 1) == 1 ? (crc >> 1) ^ Polynomial : crc >> 1;
+                crc = if ((crc & 1) == 1) (crc >> 1) ^ Polynomial else crc >> 1;
             }
         }
         return crc ^ AllOnes;

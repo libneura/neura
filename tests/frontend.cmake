@@ -326,7 +326,7 @@ endif()
 
 check_rejection(float-remainder "let r: float64 = 1.5 % 2.0;" "2:[1-9][0-9]*" "operator '%' is not defined for float64")
 check_rejection(do-condition "do {} while (1);" "2:14" "expected bool or a class or interface reference, got int32")
-check_rejection(conditional-arm "let result: int = true ? 1 : false;" "2:30" "expected int32, got bool")
+check_rejection(conditional-arm "let result: int = if (true) 1 else false;" "2:36" "expected int32, got bool")
 check_rejection(const-update [=[
 const Fixed = 1;
 Fixed++;
@@ -1055,7 +1055,7 @@ let Named = interface ( let name = func() -> string; );
 let thing: class = new Point();
 let tested = thing is class;
 let back = thing as class;
-let pick = func(c: bool, a: Point, b: class) -> class => c ? a as class : b;
+let pick = func(c: bool, a: Point, b: class) -> class => if (c) a as class else b;
 let empty: class () = new;
 let derived: class : Point implements Named ( export let name = func() -> string => "d"; ) = new;
 let named: class implements Named ( export let name = func() -> string => "n"; ) = new;

@@ -146,10 +146,10 @@ let SortingKernelOracle = module (
                     word %= 8;
                 }
                 // The high half for the 32-bit lists, centred on zero for int32.
-                last high = narrow ? word : word >> 32;
-                signed.append(narrow ? word as int64 : ((word >> 1) as int64) - 4611686018427387904);
+                last high = if (narrow) word else word >> 32;
+                signed.append(if (narrow) word as int64 else ((word >> 1) as int64) - 4611686018427387904);
                 unsigned.append(word);
-                small.append(narrow ? word as int32 : ((high as int64) - 2147483648) as int32);
+                small.append(if (narrow) word as int32 else ((high as int64) - 2147483648) as int32);
                 small_unsigned.append(high as uint32);
                 if (source.next_int_below(8) == 0) {
                     floats.append(float64.from_bits(word));

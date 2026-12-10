@@ -86,7 +86,7 @@ export let GcraLimiter = module (
             for (let attempt = 0; attempt < attempts; attempt++) {
                 last stored = store.get(key)?;
                 last start = match (stored) {
-                    optional.Optional.Some(tat) => tat > t ? tat : t,
+                    optional.Optional.Some(tat) => if (tat > t) tat else t,
                     optional.Optional.None => t,
                 };
                 last new_tat = start + (permits as int64) * interval;

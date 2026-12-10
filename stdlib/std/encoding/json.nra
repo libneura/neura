@@ -302,7 +302,7 @@ export let Json = module (
 
         /// @brief Records only the first parse failure and returns the failure sentinel.
         let fail = func(kind: ParseErrorKind, offset: int, message: string) -> int {
-            if (not failed) {
+            if (!failed) {
                 failed = true;
                 failure_kind = kind;
                 failure_offset = offset;
@@ -411,7 +411,7 @@ export let Json = module (
                 value = JsonValue.Array(items);
                 return p + 1;
             }
-            do {
+            loop {
                 p = value_at(text, count, p, depth);
                 if (p < 0) {
                     return p;
@@ -455,7 +455,7 @@ export let Json = module (
                 value = JsonValue.Object(members);
                 return p + 1;
             }
-            do {
+            loop {
                 p = skip_whitespace(text, count, p);
                 if (p == count) {
                     return end_of_input(count);
@@ -656,7 +656,7 @@ export let Json = module (
         };
 
         /// @brief Names the parser and whether it has failed.
-        export override let to_string = func -> string => "Parser(" .. (failed ? "failed" : "ok") .. ")";
+        export override let to_string = func -> string => "Parser(" .. (if (failed) "failed" else "ok") .. ")";
     );
 
     /// @brief The first offset at or after `start` that is not JSON whitespace (space, tab, LF, CR), or
@@ -743,7 +743,7 @@ export let Json = module (
         }
         if (i < count && text.byte_at(i) == 46) {
             i++;
-            if (i == count || not is_digit(text.byte_at(i))) {
+            if (i == count || !is_digit(text.byte_at(i))) {
                 return -1 - i;
             }
             i = digits_end(text, i + 1);
@@ -753,7 +753,7 @@ export let Json = module (
             if (i < count && (text.byte_at(i) == 43 || text.byte_at(i) == 45)) {
                 i++;
             }
-            if (i == count || not is_digit(text.byte_at(i))) {
+            if (i == count || !is_digit(text.byte_at(i))) {
                 return -1 - i;
             }
             i = digits_end(text, i + 1);
@@ -955,7 +955,7 @@ export let Json = module (
     /// @brief Text from bytes this module built from whole characters.
     let text_of = func(bytes: uint8[list]) -> string {
         let [valid, text] = string.from_utf8(bytes);
-        if (not valid) {
+        if (!valid) {
             trap_with_message("invalid state: built text is not UTF-8");
         }
         return text;
@@ -979,7 +979,7 @@ export let Json = module (
             return false;
         }
         for (let i = 0; i < count; i++) {
-            return false unless equals(a[i], b[i]);
+            return unless (equals(a[i], b[i])) false;
         }
         return true;
     };
@@ -995,7 +995,7 @@ export let Json = module (
         while (i < count && a[i][0] == b[i][0] && equals(a[i][1], b[i][1])) {
             i++;
         }
-        return if (i == count) -> true else -> each_matched(a, b) && each_matched(b, a);
+        return if (i == count) true else each_matched(a, b) && each_matched(b, a);
     };
 
     /// @brief Whether each member of `a` has a member of `b` with the same name and an equal value.
@@ -1008,7 +1008,7 @@ export let Json = module (
                     break;
                 }
             }
-            return false unless found;
+            return unless (found) false;
         }
         return true;
     };
@@ -1044,7 +1044,7 @@ export let Json = module (
         if (a < b) {
             return Ordering.Less;
         }
-        return if (a > b) -> Ordering.Greater else -> Ordering.Equal;
+        return if (a > b) Ordering.Greater else Ordering.Equal;
     };
 
     /// @brief The canonical text of a JSON number: "0" for zero; otherwise an optional "-", the digits without
@@ -1085,7 +1085,7 @@ export let Json = module (
                 digits.append(b);
             }
         }
-        return "0" unless started;
+        return unless (started) "0";
         // value = digits * 10^(exponent - fraction digits); strip the
         // trailing zeros into the adjustment.
         let adjustment = (fraction_start - fraction_end) as int64;
@@ -1367,7 +1367,7 @@ export let Json = module (
                 return -1;
             }
             let decoder = escaped_string;
-            if (not decoder) {
+            if (!decoder) {
                 decoder = new Parser();
                 escaped_string = decoder;
             }

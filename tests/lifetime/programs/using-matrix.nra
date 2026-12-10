@@ -45,7 +45,7 @@ let Holder = class (
 
     export let current = func() -> Resource {
         reads = reads + 1;
-        return reads == 1 ? first : second;
+        return if (reads == 1) first else second;
     };
 );
 
@@ -72,7 +72,7 @@ let show = func(label: string, outcome: Result<int>) -> void {
 let UsingMatrix = module:program.Entry (
     // A return of Ok or Err, with a close that succeeds or fails.
     let returns = func(body_ok: bool, close_fails: bool) -> Result<int> {
-        using (source = open("returns", close_fails)?) {
+        using (const source = open("returns", close_fails)?) {
             if (body_ok) {
                 return Result<int>.Ok(source.read());
             }
@@ -84,8 +84,8 @@ let UsingMatrix = module:program.Entry (
     // Context around it from the outer close.
 
     let nested = func(outer_fails: bool, inner_fails: bool, body_ok: bool) -> Result<int> {
-        using (outer = open("outer", outer_fails)?) {
-            using (inner = open("inner", inner_fails)?) {
+        using (const outer = open("outer", outer_fails)?) {
+            using (const inner = open("inner", inner_fails)?) {
                 if (body_ok) {
                     return Result<int>.Ok(outer.read() + inner.read());
                 }
@@ -98,7 +98,7 @@ let UsingMatrix = module:program.Entry (
 
     let falls = func(close_fails: bool) -> Result<int> {
         let total = 0;
-        using (source = open("falls", close_fails)?) {
+        using (const source = open("falls", close_fails)?) {
             total = source.read();
         }
         console.print_line("after the block");
@@ -110,7 +110,7 @@ let UsingMatrix = module:program.Entry (
     let loops = func(close_fails: bool) -> Result<int> {
         let count = 0;
         for (let index = 0; index < 4; index++) {
-            using (source = open("loop" + index.to_string(), close_fails && index == 2)?) {
+            using (const source = open("loop" + index.to_string(), close_fails && index == 2)?) {
                 count = count + 1;
                 if (index == 1) {
                     continue;
@@ -128,7 +128,7 @@ let UsingMatrix = module:program.Entry (
     // closed.
 
     let missing = func() -> Result<int> {
-        using (source = open("missing", false)?) {
+        using (const source = open("missing", false)?) {
             return Result<int>.Ok(source.read());
         }
     };
@@ -136,7 +136,7 @@ let UsingMatrix = module:program.Entry (
     // `?` inside the block leaves it as a return.
 
     let propagates = func(close_fails: bool) -> Result<int> {
-        using (source = open("propagates", close_fails)?) {
+        using (const source = open("propagates", close_fails)?) {
             let value = open("missing", false)?;
             return Result<int>.Ok(value.read());
         }
@@ -147,7 +147,7 @@ let UsingMatrix = module:program.Entry (
     let redirected = func() -> Result<int> {
         let first = new Resource("admitted", false);
         let holder = new Holder(first, new Resource("other", false));
-        using (source = holder.current()) {
+        using (const source = holder.current()) {
             return Result<int>.Ok(holder.current().read());
         }
     };

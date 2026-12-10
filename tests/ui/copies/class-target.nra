@@ -2,4 +2,4 @@
 let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
 let Shape = class ();
-let s: Shape = new with(user) { };
+let s: Shape = with(user) { };

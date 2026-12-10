@@ -24,7 +24,7 @@ export let OnlineCipher = module (
     let segment_nonce = func(prefix: uint8[list], index: uint64, final_segment: bool) -> uint8[list] {
         let nonce = words.copy(prefix);
         words.append32_be(nonce, index as uint32);
-        nonce.append(final_segment ? 1 : 0);
+        nonce.append(if (final_segment) 1 else 0);
         return nonce;
     };
 
@@ -126,7 +126,7 @@ export let OnlineCipher = module (
         /// cut short or failed.
         .NoDiscard
         export let finish = func -> Result<Unit> {
-            if (ended && not failed) {
+            if (ended && !failed) {
                 return Result<Unit>.Ok(Unit.Value);
             }
             return Result<Unit>.Err(error.custom("crypto.authentication", "stream truncated or not authentic"));
@@ -147,7 +147,7 @@ export let OnlineCipher = module (
         let out: uint8[list][list] = new;
         let start = 0;
         while (true) {
-            last end = start + segment_length < plaintext.length ? start + segment_length : plaintext.length;
+            last end = if (start + segment_length < plaintext.length) start + segment_length else plaintext.length;
             last final_segment = end == plaintext.length;
             out.append(encryptor.seal_segment(words.slice(plaintext, start, end), final_segment));
             if (final_segment) {

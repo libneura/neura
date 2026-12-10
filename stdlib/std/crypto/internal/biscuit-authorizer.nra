@@ -47,7 +47,7 @@ export let BiscuitAuthorizer = module (
                 } else if (looking_at("/*")) {
                     last start = offset;
                     offset += 2;
-                    while (offset < source.byte_length && not looking_at("*/")) {
+                    while (offset < source.byte_length && !looking_at("*/")) {
                         offset++;
                     }
                     if (offset == source.byte_length) {
@@ -75,7 +75,7 @@ export let BiscuitAuthorizer = module (
 
         export let accept = func(text: string) -> bool {
             skip_space();
-            if (not looking_at(text)) {
+            if (!looking_at(text)) {
                 return false;
             }
             offset += text.byte_length;
@@ -84,7 +84,7 @@ export let BiscuitAuthorizer = module (
 
         export let keyword = func(text: string) -> bool {
             skip_space();
-            if (not looking_at(text)) {
+            if (!looking_at(text)) {
                 return false;
             }
             last end = offset + text.byte_length;
@@ -96,14 +96,14 @@ export let BiscuitAuthorizer = module (
         };
 
         export let expect = func(text: string) -> Result<Unit> {
-            if (not accept(text)) {
+            if (!accept(text)) {
                 return invalid<Unit>(offset, "expected " .. text);
             }
             return Result<Unit>.Ok(Unit.Value);
         };
 
         export let expect_keyword = func(text: string) -> Result<Unit> {
-            if (not keyword(text)) {
+            if (!keyword(text)) {
                 return invalid<Unit>(offset, "expected keyword " .. text);
             }
             return Result<Unit>.Ok(Unit.Value);
@@ -111,7 +111,7 @@ export let BiscuitAuthorizer = module (
 
         let letter = func(at: int) -> bool {
             last first = source.byte_at(at);
-            return first < 128 ? alpha(first) : characters.is_letter(strings.code_point_at(source, at));
+            return if (first < 128) alpha(first) else characters.is_letter(strings.code_point_at(source, at));
         };
 
         let name_part = func(at: int) -> bool {
@@ -129,9 +129,9 @@ export let BiscuitAuthorizer = module (
         };
 
         let name = func(variable: bool) -> Result<string> {
-            if (not variable) {
+            if (!variable) {
                 skip_space();
-                if (offset == source.byte_length || not letter(offset)) {
+                if (offset == source.byte_length || !letter(offset)) {
                     return invalid<string>(offset, "expected a Datalog identifier");
                 }
             }
@@ -145,7 +145,7 @@ export let BiscuitAuthorizer = module (
 
         let predicate_ahead = func -> bool {
             skip_space();
-            if (offset == source.byte_length || not letter(offset)) {
+            if (offset == source.byte_length || !letter(offset)) {
                 return false;
             }
             last start = offset;
@@ -221,7 +221,7 @@ export let BiscuitAuthorizer = module (
             // The fraction and UTC-offset sign are part of the date token.
             for (let i in 0 .. 19) {
                 last byte = source.byte_at(start + i);
-                if (not (digit(byte) || byte == 45 || byte == 58 || byte == 84)) {
+                if (!(digit(byte) || byte == 45 || byte == 58 || byte == 84)) {
                     return invalid<expr.Term>(start, "invalid Datalog date");
                 }
             }
@@ -256,10 +256,10 @@ export let BiscuitAuthorizer = module (
                 return Result<int64>.Ok(0);
             }
             last positive = looking_at("+");
-            if (not (positive || looking_at("-")) || source.byte_length - offset < 6
-                || not digit(source.byte_at(offset + 1)) || not digit(source.byte_at(offset + 2))
-                || source.byte_at(offset + 3) != 58 || not digit(source.byte_at(offset + 4))
-                || not digit(source.byte_at(offset + 5))) {
+            if (!(positive || looking_at("-")) || source.byte_length - offset < 6
+                || !digit(source.byte_at(offset + 1)) || !digit(source.byte_at(offset + 2))
+                || source.byte_at(offset + 3) != 58 || !digit(source.byte_at(offset + 4))
+                || !digit(source.byte_at(offset + 5))) {
                 return invalid<int64>(offset, "expected a Datalog date's UTC offset");
             }
             last hours = decimal_pair(offset + 1);
@@ -269,7 +269,7 @@ export let BiscuitAuthorizer = module (
             }
             offset += 6;
             last seconds = (hours * 3600 + minutes * 60) as int64;
-            return Result<int64>.Ok(positive ? seconds : -seconds);
+            return Result<int64>.Ok(if (positive) seconds else -seconds);
         };
 
         let integer_term = func -> Result<expr.Term> {
@@ -311,7 +311,7 @@ export let BiscuitAuthorizer = module (
 
         let array_term = func(depth: int) -> Result<expr.Term> {
             let items: expr.Term[list] = new;
-            if (not accept("]")) {
+            if (!accept("]")) {
                 items.append(term(depth, false)?);
                 while (accept(",")) {
                     if (items.length >= expr.MaxCollection) {
@@ -339,7 +339,7 @@ export let BiscuitAuthorizer = module (
                 }
                 keys.append(key);
                 values.append(term(depth, false)?);
-                if (not accept(",")) {
+                if (!accept(",")) {
                     break;
                 }
                 if (keys.length >= expr.MaxCollection) {
@@ -361,11 +361,11 @@ export let BiscuitAuthorizer = module (
                 if (member.kind != first.kind || member.kind == expr.Kind.Set || member.kind == expr.Kind.Array) {
                     return invalid<expr.Term>(offset, "a Datalog set requires homogeneous members");
                 }
-                if (not set.contains(member)) {
+                if (!set.contains(member)) {
                     items.append(member);
                 }
                 count++;
-                if (not accept(",")) {
+                if (!accept(",")) {
                     break;
                 }
                 if (count >= expr.MaxCollection) {
@@ -565,7 +565,7 @@ export let BiscuitAuthorizer = module (
                 expect("(")?;
                 if (strings.starts_with(method, "extern::")) {
                     last identifier = method.slice(8, method.byte_length);
-                    if (not externals.valid_name(identifier)) {
+                    if (!externals.valid_name(identifier)) {
                         return invalid<expr.Operation[list]>(offset, "invalid Biscuit external function name");
                     }
                     if (accept(")")) {
@@ -580,7 +580,7 @@ export let BiscuitAuthorizer = module (
                 }
                 if (method == "length" || method == "type") {
                     expect(")")?;
-                    add_operation(out, new expr.Operation(expr.OperationKind.Unary, method == "length" ? 2 : 3))?;
+                    add_operation(out, new expr.Operation(expr.OperationKind.Unary, if (method == "length") 2 else 3))?;
                     continue;
                 }
 
@@ -669,14 +669,14 @@ export let BiscuitAuthorizer = module (
                     result.expressions.append(expression(1, 0)?);
                 }
                 count++;
-                if (not accept(",")) {
+                if (!accept(",")) {
                     break;
                 }
             }
             if (keyword("trusting")) {
                 scope_list(result.scopes)?;
             }
-            if (not datalog.safe_query(result)) {
+            if (!datalog.safe_query(result)) {
                 return invalid<datalog.Query>(offset, "unbound variable or invalid Datalog expression");
             }
             return Result<datalog.Query>.Ok(result);
@@ -725,12 +725,12 @@ export let BiscuitAuthorizer = module (
                     if (accept("<-")) {
                         last body = query()?;
                         last rule = new datalog.Rule(head, body);
-                        if (not datalog.safe_rule(rule)) {
+                        if (!datalog.safe_rule(rule)) {
                             return invalid<Unit>(offset, "unbound variable in the Datalog rule head");
                         }
                         authorizer.logic.rules.append(rule);
                     } else {
-                        if (not datalog.ground(head)) {
+                        if (!datalog.ground(head)) {
                             return invalid<Unit>(offset, "a Datalog fact contains a variable");
                         }
                         authorizer.logic.facts.append(head);
@@ -750,7 +750,7 @@ export let BiscuitAuthorizer = module (
         let parser: Parser = new(code);
         let authorizer: datalog.Authorizer = new;
         let count = 0;
-        while (not parser.done()) {
+        while (!parser.done()) {
             if (count == datalog.MaxItems) {
                 return datalog.fail<datalog.Authorizer>("biscuit.limit", "too many authorizer statements");
             }

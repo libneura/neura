@@ -65,7 +65,7 @@ export let SchemaBuilder = module (
         let text = "CREATE TABLE " .. table .. " (";
         let first = true;
         for (let field in type.fields) {
-            if (not attributes.written(field)) {
+            if (!attributes.written(field)) {
                 continue;
             }
             if (field.type_ordinal < 0) {
@@ -77,8 +77,8 @@ export let SchemaBuilder = module (
                 column = model.descriptor_of(column.variants[1].payloads[0].type_ordinal);
                 nullable = true;
             }
-            text ..= (first ? "\n    " : ",\n    ") .. attributes.serial_name(field) .. " " .. sql_type(column, field.name) ..
-                (nullable ? "" : " NOT NULL");
+            text ..= (if (first) "\n    " else ",\n    ") .. attributes.serial_name(field) .. " " .. sql_type(column, field.name) ..
+                (if (nullable) "" else " NOT NULL");
             first = false;
         }
         return text .. "\n);";
@@ -92,11 +92,11 @@ export let SchemaBuilder = module (
             return "TEXT";
         }
         if (type.kind == kinds.TypeKind.Float) {
-            return type.layout.bits == 64 ? "DOUBLE PRECISION" : "REAL";
+            return if (type.layout.bits == 64) "DOUBLE PRECISION" else "REAL";
         }
         if (type.kind == kinds.TypeKind.Integer) {
             last bits = type.layout.bits;
-            return bits <= 16 ? "SMALLINT" : bits == 32 && type.name == "int32" ? "INTEGER" : "BIGINT";
+            return if (bits <= 16) "SMALLINT" else if (bits == 32 && type.name == "int32") "INTEGER" else "BIGINT";
         }
         trap_with_message("invalid argument: field " .. field .. " of type " .. type.name .. " has no SQL column type");
         return "";
@@ -110,14 +110,14 @@ export let SchemaBuilder = module (
             return "string";
         }
         if (type.kind == kinds.TypeKind.Float) {
-            return type.layout.bits == 64 ? "double" : "float";
+            return if (type.layout.bits == 64) "double" else "float";
         }
         if (type.kind == kinds.TypeKind.Integer) {
             last unsigned = type.name.slice(0, 1) == "u";
             if (type.layout.bits == 64) {
-                return unsigned ? "uint64" : "int64";
+                return if (unsigned) "uint64" else "int64";
             }
-            return unsigned ? "uint32" : "int32";
+            return if (unsigned) "uint32" else "int32";
         }
         return "";
     };
@@ -127,7 +127,7 @@ export let SchemaBuilder = module (
         let text = "";
         for (let i in 0 .. name.byte_length) {
             last c = name.slice(i, i + 1);
-            text ..= (c == "." ? "_" : c);
+            text ..= (if (c == ".") "_" else c);
         }
         return text;
     };
@@ -148,7 +148,7 @@ export let SchemaBuilder = module (
                         " has payloads, which proto3 enums cannot hold");
                 }
             }
-            if (not contains(done, proto_name(type))) {
+            if (!contains(done, proto_name(type))) {
                 done.append(proto_name(type));
                 let text = "enum " .. proto_name(type) .. " {\n";
                 for (let variant in type.variants) {
@@ -174,7 +174,7 @@ export let SchemaBuilder = module (
         let text = "message " .. proto_name(type) .. " {\n";
         let number = 1;
         for (let field in type.fields) {
-            if (not attributes.written(field)) {
+            if (!attributes.written(field)) {
                 continue;
             }
             if (field.type_ordinal < 0) {
@@ -232,7 +232,7 @@ export let SchemaBuilder = module (
 
     // The schema of the type at an ordinal; an `any` takes any JSON value.
     let schema_at = func(ordinal: int, definitions: [string, JsonValue][list]) -> JsonValue =>
-        ordinal < 0 ? JsonValue.Object(new) : schema_of(model.descriptor_of(ordinal), definitions);
+        if (ordinal < 0) JsonValue.Object(new) else schema_of(model.descriptor_of(ordinal), definitions);
 
     let schema_of = func(type: model.TypeDescriptor, definitions: [string, JsonValue][list]) -> JsonValue {
         if (attributes.type_sensitive(type)) {
@@ -281,10 +281,10 @@ export let SchemaBuilder = module (
         }
         if (type.kind == kinds.TypeKind.Enum || type.kind == kinds.TypeKind.Class || type.kind == kinds.TypeKind.Record) {
             last name = attributes.type_serial_name(type);
-            if (not defined(definitions, name)) {
+            if (!defined(definitions, name)) {
                 // The name is reserved first, so that a type that reaches itself refers to its own definition.
                 definitions.append([name, JsonValue.Null]);
-                last body = type.kind == kinds.TypeKind.Enum ? enum_schema(type, definitions) : object_schema(type, definitions);
+                last body = if (type.kind == kinds.TypeKind.Enum) enum_schema(type, definitions) else object_schema(type, definitions);
                 for (let i in 0 .. definitions.length) {
                     if (definitions[i][0] == name) {
                         definitions[i] = [name, body];
@@ -300,7 +300,7 @@ export let SchemaBuilder = module (
         last properties: [string, JsonValue][list] = new;
         last required: JsonValue[list] = new;
         for (let field in type.fields) {
-            if (not attributes.written(field)) {
+            if (!attributes.written(field)) {
                 continue;
             }
             last wire = attributes.serial_name(field);
@@ -311,7 +311,7 @@ export let SchemaBuilder = module (
                 continue;
             }
             last field_type = model.descriptor_of(field.type_ordinal);
-            properties.append([wire, attributes.sensitive(field) ? simple("string") : schema_of(field_type, definitions)]);
+            properties.append([wire, if (attributes.sensitive(field)) simple("string") else schema_of(field_type, definitions)]);
             if (field_type.generic_origin != "Optional") {
                 required.append(JsonValue.Text(wire));
             }

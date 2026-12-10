@@ -8,7 +8,7 @@ tree's standard library and one program, tests/program.nra:
   and in a function that nothing calls: the images are the same, the
   listings differ, and the difference is reported at both lines; listed
   with --expected, both lines pass, and one listed line leaves the other;
-- a respelling that moves columns (`not x` to `!x`) in the program's
+- a respelling that moves columns (blanks before `!x`) in the program's
   entry point and in a generic function: the images and the listings are
   the same, and the first site is in an image while the second is in the
   listing only;
@@ -69,13 +69,13 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let either = func<T>(flag: bool, x: T, y: T) -> T {
-    if (not flag) { return y; }
+    if (!flag) { return y; }
     return x;
 };
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        console.print_line((not false).to_string());
+        console.print_line((!false).to_string());
         return program.ExitCode.Ok;
     };
 );
@@ -227,8 +227,8 @@ def main() -> int:
               and f"  tests/program.nra:{generic}: " not in output, output)
 
         # A respelling that moves columns.
-        respelled = RESPELLED.replace("not flag", "!flag").replace("not false", "!false")
-        called, template = line_of(respelled, "(!false)"), line_of(respelled, "if (!flag)")
+        respelled = RESPELLED.replace("(!flag)", "(  !flag)").replace("(!false)", "(  !false)")
+        called, template = line_of(respelled, "(  !false)"), line_of(respelled, "if (  !flag)")
         base = commit(repository, stdlib, {"tests/program.nra": RESPELLED}, "respelling")
         tip = commit(repository, base, {"tests/program.nra": respelled}, "respelling, done")
         status, output = run(repository, base, tip)

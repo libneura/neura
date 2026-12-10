@@ -49,7 +49,7 @@ export let Entropy = module (
         let out: uint8[list] = new;
         while (out.length < count) {
             last remaining = count - out.length;
-            last want = remaining < MaximumRequest ? remaining : MaximumRequest;
+            last want = if (remaining < MaximumRequest) remaining else MaximumRequest;
             last bytes = checked_response(fill_entropy(want), want, "entropy request failed")?;
             words.append_all(out, bytes);
         }

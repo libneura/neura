@@ -38,7 +38,7 @@ let Values = module:program.Entry (
     let forms = func(ready: bool) -> int32 {
         let list = new any[list]([1, "a", nil]);
         let tuple: [any, int32] = [wrap(3), 2];
-        let either: any = ready ? 1 : "x";
+        let either: any = if (ready) 1 else "x";
         let maybe = Optional<any>.Some(either);
         return count(7 as int64, "seven", 7.0, nil) + pick(1 as int32) + pick("s") + describe(tuple[0]);
     };
@@ -47,6 +47,6 @@ let Values = module:program.Entry (
         holder.value = 7 as int64;
         let local: any = "seven";
         let result = describe(holder.value) + describe(local) + forms(true);
-        return test(local) ? program.ExitCode.Ok : program.ExitCode.Ok;
+        return if (test(local)) program.ExitCode.Ok else program.ExitCode.Ok;
     };
 );

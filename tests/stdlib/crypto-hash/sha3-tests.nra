@@ -73,7 +73,7 @@ let Sha3Tests = module (
             last name = utf8.encode(rows[i + 2]);
             last custom = utf8.encode(rows[i + 3]);
             last length = test.assert_ok(int32s.parse(rows[i + 4]));
-            last out = rows[i] == "128" ? sha3.cshake128(data, length, name, custom) : sha3.cshake256(data, length, name, custom);
+            last out = if (rows[i] == "128") sha3.cshake128(data, length, name, custom) else sha3.cshake256(data, length, name, custom);
             test.assert_equal_string(rows[i + 5], hex.encode(out));
         }
         // Empty N and S: cSHAKE is SHAKE.
@@ -90,9 +90,9 @@ let Sha3Tests = module (
             last custom = utf8.encode(rows[i + 2]);
             last length = test.assert_ok(int32s.parse(rows[i + 3]));
             last xof = rows[i + 1] == "true";
-            last out = rows[i] == "128"
-                ? (xof ? tuple_hash.tuple_hash128_xof(items, length, custom) : tuple_hash.tuple_hash128(items, length, custom))
-                : (xof ? tuple_hash.tuple_hash256_xof(items, length, custom) : tuple_hash.tuple_hash256(items, length, custom));
+            last out = if (rows[i] == "128")
+                (if (xof) tuple_hash.tuple_hash128_xof(items, length, custom) else tuple_hash.tuple_hash128(items, length, custom))
+                else (if (xof) tuple_hash.tuple_hash256_xof(items, length, custom) else tuple_hash.tuple_hash256(items, length, custom));
             test.assert_equal_string(rows[i + 4], hex.encode(out));
         }
     };

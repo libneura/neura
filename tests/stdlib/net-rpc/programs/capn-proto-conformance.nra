@@ -26,7 +26,7 @@ export let Main = module:program.Entry (
     let failures: string[list] = new;
 
     let expect = func(ok: bool, what: string) {
-        if (not ok) {
+        if (!ok) {
             failures.append(what);
         }
     };
@@ -108,7 +108,7 @@ export let Main = module:program.Entry (
         expect(sub.uint16_at(18, 0) == 2, name .. ": structField enum baz");
         expect(list_of(sub, 3).length == 3 && list_of(sub, 3).element_code == 0, name .. ": voidList");
         last bools = list_of(sub, 4);
-        expect(bools.length == 5 && not ok_of<bool>(bools.bool_at(0)) && ok_of<bool>(bools.bool_at(1))
+        expect(bools.length == 5 && !ok_of<bool>(bools.bool_at(0)) && ok_of<bool>(bools.bool_at(1))
             && ok_of<bool>(bools.bool_at(4)), name .. ": boolList");
         last int8s = list_of(sub, 5);
         expect(ok_of<int8>(int8s.int8_at(1)) == -34 && ok_of<int8>(int8s.int8_at(2)) == -128, name .. ": int8List");

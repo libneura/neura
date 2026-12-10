@@ -20,7 +20,7 @@ export let Socket = module (
 
         /// @brief Equal when the identifier and the address text are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Handle) {
+            if (other !is that: Handle) {
                 return false;
             }
             return id == that.id && address == that.address;
@@ -52,7 +52,7 @@ export let Socket = module (
     /// `address:port`, an IPv6 address in brackets, or "" when the host reported no address.
     .Pure
     export let peer_label = func(address: string, port: int) -> string {
-        return "" unless address.byte_length > 0;
+        return unless (address.byte_length > 0) "";
         for (let i = 0; i < address.byte_length; i++) {
             if (address.byte_at(i) == 58) {
                 return "[" .. address .. "]:" .. port.to_string();

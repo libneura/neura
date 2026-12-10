@@ -43,7 +43,7 @@ export let UnixSeqPacketListener = module (
         /// the peer bound, or `None` for an unnamed peer (the usual case).
         .NoDiscard
         export let accept = func -> Result<UnixSeqPacketSocket> {
-            return Result<UnixSeqPacketSocket>.Err(bytes.closed("listener", bound.to_string())) unless open_now;
+            return unless (open_now) Result<UnixSeqPacketSocket>.Err(bytes.closed("listener", bound.to_string()));
             return match (host.accept(id)) {
                 host.PeerOutcome.Ok(accepted) => Result<UnixSeqPacketSocket>.Ok(accepted_socket(accepted)),
                 host.PeerOutcome.Error(code) => Result<UnixSeqPacketSocket>.Err(
@@ -53,7 +53,7 @@ export let UnixSeqPacketListener = module (
 
         /// @brief Releases the listener. Closing again returns Ok.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),

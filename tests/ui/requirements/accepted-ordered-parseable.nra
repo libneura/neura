@@ -3,7 +3,7 @@
 // conformance and the contracts).
 import * from Std.Core.Arithmetic;
 import * from Std.Core.Ordering;
-let larger = func<T: Ordered<T>>(a: T, b: T) -> T => T.compare(a, b) == Ordering.Less ? b : a;
+let larger = func<T: Ordered<T>>(a: T, b: T) -> T => if (T.compare(a, b) == Ordering.Less) b else a;
 let valid = func<T: Parseable<T>>(text: string) -> bool => true;
 let a = larger<int8>(3, 4);
 let b = larger<uint64>(3, 4);

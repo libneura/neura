@@ -61,7 +61,7 @@ let DynamicTests = module (
         test.assert(value.field_named("owner").is_nil());
         value.set_field_named("owner", variants.of(new Point(1, 2)));
         last owner = counter.owner;
-        if (not owner) {
+        if (!owner) {
             trap_with_message("setting the owner left it nil");
         }
         test.assert_equal_int32(2, owner.y);
@@ -153,7 +153,7 @@ let DynamicTests = module (
         last owner_field = descriptor.field("owner");
         last names_field = descriptor.field("names");
         last count_field = descriptor.field("count");
-        if (not owner_field || not names_field || not count_field) {
+        if (!owner_field || !names_field || !count_field) {
             trap_with_message("Counter is missing a field descriptor");
         }
         last at = cursors.at(root).child(owner_field.index).child(1);

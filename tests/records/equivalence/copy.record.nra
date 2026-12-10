@@ -6,11 +6,11 @@ import Std.Program as program;
 let User = record (id: int64, name: string, active: bool);
 
 let rename = func(user: User, name: string) -> User {
-    return new with(user) { name: name };
+    return with(user) { name: name };
 };
 
 let reorder = func(user: User, id: int64, active: bool) -> User {
-    return new with(user) { active: active, id: id };
+    return with(user) { active: active, id: id };
 };
 
 export let Main = module : program.Entry (

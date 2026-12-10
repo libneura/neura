@@ -109,7 +109,7 @@ let GrpcDenyClockTests = module (
                 last after = stream.read(64);
                 let _ = stream.close();
                 return match (after) {
-                    result.Result.Ok(chunk) => chunk.length == 0 ? "closed" : "data",
+                    result.Result.Ok(chunk) => if (chunk.length == 0) "closed" else "data",
                     result.Result.Err(_) => "still open",
                 };
             },

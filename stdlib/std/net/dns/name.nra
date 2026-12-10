@@ -113,7 +113,7 @@ export let Name = module (
             }
             last skip = parts.length - count;
             for (let i = 0; i < count; i++) {
-                return false unless same_label(parts[skip + i], other.label(i));
+                return unless (same_label(parts[skip + i], other.label(i))) false;
             }
             return true;
         };
@@ -134,14 +134,14 @@ export let Name = module (
 
         /// @brief Equal when the labels match ignoring ASCII case.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: DnsName) {
+            if (other !is that: DnsName) {
                 return false;
             }
             if (that.label_count() != parts.length) {
                 return false;
             }
             for (let i = 0; i < parts.length; i++) {
-                return false unless same_label(parts[i], that.label(i));
+                return unless (same_label(parts[i], that.label(i))) false;
             }
             return true;
         };
@@ -276,8 +276,8 @@ export let Name = module (
             }
             total = total + 1 + label.length;
         }
-        return if (total > MaxNameLength) -> "name longer than 255 bytes"
-            else -> "";
+        return if (total > MaxNameLength) "name longer than 255 bytes"
+            else "";
     };
 
     /// @brief A parse error.
@@ -285,7 +285,7 @@ export let Name = module (
         Result<DnsName>.Err(errors.Error.Parse { kind: kind, offset: at, message: text });
 
     /// @brief An ASCII letter lowered.
-    let lower_byte = func(b: uint8) -> uint8 => (b >= 65 && b <= 90) ? b + 32 : b;
+    let lower_byte = func(b: uint8) -> uint8 => if (b >= 65 && b <= 90) b + 32 else b;
 
     /// @brief A copy with ASCII letters lowered.
     let lower_bytes = func(bytes: uint8[list]) -> uint8[list] {

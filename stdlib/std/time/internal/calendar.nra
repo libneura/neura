@@ -51,9 +51,9 @@ export let Calendar = module (
     .Pure
     export let month_length = func(year: int64, month: int) -> int {
         if (month == 2) {
-            return if (is_leap(year)) -> 29 else -> 28;
+            return if (is_leap(year)) 29 else 28;
         }
-        return if (month == 4 || month == 6 || month == 9 || month == 11) -> 30 else -> 31;
+        return if (month == 4 || month == 6 || month == 9 || month == 11) 30 else 31;
     };
 
     /// @brief Days since 1970-01-01.
@@ -116,7 +116,7 @@ export let Calendar = module (
         if (year < 0) {
             return "-" .. padded(-year, 4);
         }
-        return if (year > 9999) -> "+" .. year.to_string() else -> padded(year, 4);
+        return if (year > 9999) "+" .. year.to_string() else padded(year, 4);
     };
 
     /// @brief Formats a Gregorian date with a signed extended year when required.
@@ -193,7 +193,7 @@ export let Calendar = module (
 
         /// @brief Reports whether scanning has yet to record a failure.
         .Pure
-        export let ok = func -> bool => not failed;
+        export let ok = func -> bool => !failed;
 
         /// @brief Returns the scanner's next byte offset.
         .Pure
@@ -206,7 +206,7 @@ export let Calendar = module (
         /// @brief The byte at the cursor, or -1 at the end or after a failure.
         .Pure
         export let peek = func -> int {
-            return if (failed || cursor >= source.byte_length) -> -1 else -> source.byte_at(cursor) as int;
+            return if (failed || cursor >= source.byte_length) -1 else source.byte_at(cursor) as int;
         };
 
         /// @brief Tests whether the next byte is an ASCII decimal digit.
@@ -218,7 +218,7 @@ export let Calendar = module (
 
         /// @brief Keeps the first failure only.
         export let fail = func(kind: error.ParseErrorKind, offset: int, message: string) {
-            if (not failed) {
+            if (!failed) {
                 failed = true;
                 failure_kind = kind;
                 failure_offset = offset;
@@ -252,7 +252,7 @@ export let Calendar = module (
 
         /// @brief Consumes an expected byte or records the first mismatch.
         export let expect = func(b: int, expected: string) {
-            if (not accept(b)) {
+            if (!accept(b)) {
                 unexpected(expected);
             }
         };
@@ -261,7 +261,7 @@ export let Calendar = module (
         export let fixed_digits = func(count: int) -> int64 {
             let value: int64 = 0;
             for (let i in 0 .. count) {
-                if (not peek_digit()) {
+                if (!peek_digit()) {
                     unexpected("digit");
                     return 0;
                 }
@@ -311,7 +311,7 @@ export let Calendar = module (
 
         /// @brief Any byte left over is an InvalidCharacter.
         export let finish = func {
-            if (not failed && cursor < source.byte_length) {
+            if (!failed && cursor < source.byte_length) {
                 fail(error.ParseErrorKind.InvalidCharacter, cursor, "unexpected character");
             }
         };
@@ -337,9 +337,9 @@ export let Calendar = module (
             signed = true;
             negative = true;
         }
-        return scan.fixed_digits(4) unless signed;
+        return unless (signed) scan.fixed_digits(4);
         let [value, count] = scan.digits();
-        return 0 unless scan.ok();
+        return unless (scan.ok()) 0;
         if (count < 4) {
             scan.unexpected("digit");
             return 0;
@@ -348,7 +348,7 @@ export let Calendar = module (
             scan.out_of_range(start, "year out of range");
             return 0;
         }
-        return if (negative) -> -(value as int64) else -> value as int64;
+        return if (negative) -(value as int64) else value as int64;
     };
 
     /// @brief Two digits from `low` through `high`; OutOfRange at the field.
@@ -386,7 +386,7 @@ export let Calendar = module (
         if (scan.accept(46)) {
             nanos = scan.fraction();
         }
-        return 0 unless scan.ok();
+        return unless (scan.ok()) 0;
         return ((hour * 3600 + minute * 60 + second) as int64) * NanosPerSecond + (nanos as int64);
     };
 
@@ -399,19 +399,19 @@ export let Calendar = module (
         let negative = false;
         if (scan.accept(45)) {
             negative = true;
-        } else if (not scan.accept(43)) {
+        } else if (!scan.accept(43)) {
             scan.unexpected("'Z', '+', or '-'");
             return 0;
         }
         last hours = read_field(scan, 0, 18, "offset hour");
         scan.expect(58, "':'");
         last minutes = read_field(scan, 0, 59, "offset minute");
-        return 0 unless scan.ok();
+        return unless (scan.ok()) 0;
         last total = hours * 3600 + minutes * 60;
         if (total > MaxOffsetSeconds) {
             scan.out_of_range(start, "zone offset out of range");
             return 0;
         }
-        return if (negative) -> -total else -> total;
+        return if (negative) -total else total;
     };
 );

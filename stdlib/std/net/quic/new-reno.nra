@@ -90,7 +90,7 @@ export let NewReno = module (
             recovery_start = now_nanos;
             threshold = congestion_window / 2;
             last floor = minimum_window(max_datagram_size);
-            congestion_window = threshold > floor ? threshold : floor;
+            congestion_window = if (threshold > floor) threshold else floor;
         };
 
         /// @brief Sets the minimum window and ends recovery (B.8).

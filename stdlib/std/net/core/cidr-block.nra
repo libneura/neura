@@ -59,7 +59,7 @@ export let CidrBlock = module (
 
         /// @brief Tests whether another object is a `CidrBlock` with an equal network and prefix length.
         export override let equals = func(other: class) -> bool {
-            if (other is not block: CidrBlock) {
+            if (other !is block: CidrBlock) {
                 return false;
             }
             return prefix_length == block.prefix_length && ips.equals(network, block.network);
@@ -129,7 +129,7 @@ export let CidrBlock = module (
                 return Result<CidrBlock>.Err(e);
             },
         }
-        if (not lenient) {
+        if (!lenient) {
             for (let i = 0; i < slash; i++) {
                 if (text.byte_at(i) == 37) {
                     return failed(ParseErrorKind.Syntax, i, "a network cannot have a zone");
@@ -155,8 +155,8 @@ export let CidrBlock = module (
             return failed(ParseErrorKind.OutOfRange, start, "prefix length too long for the family");
         }
         last network = masked(ip, prefix);
-        return if (not lenient && not ips.equals(network, without_zone(ip))) -> failed(ParseErrorKind.Syntax, slash, "host bits are set")
-            else -> Result<CidrBlock>.Ok(new CidrBlock(network, prefix));
+        return if (!lenient && !ips.equals(network, without_zone(ip))) failed(ParseErrorKind.Syntax, slash, "host bits are set")
+            else Result<CidrBlock>.Ok(new CidrBlock(network, prefix));
     };
 
     /// @brief Why an address and prefix do not form a block, or "" when they do.
@@ -171,7 +171,7 @@ export let CidrBlock = module (
         if (has_zone) {
             return "a network cannot have a zone";
         }
-        return "host bits are set" unless ips.equals(masked(address, prefix), address);
+        return unless (ips.equals(masked(address, prefix), address)) "host bits are set";
         return "";
     };
 
@@ -195,8 +195,8 @@ export let CidrBlock = module (
 
     /// @brief The IPv4 netmask of a prefix length 0 to 32.
     let mask_v4 = func(prefix: int) -> uint32 {
-        return if (prefix == 0) -> 0
-            else -> ((AllOnes << ((64 - prefix) as uint64)) >> 32) as uint32;
+        return if (prefix == 0) 0
+            else ((AllOnes << ((64 - prefix) as uint64)) >> 32) as uint32;
     };
 
     /// @brief The netmask bits of groups 1 to 4 for an IPv6 prefix length 0 to 128.
@@ -204,14 +204,14 @@ export let CidrBlock = module (
         if (prefix >= 64) {
             return AllOnes;
         }
-        return if (prefix == 0) -> 0
-            else -> AllOnes << ((64 - prefix) as uint64);
+        return if (prefix == 0) 0
+            else AllOnes << ((64 - prefix) as uint64);
     };
 
     /// @brief The netmask bits of groups 5 to 8 for an IPv6 prefix length 0 to 128.
     let mask_low = func(prefix: int) -> uint64 {
-        return if (prefix <= 64) -> 0
-            else -> AllOnes << ((128 - prefix) as uint64);
+        return if (prefix <= 64) 0
+            else AllOnes << ((128 - prefix) as uint64);
     };
 
     /// @brief Creates a CIDR parse error at a UTF-8 byte offset.

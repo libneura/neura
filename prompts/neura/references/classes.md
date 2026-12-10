@@ -135,7 +135,7 @@ let far = distance(new, new(10, 10));        // parameter types
 let path: Point[list] = new([new, new(1, 1)]);    // element type of an expected collection
 
 let make = func(flag: bool) -> Point {
-    let p: Point = flag ? new(1, 1) : new;   // both arms of an expected conditional
+    let p: Point = if (flag) new(1, 1) else new;   // both arms of an expected conditional
     return p;
 };
 ```

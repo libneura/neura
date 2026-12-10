@@ -181,7 +181,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 8. There are **no implicit conversions**. `int64 + int32` is an error; write `a + (b as int64)`. Literals adapt to the other operand: `a + 3` is fine when `a` is `int64`.
 9. `"x" + 5` is an error. Convert explicitly: `"x" + 5.to_string()`. `console.print_line` takes a `string`; use `console.println("{}", 5)` to format.
 10. `int` is `int32`, `float` is `float32`, `byte` is `uint8`. An unannotated integer literal is `int32`; an unannotated float literal is `float64`.
-11. Integer literals are decimal only: no `0xFF`, no `1_000`. No character literals: `'a'` is an error.
+11. Integer literals are decimal only: no `0xFF`, no `1_000`. A byte is `b'a'`, a `byte`; the character literal `'a'` is retired (`E0290`).
 12. Integer overflow, division by zero, and out-of-range `as` conversions **trap** (end the run). Nothing wraps unless you call a wrapping function such as `Int32.wrapping_add`.
 13. Strings are UTF-8. Use `text.byte_length`, not `.length`; `text[0]` is an error, use `text.byte_at(0)` or `text.slice(start, end)`.
 14. Conditions must be `bool`; there is no truthiness. `if` and loop bodies always need braces; `else if` is fine.

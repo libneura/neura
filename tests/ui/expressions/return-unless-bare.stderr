@@ -1,13 +1,7 @@
-error[E0201]: expected ';'
- --> $DIR/return-unless-bare.nra:7:18
+error[E0202]: expected '('
+ --> $DIR/return-unless-bare.nra:8:19
   |
-7 |     return unless g;
-  |                  ^ expected ';' here
-  |                   - found 'g'
-  |
-help: add the missing ';'
-  |
-7 |     return unless; g;
-  |                  +
+8 |     return unless g;
+  |                   ^ expected '(', found 'g'
 
-For more information about this error, try `neura explain E0201`.
+For more information about this error, try `neura explain E0202`.

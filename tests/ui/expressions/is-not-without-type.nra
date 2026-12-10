@@ -3,4 +3,4 @@
 let Shape = class (
     export let sides: int = 0;
 );
-let check = func(shape: Shape) -> bool => (shape is not);
+let check = func(shape: Shape) -> bool => (shape !is );

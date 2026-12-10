@@ -14,7 +14,7 @@ export let Main = module:program.Entry (
     let compare = func(arguments: values.ForeignValue[list]) -> values.ForeignValue {
         let left = values.as_segment(arguments[0]).reinterpret(4).get_int32(0);
         let right = values.as_segment(arguments[1]).reinterpret(4).get_int32(0);
-        return values.ForeignValue.Int32((left < right) ? -1 : (left > right) ? 1 : 0);
+        return values.ForeignValue.Int32(if (left < right) -1 else if (left > right) 1 else 0);
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -34,7 +34,7 @@ export let Main = module:program.Entry (
         console.print_line(text);
         console.print_line(nullable.strlen("nullable").to_string());
         let found = nullable.memchr(numbers, 5, 12);
-        console.print_line(found.address() == numbers.address() + 4 ? "found" : "missing");
+        console.print_line(if (found.address() == numbers.address() + 4) "found" else "missing");
         arena.close();
         return program.ExitCode.Ok;
     };

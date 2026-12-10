@@ -69,7 +69,7 @@ export let AesGcmSiv = module (
             last encryption = new aes.Cipher(keys[1]);
             last tag = words.slice(sealed_bytes, sealed_bytes.length - 16, sealed_bytes.length);
             let plaintext = ctr(encryption, tag, words.slice(sealed_bytes, 0, sealed_bytes.length - 16));
-            if (not constant_time.ct_eq(tag_of(keys[0], encryption, nonce, plaintext, associated_data), tag)) {
+            if (!constant_time.ct_eq(tag_of(keys[0], encryption, nonce, plaintext, associated_data), tag)) {
                 words.wipe(plaintext);
                 return aead.failure();
             }
@@ -81,7 +81,7 @@ export let AesGcmSiv = module (
         let derive = func(nonce: uint8[list]) -> uint8[list][list] {
             let auth: uint8[list] = new;
             let enc: uint8[list] = new;
-            last blocks = key_length == 16 ? 4 : 6;
+            last blocks = if (key_length == 16) 4 else 6;
             for (let i in 0 .. blocks) {
                 let input: uint8[list] = new;
                 words.append32_le(input, i as uint32);

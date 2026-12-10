@@ -343,7 +343,7 @@ A `send` or `receive` that can complete does so even when the task's context is 
 <!-- example: fragment: a worker function that uses Job, Outcome, handle, and the channels import, none of which the page defines -->
 ```neura
 let worker = func(next_job: channels.Receiver<Job>, results: channels.Sender<Outcome>) {
-    do {
+    loop {
         match (next_job.receive()) {
             channels.Received.Value(job) => {
                 results.send(handle(job));
@@ -467,7 +467,7 @@ A trap still ends the run without cleanup, and the runner then closes every file
 ```neura
 let cache_owner = func(requests: channels.Receiver<CacheRequest>) {
     let entries = hash_maps.create<string, string>();  // Owned by this task alone.
-    do {
+    loop {
         match (requests.receive()) {
             channels.Received.Value(request) => {
                 match (request) {

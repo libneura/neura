@@ -25,7 +25,7 @@ let Main = module:program.Entry (
     override export let main = func(args: string[]) -> program.ExitCode {
         let square = new Square();
         let counter = new Counter();
-        return square.sides() + counter.bump() + "a".shout().byte_length == 7
-            ? program.ExitCode.Ok : program.ExitCode.Failure;
+        return if (square.sides() + counter.bump() + "a".shout().byte_length == 7)
+            program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );

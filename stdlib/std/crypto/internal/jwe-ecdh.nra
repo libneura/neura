@@ -64,14 +64,14 @@ export let JweEcdh = module (
             if (in_string) {
                 if (escaped) {
                     escaped = false;
-                } else if (byte == '\\') {
+                } else if (byte == b'\\') {
                     escaped = true;
-                } else if (byte == '"') {
+                } else if (byte == b'"') {
                     in_string = false;
                 }
-            } else if (byte == '"') {
+            } else if (byte == b'"') {
                 in_string = true;
-            } else if (byte == ':') {
+            } else if (byte == b':') {
                 separators++;
             }
         }
@@ -108,7 +108,7 @@ export let JweEcdh = module (
 
     export let parse = func(bytes: uint8[list], curve: ecdsa.Curve) -> Result<Parameters> {
         last members = jose.parse_object_bytes(bytes, InvalidJwe)?;
-        if (not unique_members(bytes, members)) {
+        if (!unique_members(bytes, members)) {
             return jose.fail<Parameters>(InvalidJwe, "repeated member name in the JWE protected header");
         }
         return parse_members(members, curve);
@@ -131,8 +131,8 @@ export let JweEcdh = module (
         last width = ecdsa.scalar_length(ephemeral.curve);
         last x = jose.encode(words.slice(sec1, 1, 1 + width));
         last y = jose.encode(words.slice(sec1, 1 + width, sec1.length));
-        last producer = apu.length == 0 ? "" : (",\"apu\":" .. jose.quote(jose.encode(apu)));
-        last recipient = apv.length == 0 ? "" : (",\"apv\":" .. jose.quote(jose.encode(apv)));
+        last producer = if (apu.length == 0) "" else (",\"apu\":" .. jose.quote(jose.encode(apu)));
+        last recipient = if (apv.length == 0) "" else (",\"apv\":" .. jose.quote(jose.encode(apv)));
         return words.utf8("{\"alg\":" .. jose.quote(alg) .. ",\"enc\":" .. jose.quote(enc) .. producer .. recipient
             .. ",\"epk\":{\"kty\":\"EC\",\"crv\":" .. jose.quote(curve_name(ephemeral.curve))
             .. ",\"x\":" .. jose.quote(x) .. ",\"y\":" .. jose.quote(y) .. "}}");
@@ -159,7 +159,7 @@ export let JweEcdh = module (
         while (key.length < length) {
             input[3] = round;
             let digest = sha2.sha256(input);
-            last take = length - key.length < digest.length ? length - key.length : digest.length;
+            last take = if (length - key.length < digest.length) length - key.length else digest.length;
             for (let index in 0 .. take) {
                 key.append(digest[index]);
             }

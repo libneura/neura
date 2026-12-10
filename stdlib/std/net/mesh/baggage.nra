@@ -39,7 +39,7 @@ export let Baggage = module (
 
         /// @brief A property. A key that is not a token traps with "invalid argument: key".
         export let init = func(name: string, decoded: Optional<string>) {
-            if (not headers.is_token(name)) {
+            if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: key");
             }
             key = name;
@@ -55,7 +55,7 @@ export let Baggage = module (
 
         /// @brief Equal when the key and value are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Property) {
+            if (other !is that: Property) {
                 return false;
             }
             return to_header() == that.to_header();
@@ -81,7 +81,7 @@ export let Baggage = module (
         /// @brief An entry (the property list is copied). A key that is not a token traps with "invalid argument:
         /// key".
         export let init = func(name: string, decoded: string, properties: Property[list]) {
-            if (not headers.is_token(name)) {
+            if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: key");
             }
             key = name;
@@ -112,7 +112,7 @@ export let Baggage = module (
 
         /// @brief Equal when the encoded members are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Entry) {
+            if (other !is that: Entry) {
                 return false;
             }
             return to_header() == that.to_header();
@@ -173,12 +173,12 @@ export let Baggage = module (
             for (let e in members) {
                 if (e.key != key) {
                     out.append(e);
-                } else if (not placed) {
+                } else if (!placed) {
                     out.append(entry);
                     placed = true;
                 }
             }
-            if (not placed) {
+            if (!placed) {
                 out.append(entry);
             }
             return new Baggage(out);
@@ -204,11 +204,11 @@ export let Baggage = module (
             let count = 0;
             for (let e in members) {
                 last member = e.to_header();
-                last added = (count > 0 ? 1 : 0) + member.byte_length;
+                last added = (if (count > 0) 1 else 0) + member.byte_length;
                 if (count == MaxMembers || text.byte_length + added > MaxBytes) {
                     break;
                 }
-                text ..= (count > 0 ? "," : "") .. member;
+                text ..= (if (count > 0) "," else "") .. member;
                 count++;
             }
             return text;
@@ -216,14 +216,14 @@ export let Baggage = module (
 
         /// @brief Equal when every member and the order are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Baggage) {
+            if (other !is that: Baggage) {
                 return false;
             }
             if (members.length != that.members.length) {
                 return false;
             }
             for (let i = 0; i < members.length; i++) {
-                return false unless members[i].equals(that.members[i]);
+                return unless (members[i].equals(that.members[i])) false;
             }
             return true;
         };
@@ -267,7 +267,7 @@ export let Baggage = module (
                     return fail(start, "a list-member has no '='");
                 }
                 last key = trim_ows(first.slice(0, eq));
-                return fail(start, "the key '" .. key .. "' is not a token") unless headers.is_token(key);
+                return unless (headers.is_token(key)) fail(start, "the key '" .. key .. "' is not a token");
                 let value = "";
                 match (decode(trim_ows(first.slice(eq + 1, first.byte_length)))) {
                     Optional.Some(text) => {
@@ -281,8 +281,8 @@ export let Baggage = module (
                 for (let i = 1; i < parts.length; i++) {
                     last prop = parts[i];
                     last peq = strings.index_of(prop, "=");
-                    last pkey = trim_ows(peq < 0 ? prop : prop.slice(0, peq));
-                    return fail(start, "a property key of '" .. key .. "' is not a token") unless headers.is_token(pkey);
+                    last pkey = trim_ows(if (peq < 0) prop else prop.slice(0, peq));
+                    return unless (headers.is_token(pkey)) fail(start, "a property key of '" .. key .. "' is not a token");
                     if (peq < 0) {
                         props.append(new Property(pkey, Optional<string>.None));
                     } else {
@@ -330,7 +330,7 @@ export let Baggage = module (
     .NoDiscard
     export let decode = func(text: string) -> Optional<string> {
         for (let i = 0; i < text.byte_length; i++) {
-            return Optional<string>.None unless is_baggage_octet(text.byte_at(i));
+            return unless (is_baggage_octet(text.byte_at(i))) Optional<string>.None;
         }
         return match (percent.decode_bytes(text)) {
             Result.Ok(bytes) => Optional<string>.Some(utf8.decode_lossy(bytes)),
@@ -339,7 +339,7 @@ export let Baggage = module (
     };
 
     /// @brief The ASCII code of an uppercase hex digit for 0 to 15.
-    let upper_hex = func(value: uint8) -> uint8 => value < 10 ? value + 48 : value + 55;
+    let upper_hex = func(value: uint8) -> uint8 => if (value < 10) value + 48 else value + 55;
 
     /// @brief `text` without leading and trailing spaces and tabs.
     let trim_ows = func(text: string) -> string {

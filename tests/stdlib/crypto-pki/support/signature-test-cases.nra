@@ -21,8 +21,8 @@ export let SignatureTestCases = module (
                 last cert = test.assert_ok(certificate.parse(test.assert_ok(hex.decode(rows[i + 1]))));
                 last actual = verifier.verify_signature(cert.signature_algorithm, cert.public_key, cert.tbs_bytes,
                     cert.signature);
-                last expected = rows[i + 3] == "unsupported"
-                    ? signature.SignatureCheck.UnsupportedAlgorithm : signature.SignatureCheck.Valid;
+                last expected = if (rows[i + 3] == "unsupported")
+                    signature.SignatureCheck.UnsupportedAlgorithm else signature.SignatureCheck.Valid;
                 test.assert_with(actual == expected, name);
                 return;
             }

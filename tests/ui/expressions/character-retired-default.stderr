@@ -1,0 +1,10 @@
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-default.nra:3:30
+  |
+3 | let pad = func(fill: int64 = 'A') -> int64 => fill;
+  |                              ^^^ write b'A', with 'as' where the literal stands for another integer type
+  |
+  = note: a default is a constant, and 'b'A' as T' is not one; write the integer that the literal stands for
+  = help: write b'A' where the literal is a 'byte', and b'A' as T where it stands for another integer type T, as in b'A' as int32
+
+For more information about this error, try `neura explain E0290`.

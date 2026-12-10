@@ -140,7 +140,7 @@ export let MerkleTree = module (
         let subproof = func(m: int, start: int, end: int, whole: bool, proof: uint8[list][list]) {
             last n = end - start;
             if (m == n) {
-                if (not whole) {
+                if (!whole) {
                     proof.append(subtree<H>(leaves, start, end));
                 }
                 return;

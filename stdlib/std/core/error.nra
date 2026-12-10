@@ -59,7 +59,7 @@ export let Error = module (
         /// @brief Two simple details are equal when their code and message are.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not detail: SimpleDetail) {
+            if (other !is detail: SimpleDetail) {
                 return false;
             }
             return code_text == detail.code() && message_text == detail.message();
@@ -196,7 +196,7 @@ export let Error = module (
     .[Pure, ThreadSafe]
     export let root_cause = func(e: Error) -> Error {
         let current = e;
-        do {
+        loop {
             match (current) {
                 Error.Context { message: _, cause } => {
                     current = cause.cause;

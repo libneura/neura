@@ -39,9 +39,9 @@ let JwsRsaSigningTests = module (
             last alg = algorithm(rows[i + 2]);
             last payload = cases.bytes(rows[i + 4]);
             last header = cases.text(rows[i + 3]);
-            last signed = proof
-                ? test.assert_ok(jws.sign_rsa_with_salt(payload, key, alg, cases.bytes(rows[i + 5]), factor, header))
-                : test.assert_ok(jws.sign_rsa_with_factor(payload, key, alg, factor, header));
+            last signed = if (proof)
+                test.assert_ok(jws.sign_rsa_with_salt(payload, key, alg, cases.bytes(rows[i + 5]), factor, header))
+                else test.assert_ok(jws.sign_rsa_with_factor(payload, key, alg, factor, header));
             test.assert_equal_string(rows[i + 6], signed);
             last verifier = cases.rsa_public(index, alg);
             test.assert_equal_string(rows[i + 4], hex.encode(test.assert_ok(jws.verify<jwk.RsaKey>(signed, verifier))));

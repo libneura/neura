@@ -45,7 +45,7 @@ let tls_settings = func(server: bool, certificate: string, key: string) -> tls.T
         builder.set_server_name("localhost");
         builder.set_ca_file(certificate);
     }
-    return result.expect<tls.TlsConfig>(server ? builder.build_server() : builder.build_client(), "TLS configuration");
+    return result.expect<tls.TlsConfig>(if (server) builder.build_server() else builder.build_client(), "TLS configuration");
 };
 
 let client = func(port: int, certificate: string) -> bool {

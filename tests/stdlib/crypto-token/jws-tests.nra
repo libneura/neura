@@ -39,7 +39,7 @@ let JwsTests = module (
     export let test_rsa_examples = func {
         for (let source in ["RFC 7515 A.2", "RFC 7520 4.1", "RFC 7520 4.2"]) {
             let [algorithm, key, compact, expected] = example(source);
-            last selected = algorithm == "RS256" ? jwk.RsaAlgorithm.Rs256 : jwk.RsaAlgorithm.Ps384;
+            last selected = if (algorithm == "RS256") jwk.RsaAlgorithm.Rs256 else jwk.RsaAlgorithm.Ps384;
             last rsa = test.assert_ok(jwk.parse_rsa(key_text(key), selected));
             payload(expected, jws.verify<jwk.RsaKey>(compact, rsa));
         }
@@ -48,7 +48,7 @@ let JwsTests = module (
     export let test_ecdsa_examples = func {
         for (let source in ["RFC 7515 A.3", "RFC 7515 A.4", "RFC 7520 4.3"]) {
             let [algorithm, key, compact, expected] = example(source);
-            last curve = algorithm == "ES256" ? ecdsa.Curve.P256 : ecdsa.Curve.P521;
+            last curve = if (algorithm == "ES256") ecdsa.Curve.P256 else ecdsa.Curve.P521;
             last ec = test.assert_ok(jwk.parse_ec(key_text(key), curve));
             payload(expected, jws.verify<jwk.EcKey>(compact, ec));
         }

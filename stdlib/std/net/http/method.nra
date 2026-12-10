@@ -14,7 +14,7 @@ export let Method = module (
     /// @brief The method named by `text` (exact case), or None when `text` is not a token.
     .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> Optional<HttpMethod> {
-        return Optional<HttpMethod>.None unless headers.is_token(text);
+        return unless (headers.is_token(text)) Optional<HttpMethod>.None;
         last known = standard(text);
         return match (known) {
             Optional.Some(m) => Optional<HttpMethod>.Some(m),
@@ -49,8 +49,8 @@ export let Method = module (
         if (text == "TRACE") {
             return Optional<HttpMethod>.Some(HttpMethod.Trace);
         }
-        return if (text == "PATCH") -> Optional<HttpMethod>.Some(HttpMethod.Patch)
-            else -> Optional<HttpMethod>.None;
+        return if (text == "PATCH") Optional<HttpMethod>.Some(HttpMethod.Patch)
+            else Optional<HttpMethod>.None;
     };
 
     /// @brief The method's token.

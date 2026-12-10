@@ -1,0 +1,19 @@
+// `using (name = value)` is retired for `using (const name = value)` (E0282,
+// CoreLanguage.md, Resources). The fix writes `const ` before the name, so
+// a comment or a line break after the '(' stays where it is.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+let Resource = class implements closeable.Closeable (
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+let work = func() -> Result<int> {
+    using (const source = new Resource()) {
+    }
+    using ( // the second resource
+        const other = new Resource()) {
+    }
+    using (const kept = new Resource()) {
+    }
+    return Result<int>.Ok(0);
+};

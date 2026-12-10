@@ -24,7 +24,7 @@ export let DatagramFrame = module (
     .NoDiscard
     export let encode = func(data: uint8[list], with_length: bool) -> uint8[list] {
         let out: uint8[list] = new;
-        varint.append(out, with_length ? TypeWithLength : TypeWithoutLength);
+        varint.append(out, if (with_length) TypeWithLength else TypeWithoutLength);
         if (with_length) {
             varint.append(out, data.length as uint64);
         }
@@ -37,7 +37,7 @@ export let DatagramFrame = module (
     /// @brief The size of the encoded frame.
     .Pure
     export let encoded_size = func(data_length: int, with_length: bool) -> int =>
-        1 + (with_length ? varint.encoded_length(data_length as uint64) : 0) + data_length;
+        1 + (if (with_length) varint.encoded_length(data_length as uint64) else 0) + data_length;
 
     /// @brief True when a frame of this datagram stays within the peer's `max_datagram_frame_size` (zero means
     /// the peer does not accept DATAGRAM frames).

@@ -127,21 +127,21 @@ export let QuicConnection = module (
         /// stream) is a `quic.stream_state` error.
         .NoDiscard
         export let send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit> {
-            return Result<Unit>.Err(state_error(stream, "is receive-only for this side")) unless stream_ids.may_send(stream, client);
+            return unless (stream_ids.may_send(stream, client)) Result<Unit>.Err(state_error(stream, "is receive-only for this side"));
             return handle(stream).write(frame);
         };
 
         /// @brief The next bytes of `stream`, or `None` once the peer finished it.
         .NoDiscard
         export let receive_on = func(stream: int64) -> Result<Optional<uint8[list]>> {
-            return Result<Optional<uint8[list]>>.Err(state_error(stream, "is send-only for this side")) unless stream_ids.may_receive(stream, client);
+            return unless (stream_ids.may_receive(stream, client)) Result<Optional<uint8[list]>>.Err(state_error(stream, "is send-only for this side"));
             return handle(stream).read(65536);
         };
 
         /// @brief Finishes this side of `stream` (a STREAM frame with FIN).
         .NoDiscard
         export let finish_stream = func(stream: int64) -> Result<Unit> {
-            return Result<Unit>.Err(state_error(stream, "is receive-only for this side")) unless stream_ids.may_send(stream, client);
+            return unless (stream_ids.may_send(stream, client)) Result<Unit>.Err(state_error(stream, "is receive-only for this side"));
             handle(stream).finish()?;
             return bytes.ok();
         };
@@ -194,7 +194,7 @@ export let QuicConnection = module (
 
         /// @brief Text such as "QuicConnection(client, h3, 192.0.2.1:443)".
         export override let to_string = func -> string =>
-            "QuicConnection(" .. (client ? "client" : "server") .. ", " .. alpn .. ", " .. label .. ")";
+            "QuicConnection(" .. (if (client) "client" else "server") .. ", " .. alpn .. ", " .. label .. ")";
 
         let accept_within = func(nanos: int64) -> Result<QuicStream> {
             return match (host.accept_stream(id, nanos)) {
@@ -266,7 +266,7 @@ export let QuicConnection = module (
         return open_to(address, config, config.tls_config.server_name, ticket, early_bytes);
     } or func(host_name: string, port: int, config: QuicConfig, ticket: Optional<SessionTicket>,
         early_bytes: uint8[list]) -> Result<QuicConnection> {
-        last server_name = config.tls_config.server_name.byte_length > 0 ? config.tls_config.server_name : host_name;
+        last server_name = if (config.tls_config.server_name.byte_length > 0) config.tls_config.server_name else host_name;
         match (ips.parse(host_name)) {
             Result.Ok(ip) => {
                 return open_to(new SocketAddr(ip, port), config, server_name, ticket, early_bytes);
@@ -324,7 +324,7 @@ export let QuicConnection = module (
             return 0;
         }
         last share = total / count;
-        return share >= floor ? share : floor;
+        return if (share >= floor) share else floor;
     };
 
     /// @brief A connection to one numeric address, verifying `server_name`, within the handshake timeout.

@@ -111,7 +111,7 @@ export let CapnProtoWire = module (
             last at = start * 8 + bit / 8;
             last mask = (1 as uint64) << ((bit % 8) as uint64);
             last old = (message[at] as uint64);
-            write(message, at, value != default_value ? old | mask : old & (255 - mask), 1);
+            write(message, at, if (value != default_value) old | mask else old & (255 - mask), 1);
         };
 
         /// @brief Sets the `Int8` at byte `offset`.
@@ -328,15 +328,15 @@ export let CapnProtoWire = module (
             if (offset < 0 || (offset as int64) * (width as int64) + (width as int64) > (data_words as int64) * 8) {
                 trap_with_message("invalid argument: offset");
             }
-            last mask = width == 8 ? 18446744073709551615 : ((1 as uint64) << ((width * 8) as uint64)) - 1;
+            last mask = if (width == 8) 18446744073709551615 else ((1 as uint64) << ((width * 8) as uint64)) - 1;
             write(message, start * 8 + offset * width, (bits ^ default_bits) & mask, width);
         };
 
         /// @brief A list of scalars of `width` bytes.
         let scalar_list = func(index: int, values: uint64[list], width: int) {
-            last code = width == 1 ? 2 : width == 2 ? 3 : width == 4 ? 4 : 5;
+            last code = if (width == 1) 2 else if (width == 2) 3 else if (width == 4) 4 else 5;
             last first = new_list(message, pointer(index), code, values.length);
-            last mask = width == 8 ? 18446744073709551615 : ((1 as uint64) << ((width * 8) as uint64)) - 1;
+            last mask = if (width == 8) 18446744073709551615 else ((1 as uint64) << ((width * 8) as uint64)) - 1;
             for (let i = 0; i < values.length; i++) {
                 write(message, first * 8 + i * width, values[i] & mask, width);
             }
@@ -472,11 +472,11 @@ export let CapnProtoWire = module (
             last double = ((raw >> 2) & 1) == 1;
             last pad = ((raw >> 3) & 536870911) as int64;
             last pad_segment = (raw >> 32) as int64;
-            if (pad_segment >= (sizes.length as int64) || pad + (double ? 2 : 1) > (sizes[pad_segment as int] as int64)) {
+            if (pad_segment >= (sizes.length as int64) || pad + (if (double) 2 else 1) > (sizes[pad_segment as int] as int64)) {
                 return Result<int64[list]>.Err(failure(byte_of(segment, word), "far pointer outside its segment"));
             }
             last landing = bits(byte_of(pad_segment as int, pad as int), 8);
-            if (not double) {
+            if (!double) {
                 if ((landing & 3) == 2 || (landing & 3) == 3) {
                     return Result<int64[list]>.Err(failure(byte_of(pad_segment as int, pad as int),
                         "a landing pad is not a struct or list pointer"));
@@ -512,9 +512,9 @@ export let CapnProtoWire = module (
 
         /// @brief Takes `words` from the traversal limit.
         export let charge = func(words: int64, at: int) -> Result<int> {
-            budget = budget - (words < 1 ? 1 : words);
-            return if (budget < 0) -> Result<int>.Err(failure(at, "the message exceeds the traversal limit"))
-                else -> Result<int>.Ok(0);
+            budget = budget - (if (words < 1) 1 else words);
+            return if (budget < 0) Result<int>.Err(failure(at, "the message exceeds the traversal limit"))
+                else Result<int>.Ok(0);
         };
     );
 
@@ -628,14 +628,14 @@ export let CapnProtoWire = module (
         /// @brief The struct in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
         export let struct_at = func(index: int) -> Result<Optional<CapnpStruct>> {
-            return Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.None) unless index >= 0 && index < pointer_count;
+            return unless (index >= 0 && index < pointer_count) Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.None);
             return struct_at_pointer(message, segment, pointer_word + index, depth);
         };
 
         /// @brief The list in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
         export let list_at = func(index: int) -> Result<Optional<CapnpList>> {
-            return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.None) unless index >= 0 && index < pointer_count;
+            return unless (index >= 0 && index < pointer_count) Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.None);
             return list_at_pointer(message, segment, pointer_word + index, depth);
         };
 
@@ -791,8 +791,8 @@ export let CapnProtoWire = module (
                 body.append(bytes[i]);
             }
             last text = string.from_utf8(body);
-            return if (not text[0]) -> Result<string>.Err(failure(message.byte_of(segment, start), "text is not UTF-8"))
-                else -> Result<string>.Ok(text[1]);
+            return if (!text[0]) Result<string>.Err(failure(message.byte_of(segment, start), "text is not UTF-8"))
+                else Result<string>.Ok(text[1]);
         };
 
         /// @brief `CapnpList(N elements)`.
@@ -804,14 +804,14 @@ export let CapnProtoWire = module (
             if (index < 0 || index >= length) {
                 trap_with_message("invalid argument: index");
             }
-            return if (element_code != code) -> Result<int>.Err(failure(message.byte_of(segment, start),
+            return if (element_code != code) Result<int>.Err(failure(message.byte_of(segment, start),
                 "list elements of size code " .. element_code.to_string() .. ", not " .. code.to_string()))
-                else -> Result<int>.Ok(0);
+                else Result<int>.Ok(0);
         };
 
         /// @brief The bits of element `index` of `width` bytes.
         let element = func(index: int, width: int) -> Result<uint64> {
-            check(index, width == 1 ? 2 : width == 2 ? 3 : width == 4 ? 4 : 5)?;
+            check(index, if (width == 1) 2 else if (width == 2) 3 else if (width == 4) 4 else 5)?;
             return Result<uint64>.Ok(message.bits(message.byte_of(segment, start) + index * width, width));
         };
     );
@@ -862,7 +862,7 @@ export let CapnProtoWire = module (
         if (code != 7) {
             last words = (size * (element_bits(code) as int64) + 63) / 64;
             message.within(place, target, words, at)?;
-            message.charge(element_bits(code) == 0 ? size : words, at)?;
+            message.charge(if (element_bits(code) == 0) size else words, at)?;
             return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.Some(
                 new CapnpList(message, place as int, target as int, size as int, code, 0, 0, depth + 1)));
         }
@@ -877,7 +877,7 @@ export let CapnProtoWire = module (
         if (count > 536870911 || count * (words + pointers) > size) {
             return Result<Optional<CapnpList>>.Err(failure(message.byte_of(place as int, target as int), "a composite list's elements do not fit"));
         }
-        message.charge(words + pointers == 0 ? count : size, at)?;
+        message.charge(if (words + pointers == 0) count else size, at)?;
         return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.Some(
             new CapnpList(message, place as int, (target as int) + 1, count as int, 7, words as int, pointers as int, depth + 1)));
     };
@@ -925,12 +925,12 @@ export let CapnProtoWire = module (
 
     /// @brief The size in bits of an element of size code `code` (0 to 6).
     let element_bits = func(code: int) -> int {
-        return if (code == 0) -> 0
-            else if (code == 1) -> 1
-            else if (code == 2) -> 8
-            else if (code == 3) -> 16
-            else if (code == 4) -> 32
-            else -> 64;
+        return if (code == 0) 0
+            else if (code == 1) 1
+            else if (code == 2) 8
+            else if (code == 3) 16
+            else if (code == 4) 32
+            else 64;
     };
 
     /// @brief Struct sizes must fit their 16-bit fields.
@@ -955,7 +955,7 @@ export let CapnProtoWire = module (
     /// @brief The signed 30-bit offset of a struct or list pointer.
     let offset_of = func(raw: uint64) -> int64 {
         last field = ((raw >> 2) & 1073741823) as int64;
-        return field >= 536870912 ? field - 1073741824 : field;
+        return if (field >= 536870912) field - 1073741824 else field;
     };
 
     /// @brief The little-endian unsigned value of `width` bytes at `at`, which the caller has bounds-checked.
@@ -977,8 +977,8 @@ export let CapnProtoWire = module (
     /// @brief The signed value of the low `bits_wide` bits of `bits`.
     let signed = func(bits: uint64, bits_wide: int) -> int64 {
         last limit = (1 as uint64) << ((bits_wide - 1) as uint64);
-        return if (bits < limit) -> bits as int64
-            else -> (bits as int64) - ((limit as int64) * 2);
+        return if (bits < limit) bits as int64
+            else (bits as int64) - ((limit as int64) * 2);
     };
 
     /// @brief A Parse error of kind Syntax.

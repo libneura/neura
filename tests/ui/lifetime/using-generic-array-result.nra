@@ -12,7 +12,7 @@ let Resource = class implements closeable.Closeable (
 );
 
 let read = func<T>(make: func() -> T) -> Result<T> {
-    using (source = new Resource()) {
+    using (const source = new Resource()) {
         return Result<T>.Ok(make());
     }
 };

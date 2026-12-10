@@ -48,13 +48,13 @@ let read = func(val: Item) -> int {
         ("if ([Error.Failed(1)]) {}", False),
         ("if ([dynamic]) {}", False),
         ("let _ = ![7];", False),
-        ("let _ = not [text];", True),
-        ("let _ = not [State.On];", True),
-        ("let _ = not (true ? [7] : 8);", True),
-        ("let _ = not (true && [7]);", False),
+        ("let _ = ![text];", False),
+        ("let _ = ![State.On];", False),
+        ("let _ = !(if (true) [7] else 8);", False),
+        ("let _ = !(true && [7]);", False),
         ("if ([item] && true) {}", False),
         ("if (false || [item]) {}", False),
-        ("return true unless [item];", False),
+        ("return unless ([item]) true;", False),
     ):
         line = "    " + marked
         start = line.index("[")

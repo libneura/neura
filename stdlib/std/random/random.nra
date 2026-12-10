@@ -98,7 +98,7 @@ export let Random = module (
                 u = next_float64() * 2.0 - 1.0;
                 v = next_float64() * 2.0 - 1.0;
                 s = u * u + v * v;
-            } while (not (s < 1.0 && s != 0.0));
+            } while (!(s < 1.0 && s != 0.0));
             last factor = maths.sqrt(-2.0 * maths.log(s) / s);
             spare = v * factor;
             has_spare = true;
@@ -154,7 +154,7 @@ export let Random = module (
             mask |= (mask >> 4);
             mask |= (mask >> 8);
             mask |= (mask >> 16);
-            do {
+            loop {
                 last candidate = next_uint32() & mask;
                 if (candidate < bound) {
                     return candidate;

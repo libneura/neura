@@ -25,7 +25,7 @@ let PasetoPublicTests = module (
             test.assert_equal_string(rows[2], rows[i + 2]);
             last message = bytes(rows[i + 3]);
             last assertion = bytes(rows[i + 5]);
-            last token = i == 0 ? sign.sign(message) : sign.sign_with(message, bytes(rows[i + 4]), assertion);
+            last token = if (i == 0) sign.sign(message) else sign.sign_with(message, bytes(rows[i + 4]), assertion);
             test.assert_equal_string(rows[i + 6], token);
             last opened = test.assert_ok(verify.open(rows[i + 6], assertion));
             test.assert_equal_string(rows[i + 3], hex.encode(opened.payload()));

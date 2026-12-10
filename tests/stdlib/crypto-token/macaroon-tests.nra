@@ -9,7 +9,7 @@ let MacaroonTests = module (
     let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
 
     let format = func(version: string) -> macaroons.WireFormat =>
-        version == "1" ? macaroons.WireFormat.V1 : macaroons.WireFormat.V2;
+        if (version == "1") macaroons.WireFormat.V1 else macaroons.WireFormat.V2;
 
     let checker = func(first: string, second: string, third: string) -> func(uint8[list]) -> bool {
         return new func(predicate: uint8[list]) -> bool {
@@ -109,7 +109,7 @@ let MacaroonTests = module (
             if (broken[i + 2] == "parse") {
                 let _ = test.assert_err(macaroons.parse(broken[i + 3]));
             } else {
-                last row = broken[i] == "1" ? 0 : 14;
+                last row = if (broken[i] == "1") 0 else 14;
                 last altered = test.assert_ok(macaroons.parse(broken[i + 3]));
                 last discharge = test.assert_ok(macaroons.parse(rows[row + 13]));
                 test.assert(!altered.verify(bytes(rows[row + 3]), new([discharge]), accepts));

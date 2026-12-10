@@ -6,18 +6,18 @@ let Names = module (export let unless = func(x: int) -> int => x;);
 let Mode = enum (Plain, Loud);
 
 let sign = func(x: int) -> string {
-    return if (x > 0) -> "Positive";
-           else if (x == 0) -> "Zero";
-           else -> "Negative";
+    return if (x > 0) "Positive"
+           else if (x == 0) "Zero"
+           else "Negative";
 };
 
 let spread = func(x: int, quiet: bool, mode: Mode) -> int {
-    return if (x > 0) // positive
-        -> x
-        else -> -x unless quiet;
-    return match (mode) {
+    return unless (quiet) if (x > 0) // positive
+        x
+        else -x;
+    return unless (x > 100) match (mode) {
         Mode.Plain => 1,
         Mode.Loud => 2,
-    } unless x > 100;
+    };
     return Names.unless(x);
 };

@@ -21,7 +21,7 @@ let OprfSuitesTests = module (
         if (name == "OPRF") {
             return oprf.Mode.Base;
         }
-        return name == "VOPRF" ? oprf.Mode.Verifiable : oprf.Mode.Partial;
+        return if (name == "VOPRF") oprf.Mode.Verifiable else oprf.Mode.Partial;
     };
 
     let assert_elements = func(expected, actual: uint8[list][list]) {

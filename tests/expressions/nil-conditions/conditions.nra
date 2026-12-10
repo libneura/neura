@@ -11,7 +11,7 @@ let Item = class implements Readable (
 );
 
 let guard_return = func(item: Item = nil) -> int {
-    if (not item) {
+    if (!item) {
         return 0;
     }
     return item.value;
@@ -47,8 +47,8 @@ let Entry = module:program.Entry (
             total += iface.read();
         }
 
-        let both = !missing && not missing;
-        let either = not live || !missing;
+        let both = !missing && !missing;
+        let either = !live || !missing;
         if (both && either && !nil) {
             total += guard_return(missing) + guard_return(live) + guard_trap(live);
         }
@@ -57,7 +57,7 @@ let Entry = module:program.Entry (
             iface = nil;
         }
         for (let index = 0; live; index += 1) {
-            if (not iface) {
+            if (!iface) {
                 iface = live;
                 continue;
             }
@@ -69,8 +69,8 @@ let Entry = module:program.Entry (
         } while (iface);
 
         for (let index = 0; index < 2; index += 1) {
-            let item = index == 0 ? missing : live;
-            if (not item) {
+            let item = if (index == 0) missing else live;
+            if (!item) {
                 continue;
             }
             total += item.value;
@@ -85,7 +85,7 @@ let Entry = module:program.Entry (
         if (let item = read_once(live); item) {
             total += item.read();
         }
-        let score = live ? total : 0;
+        let score = if (live) total else 0;
         console.print_line(score.to_string());
         console.print_line(calls.to_string());
         return program.ExitCode.Ok;

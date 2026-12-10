@@ -64,7 +64,7 @@ export let StringMap = module (
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         export let get_or = func(key: string, fallback: V) -> V {
             last slot = find(key, spread(key.hash_code()));
-            return if (slot < 0) -> fallback else -> stored_values[core.index[slot]];
+            return if (slot < 0) fallback else stored_values[core.index[slot]];
         };
 
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
@@ -340,7 +340,7 @@ export let StringMap = module (
         /// @brief Another StringMap with the same size in which, for each of its
         /// entries, this map holds an equal value for the key.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: StringMap<V>) {
+            if (other !is that: StringMap<V>) {
                 return false;
             }
             if (that.size() != core.count) {
@@ -352,7 +352,7 @@ export let StringMap = module (
             while (i < count) {
                 let [key, value] = items[i];
                 last slot = find(key, spread(key.hash_code()));
-                if (slot < 0 || not (stored_values[core.index[slot]] === value)) {
+                if (slot < 0 || !(stored_values[core.index[slot]] === value)) {
                     return false;
                 }
                 i += 1;
@@ -406,7 +406,7 @@ export let StringMap = module (
             last mask = core.mask;
             let slot = (hash & (mask as uint32)) as int;
             let free = -1;
-            do {
+            loop {
                 last entry = slots[slot];
                 if (entry == -1) {
                     if (free < 0) {
@@ -492,7 +492,7 @@ export let StringMap = module (
                 trap_with_message("collection modified during iteration");
             }
             last live = core.live;
-            while (position < live.length && not live[position]) {
+            while (position < live.length && !live[position]) {
                 position += 1;
             }
             return position < live.length;
@@ -500,7 +500,7 @@ export let StringMap = module (
 
         /// @brief Returns the next live `[key, value]` tuple and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
         export let next = func -> [string, V] {
-            if (not has_next()) {
+            if (!has_next()) {
                 trap_with_message("no such element");
             }
             last item: [string, V] = [source_keys[position], source_values[position]];

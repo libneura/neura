@@ -181,9 +181,9 @@ export let DnsCache = module (
             if (ttl < 0) {
                 return -1;
             }
-            last capped = ttl > max_negative_ttl ? max_negative_ttl : ttl;
-            return if (name_error) -> store(name_error_key(question), CacheResult.NameError, capped)
-                else -> store(answer_key(question), CacheResult.NoData, capped);
+            last capped = if (ttl > max_negative_ttl) max_negative_ttl else ttl;
+            return if (name_error) store(name_error_key(question), CacheResult.NameError, capped)
+                else store(answer_key(question), CacheResult.NoData, capped);
         };
 
         /// @brief Drops every entry for the question's name, type and class, and its name error.
@@ -228,7 +228,7 @@ export let DnsCache = module (
         let store = func(key: string, found: CacheResult, ttl: int64) -> int64 {
             last now = now_nanos();
             if (now < 0 || ttl <= 0) {
-                return ttl <= 0 ? 0 : -1;
+                return if (ttl <= 0) 0 else -1;
             }
             drop(key);
             if (entries.size() >= capacity) {
@@ -265,7 +265,7 @@ export let DnsCache = module (
 
         /// @brief Removes a key from the table and the recency list.
         let drop = func(key: string) {
-            if (not entries.delete(key)) {
+            if (!entries.delete(key)) {
                 return;
             }
             last kept: string[list] = new;
@@ -297,7 +297,7 @@ export let DnsCache = module (
         for (let resource_record in authority) {
             match (resource_record.data) {
                 messages.RecordData.Soa { mname, rname, serial, refresh, retry, expire, minimum } => {
-                    return resource_record.ttl < minimum ? resource_record.ttl : minimum;
+                    return if (resource_record.ttl < minimum) resource_record.ttl else minimum;
                 },
                 _ => {
                 },
@@ -312,15 +312,15 @@ export let DnsCache = module (
         last out: messages.ResourceRecord[list] = new;
         for (let resource_record in records) {
             last left = resource_record.ttl - seconds;
-            out.append(resource_record.with_ttl(left < 0 ? 0 : left));
+            out.append(resource_record.with_ttl(if (left < 0) 0 else left));
         }
         return out;
     };
 
     /// @brief `value` limited to `[low, high]`.
     let clamp = func(value: int64, low: int64, high: int64) -> int64 {
-        return if (value < low) -> low
-            else -> value > high ? high : value;
+        return if (value < low) low
+            else if (value > high) high else value;
     };
 
     /// @brief The key of an answer or no-data entry.

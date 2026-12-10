@@ -46,7 +46,7 @@ export let GeneralName = module (
 
         /// @brief Equal when the encodings are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: GeneralName) {
+            if (other !is that: GeneralName) {
                 return false;
             }
             if (that.der_bytes.length != der_bytes.length) {
@@ -200,12 +200,12 @@ export let GeneralName = module (
             if (e.constructed) {
                 return fail<GeneralName>(e.offset, "IA5String name must be primitive");
             }
-            last kind = n == 1 ? GeneralNameKind.Rfc822Name : (n == 2 ? GeneralNameKind.DnsName : GeneralNameKind.Uri);
+            last kind = if (n == 1) GeneralNameKind.Rfc822Name else (if (n == 2) GeneralNameKind.DnsName else GeneralNameKind.Uri);
             return Result<GeneralName>.Ok(new GeneralName(kind, e.string_content(der.TagIa5String)?, e.content(),
                 none_name, none_oid, e.encoded()));
         }
         if (n == 7) {
-            if (e.constructed || not (e.length == 4 || e.length == 8 || e.length == 16 || e.length == 32)) {
+            if (e.constructed || !(e.length == 4 || e.length == 8 || e.length == 16 || e.length == 32)) {
                 return fail<GeneralName>(e.offset, "iPAddress must have 4, 8, 16 or 32 bytes");
             }
             return Result<GeneralName>.Ok(new GeneralName(GeneralNameKind.IpAddress, "", e.content(), none_name,
@@ -226,18 +226,18 @@ export let GeneralName = module (
                 Optional<Oid>.Some(id), e.encoded()));
         }
         if (n == 0) {
-            return fail<GeneralName>(e.offset, "otherName must be constructed") unless e.constructed;
+            return unless (e.constructed) fail<GeneralName>(e.offset, "otherName must be constructed");
             let r = e.reader();
             last type = (r.next_universal(der.TagOid, "otherName type")?).oid()?;
             last value = r.next()?;
-            if (not value.is_context(0)) {
+            if (!value.is_context(0)) {
                 return fail<GeneralName>(value.offset, "otherName value must be [0]");
             }
             r.finish()?;
             return Result<GeneralName>.Ok(new GeneralName(GeneralNameKind.OtherName, "", value.content(), none_name,
                 Optional<Oid>.Some(type), e.encoded()));
         }
-        last kind = n == 3 ? GeneralNameKind.X400Address : GeneralNameKind.EdiPartyName;
+        last kind = if (n == 3) GeneralNameKind.X400Address else GeneralNameKind.EdiPartyName;
         return Result<GeneralName>.Ok(new GeneralName(kind, "", e.content(), none_name, none_oid, e.encoded()));
     };
 
@@ -249,7 +249,7 @@ export let GeneralName = module (
     /// @brief Reads GeneralNames: a non-empty SEQUENCE of GeneralName.
     .[NoDiscard, Since("0.3.0")]
     export let parse_names = func(e: der.Element) -> Result<GeneralName[list]> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<GeneralName[list]>(e.offset, "GeneralNames must be a SEQUENCE");
         }
         let out: GeneralName[list] = new;

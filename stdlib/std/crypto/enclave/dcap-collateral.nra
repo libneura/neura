@@ -58,7 +58,7 @@ export let DcapCollateral = module (
     let before = func(left: instant.Instant, right: instant.Instant) -> bool =>
         left.epoch_seconds < right.epoch_seconds || (left.epoch_seconds == right.epoch_seconds && left.nanos < right.nanos);
 
-    let valid_window = func(at, issued, next: instant.Instant) -> bool => not before(at, issued) && before(at, next);
+    let valid_window = func(at, issued, next: instant.Instant) -> bool => !before(at, issued) && before(at, next);
 
     let check_status = func(status: string, allowed: TcbStatus[list]) -> Result<Unit> {
         for (let value in allowed) {
@@ -103,7 +103,7 @@ export let DcapCollateral = module (
         /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not right: SignedJson) {
+            if (other !is right: SignedJson) {
                 return false;
             }
             return body == right.body && constant_time.ct_eq(raw_signature, right.signature_bytes())
@@ -145,7 +145,7 @@ export let DcapCollateral = module (
     let authenticate_json = func(info: SignedJson, signer: certificate.Certificate, root: certificate.Certificate,
         at: instant.Instant) -> Result<json.JsonValue> {
         if (info.body.byte_length == 0 || info.body.byte_length > 65536 || signer.is_ca()
-            || not key_usage(signer, extensions.DigitalSignature)
+            || !key_usage(signer, extensions.DigitalSignature)
             || signer.public_key.key_algorithm != public_keys.KeyAlgorithm.Ec
             || signer.public_key.parameter_set != "P-256") {
             return failure<json.JsonValue>("invalid Intel collateral signer or document size");
@@ -159,7 +159,7 @@ export let DcapCollateral = module (
         last validated = (path.validate(signer, new, new([root]), options)?).chain[0];
         last key = ecdsa.parse_public_key(ecdsa.Curve.P256, validated.public_key.key)?;
         let checker = new ecdsa.EcdsaVerifier(key, Algorithm.Sha256);
-        if (not checker.verify_raw(words.utf8(info.body), info.signature_bytes())) {
+        if (!checker.verify_raw(words.utf8(info.body), info.signature_bytes())) {
             return failure<json.JsonValue>("invalid Intel signed JSON signature");
         }
         return json.parse_ordered_members(info.body);
@@ -244,7 +244,7 @@ export let DcapCollateral = module (
     let check_json_window = func(members: [string, json.JsonValue][list], at: instant.Instant) -> Result<Unit> {
         last issued = date(members, "issueDate")?;
         last next = date(members, "nextUpdate")?;
-        if (not valid_window(at, issued, next) || integer(members, "tcbEvaluationDataNumber", 2147483647)? == 0) {
+        if (!valid_window(at, issued, next) || integer(members, "tcbEvaluationDataNumber", 2147483647)? == 0) {
             return failure<Unit>("Intel collateral is stale, premature or has invalid evaluation data");
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -273,7 +273,7 @@ export let DcapCollateral = module (
         };
 
     let read_tcb = func(value: der.Element) -> Result<[uint8[list], int]> {
-        if (not value.is_universal(der.TagSequence)) {
+        if (!value.is_universal(der.TagSequence)) {
             return failure<[uint8[list], int]>("invalid Intel PCK TCB");
         }
         let reader = value.reader();
@@ -309,14 +309,14 @@ export let DcapCollateral = module (
                 svns[number - 1] = (item.small_integer(255)?) as uint8;
             }
         }
-        if (seen != 524286 || not constant_time.ct_eq(cpu_svn, svns)) {
+        if (seen != 524286 || !constant_time.ct_eq(cpu_svn, svns)) {
             return failure<[uint8[list], int]>("incomplete or inconsistent Intel PCK TCB");
         }
         return Result<[uint8[list], int]>.Ok([svns, pce_svn]);
     };
 
     let check_platform_configuration = func(value: der.Element) -> Result<Unit> {
-        if (not value.is_universal(der.TagSequence)) {
+        if (!value.is_universal(der.TagSequence)) {
             return failure<Unit>("invalid Intel scalable PCK platform configuration");
         }
         let reader = value.reader();
@@ -346,7 +346,7 @@ export let DcapCollateral = module (
             return failure<PckTcb>("Intel PCK extension exceeds its size bound");
         }
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return failure<PckTcb>("invalid Intel PCK extension");
         }
         let reader = top.reader();
@@ -384,7 +384,7 @@ export let DcapCollateral = module (
             } else if (oid.dotted == (IntelSgxExtension .. ".4")) {
                 fmspc = value.octet_string()?;
             } else if (oid.dotted == (IntelSgxExtension .. ".5")) {
-                if (not value.is_universal(der.TagEnumerated)) {
+                if (!value.is_universal(der.TagEnumerated)) {
                     return failure<PckTcb>("invalid Intel PCK platform type");
                 }
                 platform_type = (value.small_integer(1)?) as int;
@@ -397,8 +397,8 @@ export let DcapCollateral = module (
                 return failure<PckTcb>("unsupported Intel scalable PCK component");
             }
         }
-        if ((scalable && (platform_type != 1 || not platform_provisioning_id || not platform_instance || not platform_configuration)) ||
-            (not scalable && platform_type != 0)) {
+        if ((scalable && (platform_type != 1 || !platform_provisioning_id || !platform_instance || !platform_configuration)) ||
+            (!scalable && platform_type != 0)) {
             return failure<PckTcb>("Intel PCK platform type or scalable configuration differs from the DCAP profile");
         }
         if (svns.length != 16 || pce_svn < 0 || pce_id.length != 2 || fmspc.length != 6) {
@@ -450,10 +450,10 @@ export let DcapCollateral = module (
         -> Result<string> {
         last fields = object(value)?;
         last tdx = tee_svns.length == 16;
-        if (text(fields, "id")? != (tdx ? "TDX" : "SGX") || integer(fields, "version", 3)? != 3
+        if (text(fields, "id")? != (if (tdx) "TDX" else "SGX") || integer(fields, "version", 3)? != 3
             || integer(fields, "tcbType", 0)? != 0
-            || not constant_time.ct_eq(hex_value(fields, "fmspc", 6)?, pck.fmspc)
-            || not constant_time.ct_eq(hex_value(fields, "pceId", 2)?, pck.pce_id)) {
+            || !constant_time.ct_eq(hex_value(fields, "fmspc", 6)?, pck.fmspc)
+            || !constant_time.ct_eq(hex_value(fields, "pceId", 2)?, pck.pce_id)) {
             return failure<string>("unsupported or mismatched Intel platform TCB information");
         }
         check_json_window(fields, at)?;
@@ -469,11 +469,11 @@ export let DcapCollateral = module (
             if (tdx) {
                 // For a versioned TDX module, the first two TEE SVNs select that module below.
                 tdx_svns = parse_component_svns(array(requirements, "tdxtcbcomponents", 16)?)?;
-                last first = tee_svns[1] == 0 ? 0 : 2;
+                last first = if (tee_svns[1] == 0) 0 else 2;
                 tdx_matches = meets_svns(tee_svns, tdx_svns, first);
             }
             last key = sort_key(sgx_svns, tdx_svns, pce_svn);
-            if (previous_key.length != 0 && not key_above(previous_key, key)) {
+            if (previous_key.length != 0 && !key_above(previous_key, key)) {
                 return failure<string>("Intel platform TCB levels must have descending distinct SVN tuples");
             }
             previous_key = key;
@@ -533,16 +533,16 @@ export let DcapCollateral = module (
     let qe_tcb = func(value: json.JsonValue, report: uint8[list], tee: dcap.Platform, at: instant.Instant)
         -> Result<string> {
         last fields = object(value)?;
-        last expected_id = tee == dcap.Platform.Tdx ? "TD_QE" : "QE";
+        last expected_id = if (tee == dcap.Platform.Tdx) "TD_QE" else "QE";
         if (text(fields, "id")? != expected_id || integer(fields, "version", 2)? != 2) {
             return failure<string>("unsupported Intel QE identity");
         }
         check_json_window(fields, at)?;
         last misc = words.slice(report, 16, 20);
-        if (not masked_matches(misc, hex_value(fields, "miscselect", 4)?, hex_value(fields, "miscselectMask", 4)?)
-            || not masked_matches(words.slice(report, 48, 64), hex_value(fields, "attributes", 16)?,
+        if (!masked_matches(misc, hex_value(fields, "miscselect", 4)?, hex_value(fields, "miscselectMask", 4)?)
+            || !masked_matches(words.slice(report, 48, 64), hex_value(fields, "attributes", 16)?,
                 hex_value(fields, "attributesMask", 16)?)
-            || not constant_time.ct_eq(words.slice(report, 128, 160), hex_value(fields, "mrsigner", 32)?)
+            || !constant_time.ct_eq(words.slice(report, 128, 160), hex_value(fields, "mrsigner", 32)?)
             || u16(report, 256) != integer(fields, "isvprodid", 65535)?) {
             return failure<string>("Intel quoting enclave does not match its signed identity");
         }
@@ -580,9 +580,9 @@ export let DcapCollateral = module (
         last version = report[1];
         last identity = tdx_module(object(tcb_info)?, version)?;
         last actual = words.slice(report, 112, 120);
-        if (not constant_time.ct_eq(words.slice(report, 64, 112), hex_value(identity, "mrsigner", 48)?)
-            || not constant_time.ct_eq(actual, words.zeros(8))
-            || not masked_matches(actual, hex_value(identity, "attributes", 8)?,
+        if (!constant_time.ct_eq(words.slice(report, 64, 112), hex_value(identity, "mrsigner", 48)?)
+            || !constant_time.ct_eq(actual, words.zeros(8))
+            || !masked_matches(actual, hex_value(identity, "attributes", 8)?,
                 hex_value(identity, "attributesMask", 8)?)) {
             return failure<string>("TDX module signer or SEAM attributes differ from the signed identity");
         }
@@ -597,7 +597,7 @@ export let DcapCollateral = module (
     };
 
     let check_crl_extensions = func(wrapper: der.Element, issuer: certificate.Certificate) -> Result<Unit> {
-        if (wrapper.tag_class != der.ContextSpecific || wrapper.tag_number != 0 || not wrapper.constructed) {
+        if (wrapper.tag_class != der.ContextSpecific || wrapper.tag_number != 0 || !wrapper.constructed) {
             return failure<Unit>("invalid Intel CRL extension wrapper");
         }
         let outer = wrapper.reader();
@@ -607,10 +607,10 @@ export let DcapCollateral = module (
         let aki_seen = false;
         while (entries.has_more()) {
             last ext = extensions.parse_extension(entries.next()?)?;
-            if (ext.oid.dotted == CrlNumber && not number_seen && not ext.critical) {
+            if (ext.oid.dotted == CrlNumber && !number_seen && !ext.critical) {
                 let _ = (der.parse(ext.value)?).small_integer(9223372036854775807)?;
                 number_seen = true;
-            } else if (ext.oid.dotted == AuthorityKeyIdentifier && not aki_seen && not ext.critical) {
+            } else if (ext.oid.dotted == AuthorityKeyIdentifier && !aki_seen && !ext.critical) {
                 last aki = extensions.parse_authority_key_identifier(ext.value)?;
                 match (issuer.subject_key_identifier) {
                     Optional.Some(ski) if aki.has_key_identifier && constant_time.ct_eq(ski, aki.key_identifier) => {},
@@ -623,7 +623,7 @@ export let DcapCollateral = module (
                 return failure<Unit>("unsupported, scoped, or duplicate Intel CRL extension");
             }
         }
-        if (not number_seen || not aki_seen) {
+        if (!number_seen || !aki_seen) {
             return failure<Unit>("Intel CRL needs its number and authority key identifier");
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -649,9 +649,9 @@ export let DcapCollateral = module (
                 let invalidity_seen = false;
                 while (attributes.has_more()) {
                     last ext = extensions.parse_extension(attributes.next()?)?;
-                    if (ext.oid.dotted == "2.5.29.21" && not reason_seen && not ext.critical) {
+                    if (ext.oid.dotted == "2.5.29.21" && !reason_seen && !ext.critical) {
                         last reason = der.parse(ext.value)?;
-                        if (not reason.is_universal(der.TagEnumerated)) {
+                        if (!reason.is_universal(der.TagEnumerated)) {
                             return failure<Unit>("invalid Intel CRL revocation reason");
                         }
                         last reason_code = reason.small_integer(10)?;
@@ -659,9 +659,9 @@ export let DcapCollateral = module (
                             return failure<Unit>("invalid revocation reason for a complete Intel CRL");
                         }
                         reason_seen = true;
-                    } else if (ext.oid.dotted == "2.5.29.24" && not invalidity_seen && not ext.critical) {
+                    } else if (ext.oid.dotted == "2.5.29.24" && !invalidity_seen && !ext.critical) {
                         last invalidity = der.parse(ext.value)?;
-                        if (not invalidity.is_universal(der.TagGeneralizedTime) || before(revoked_at, invalidity.time()?)) {
+                        if (!invalidity.is_universal(der.TagGeneralizedTime) || before(revoked_at, invalidity.time()?)) {
                             return failure<Unit>("invalid Intel CRL invalidity date");
                         }
                         invalidity_seen = true;
@@ -682,11 +682,11 @@ export let DcapCollateral = module (
 
     let verify_crl = func(bytes: uint8[list], issuer: certificate.Certificate, targets: certificate.Certificate[list],
         at: instant.Instant) -> Result<Unit> {
-        if (bytes.length == 0 || bytes.length > 131072 || not key_usage(issuer, extensions.CrlSign)) {
+        if (bytes.length == 0 || bytes.length > 131072 || !key_usage(issuer, extensions.CrlSign)) {
             return failure<Unit>("missing or oversized Intel CRL or issuer without cRLSign");
         }
         last top = der.parse_with_depth(bytes, 16)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return failure<Unit>("invalid Intel CertificateList");
         }
         let list = top.reader();
@@ -706,8 +706,8 @@ export let DcapCollateral = module (
         last declared_issuer = name.parse(fields.next_universal(der.TagSequence, "CRL issuer")?)?;
         last issued = (fields.next()?).time()?;
         last next = (fields.next()?).time()?;
-        if (version != 1 || not inner.equals(algorithm) || not declared_issuer.equals(issuer.subject)
-            || not valid_window(at, issued, next)) {
+        if (version != 1 || !inner.equals(algorithm) || !declared_issuer.equals(issuer.subject)
+            || !valid_window(at, issued, next)) {
             return failure<Unit>("invalid, wrong-issuer, or expired Intel CRL");
         }
         if (fields.peek_is(der.Universal, der.TagSequence)) {
@@ -727,7 +727,7 @@ export let DcapCollateral = module (
             pem.remove_at(pem.length - 1);
         }
         last chain = certificate.parse_pem(utf8.decode(pem)?)?;
-        if (chain.length != 3 || not constant_time.ct_eq(chain[1].der_bytes, expected)) {
+        if (chain.length != 3 || !constant_time.ct_eq(chain[1].der_bytes, expected)) {
             return failure<Unit>("Intel CRL issuer differs from the quote's authenticated PCK issuer");
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -777,7 +777,7 @@ export let DcapCollateral = module (
             let options = new path.ValidationOptions(at);
             options.strict_profile = false;
             last chain = path.validate(given_pck, new([given_issuer]), new([given_root]), options)?;
-            if (chain.chain.length != 3 || not chain.chain[1].equals(given_issuer)) {
+            if (chain.chain.length != 3 || !chain.chain[1].equals(given_issuer)) {
                 return failure<Unit>("Intel PCK must chain through the supplied issuer");
             }
             last pck = chain.chain[0];

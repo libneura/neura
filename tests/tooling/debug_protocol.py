@@ -148,10 +148,17 @@ let App = module:program.Entry (
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'true || missing == 0'})['result'], 'true')
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'false && missing.field[999] == 0 || true'})['result'], 'true')
         self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'true || (false && missing.field[999] == 0)'})['result'], 'true')
-        # A character literal is the integer of its byte (docs/design/Expressions030.md).
-        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'A'"})['result'], '65')
-        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\x02' && '\\n' == 10"})['result'], 'true')
+        # A character literal is retired (E0290): the evaluator names the
+        # byte literal and evaluates nothing.
+        retired = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'A'"}, success=False)
+        self.assertIn("write the byte literal b'A'", json.dumps(retired))
+        retired = self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < '\\u{2}'"}, success=False)
+        self.assertIn("write the byte literal b'\\\\x02'", json.dumps(retired))
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': "'ab'"}, success=False)
+        # So is a byte literal (docs/lang/CoreLanguage.md, Byte literals).
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'A'"})['result'], '65')
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': "counter < b'\\x02' && b'\\n' == 10"})['result'], 'true')
+        self.client.request('evaluate', {'frameId': frame['id'], 'expression': "b'\\u{41}'"}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'false && (counter = 9)'}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'counter = 9'}, success=False)
         self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'counter()'}, success=False)
@@ -392,7 +399,7 @@ let App = module:program.Entry (
         let items: any[list] = new([truth, empty]);
         let checkpoint = counter;
         counter += 1;
-        return counter == checkpoint + 1 ? program.ExitCode.Ok : program.ExitCode.Failure;
+        return if (counter == checkpoint + 1) program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );
 '''
@@ -660,7 +667,7 @@ let App = module:program.Entry (
         }
     };
     let used = func() -> Result<int> {
-        using (source = new Resource()) {
+        using (const source = new Resource()) {
             let label = "deferred";
             defer console.print_line(label);
             console.print_line("body");

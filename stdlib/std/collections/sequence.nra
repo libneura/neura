@@ -132,7 +132,7 @@ export let Sequence = module (
             last pull = next;
             last skipped = cell.of<bool>(false);
             let ready = new func(request: Pull) -> bool {
-                if (not skipped.value) {
+                if (!skipped.value) {
                     skipped.value = true;
                     let i = 0;
                     while (i < n && more(Pull.Next)) {
@@ -143,7 +143,7 @@ export let Sequence = module (
                 return more(Pull.Next);
             };
             return new Sequence<T>(ready, new func(request: Pull) -> T {
-                if (not ready(Pull.Next)) {
+                if (!ready(Pull.Next)) {
                     trap_with_message("no such element");
                 }
                 return pull(Pull.Next);
@@ -181,11 +181,11 @@ export let Sequence = module (
             last started = cell.of<bool>(false);
             last buffer: T[list] = new;
             return buffered<T>(buffer, new func(request: Pull) -> bool {
-                if (not started.value) {
+                if (!started.value) {
                     started.value = true;
                     while (more(Pull.Next)) {
                         last value = pull(Pull.Next);
-                        if (not test(value)) {
+                        if (!test(value)) {
                             buffer.append(value);
                             return true;
                         }
@@ -241,7 +241,7 @@ export let Sequence = module (
             return new Sequence<T>(new func(request: Pull) -> bool {
                 return more(Pull.Next) || other_more(Pull.Next);
             }, new func(request: Pull) -> T {
-                return if (more(Pull.Next)) -> pull(Pull.Next) else -> other_pull(Pull.Next);
+                return if (more(Pull.Next)) pull(Pull.Next) else other_pull(Pull.Next);
             }, Pull.Next);
         };
 
@@ -267,7 +267,7 @@ export let Sequence = module (
             last pull = next;
             last buffer: T[list][list] = new;
             return buffered<T[list]>(buffer, new func(request: Pull) -> bool {
-                return false unless more(Pull.Next);
+                return unless (more(Pull.Next)) false;
                 last chunk: T[list] = new;
                 while (chunk.length < n && more(Pull.Next)) {
                     chunk.append(pull(Pull.Next));
@@ -291,12 +291,12 @@ export let Sequence = module (
             last buffer: T[list][list] = new;
             return buffered<T[list]>(buffer, new func(request: Pull) -> bool {
                 if (window.length == n) {
-                    return false unless more(Pull.Next);
+                    return unless (more(Pull.Next)) false;
                     window.remove_at(0);
                     window.append(pull(Pull.Next));
                 } else {
                     while (window.length < n) {
-                        return false unless more(Pull.Next);
+                        return unless (more(Pull.Next)) false;
                         window.append(pull(Pull.Next));
                     }
                 }
@@ -453,7 +453,7 @@ export let Sequence = module (
         export let all = func(test: func(T) -> bool) -> bool {
             begin();
             while (has_next(Pull.Next)) {
-                return false unless test(next(Pull.Next));
+                return unless (test(next(Pull.Next))) false;
             }
             return true;
         };
@@ -473,7 +473,7 @@ export let Sequence = module (
         .NoDiscard
         export let reduce = func(f: func(T, T) -> T) -> optional.Optional<T> {
             begin();
-            return optional.Optional<T>.None unless has_next(Pull.Next);
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             let accumulator = next(Pull.Next);
             while (has_next(Pull.Next)) {
                 accumulator = f(accumulator, next(Pull.Next));
@@ -485,7 +485,7 @@ export let Sequence = module (
         .NoDiscard
         export let first = func -> optional.Optional<T> {
             begin();
-            return optional.Optional<T>.None unless has_next(Pull.Next);
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             return optional.Optional<T>.Some(next(Pull.Next));
         };
 
@@ -493,7 +493,7 @@ export let Sequence = module (
         .NoDiscard
         export let last = func -> optional.Optional<T> {
             begin();
-            return optional.Optional<T>.None unless has_next(Pull.Next);
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             let value = next(Pull.Next);
             while (has_next(Pull.Next)) {
                 value = next(Pull.Next);
@@ -589,7 +589,7 @@ export let Sequence = module (
         /// @brief Scans the sequence for the first comparator minimum or maximum, as selected by `wanted`.
         let extreme = func(c: func(T, T) -> ordering.Ordering, wanted: ordering.Ordering) -> optional.Optional<T> {
             begin();
-            return optional.Optional<T>.None unless has_next(Pull.Next);
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
             let best = next(Pull.Next);
             while (has_next(Pull.Next)) {
                 last value = next(Pull.Next);
@@ -619,7 +619,7 @@ export let Sequence = module (
 
         /// @brief Returns the next output and advances. Traps with `no such element` at exhaustion.
         export let next = func -> T {
-            if (not more(Pull.Next)) {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             return pull(Pull.Next);
@@ -645,7 +645,7 @@ export let Sequence = module (
             return refill(Pull.Next);
         };
         return new Sequence<U>(more, new func(request: Pull) -> U {
-            if (not more(Pull.Next)) {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = buffer[position.value];
@@ -667,7 +667,7 @@ export let Sequence = module (
             return position.value < items.length;
         };
         return new Sequence<T>(more, new func(request: Pull) -> T {
-            if (not more(Pull.Next)) {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = items[position.value];
@@ -726,7 +726,7 @@ export let Sequence = module (
         last position = cell.of<int>(start);
         let more = new func(request: Pull) -> bool => position.value < end;
         return new Sequence<int>(more, new func(request: Pull) -> int {
-            if (not more(Pull.Next)) {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = position.value;
@@ -774,7 +774,7 @@ export let Sequence = module (
     /// @brief Consumes the sequence by adding left to right starting from the first element. Returns 0.0 when empty.
     export let sum_float64 = func(s: Sequence<float64>) -> float64 {
         last items = s.iterator();
-        return 0.0 unless items.has_next();
+        return unless (items.has_next()) 0.0;
         let total = items.next();
         while (items.has_next()) {
             total = total + items.next();

@@ -11,10 +11,10 @@ let parse = func(text: string) -> Result<int> {
     if (text == "bad") {
         return Result<int>.Err(failure);
     }
-    return Result<int>.Ok(text == "one" ? 1 : 2);
+    return Result<int>.Ok(if (text == "one") 1 else 2);
 };
 
-let check = func(ok: bool) -> Result<bool> => ok ? Result<bool>.Ok(true) : Result<bool>.Err(failure);
+let check = func(ok: bool) -> Result<bool> => if (ok) Result<bool>.Ok(true) else Result<bool>.Err(failure);
 
 let trace = func(text: string) -> int {
     console.print_line("evaluated " + text);
@@ -32,7 +32,7 @@ let add = func(a: int, b: int) -> int => a + b;
 let named = func(left: string) -> Result<int> => Result<int>.Ok(add(a: parse(left)?, b: trace("b")));
 
 let choose = func(ok: bool) -> Result<int> {
-    let value = ok ? parse("one")? : parse("bad")?;
+    let value = if (ok) parse("one")? else parse("bad")?;
     return Result<int>.Ok(value);
 };
 
@@ -49,7 +49,7 @@ let negate = func(ok: bool) -> Result<bool> => Result<bool>.Ok(!check(ok)?);
 let looped = func() -> Result<int> {
     let total = 0;
     for (let i = 0; i < 5; i += 1) {
-        total += parse(i == 3 ? "bad" : "one")?;
+        total += parse(if (i == 3) "bad" else "one")?;
     }
     return Result<int>.Ok(total);
 };
@@ -85,7 +85,7 @@ let show = func(result: Result<int>) -> string => match (result) {
 
 let same = func(result: Result<int>) -> string => match (result) {
     Result.Ok(_) => "ok",
-    Result.Err(e) => errors.message(e) == errors.message(failure) ? "same error" : "other error",
+    Result.Err(e) => if (errors.message(e) == errors.message(failure)) "same error" else "other error",
 };
 
 let top = func() -> Result<int> => Result<int>.Ok(pair("bad", "one")? + 1);
@@ -104,7 +104,7 @@ export let Main = module : program.Entry (
             Result.Err(_) => "error",
         });
         console.print_line(match (negate(true)) {
-            Result.Ok(b) => b ? "true" : "false",
+            Result.Ok(b) => if (b) "true" else "false",
             Result.Err(_) => "error",
         });
         console.print_line(match (write(false)) {

@@ -235,8 +235,9 @@ void record_declaration(Declaration& result) {
     result.record = std::move(syntax);
 }
 
-// `new with(source) { name: value, ... }` (Records030.md, Copy construction).
-// `new with` always begins a copy. The source is one expression in
+// `with(source) { name: value, ... }` (Types.md, Records), also
+// written `new with(...)`; `start` is the first token. A copy begins at
+// `with (`. The source is one expression in
 // parentheses; the braces are required and may be empty.
 Expr copy_expression(std::size_t start) {
     advance(); // with
@@ -244,22 +245,22 @@ Expr copy_expression(std::size_t start) {
     if (at(")"))
         throw Diagnostic(current().span, "expected the record to copy").with_code("E0202")
             .label("expected an expression, found ')'")
-            .help("write the record to copy in the parentheses: 'new with(source) { }'");
+            .help("write the record to copy in the parentheses: 'with(source) { }'");
     auto source = expression();
     if (!at(")"))
         throw Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
                          "expected ')' after the record to copy").with_code("E0202")
             .label(current().kind == TokenKind::End ? "expected ')' before the end of the file"
                                                     : "expected ')', " + found_text(current()))
-            .help("a copy has one source: 'new with(source) { field: value }'");
+            .help("a copy has one source: 'with(source) { field: value }'");
     advance();
     if (!at("{")) {
         throw Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
-                         "expected '{' after 'new with(...)'")
+                         "expected '{' after 'with(...)'")
             .with_code("E0202")
             .label(current().kind == TokenKind::End ? "expected '{' before the end of the file"
                                                     : "expected '{', " + found_text(current()))
-            .help("a copy lists its replacements in braces, which may be empty: 'new with(source) { }'");
+            .help("a copy lists its replacements in braces, which may be empty: 'with(source) { }'");
     }
     advance();
     auto result = make_expression(Expr::Kind::Copy, tokens_[start].span);

@@ -69,6 +69,12 @@ void boundaries() {
     island("let f = html(from, key: string) ",
            R"nra(<p title={$"{label("}")} parts"} data-end={'}'}>don't quote ops@parts.example</p>)nra",
            ";", TokenKind::HtmlIsland);
+    // A byte literal in a hole is one token, with a comment or a line break after it.
+    island("let f = html() ",
+           R"nra(<p a={b'}' // }
+} b={b'"' /* } */} c={b'{'
+} d={b'\''}>{b'}'}</p>)nra",
+           ";", TokenKind::HtmlIsland);
     island("let f = html() ",
            "@if (test(\"}\")) { <p>{func() { return \"}\"; }}</p> "
            "@if (true) { <span>{x}</span> } } @else { <p>no</p> }",

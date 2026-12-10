@@ -17,7 +17,7 @@ let table_owner = func(incoming: channels.Receiver<Lookup>) {
     for (let key: int = 0; key < 256; key++) {
         table.set(key, key * key);
     }
-    do {
+    loop {
         match (incoming.receive()) {
             channels.Received.Value(lookup) => {
                 match (lookup) {

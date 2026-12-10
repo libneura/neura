@@ -35,7 +35,7 @@ export let ArrayDeque = module (
         /// @brief Returns the element at zero-based `index` in constant time. An invalid index causes a bounds trap.
         export let get = func(index: int) -> T {
             last split = front.length;
-            return (index < split) ? front[split - 1 - index] : back[index - split];
+            return if (index < split) front[split - 1 - index] else back[index - split];
         };
 
         /// @brief Inserts `value` at the front.
@@ -236,7 +236,7 @@ export let ArrayDeque = module (
             last walk = instance.iterator();
             let i = 0;
             while (walk.has_next()) {
-                if (i >= count || not walk.next().equals(get(i))) {
+                if (i >= count || !walk.next().equals(get(i))) {
                     trap_with_message("invalid state: deque order");
                 }
                 i += 1;
@@ -300,7 +300,7 @@ export let ArrayDeque = module (
                 trap_with_message("no such element");
             }
             position += 1;
-            return if (index < split) -> front[split - 1 - index] else -> back[index - split];
+            return if (index < split) front[split - 1 - index] else back[index - split];
         };
 
         /// @brief Names the iterator and its position.

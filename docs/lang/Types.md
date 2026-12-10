@@ -407,9 +407,9 @@ let describe = func(value: class) -> string => match.is (value) {
 
 ### Narrowing
 
-`if (x is y: T)` tests `x` as `x is T` does and, where the test succeeded, binds `y`, a constant of type `T` made by the checked refinement of `x`, as the arm `y: T` of a `match.is` binds it ([design](../design/Expressions030.md#narrowing), implemented, proposed). A narrowing is allowed as the whole condition of an `if` (an `else if` included) or as a top-level operand of the `&&` chain that is the whole condition; anywhere else, including inside parentheses, under `!`, as an operand of `||`, and in loop conditions, it is [E0265](../diagnostics/E0265.md), and `x is y` followed by `:` keeps its meaning elsewhere, as in `c ? x is T : z`. The subject is evaluated once when its conjunct is reached, conjuncts run left to right and stop at the first false one, and the subject types and rejections are those of `match.is`. `y` is visible in the later conjuncts and in the true branch, not in `else` or after the `if`; it may hide an outer name, the subject included. Assigning `x` in the branch does not change `y`.
+`if (x is y: T)` tests `x` as `x is T` does and, where the test succeeded, binds `y`, a constant of type `T` made by the checked refinement of `x`, as the arm `y: T` of a `match.is` binds it ([design](../design/Expressions030.md#narrowing), implemented, proposed). A narrowing is allowed as the whole condition of an `if` (an `else if` included) or as a top-level operand of the `&&` chain that is the whole condition; anywhere else, including inside parentheses, under `!`, as an operand of `||`, and in loop conditions, it is [E0265](../diagnostics/E0265.md), and `x is y` followed by `:` keeps its meaning elsewhere, as in the specification of an interpolated string's hole, `$"{x is T:>8}"`. The subject is evaluated once when its conjunct is reached, conjuncts run left to right and stop at the first false one, and the subject types and rejections are those of `match.is`. `y` is visible in the later conjuncts and in the true branch, not in `else` or after the `if`; it may hide an outer name, the subject included. Assigning `x` in the branch does not change `y`.
 
-`if (x is not y: T) A else B` binds `y` in `B`, and, when `A` cannot complete normally (it ends every path with `return`, `break`, `continue` or a trap), also for the rest of the enclosing block, which makes a guard clause. `is not` with a binding is allowed only as the whole condition ([E0266](../diagnostics/E0266.md)). A narrowing `if` builds the same program as the `match.is` it stands for: `if (x is y: T && rest) A else B` as `match.is (x) { y: T if rest => A, _ => B }`.
+`if (x !is y: T) A else B` binds `y` in `B`, and, when `A` cannot complete normally (it ends every path with `return`, `break`, `continue` or a trap), also for the rest of the enclosing block, which makes a guard clause. `!is` with a binding is allowed only as the whole condition ([E0266](../diagnostics/E0266.md)). A narrowing `if` builds the same program as the `match.is` it stands for: `if (x is y: T && rest) A else B` as `match.is (x) { y: T if rest => A, _ => B }`.
 
 <!-- example: check -->
 ```neura
@@ -424,7 +424,7 @@ let describe = func(shape: Shape) -> string {
 };
 
 let radius = func(shape: Shape) -> int {
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         return 0;
     }
     return circle.radius;
@@ -543,7 +543,7 @@ A class body can be written wherever a type is expected: in the annotation of a 
 anonymous-class := "class" [":" base] ["implements" interface ("," interface)*] "(" member* ")"
 ```
 
-The members use the grammar of a class declaration's body, and each ends with `;`. In a type position, `class` begins a body only when it is followed by `(` and then `)` or a member (`export`, `static`, `let`, `const`, or `last` and a name, or the `#` of a member's tags), by `implements`, or by `: Base` and then `implements` or `(` and a member. Anything else after `class` leaves it the [umbrella type](#umbrella-class-and-nil), so `x as class`, `x is class`, `<T: class>`, and `c ? x as class : y` keep their meaning. A body with a base and no members, `class : Base ()`, is therefore not recognized; write a member, or use `Base`. After `new`, `class()` followed by anything but `(` is the umbrella type with no arguments, as before, and `new class()()` constructs the empty anonymous class. The rule against an annotation on a definition, `let X: T = class (...)` ([E0208](../diagnostics/E0208.md)), is unrelated: an anonymous class is a type, not a definition.
+The members use the grammar of a class declaration's body, and each ends with `;`. In a type position, `class` begins a body only when it is followed by `(` and then `)` or a member (`export`, `static`, `let`, `const`, or `last` and a name, or the `#` of a member's tags), by `implements`, or by `: Base` and then `implements` or `(` and a member. Anything else after `class` leaves it the [umbrella type](#umbrella-class-and-nil), so `x as class`, `x is class`, `<T: class>`, and `if (c) x as class else y` keep their meaning. A body with a base and no members, `class : Base ()`, is therefore not recognized; write a member, or use `Base`. After `new`, `class()` followed by anything but `(` is the umbrella type with no arguments, as before, and `new class()()` constructs the empty anonymous class. The rule against an annotation on a definition, `let X: T = class (...)` ([E0208](../diagnostics/E0208.md)), is unrelated: an anonymous class is a type, not a definition.
 
 <!-- example: check -->
 ```neura
@@ -645,7 +645,7 @@ let text = a.to_string();
 
 #### Copy construction
 
-`new with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](../diagnostics/E0572.md)); the form is never target-typed. The copy constructs a record of that type, so the type is held to what `new` holds it to ([E0911](../diagnostics/E0911.md), [E0525](../diagnostics/E0525.md)). Each replacement names a field of that record once ([E0305](../diagnostics/E0305.md), [E0303](../diagnostics/E0303.md)) with a value assignable to it ([E0403](../diagnostics/E0403.md)). The braces are required and may be empty: `new with(user) { }` is a record `===` to `user` and not `==` to it. `new with` always begins a copy, and `with` is an ordinary name everywhere else.
+`with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](../diagnostics/E0572.md)); the form is never target-typed. The copy constructs a record of that type, so the type is held to what `new` holds it to ([E0911](../diagnostics/E0911.md), [E0525](../diagnostics/E0525.md)). Each replacement names a field of that record once ([E0305](../diagnostics/E0305.md), [E0303](../diagnostics/E0303.md)) with a value assignable to it ([E0403](../diagnostics/E0403.md)). The braces are required and may be empty: `with(user) { }` is a record `===` to `user` and not `==` to it. `with` is a reserved word: before `(` or a name it always begins a copy, and it names only a member. The spelling with `new`, `new with(source) { ... }`, is retired: it is [E0283](../diagnostics/E0283.md), and `neura check --fix` removes `new`.
 
 The source is evaluated once. A nil source traps as a field read through nil does, before any replacement runs, even when every field is replaced. The replacements are then evaluated in written order, the fields without a replacement are read from the source, and the generated constructor receives the values in declaration order. The copy is exactly one allocation, made by the constructor; nothing is cloned, so the copy shares every child with its source.
 
@@ -653,8 +653,8 @@ The source is evaluated once. A nil source traps as a field read through nil doe
 ```neura
 let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
-let renamed = new with(user) { name: "Grace" };
-let unchanged = new with(user) { };
+let renamed = with(user) { name: "Grace" };
+let unchanged = with(user) { };
 ```
 
 ## Enums

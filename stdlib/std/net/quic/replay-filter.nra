@@ -100,7 +100,7 @@ export let ReplayFilter = module (
                 last word = (p / 64) as int;
                 current[word] = current[word] | ((1 as uint64) << ((p % 64) as uint64));
             }
-            return Result<bool>.Ok(not seen);
+            return Result<bool>.Ok(!seen);
         };
 
         /// @brief True when `token` may have been recorded within the window, without recording it. Err only

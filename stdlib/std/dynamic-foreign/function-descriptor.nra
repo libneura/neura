@@ -49,7 +49,7 @@ export let FunctionDescriptor = module (
         /// @brief Descriptors with the same layouts are equal.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FunctionDescriptor) {
+            if (other !is that: FunctionDescriptor) {
                 return false;
             }
             return to_string() == that.to_string();

@@ -93,7 +93,7 @@ let describe = func(outcome: result.Result<Unit>) -> string {
         result.Result.Ok(_) => "Ok",
         result.Result.Err(failure) => match (failure) {
             errors.Error.Io { kind, message, path: _ } => errors.io_kind_name(kind)
-                .. (message.contains("cancelled after") ? ", reports the bytes sent" : ""),
+                .. (if (message.contains("cancelled after")) ", reports the bytes sent" else ""),
             _ => errors.message(failure),
         },
     };
@@ -159,7 +159,7 @@ let reset_by_peer = func(listener: tcp_listener.TcpListener, mode: string) {
         spawn close_unread(listener.local_port, 500);
         let client = result.expect<tcp_stream.TcpStream>(listener.accept(), "accept");
         client.set_write_timeout(duration.of_seconds(30));
-        last outcome = mode == "reset" ? client.write(payload) : tcp_pending.start_write(client, payload).wait();
+        last outcome = if (mode == "reset") client.write(payload) else tcp_pending.start_write(client, payload).wait();
         console.print_line("write: " .. failed_line(outcome));
         last blocking = client.write(strings.to_bytes("more"));
         console.print_line("blocking write after it: the same error: "
@@ -203,7 +203,7 @@ let first_part = func(listener: tcp_listener.TcpListener) {
 let after_timeout = func(mode: string, client: tcp_stream.TcpStream, silent: tcp_stream.TcpStream) {
     result.expect<Unit>(silent.write(strings.to_bytes("hello")), "the peer's write");
     client.set_write_timeout(duration.of_millis(200));
-    last outcome = mode == "timeout" ? tcp_pending.start_write(client, data()).wait() : client.write(data());
+    last outcome = if (mode == "timeout") tcp_pending.start_write(client, data()).wait() else client.write(data());
     match (outcome) {
         result.Result.Err(errors.Error.Io { kind, message, path: _ }) => {
             if (kind == errors.IoErrorKind.TimedOut && message.contains("timed out after")) {
@@ -319,7 +319,7 @@ let joined = func(parts: string[list]) -> string {
         }
         level = next;
     }
-    return level.length == 1 ? level[0] : "";
+    return if (level.length == 1) level[0] else "";
 };
 
 // Whether the peer read a prefix of data() followed by "TAIL", compared as hex

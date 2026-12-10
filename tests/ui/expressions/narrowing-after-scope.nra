@@ -1,4 +1,4 @@
-// Edge case 12 of docs/design/Expressions030.md: after an 'is not' whose true branch completes, the binding is unknown.
+// Edge case 12 of docs/design/Expressions030.md: after a '!is' whose true branch completes, the binding is unknown.
 let Shape = class (
     export let sides: int = 0;
 );
@@ -10,7 +10,7 @@ let Other = class (
 );
 let log = func { };
 let check = func(shape: Shape) -> int {
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         log();
     }
     return circle.radius;

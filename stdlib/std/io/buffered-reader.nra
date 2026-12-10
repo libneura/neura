@@ -93,7 +93,7 @@ export let BufferedReader = module (
         .NoDiscard
         export let read_all = func -> Result<uint8[list]> {
             last collected: uint8[list] = new;
-            do {
+            loop {
                 match (read(capacity)) {
                     Result.Ok(chunk) => {
                         if (chunk.length == 0) {

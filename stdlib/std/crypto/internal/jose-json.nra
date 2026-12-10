@@ -27,7 +27,7 @@ export let JoseJson = module (
             Result.Ok(value) => {
                 match (value) {
                     json.JsonValue.Object(members) => {
-                        last parsed_names = reject_nested_duplicates ? tree_names(value) : members.length;
+                        last parsed_names = if (reject_nested_duplicates) tree_names(value) else members.length;
                         if (text_names(text, reject_nested_duplicates) != parsed_names) {
                             return fail<[string, json.JsonValue][list]>(code, "repeated member name");
                         }
@@ -160,7 +160,7 @@ export let JoseJson = module (
     /// @brief The required string member; absent or another type fails with the code.
     export let required_text = func(members: [string, json.JsonValue][list], name: string, code: string)
         -> Result<string> {
-        if (not has(members, name)) {
+        if (!has(members, name)) {
             return fail<string>(code, "member \"" .. name .. "\" is missing");
         }
         return text_member(members, name, code);

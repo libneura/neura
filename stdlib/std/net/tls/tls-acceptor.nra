@@ -73,19 +73,19 @@ export let TlsAcceptor = module (
         /// Unsupported in a build without TLS, and with Closed after close.
         .NoDiscard
         export let accept = func -> Result<TlsStream> {
-            return Result<TlsStream>.Err(bytes.closed("listener", bound.to_string())) unless open_now;
+            return unless (open_now) Result<TlsStream>.Err(bytes.closed("listener", bound.to_string()));
             last nanos = support.timeout_nanos(config.handshake_timeout);
-            last outcome = config.is_mutual() || not config.allows_both_versions() || config.kernel_offload
-                ? host.tls_accept_mutual(id, config.certificate_file, config.key_file, config.alpn(), nanos,
+            last outcome = if (config.is_mutual() || !config.allows_both_versions() || config.kernel_offload)
+                host.tls_accept_mutual(id, config.certificate_file, config.key_file, config.alpn(), nanos,
                 tls_connector.version_code(config.min_version), tls_connector.version_code(config.max_version),
                 config.client_ca_file, config.kernel_offload)
-                : host.tls_accept(id, config.certificate_file, config.key_file, config.alpn(), nanos);
+                else host.tls_accept(id, config.certificate_file, config.key_file, config.alpn(), nanos);
             return match (outcome) {
                 host.TlsOutcome.Ok(opened) => Result<TlsStream>.Ok(stream_of(opened, bound)),
                 host.TlsOutcome.Error(code) => Result<TlsStream>.Err(
-                    host_error.io(code, host_error.kind_of(code) == IoErrorKind.Unsupported
-                        ? "TLS operation is unavailable in this runtime"
-                        : "TLS accept failed", bound.to_string())),
+                    host_error.io(code, if (host_error.kind_of(code) == IoErrorKind.Unsupported)
+                        "TLS operation is unavailable in this runtime"
+                        else "TLS accept failed", bound.to_string())),
             };
         };
 
@@ -96,7 +96,7 @@ export let TlsAcceptor = module (
         /// accepted are still unadopted and open.
         .[NoDiscard, Since("0.3.1")]
         export let accept_handle = func -> Result<AcceptedConnection> {
-            return Result<AcceptedConnection>.Err(bytes.closed("listener", bound.to_string())) unless open_now;
+            return unless (open_now) Result<AcceptedConnection>.Err(bytes.closed("listener", bound.to_string()));
             handoff.check_limit(handoff.KindTcp, id, max_unadopted, bound.to_string())?;
             last nanos = support.timeout_nanos(config.handshake_timeout);
             last accepted: int64;
@@ -120,13 +120,13 @@ export let TlsAcceptor = module (
             }
             return Result<AcceptedConnection>.Ok(new AcceptedConnection(new socket.Handle(accepted, peer),
                 config.certificate_file, config.key_file, handoff.pack(config.alpn()),
-                nanos == 0 ? DefaultHandshakeNanos : nanos, tls_connector.version_code(config.min_version),
+                if (nanos == 0) DefaultHandshakeNanos else nanos, tls_connector.version_code(config.min_version),
                 tls_connector.version_code(config.max_version), config.client_ca_file, config.kernel_offload));
         };
 
         /// @brief Releases the listener. Closing again returns Ok.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),

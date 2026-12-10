@@ -152,7 +152,7 @@ export let Der = module (
         /// @brief The elements inside a constructed element.
         .NoDiscard
         export let children = func -> Result<Element[list]> {
-            return fail<Element[list]>(offset, "expected a constructed element") unless constructed;
+            return unless (constructed) fail<Element[list]>(offset, "expected a constructed element");
             let r = reader();
             let out: Element[list] = new;
             while (r.has_more()) {
@@ -164,7 +164,7 @@ export let Der = module (
         /// @brief The single element inside an explicitly tagged element.
         .NoDiscard
         export let explicit_inner = func -> Result<Element> {
-            return fail<Element>(offset, "explicit tag must be constructed") unless constructed;
+            return unless (constructed) fail<Element>(offset, "explicit tag must be constructed");
             let r = reader();
             last inner = r.next()?;
             r.finish()?;
@@ -218,7 +218,7 @@ export let Der = module (
         /// above `max` is an `OutOfRange` error.
         .NoDiscard
         export let small_integer = func(max: int64) -> Result<int64> {
-            if (not (is_universal(TagInteger) || is_universal(TagEnumerated))) {
+            if (!(is_universal(TagInteger) || is_universal(TagEnumerated))) {
                 return fail<int64>(offset, "expected an INTEGER");
             }
             let _ = integer_content()?;
@@ -305,7 +305,7 @@ export let Der = module (
         /// software does), BMPString (UCS-2, no surrogates) or UniversalString (UCS-4).
         .NoDiscard
         export let text = func -> Result<string> {
-            return fail<string>(offset, "expected a string type") unless is_string();
+            return unless (is_string()) fail<string>(offset, "expected a string type");
             return string_content(tag_number);
         };
 
@@ -328,7 +328,7 @@ export let Der = module (
             }
             let bytes: uint8[list] = new;
             if (kind == TagBmpString || kind == TagUniversalString) {
-                last width = kind == TagBmpString ? 2 : 4;
+                last width = if (kind == TagBmpString) 2 else 4;
                 if (length % width != 0) {
                     return fail<string>(at, "string length is not a multiple of its character width");
                 }
@@ -345,7 +345,7 @@ export let Der = module (
             } else {
                 for (let i = at; i < end(); i++) {
                     last c = data[i];
-                    if (not allowed_byte(kind, c)) {
+                    if (!allowed_byte(kind, c)) {
                         return fail<string>(i, "invalid character in string");
                     }
                     append_utf8(bytes, c as uint32);
@@ -371,9 +371,9 @@ export let Der = module (
             }
             last at = content_offset();
             last utc = tag_number == TagUtcTime;
-            last wanted = utc ? 13 : 15;
+            last wanted = if (utc) 13 else 15;
             if (length != wanted) {
-                return fail<instant.Instant>(at, utc ? "UTCTime must be YYMMDDHHMMSSZ" : "GeneralizedTime must be YYYYMMDDHHMMSSZ");
+                return fail<instant.Instant>(at, if (utc) "UTCTime must be YYMMDDHHMMSSZ" else "GeneralizedTime must be YYYYMMDDHHMMSSZ");
             }
             for (let i = 0; i < wanted - 1; i++) {
                 last c = data[at + i];
@@ -388,7 +388,7 @@ export let Der = module (
             let p = at;
             if (utc) {
                 last yy = digits2(p) as int64;
-                year = yy >= 50 ? 1900 + yy : 2000 + yy;
+                year = if (yy >= 50) 1900 + yy else 2000 + yy;
                 p += 2;
             } else {
                 year = (digits2(p) * 100 + digits2(p + 2)) as int64;
@@ -433,7 +433,7 @@ export let Der = module (
 
         /// @brief Equal when the encodings are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Element) {
+            if (other !is that: Element) {
                 return false;
             }
             if (that.end() - that.offset != end() - offset) {
@@ -451,7 +451,7 @@ export let Der = module (
 
         /// @brief "Element(class <c>, tag <n>, <length> bytes at <offset>)".
         export override let to_string = func -> string {
-            last form = constructed ? " constructed" : "";
+            last form = if (constructed) " constructed" else "";
             return $"Element(class {tag_class}, tag {tag_number}{form}, {length} bytes at {offset})";
         };
     );
@@ -514,7 +514,7 @@ export let Der = module (
         /// @brief The next element, fully checked.
         .NoDiscard
         export let next = func -> Result<Element> {
-            last e = read_header(data, position, limit, depth, max_depth, not checked)?;
+            last e = read_header(data, position, limit, depth, max_depth, !checked)?;
             position = e.end();
             return Result<Element>.Ok(e);
         };
@@ -522,7 +522,7 @@ export let Der = module (
         /// @brief The next element, which must have the universal tag `number`.
         .NoDiscard
         export let next_universal = func(number: int, name: string) -> Result<Element> {
-            if (not peek_is(Universal, number)) {
+            if (!peek_is(Universal, number)) {
                 if (position >= limit) {
                     return truncated<Element>(position, "missing " .. name);
                 }
@@ -534,7 +534,7 @@ export let Der = module (
         /// @brief The next element if it has the context tag [number], else None.
         .NoDiscard
         export let optional_context = func(number: int) -> Result<Optional<Element>> {
-            if (not peek_is(ContextSpecific, number)) {
+            if (!peek_is(ContextSpecific, number)) {
                 return Result<Optional<Element>>.Ok(Optional<Element>.None);
             }
             last e = next()?;
@@ -544,7 +544,7 @@ export let Der = module (
         /// @brief The next element if it has the universal tag, else None.
         .NoDiscard
         export let optional_universal = func(number: int) -> Result<Optional<Element>> {
-            if (not peek_is(Universal, number)) {
+            if (!peek_is(Universal, number)) {
                 return Result<Optional<Element>>.Ok(Optional<Element>.None);
             }
             last e = next()?;
@@ -572,7 +572,7 @@ export let Der = module (
     .[NoDiscard, Since("0.3.0")]
     export let parse_with_depth = func(input: uint8[list], max_depth: int) -> Result<Element> {
         let r = new Reader(input, 0, input.length, 0, max_depth, false);
-        return truncated<Element>(0, "empty input") unless r.has_more();
+        return unless (r.has_more()) truncated<Element>(0, "empty input");
         last e = r.next()?;
         r.finish()?;
         return Result<Element>.Ok(e);
@@ -657,7 +657,7 @@ export let Der = module (
             return truncated<Element>(p, "content runs past the end of the input");
         }
         if (class_bits == Universal) {
-            if ((number == TagSequence || number == TagSet) && not is_constructed) {
+            if ((number == TagSequence || number == TagSet) && !is_constructed) {
                 return fail<Element>(at, "SEQUENCE and SET must be constructed");
             }
             if (number != TagSequence && number != TagSet && number != 8 && number != 11 && is_constructed) {
@@ -692,12 +692,12 @@ export let Der = module (
 
     /// @brief Compares data[a0, a1) with data[b0, b1) as octet strings, the shorter padded with zeros.
     let compare_ranges = func(data: uint8[list], a0: int, a1: int, b0: int, b1: int) -> int {
-        last n = a1 - a0 > b1 - b0 ? a1 - a0 : b1 - b0;
+        last n = if (a1 - a0 > b1 - b0) a1 - a0 else b1 - b0;
         for (let i = 0; i < n; i++) {
-            last x = a0 + i < a1 ? data[a0 + i] as int : 0;
-            last y = b0 + i < b1 ? data[b0 + i] as int : 0;
+            last x = if (a0 + i < a1) data[a0 + i] as int else 0;
+            last y = if (b0 + i < b1) data[b0 + i] as int else 0;
             if (x != y) {
-                return x < y ? -1 : 1;
+                return if (x < y) -1 else 1;
             }
         }
         return 0;

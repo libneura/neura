@@ -86,7 +86,7 @@ export let AesSiv = module (
             }
             last iv = words.slice(sealed_bytes, 0, 16);
             let plaintext = ctr(iv, words.slice(sealed_bytes, 16, sealed_bytes.length));
-            if (not constant_time.ct_eq(s2v(items, plaintext), iv)) {
+            if (!constant_time.ct_eq(s2v(items, plaintext), iv)) {
                 words.wipe(plaintext);
                 return aead.failure();
             }

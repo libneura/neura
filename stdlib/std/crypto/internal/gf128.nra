@@ -77,7 +77,7 @@ export let Gf128 = module (
             let vh = hh;
             let vl = hl;
             for (let i = 0; i < 128; i++) {
-                last bit = i < 64 ? (xh >> (63 - i)) & 1 : (xl >> (127 - i)) & 1;
+                last bit = if (i < 64) (xh >> (63 - i)) & 1 else (xl >> (127 - i)) & 1;
                 last mask = bit * 18446744073709551615;
                 zh = zh ^ (vh & mask);
                 zl = zl ^ (vl & mask);
@@ -94,7 +94,7 @@ export let Gf128 = module (
             let out: uint8[list] = new;
             words.append64_be(out, yh);
             words.append64_be(out, yl);
-            return polyval ? reverse(out, 0) : out;
+            return if (polyval) reverse(out, 0) else out;
         };
 
         export override let to_string = func -> string => "Gf128.Hasher(<redacted>)";

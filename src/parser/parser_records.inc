@@ -120,7 +120,7 @@ bool header_group() const {
 // constructor's parameters; lowering declares the constructor, and reports
 // a second `init` (Types.md, Class headers).
 //   component := {tag | doc-comment} ['export'] ['let'] name ':' type ['=' expression]
-void class_header(Declaration& result) {
+void class_header(Declaration& result, bool keep_unfinished = false) {
     const auto open = advance().span;
     while (!at_end() && !at(")")) {
         const nesting::Level level(current().span);
@@ -201,6 +201,18 @@ void class_header(Declaration& result) {
     }
     result.header_open = open;
     result.header_close = current().span;
+    if (keep_unfinished && at_end() && !result.components.empty()) {
+        // `const P = record (id: int64,` at the end of the buffer: the one
+        // error is the unclosed '('; the record keeps the components read
+        // so far, so that the editor knows it.
+        try {
+            expected("')'", ")");
+        } catch (const Diagnostic& error) {
+            record(error);
+        }
+        unfinished_at_end_ = true;
+        return;
+    }
     expect(")");
 }
 
@@ -710,7 +722,7 @@ void record_declaration(Declaration& result) {
     } else {
         if (!at("(")) expected("'('", "(");
         check_record_header_members();
-        class_header(result);
+        class_header(result, true);
         syntax->close = *result.header_close;
     }
     // Every component of a record is exported.

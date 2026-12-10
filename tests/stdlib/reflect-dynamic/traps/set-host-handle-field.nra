@@ -8,7 +8,6 @@ import Std.Net.Core.SocketAddr as socket_addrs;
 import Std.Net.Socket.UdpSocket as udp;
 import Std.Program as program;
 import Std.Reflect.Dynamic.Variant as variants;
-import Std.Reflect.Internal.Model as model;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -17,7 +16,7 @@ export let Main = module:program.Entry (
                 match (udp.bind(address)) {
                     result.Result.Ok(socket) => {
                         last value = variants.of(socket);
-                        console.print_line("exported: " + (value.descriptor().field("id") as model.FieldInfo).exported.to_string());
+                        console.print_line("exported: " + (value.descriptor().field("id")?.exported ?? true).to_string());
                         value.set_field(0, variants.of(1 as int64));
                     },
                     result.Result.Err(_) => {

@@ -14,9 +14,9 @@ export let Main = module:program.Entry (
         match (tcp_listener.bind("127.0.0.1", 0)) {
             result.Result.Ok(listener) => {
                 last value = variants.of(listener);
-                console.print_line("exported: " + value.descriptor().method("started_socket").exported.to_string());
+                console.print_line("exported: " + (value.descriptor().method("started_socket")?.exported ?? true).to_string());
                 console.print_line("invocable: " +
-                    value.descriptor().method("accept_answered").invocable.to_string());
+                    (value.descriptor().method("accept_answered")?.invocable ?? true).to_string());
                 console.print_line(value.invoke_named("started_socket", new).to_string());
             },
             result.Result.Err(_) => {

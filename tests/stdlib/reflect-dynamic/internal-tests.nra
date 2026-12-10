@@ -25,8 +25,8 @@ import Std.Reflect.Member.Members as members;
 
 let InternalTests = module (
     export let test_an_internal_type_is_not_in_the_universe = func() -> void {
-        test.assert(types.of<certificate.Certificate>() != nil);
-        test.assert(types.of<ui.Root>() != nil);
+        test.assert_equal_string("Certificate", types.of<certificate.Certificate>().name);
+        test.assert_equal_string("Root", types.of<ui.Root>().name);
         for (let name in ["Certificate.CertificateParts", "Ui.Ticket", "Ui.Launch"]) {
             test.assert(registry.find_name(name) == nil);
         }
@@ -58,10 +58,10 @@ let InternalTests = module (
     };
 
     export let test_internal_methods_are_not_exported = func() -> void {
-        last render = types.of<ui.Component>().method("render_now");
+        last render = types.of<ui.Component>().method("render_now") as members.MethodInfo;
         test.assert(!render.exported);
         test.assert(!render.invocable);
-        last wire = types.of<sql.Value>().method("wire_text");
+        last wire = types.of<sql.Value>().method("wire_text") as members.MethodInfo;
         test.assert(!wire.exported);
         test.assert(!wire.invocable);
     };
@@ -90,14 +90,14 @@ let InternalTests = module (
         for (let name in ["Socket.Handle", "Handle", "HostCalls.Seal", "Seal"]) {
             test.assert(registry.find_name(name) == nil);
         }
-        test.assert(!types.of<tcp_listener.TcpListener>().method("accept_answered").exported);
-        test.assert(!types.of<tcp_listener.TcpListener>().method("started_socket").invocable);
+        test.assert(!(types.of<tcp_listener.TcpListener>().method("accept_answered") as members.MethodInfo).exported);
+        test.assert(!(types.of<tcp_listener.TcpListener>().method("started_socket") as members.MethodInfo).invocable);
     };
 
     export let test_public_members_stay_exported = func() -> void {
-        last count = types.of<ui.Component>().method("render_count");
+        last count = types.of<ui.Component>().method("render_count") as members.MethodInfo;
         test.assert(count.exported && count.invocable);
-        test.assert(types.of<sql.Value>().method("as_text").exported);
+        test.assert((types.of<sql.Value>().method("as_text") as members.MethodInfo).exported);
         test.assert((types.of<ui.Modifiers>().field("alt") as members.FieldInfo).exported);
     };
 );

@@ -191,6 +191,9 @@ std::string render(const nvr::Image& image, const Expression& e, const std::vect
         if (t.kind == nvr::TypeKind::Bool) {
             return e.bits != 0 ? "true" : "false";
         }
+        if (nvr::is_reference(t.kind) && e.bits == 0) {
+            return "nil";
+        }
         if (t.kind == nvr::TypeKind::Signed) {
             const auto value = t.width < 64 && ((e.bits >> (t.width - 1)) & 1U) != 0
                                    ? static_cast<std::int64_t>(e.bits | ~mask(t.width))

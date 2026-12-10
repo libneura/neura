@@ -1,0 +1,29 @@
+// Nil tests of a reference: a branch on one and a Boolean value of one.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Chain = module (
+    export let Node = class (
+        export let next: Node? = nil;
+    );
+
+    export let linked = func(node: Node) -> bool {
+        return node.next != nil;
+    };
+
+    export let length = func(node: Node) -> int {
+        if (node.next == nil) {
+            return 1;
+        }
+        return 2;
+    };
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let node = new Chain.Node();
+        node.next = new Chain.Node();
+        console.print_line($"{Chain.linked(node)} {Chain.length(node)}");
+        return program.ExitCode.Ok;
+    };
+);

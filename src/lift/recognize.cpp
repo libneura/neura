@@ -561,6 +561,11 @@ private:
     std::vector<ExpressionPtr> constants_of(std::uint32_t type) const {
         const auto& t = image_.types.at(type);
         std::vector<ExpressionPtr> result;
+        // The one constant handle a program names is nil, the all-zero word.
+        if (nvr::is_reference(t.kind)) {
+            result.push_back(immediate(type, 0));
+            return result;
+        }
         if (!integer(t) && !floating(t)) {
             return result;
         }
@@ -723,7 +728,8 @@ private:
         if (boolean_type() >= image_.types.size()) {
             return {};
         }
-        if (t.kind == nvr::TypeKind::Bool) {
+        // References compare only for identity.
+        if (t.kind == nvr::TypeKind::Bool || nvr::is_reference(t.kind)) {
             return {"==", "!="};
         }
         return {"==", "!=", "<", "<=", ">", ">="};

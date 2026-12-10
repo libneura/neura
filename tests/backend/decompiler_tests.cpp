@@ -199,6 +199,20 @@ NEURA_TEST(lift, lifted_operations_match_the_source) {
     check(loops_text.find("version(") != std::string::npos, "for-each version reads are decoded");
 }
 
+NEURA_TEST(lift, nil_tests_of_references_lift) {
+    // A reference compared with nil, as a Boolean value and as a branch, lifts
+    // structurally: the graph regenerated from the comparison is the block's.
+    const auto image = build_program({backend_dir(environment) / "fixtures" / "nil-tests.nra"}, {}, false);
+    const auto decompilation = decompiler::decompile(image);
+    const auto totals = check_claims(image, decompilation, "nil-tests");
+    check(totals.lifted > 0, "the fixture has structural blocks");
+    const auto& text = decompilation.text;
+    check(text.find("return (s1 != nil)") != std::string::npos, "the Boolean nil test is lifted:\n" + text);
+    check(text.find("if (s1 == nil) then goto") != std::string::npos ||
+              text.find("if (s1 != nil) then goto") != std::string::npos,
+          "the branch on a nil test is lifted:\n" + text);
+}
+
 NEURA_TEST(lift, edited_weights_are_not_lifted_from_stale_structure) {
     // Changing one weight in a lifted comparison's graph changes the graph's
     // function. The decompiler must not show the original comparison for it.

@@ -1124,7 +1124,10 @@ std::vector<std::pair<SymbolId, SymbolId>> Lowering::enabled_extension_sets(cons
 bool Lowering::finds_member(const IrNode& receiver, std::string_view name, const Context& context,
                             const Span& span) const {
     const auto nominal = receiver_type(receiver.type);
-    if (nominal.kind != TypeKind::Object && intrinsic_value_member(name) && supports_value_members(program_, nominal))
+    // A record's components may not be resolved yet; its value members are
+    // checked where they are called.
+    if (nominal.kind != TypeKind::Object && intrinsic_value_member(name) &&
+        (nominal.kind == TypeKind::Record || supports_value_members(program_, nominal)))
         return true;
     if (nominal.kind == TypeKind::String && (name == "byte_length" || name == "byte_at" || name == "slice"))
         return true;
@@ -1595,7 +1598,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             if (!payload.empty() && optional_payload(payload.front()))
                 input = fit_optional(std::move(input), IrType(payload.front()), hole.span, context);
         } else if (input.type != string_type) {
-            if (!supports_value_members(program_, input.type))
+            if (!value_members_supported(input.type))
                 throw Diagnostic(hole.span, "cannot pack " + describe(input.type) +
                                                 " as a variadic argument; pass its text representation explicitly")
                     .with_code("E0403");

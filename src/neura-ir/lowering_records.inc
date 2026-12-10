@@ -787,3 +787,11 @@ void Lowering::resolve_records(const IrType& type, std::set<std::string>& seen) 
                     resolve_records(substitute_type(payload, generics, type.arguments), seen);
     }
 }
+
+// supports_value_members, with the components of every record it reaches
+// resolved first.
+bool Lowering::value_members_supported(const IrType& type) {
+    std::set<std::string> seen;
+    resolve_records(type, seen);
+    return supports_value_members(program_, type);
+}

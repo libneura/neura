@@ -143,16 +143,39 @@ private:
             if (methods_.contains(item.symbol)) {
                 item.op = IrOp::Call;
             } else if (record_operand) {
+                const auto record = item.operands.front().type.symbol;
+                // A value member reached through a type parameter at the
+                // record: the record's own value member, as written on it.
+                if (const auto member = value_member(record, item)) {
+                    item.op = *member;
+                    item.symbol = no_symbol;
+                    break;
+                }
                 // A call through an interface the record implements, from
                 // code generic over a type parameter bound by it: the
                 // record's own method, called directly.
-                item.symbol = implementation(item.operands.front().type.symbol, item.symbol);
+                item.symbol = implementation(record, item.symbol);
                 item.op = IrOp::Call;
             }
             break;
         default:
             break;
         }
+    }
+
+    // The value member (equals, hash_code, to_string) that a call of
+    // `call.symbol` on a record names, when the record has no method of
+    // that name: the same operation lowering gives it on the record
+    // itself, with every operand of the record's type.
+    std::optional<IrOp> value_member(SymbolId record, const IrNode& call) const {
+        const auto& name = program_.symbols[call.symbol].name;
+        if (by_name_.contains({record, name})) return std::nullopt;
+        const auto op = name == "equals" ? IrOp::ValueEquals : name == "hash_code" ? IrOp::ValueHash
+                      : name == "to_string" ? IrOp::ValueText : IrOp::Pending;
+        if (op == IrOp::Pending || call.operands.size() != (op == IrOp::ValueEquals ? 2U : 1U)) return std::nullopt;
+        for (const auto& operand : call.operands)
+            if (operand.type != call.operands.front().type) return std::nullopt;
+        return op;
     }
 
     // The method of `record` that implements `requirement`: its own method

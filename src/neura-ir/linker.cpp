@@ -134,8 +134,11 @@ Index index(const IrProgram& program, const Span& site) {
             return symbol.type.kind == kind && symbol.type.symbol == id;
         };
         const auto is_nominal = symbol.kind == SymbolKind::Class || symbol.kind == SymbolKind::Interface;
+        // A record (class.record) has the record type kind, and only a
+        // record has it (value_record.hpp).
+        const auto record = symbol.kind == SymbolKind::Class && has_attribute(symbol, AttributeId::ClassRecord);
         if ((symbol.kind == SymbolKind::Module && !correct_type(TypeKind::Module)) ||
-            (is_nominal && !correct_type(TypeKind::Object)) ||
+            (is_nominal && !correct_type(record ? TypeKind::Record : TypeKind::Object)) ||
             (symbol.kind == SymbolKind::Enum && !correct_type(TypeKind::Enum))) {
             throw Diagnostic(site, "invalid type of '" + symbol.name + "' in .nir").with_code("E0706");
         }

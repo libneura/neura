@@ -1142,6 +1142,7 @@ private:
     std::optional<std::string> record_comparison_problem(const IrType& type, std::set<std::string>& seen);
     std::vector<IrType> resolved_components(const IrType& type);
     void resolve_records(const IrType& type, std::set<std::string>& seen);
+    bool value_members_supported(const IrType& type);
     IrNode construct_record(const Expr& expr, Context& context, const IrType& type, std::size_t first);
     void retired_record_new(const Expr& expr, const IrType* expected = nullptr);
     IrType written_record_type(const Expr& expr, Context& context, IrType record, const IrType* expected);
@@ -3632,7 +3633,7 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
         (receiver.op != IrOp::Reference ||
          (receiver.symbol != no_symbol && symbol(receiver.symbol).kind == SymbolKind::Variant)) &&
         intrinsic_value_member(expr.text)) {
-        if (!supports_value_members(program_, nominal)) {
+        if (!value_members_supported(nominal)) {
             if (nominal.kind == TypeKind::Enum)
                 throw Diagnostic(expr.span, "a payload of " + describe(nominal) + " does not support '" + expr.text + "'")
                     .with_code("E0305");
@@ -4116,7 +4117,7 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
         if (!payload.empty() && optional_payload(payload.front()))
             input = fit_optional(std::move(input), IrType(payload.front()), expr.span, context);
     } else if (input.type != string_type) {
-        if (!supports_value_members(program_, input.type))
+        if (!value_members_supported(input.type))
             throw Diagnostic(expr.span, "cannot pack " + describe(input.type) +
                                         " as a variadic argument; pass its text representation explicitly")
                 .with_code("E0403");

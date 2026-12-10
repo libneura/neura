@@ -808,13 +808,17 @@ foreach(trap IN LISTS traps)
         endforeach()
     endif()
     # The unwrap's reason is chosen by specialization, before optimization,
-    # so an unoptimized image traps with the same reason.
+    # so an unoptimized image traps with the same reason, and so does one
+    # whose nil proof removes no test.
     if(name MATCHES "^unwrap-absent")
         build_image("${TEST_DIR}/${name}-unoptimized.nvr" --no-optimize "${trap}")
-        foreach(mode IN LISTS optional_modes)
-            string(REPLACE "," ";" mode_args "${mode}")
-            expect_run("trap ${name} unoptimized ${mode}" "${TEST_DIR}/${name}-unoptimized.nvr" "${expected}"
-                       "${status}" "${pattern}" ${options} ${mode_args})
+        build_image("${TEST_DIR}/${name}-no-elision.nvr" --no-nil-check-elision "${trap}")
+        foreach(variant IN ITEMS unoptimized no-elision)
+            foreach(mode IN LISTS optional_modes)
+                string(REPLACE "," ";" mode_args "${mode}")
+                expect_run("trap ${name} ${variant} ${mode}" "${TEST_DIR}/${name}-${variant}.nvr" "${expected}"
+                           "${status}" "${pattern}" ${options} ${mode_args})
+            endforeach()
         endforeach()
     endif()
 endforeach()

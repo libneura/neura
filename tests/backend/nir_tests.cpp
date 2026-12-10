@@ -2592,7 +2592,11 @@ let Box = class (
 
 let Holder = class (
     export let b: Box = new Box();
+    export let maybe: Box? = new Box();
 );
+
+let spare: Box? = new Box();
+let spare_holder: Holder = new Holder();
 
 const Slot = enum (Empty, Has(Box));
 
@@ -2707,6 +2711,15 @@ const proof_tag = func(present: Box?, absent: Box?) -> int32 {
     }
 };
 
+const proof_spelling = func(present: Box?, absent: Box?) -> int32 {
+    let o: Box? = present;
+    let t = if (o == nil) 0 else 1;
+    if (t == 1) {
+        return keep(o as Box);
+    }
+    return 0;
+};
+
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let present: Box? = new Box();
@@ -2732,6 +2745,7 @@ export let Main = module:program.Entry (
         console.print_line($"{proof_store(present, absent)} after proof-store");
         console.print_line($"{proof_loop(present, absent)} after proof-loop");
         console.print_line($"{proof_tag(present, absent)} after proof-tag");
+        console.print_line($"{proof_spelling(present, absent)} after proof-spelling");
         return program.ExitCode.Ok;
     };
 );
@@ -2859,6 +2873,15 @@ struct AbsentReferenceForge {
     std::string after;
 };
 
+IrNode forged_node(IrOp op, const IrType& type, const Span& span, SymbolId symbol = no_symbol) {
+    IrNode node{};
+    node.op = op;
+    node.type = type;
+    node.span = span;
+    node.symbol = symbol;
+    return node;
+}
+
 // The unwrap `present as Box` of sink_unwrap, with its value taken from
 // `absent`: lowering's own test traps. Each mutation then breaks that test
 // in one way, so that it no longer guards the projection, and the projection's
@@ -2893,19 +2916,36 @@ bool mutate_unwrap(IrProgram& program, std::string_view mutation, std::uint32_t&
         } else if (mutation == "unwrap-trap-otherwise") {
             test.alternative.push_back(std::move(test.body.front()));
             test.body.front() = empty;
+        } else if (mutation == "unwrap-swapped") {
+            // `k == tag(t)`: still the unwrap's own test, which traps.
+            std::swap(test.operands.front().operands[0], test.operands.front().operands[1]);
+        } else if (mutation == "unwrap-global" || mutation == "unwrap-field") {
+            // The test reads a present Box? that is not a local: a global, or
+            // a field of a global's object.
+            auto& subject = test.operands.front().operands.front().operands.front();
+            const auto global = [&](std::string_view name) {
+                for (SymbolId id = 0; id < program.symbols.size(); ++id)
+                    if (program.symbols[id].kind == SymbolKind::Global && program.symbols[id].name == name) return id;
+                return no_symbol;
+            };
+            if (mutation == "unwrap-global") {
+                const auto spare = global("spare");
+                if (spare == no_symbol) return;
+                subject = forged_node(IrOp::Load, program.symbols[spare].type, subject.span, spare);
+            } else {
+                const auto holder = global("spare_holder");
+                SymbolId maybe = no_symbol;
+                for (SymbolId id = 0; id < program.symbols.size(); ++id)
+                    if (program.symbols[id].kind == SymbolKind::Field && program.symbols[id].name == "maybe") maybe = id;
+                if (holder == no_symbol || maybe == no_symbol) return;
+                auto field = forged_node(IrOp::Field, program.symbols[maybe].type, subject.span, maybe);
+                field.operands.push_back(forged_node(IrOp::Load, program.symbols[holder].type, subject.span, holder));
+                subject = std::move(field);
+            }
         }
         done = true;
     });
     return done;
-}
-
-IrNode forged_node(IrOp op, const IrType& type, const Span& span, SymbolId symbol = no_symbol) {
-    IrNode node{};
-    node.op = op;
-    node.type = type;
-    node.span = span;
-    node.symbol = symbol;
-    return node;
 }
 
 bool projects(const IrNode& node, SymbolId local) {
@@ -2998,6 +3038,36 @@ std::uint32_t forge_proof(IrProgram& program, std::string_view mutation) {
     return done ? line : 0;
 }
 
+// proof_spelling writes the tag `(o == nil) ? 0 : 1` and unwraps o where
+// the tag is 1. The forge reads o from `absent` and spells the present arm
+// and the test's k `00`: equal by value to the absent arm, so the tag proves
+// nothing and the unwrap's own test traps. Returns the unwrap's line, or 0.
+std::uint32_t forge_spelling(IrProgram& program) {
+    const auto owner = program_function(program, "proof_spelling");
+    const auto present = named_local(program, owner, "present");
+    const auto absent = named_local(program, owner, "absent");
+    if (owner == no_symbol || present == no_symbol || absent == no_symbol) return 0;
+    std::uint32_t line = 0;
+    int spelled = 0;
+    each_node(program, owner, [&](IrNode& node) {
+        if (node.op == IrOp::Load && node.symbol == present) node.symbol = absent;
+        if (node.op == IrOp::SelectValue && node.alternative.size() == 1 && node.alternative.front().op == IrOp::Integer &&
+            node.alternative.front().text == "1") {
+            node.alternative.front().text = "00";
+            ++spelled;
+        }
+        if (node.op == IrOp::Branch && !node.operands.empty() && node.operands.front().op == IrOp::Binary) {
+            for (auto& side : node.operands.front().operands)
+                if (side.op == IrOp::Integer && side.text == "1") {
+                    side.text = "00";
+                    ++spelled;
+                }
+        }
+        if (node.op == IrOp::EnumProject) line = static_cast<std::uint32_t>(node.span.line);
+    });
+    return spelled == 2 ? line : 0;
+}
+
 std::vector<AbsentReferenceForge> absent_reference_forges(const fs::path& directory) {
     const auto write_source = [&](std::string_view name, std::string_view text) {
         const auto path = directory / name;
@@ -3011,7 +3081,8 @@ std::vector<AbsentReferenceForge> absent_reference_forges(const fs::path& direct
         const auto line = move_projections(program, "sink_" + std::string(sink), "present", "absent");
         forges.push_back({sink, std::move(program), "sinks.nra", line, "after " + std::string(sink)});
     }
-    for (const auto mutation : {"unwrap-inverted", "unwrap-other-local", "unwrap-no-trap", "unwrap-trap-otherwise"}) {
+    for (const auto mutation : {"unwrap-inverted", "unwrap-other-local", "unwrap-no-trap", "unwrap-trap-otherwise",
+                                "unwrap-swapped", "unwrap-global", "unwrap-field"}) {
         auto program = read_nir(write_nir(sinks), "sinks.nir");
         std::uint32_t line = 0;
         if (!mutate_unwrap(program, mutation, line)) line = 0;
@@ -3021,6 +3092,11 @@ std::vector<AbsentReferenceForge> absent_reference_forges(const fs::path& direct
         auto program = read_nir(write_nir(sinks), "sinks.nir");
         const auto line = forge_proof(program, mutation);
         forges.push_back({mutation, std::move(program), "sinks.nra", line, "after " + std::string(mutation)});
+    }
+    {
+        auto program = read_nir(write_nir(sinks), "sinks.nir");
+        const auto line = forge_spelling(program);
+        forges.push_back({"proof-spelling", std::move(program), "sinks.nra", line, "after proof-spelling"});
     }
     auto stored = lower_files({write_source("stored.nra", absent_reference_stored)});
     const auto line = move_projections(stored, "main", "some", "none");

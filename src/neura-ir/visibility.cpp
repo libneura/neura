@@ -3,6 +3,7 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "host_binding.hpp"
+#include "integer.hpp"
 #include "optional_layout.hpp"
 #include "scheduler_ops.hpp"
 #include "tags.hpp"
@@ -444,13 +445,11 @@ private:
             const auto subject = tag_of(test.operands[side]);
             const auto& number = test.operands[1 - side];
             if (!subject || number.op != IrOp::Integer) continue;
-            std::size_t ordinal = 0;
-            try {
-                ordinal = static_cast<std::size_t>(std::stoull(number.text));
-            } catch (...) {
-                return std::nullopt;
-            }
-            return std::pair{*subject, ordinal};
+            // By value, as the verifier reads a literal; a negative k is no
+            // variant's ordinal.
+            const auto k = parse_integer_literal(number.text);
+            if (!k || k->negative) return std::nullopt;
+            return std::pair{*subject, static_cast<std::size_t>(k->magnitude)};
         }
         return std::nullopt;
     }

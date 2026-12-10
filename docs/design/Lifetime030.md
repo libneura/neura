@@ -252,7 +252,7 @@ Accepted unless marked *rejected*.
 33. `using (x = 1) { }`: rejected, `E0474`. `using (x = nil) { }`: rejected, `E0474`.
 34. `using` in a function that returns `void` or `int`: rejected, `E0473`. In a lambda that returns `Result<T>` inside such a function: accepted.
 35. An acquisition that returns `Err` through `?`: the function returns it; no close.
-36. An acquisition whose value is nil at run time: the nil-reference failure; no close.
+36. An acquisition whose value may be absent, a `C?`: E0474, since the binding's type must implement `Closeable`; the program tests it for nil and binds the present value, and an absent one runs no block and no close.
 37. A body that returns `Ok(v)` and a close that fails: the function returns the close error.
 38. A body that returns `Err(e)` and a close that fails: a `Context` error with cause `e`.
 39. Two nested `using` blocks where both closes fail after `Ok`: the inner error, then a `Context` around it from the outer close.

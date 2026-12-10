@@ -7,17 +7,17 @@ Each program in private-members/ prints the expected output in tiers 0, 1
 and 2 with the native JIT off, and in tier 2 with it on where it exists,
 built from source and from the `.nir` module `emit-ir` writes for it.
 other-module.nra extends a class of old-base.nra, and uses-old.nra links
-old-base.nir, which the compiler wrote from it before the rule:
-the call semantics changed and the format did not, so the file still links,
-its class's call runs its own member, and the current compiler writes the
-same bytes for old-base.nra.
+old-base.nir, which the compiler wrote from it before the rule, as NeuraIR
+1.3: the call semantics changed and the format did not, so the file still
+links and its class's call runs its own member. The current compiler writes
+old-base.nra as 1.21 or later (docs/NirFormat.md), so the fixture is kept
+as an old artifact, not compared with what it writes.
 
 Usage: private-members.py <neura>
 """
 import os
 import pathlib
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -88,18 +88,17 @@ class PrivateMemberTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual(result.stdout, expected)
 
-    def test_old_module_keeps_its_bytes(self):
-        # The fixture names its source as private-members/old-base.nra.
-        written = self.scratch / 'written.nir'
-        result = run('emit-ir', 'old-base.nra', '-o', written, cwd=self.scratch)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        data = written.read_bytes()
-        path = str((self.scratch / 'old-base.nra').resolve()).encode()
-        named = b'private-members/old-base.nra'
-        self.assertIn(path, data)
-        data = data.replace(struct.pack('<I', len(path)) + path, struct.pack('<I', len(named)) + named)
-        self.assertEqual(data, (PROGRAMS / 'old-base.nir').read_bytes())
-
+    def test_old_module_links_and_runs(self):
+        data = (PROGRAMS / 'old-base.nir').read_bytes()
+        self.assertEqual(int.from_bytes(data[4:6], 'little'), 1)
+        self.assertLess(int.from_bytes(data[6:8], 'little'), 21)
+        image = self.scratch / 'uses-old.nvr'
+        self.build('uses-old.nra', image)
+        for tier in TIERS:
+            with self.subTest(tier=tier):
+                result = run('run', *tier, image, cwd=self.scratch)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, 'old base run 1\n')
 
 if __name__ == '__main__':
     sys.argv = sys.argv[:1]

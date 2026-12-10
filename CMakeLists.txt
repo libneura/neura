@@ -528,6 +528,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/scoped_resources.cpp
     src/neura-ir/event_guard.cpp
     src/neura-ir/specialize.cpp
+    src/neura-ir/legacy_optional.cpp
     src/neura-ir/optional_layout.cpp
     src/neura-ir/type_of.cpp
     src/neura-ir/reflect.cpp
@@ -1622,6 +1623,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     # replaces (docs/lang/Modules.md, Imports).
     add_test(NAME parser-import-statements COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/imports/statement-images.py" "$<TARGET_FILE:neura>")
+    # An artifact before NeuraIR 1.21, written by an older compiler, reads
+    # its class types as optionals (docs/NirFormat.md, Revision 1.21).
+    add_test(NAME imports-legacy-classes COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/imports/legacy-classes.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(imports-legacy-classes PROPERTIES TIMEOUT 300)
 
     # Scoped tasks (docs/lang/Concurrency.md): conformance of the forms and
     # their checks, then compiled programs through every build route.
@@ -2044,6 +2050,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     # was retargeted after lowering checked it.
     add_test(NAME lifetime-nir-checks COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifetime/nir_checks.py" "$<TARGET_FILE:neura>")
+    # The modules that name no class, interface or `any` are written as the
+    # lowest NeuraIR minor their operations need, 1.14 for a cleanup.
+    add_test(NAME lifetime-nir-minimum COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifetime/programs.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifetime/minimum" --minimum)
     add_test(NAME matching-nir COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/nir_versions.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/programs")

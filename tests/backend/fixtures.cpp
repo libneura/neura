@@ -343,6 +343,12 @@ nvr::Image aggregate_cells_image(const Environment& environment) {
     return decompiler::assemble(text);
 }
 
+nvr::Image uninitialized_field_image(const Environment& environment) {
+    std::ifstream file(backend_dir(environment) / "traps" / "uninitialized-field.nvra");
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    return decompiler::assemble(text);
+}
+
 const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
     static std::vector<CorpusImage> corpus;
     if (!corpus.empty()) {

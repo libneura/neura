@@ -20,7 +20,7 @@ containers). The first lines of a program are comments that name its arguments
 program reads its size from the first argument and a fault mask from the second:
 with the mask zero a program runs to the end without a trap and prints a
 checksum; each bit of the mask turns on one failure path (an overflow, an index
-out of bounds, a read of an uninitialized field, a use after destroy, a slice
+out of bounds, the unwrap of an absent optional, a use after destroy, a slice
 inside a character, a NaN converted to an integer, a division by zero, a
 recursion past the frame limit, a trap in a task), so that the run ends in that
 trap after the work before it.
@@ -100,7 +100,7 @@ WORDS = ["alpha", "beta", "gamma", "delta", "été", "ñandú", "日本", "omega
 
 # Every feature a program can use, in the order the coverage report lists them.
 FEATURES = [
-    "int-widths", "loops", "recursion", "mutual-recursion", "classes", "uninitialized-field", "destroy",
+    "int-widths", "loops", "recursion", "mutual-recursion", "classes", "absent-optional", "destroy",
     "interfaces", "closures", "arrays", "lists", "index-fault", "text", "slice", "kernel", "floats", "nan",
     "tasks", "channels", "fault-path", "nan-payloads", "nan-stores", "nan-to-bits", "nan-negate-abs",
     "sqrt-special", "tuples", "enums", "class-hooks", "any", "expressions",
@@ -376,10 +376,10 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
 
 
 def section_classes(p, k):
-    """Classes with fields, some read before they are written on some paths, inheritance, independent instances,
-    and destroy followed by a use on the fault path."""
-    p.feature("classes", "uninitialized-field", "destroy")
-    bit_field = p.fault("uninitialized-field")
+    """Classes with fields, an optional one unwrapped while absent on the fault path, inheritance, independent
+    instances, and destroy followed by a use on the fault path."""
+    p.feature("classes", "absent-optional", "destroy")
+    bit_field = p.fault("absent-optional")
     bit_destroy = p.fault("use-after-destroy")
     a, b, c = p.between(2, 9), p.between(1, 7), p.between(3, 40)
     p.declarations.append(fill("""let Base$k = class (

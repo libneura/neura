@@ -55,6 +55,7 @@ c-import
 c-import-windows-coff
 calls-format-corpus
 calls-private-members
+imports-legacy-classes
 concurrency-frontend
 concurrency-io
 concurrency-monitors
@@ -148,6 +149,7 @@ lifecycle-unit-semver
 lifecycle-unit-sha256
 lifecycle-update
 lifetime-nir-checks
+lifetime-nir-minimum
 lifetime-programs-defer-calls
 lifetime-programs-defer-deopt
 lifetime-programs-defer-exits

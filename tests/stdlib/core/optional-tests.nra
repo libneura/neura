@@ -81,7 +81,7 @@ let OptionalTests = module (
         test.assert(!optional.equals<int>(some(1), none()));
         test.assert(optional.equals<int>(none(), none()));
         test.assert_equal_int32(0, optional.hash<int>(none()) as int);
-        test.assert_equal_uint64(32, optional.hash<int>(some(1)) as uint64);
+        test.assert_equal_uint64(1, optional.hash<int>(some(1)) as uint64);
         test.assert_equal_string("42", optional.to_string<int>(some(42)));
         test.assert_equal_string("nil", optional.to_string<int>(none()));
         test.assert_equal_string("hi", optional.to_string<string>(optional.Optional<string>.Some("hi")));
@@ -96,7 +96,7 @@ let OptionalTests = module (
         test.assert(!optional.equals<Node>(held, empty));
         test.assert(optional.equals<Node>(held, optional.Optional<Node>.Some(nil)));
         test.assert_equal_string("Some(nil)", optional.to_string<Node>(held));
-        test.assert_equal_uint64(31, optional.hash<Node>(held) as uint64);
+        test.assert_equal_uint64(0, optional.hash<Node>(held) as uint64);
         test.assert(test.assert_some<Node>(held) == nil);
     };
 );

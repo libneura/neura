@@ -11,6 +11,9 @@
 
 #include <algorithm>
 #include <limits>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace neura::testing {
 namespace {
@@ -116,10 +119,14 @@ NEURA_TEST(tier, programs_match_the_reference_tier) {
 }
 
 NEURA_TEST(tier, traps_and_limits_match_the_reference_tier) {
+    std::vector<std::pair<std::string, nvr::Image>> traps;
     for (const auto* name : {"overflow", "index-out-of-bounds", "deep-recursion", "endless-loop", "message-trap",
-                             "nil-receiver", "use-after-destroy", "uninitialized-field", "recursive-enum-depth"}) {
-        const auto path = backend_dir(environment) / "traps" / (std::string(name) + ".nra");
-        const auto image = build_program({path});
+                             "nil-receiver", "use-after-destroy", "recursive-enum-depth"}) {
+        traps.emplace_back(name, build_program({backend_dir(environment) / "traps" / (std::string(name) + ".nra")}));
+    }
+    // Checked source cannot read a field before its store: the image is forged.
+    traps.emplace_back("uninitialized-field", uninitialized_field_image(environment));
+    for (const auto& [name, image] : traps) {
         for (const std::uint64_t steps : {1ULL, 7ULL, 100ULL, 1'000ULL, 20'000'000ULL}) {
             auto limits0 = tier_limits(0);
             limits0.max_steps = steps;
@@ -128,7 +135,7 @@ NEURA_TEST(tier, traps_and_limits_match_the_reference_tier) {
             auto limits1 = tier_limits(1, &cache);
             limits1.max_steps = steps;
             check_same_capture(run_captured(image, limits1), reference,
-                               std::string(name) + " with " + std::to_string(steps) + " steps");
+                               name + " with " + std::to_string(steps) + " steps");
         }
     }
 }

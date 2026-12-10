@@ -1,0 +1,8 @@
+// Two different components of one record local do not overlap.
+const P = record (let inner: Q, let other: Q);
+const Q = record (let n: int);
+const k = func(a: &Q, b: &Q) { };
+const f = func() {
+    let p = P(Q(1), Q(2));
+    k(&p.inner, &p.other);
+};

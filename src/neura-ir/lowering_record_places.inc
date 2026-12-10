@@ -366,7 +366,8 @@ std::optional<std::string> Lowering::borrowed_place(const IrNode& place) const {
 
 // Two borrows in one call conflict when they name the same storage or one
 // contains the other (E0599): the `&` arguments and a `mut` method's
-// receiver. Different paths below one binding do not conflict, and places
+// receiver. Any two places under elements of one array or list conflict.
+// Different paths below one binding otherwise do not conflict, and places
 // whose storage cannot be named, such as fields of two objects, are not
 // compared.
 void Lowering::check_exclusive_borrows(const IrNode& call) const {
@@ -386,11 +387,20 @@ void Lowering::check_exclusive_borrows(const IrNode& call) const {
     const auto contains = [](const std::string& outer, const std::string& inner) {
         return inner == outer || (inner.starts_with(outer) && inner[outer.size()] == '.');
     };
+    // Two places under elements of one array or list conflict whatever
+    // follows: `&xs[i].a` and `&xs[j].b` may be one element's components.
+    const auto same_elements = [](const std::string& first, const std::string& second) {
+        for (auto at = first.find("[]"); at != std::string::npos; at = first.find("[]", at + 2)) {
+            const auto prefix = first.substr(0, at + 2);
+            if (second.starts_with(prefix)) return true;
+        }
+        return false;
+    };
     for (std::size_t i = 0; i < borrows.size(); ++i)
         for (std::size_t j = i + 1; j < borrows.size(); ++j) {
             const auto& [first, earlier] = borrows[i];
             const auto& [second, later] = borrows[j];
-            if (!contains(first, second) && !contains(second, first)) continue;
+            if (!contains(first, second) && !contains(second, first) && !same_elements(first, second)) continue;
             throw Diagnostic(later->span, "two borrows of one call overlap").with_code("E0599")
                 .label(earlier->span, first == second ? "this borrows the same place" : "this borrows a place that overlaps it")
                 .label(later->span, "borrowed again here")

@@ -606,7 +606,7 @@ export let Model = module (
     /// with one.
     export let is_standard_optional = func(type: TypeDescriptor) -> bool =>
         type.standard_optional && type.kind == kinds.TypeKind.Enum && type.variants.length == 2 &&
-            type.variants[0].payloads.length == 0 && type.variants[1].payloads.length == 1;
+        type.variants[0].payloads.length == 0 && type.variants[1].payloads.length == 1;
 
     /// @brief The constant default of parameter `index` of constructor `selector` of the class at `ordinal`, which
     /// `ParamInfo.has_default` lists. A parameter without one traps.

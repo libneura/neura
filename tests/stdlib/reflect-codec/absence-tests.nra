@@ -2,7 +2,9 @@
 // required when its field is not optional and has no value at its declaration. A missing member keeps a default,
 // or is nil for an optional; null is nil in a `T?` member, `Some(nil)` in a `T??` member, and an error in any
 // other; encoding leaves out an absent optional member. Each construction path: a header's constructor, a written
-// `init` without parameters, a written `init` whose parameters name the fields, and a record's constructor.
+// `init` without parameters, a written `init` whose parameters name the fields, and a record's constructor. A member
+// that feeds a parameter of the constructor decoding calls is required exactly when that parameter is not optional
+// and has no default; the field's initializer, which the argument replaces, does not count.
 import Std.Collections.Map as maps;
 import * from Std.Core.Error;
 import Std.Core.Optional as optional;
@@ -48,6 +50,28 @@ let Replaced = class (
 );
 
 const Rec = record (size: int, note: string?);
+
+// Members that feed a constructor's parameters: `tag` has an initializer but its parameter has no default, `count`
+// has no initializer but its parameter has a default, and `note`'s initializer is replaced by the argument.
+let Fed = class (
+    export let tag: string = "declared";
+    export let count: int;
+    export let note: string? = "declared";
+    export let extra: int = 9;
+    export let init = func(tag: string, count: int = 4, note: string?) {
+        instance.tag = tag;
+        instance.count = count;
+        instance.note = note;
+    };
+);
+
+// The same through a header, with a body field that feeds no parameter and follows the field rule.
+let FedHead = class (export tag: string, export count: int = 4, export note: string?) (
+    export let extra: int = 9;
+);
+
+// A payload of an enum, where there is no member to leave out.
+const Slot = enum (Empty, Full(int??));
 
 const Node = record (name: string, next: Node?);
 
@@ -145,9 +169,38 @@ let AbsenceTests = module (
         test.assert(decode_error("{\"size\":null}", types.of<Taken>()).contains("reflect.json.type"));
         last given: Taken = bridge.decode_as<Taken>("{\"size\":2,\"note\":\"n\"}");
         test.assert_equal_string("n", shown(given.note));
-        // The initializer's value is replaced by the argument, so decoding has none to give a missing member.
+        // The argument replaces the initializer, and its parameter is not optional and has no default: required.
         test.assert(decode_error("{}", types.of<Replaced>()).contains("reflect.json.missing"));
         test.assert_equal_string("t", bridge.decode_as<Replaced>("{\"tag\":\"t\"}").tag);
+    };
+
+    export let test_members_that_feed_constructor_parameters = func() -> void {
+        // A written init: the parameter decides, not the field.
+        test.assert(decode_error("{}", types.of<Fed>()).contains("$.tag"));
+        test.assert(decode_error("{\"tag\":null}", types.of<Fed>()).contains("reflect.json.type"));
+        last fed: Fed = bridge.decode_as<Fed>("{\"tag\":\"t\"}");
+        test.assert_equal_string("t", fed.tag);
+        test.assert_equal_int32(4, fed.count as int32);
+        test.assert_equal_string("nil", shown(fed.note));
+        test.assert_equal_int32(9, fed.extra as int32);
+        last given: Fed = bridge.decode_as<Fed>("{\"tag\":\"t\",\"count\":2,\"note\":\"n\",\"extra\":1}");
+        test.assert_equal_int32(2, given.count as int32);
+        test.assert_equal_string("n", shown(given.note));
+        test.assert_equal_int32(1, given.extra as int32);
+        test.assert_equal_string("nil", shown(bridge.decode_as<Fed>("{\"tag\":\"t\",\"note\":null}").note));
+        // A header.
+        test.assert(decode_error("{}", types.of<FedHead>()).contains("$.tag"));
+        last head: FedHead = bridge.decode_as<FedHead>("{\"tag\":\"t\"}");
+        test.assert_equal_int32(4, head.count as int32);
+        test.assert_equal_string("nil", shown(head.note));
+        test.assert_equal_int32(9, head.extra as int32);
+        // A record: every component feeds the constructor, and none takes a default.
+        test.assert(decode_error("{\"note\":\"n\"}", types.of<Rec>()).contains("$.size"));
+        test.assert_equal_string("nil", shown(bridge.decode_as<Rec>("{\"size\":1}").note));
+        // The schema says what the decoder does.
+        test.assert(schemas.json_schema_text(types.of<Fed>()).contains("\"required\":[\"tag\"]"));
+        test.assert(schemas.json_schema_text(types.of<FedHead>()).contains("\"required\":[\"tag\"]"));
+        test.assert(schemas.json_schema_text(types.of<Rec>()).contains("\"required\":[\"size\"]"));
     };
 
     export let test_record_members = func() -> void {
@@ -219,6 +272,24 @@ let AbsenceTests = module (
         test.assert(bridge.decode_as<int?>("null") == nil);
         test.assert_equal_string("nil", deep_text(bridge.decode_as<int??>("null")));
         test.assert_equal_string("3", deep_text(bridge.decode_as<int??>("3")));
+    };
+
+    export let test_some_nil_outside_a_member_reads_back_absent = func() -> void {
+        // At the top level, in a list element and in an enum payload, Some(nil) is written as null and reads back
+        // as the absent value: the inner layer is lost.
+        let top: int?? = Optional<int?>.Some(nil);
+        test.assert_equal_string("nil", deep_text(bridge.decode_as<int??>(bridge.encode(variants.of(top)))));
+        last lists = new Lists();
+        lists.layers.append(Optional<int?>.Some(nil));
+        last back: Lists = bridge.decode_as<Lists>(bridge.encode(variants.of(lists)));
+        test.assert_equal_string("nil", deep_text(back.layers[0]));
+        last slot = Slot.Full(Optional<int?>.Some(nil));
+        last text = bridge.encode(variants.of(slot));
+        last read: Slot = bridge.decode_as<Slot>(text);
+        test.assert_equal_string("nil", match (read) {
+            Slot.Full(layer) => deep_text(layer),
+            Slot.Empty => "empty",
+        });
     };
 
     export let test_a_map_has_no_json_shape = func() -> void {

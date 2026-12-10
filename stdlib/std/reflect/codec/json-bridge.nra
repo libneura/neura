@@ -34,15 +34,18 @@ import Std.Reflect.Type.TypeKind as kinds;
 ///
 /// Absence (docs/lang/Types.md, Deriving a JSON codec): the member of an absent optional field is left out, and the
 /// `Some(nil)` of a `T??` field is `null`. Elsewhere, at the top, in an array or in a payload, an absent value is
-/// `null`, and so is the `Some(nil)` of a `T??`, which reads back as the absent value. Decoding a member: a field
-/// that is not optional and has no value at its declaration (`Attributes.required`) fails with
-/// `reflect.json.missing` when its member is missing; another missing member keeps the field's declared default, or
-/// is nil for an optional field without one. `null` is nil in a `T?` member and `Some(nil)` in a `T??` member, and
-/// `reflect.json.type` in a member that is not optional, with or without a default. Encoding ignores defaults.
+/// `null`, and so is the `Some(nil)` of a `T??`, which reads back as the absent value. Decoding a member
+/// (`Attributes.required`): a member that feeds a parameter of the constructor decoding calls is required when the
+/// parameter is not optional and has no default, and is otherwise the parameter's default or nil; the field's
+/// initializer, which the argument replaces, does not count. Any other member is required when its field is not
+/// optional and has no value at its declaration, and otherwise keeps the declared default or is nil for an optional
+/// field without one. A missing required member is `reflect.json.missing`. `null` is nil in a `T?` member and
+/// `Some(nil)` in a `T??` member, and `reflect.json.type` in a member that is not optional, with or without a
+/// default. Encoding ignores defaults.
 ///
-/// Decoding builds a record or class with the constructor whose parameters all name fields (a record's or a
-/// header's generated one), passing a header component's default for its missing member, or with a constructor
-/// that takes no arguments; then it sets each other writable exported field that has a member. A `#Sensitive` or
+/// Decoding builds a record or class with `Attributes.decoding_constructor`, the first exported constructor whose
+/// parameters all name fields (a record's, a header's or a written `init`'s), or with a constructor that takes no
+/// arguments; then it sets each other writable exported field that has a member. A `#Sensitive` or
 /// `#Skip` field keeps the value that the constructor gave it, and a record with such a component cannot be
 /// decoded (`reflect.json.missing`). A reference cycle traps.
 /// @see [Std.Reflect.Codec.JsonBridge](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Codec-JsonBridge)
@@ -472,10 +475,8 @@ export let JsonBridge = module (
     // when there is no such constructor.
     let build = func(members: List<(string, JsonValue)>, type: model.TypeDescriptor, path: string, taken: List<string>)
         -> Result<model.Variant?> {
-        for (let constructor in type.constructors) {
-            if (!constructor.exported || constructor.parameters.length == 0 || !names_fields(constructor.parameters, type)) {
-                continue;
-            }
+        last constructor = attributes.decoding_constructor(type);
+        if (constructor != nil) {
             last values: List<model.Variant> = new;
             for (let parameter in constructor.parameters) {
                 last field = type.field(parameter.name);
@@ -507,14 +508,11 @@ export let JsonBridge = module (
                             return Result<model.Variant?>.Err(errors.custom("reflect.json.missing", at + ": missing"));
                         }
                         if (parameter.has_default) {
-                            // A header component's default: what `new` passes without the argument.
+                            // The parameter's default: what `new` passes without the argument.
                             values.append(model.default_argument(type.ordinal, constructor.index, parameter.index));
-                        } else if (!field.has_default) {
-                            values.append(model.construct(field.type_ordinal, 0, new));
                         } else {
-                            // A field initializer that the constructor's argument replaces: decoding cannot evaluate it.
-                            return Result<model.Variant?>.Err(errors.custom("reflect.json.missing", at + ": missing, " +
-                                "and the constructor of " + type.name + " that takes it gives it no default"));
+                            // An optional parameter without a default: nil, whatever the field's initializer.
+                            values.append(model.construct(field.type_ordinal, 0, new));
                         }
                     },
                 }
@@ -538,13 +536,4 @@ export let JsonBridge = module (
         return false;
     };
 
-    let names_fields = func(parameters: List<model.ParamInfo>, type: model.TypeDescriptor) -> bool {
-        for (let parameter in parameters) {
-            last field = type.field(parameter.name);
-            if (field == nil || field.type_ordinal != parameter.type_ordinal) {
-                return false;
-            }
-        }
-        return true;
-    };
 );

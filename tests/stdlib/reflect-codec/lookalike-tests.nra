@@ -23,7 +23,8 @@ let Paths = class implements walks.ReflectVisitor (
         seen.append(path + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);
         return walks.WalkControl.Continue;
     };
-    export let leave = func(path: string, value: variants.Variant) { };
+
+    export let leave = func(path: string, value: variants.Variant) {};
 );
 
 let LookalikeTests = module (

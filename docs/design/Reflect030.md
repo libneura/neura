@@ -111,6 +111,8 @@ M name result-ordinal flags          (flags: v invocable, f final, s static; the
 
 `optional` is `o` on the descriptor of `T?`, the library's `Std.Core.Optional<T>`, and `-` on every other type. The compiler sets it where it names the type `T?`, from the type's declaration in the installed library, so it is a fact of the compilation and not of any name or path a program can write: a program's own `const Optional = enum<T> (None, Some(T));`, or one declared in a project file at a path ending `std/core/optional.nra`, has `-`. `TypeDescriptor.standard_optional` reads it, and it is how a program tells `T?` from such a lookalike; `generic_origin`, the variant names and `identity` do not. The codecs, the walk and `Variant.is_nil` treat a type as the optional only when the flag is set and the enum has its shape (variant 0 without payloads, variant 1 with one), so an image whose descriptor text sets the flag on another enum of that shape gives that enum the optional's JSON and walk shape and nothing more, and one of any other shape is an ordinary enum.
 
+The `i` and `d` flags decide which JSON members are required (`Attributes.required`, which `JsonBridge` and `SchemaBuilder` share). A member that feeds a parameter of the constructor decoding calls (`Attributes.decoding_constructor`: the first exported constructor whose parameters all name fields of the same types) is required exactly when the parameter is not optional and has no `d`; the field's `i` does not count, because the argument replaces its initializer. Any other written member is required when its field is not optional and has no `i`.
+
 ## Diagnostics
 
 | Code | When | Help | Status |

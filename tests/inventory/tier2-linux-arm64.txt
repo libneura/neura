@@ -452,6 +452,7 @@ tooling-laws
 tooling-lsp_editor_regressions
 tooling-lsp_format_regressions
 tooling-lsp_parameters
+tooling-lsp_startup
 tooling-lsp_protocol
 tooling-lsp_scaling
 tooling-refactor_protocol

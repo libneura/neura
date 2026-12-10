@@ -1902,7 +1902,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME stdlib-random-prediction COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/random/prediction/prediction.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-random-prediction PROPERTIES TIMEOUT 300)
-    foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
+    foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_startup lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py")
             add_test(NAME tooling-${suite} COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py" "$<TARGET_FILE:neura>")

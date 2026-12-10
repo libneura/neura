@@ -347,6 +347,7 @@ stdlib-net-socket-raw 3  # measured: Tier 1 Windows shards, run 46216583896 (a66
 stdlib-uuid 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 tooling-lsp_editor_regressions 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 tooling-lsp_parameters 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+tooling-lsp_startup 1  # estimate: the three startup-block tests of the former lsp_hooks suite, weighted 1
 tooling-lsp_scaling 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-frozen 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-names 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

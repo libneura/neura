@@ -307,6 +307,7 @@ concurrency-parallel-globals 2
 stdlib-install 2
 stdlib-hex 2
 tooling-lsp_parameters 2
+tooling-lsp_startup 1
 ui-parameters 2
 app-ui-trace 2
 ui-lists 2

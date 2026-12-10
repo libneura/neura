@@ -2354,6 +2354,84 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
+// A type parameter is never absent either, whatever its bound: an absent T
+// is T?'s None. An artifact whose generic function returns nil typed T, or
+// compares a T with such a nil, is refused before it is specialized, so no
+// instantiation puts nil into a slot of a class type; a bound by a class
+// or an interface does not make the nil a class reference.
+NEURA_TEST(nir, nil_of_a_type_parameter_is_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-type-parameter-nil";
+    fs::create_directories(directory);
+    const auto source = directory / "pick.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+let Shape = interface (
+    let size = func() -> int;
+);
+let Box = class implements Shape (
+    export let size = func() -> int => 7;
+);
+
+let by_class = func<T: Box>(x: T) -> T => x;
+let by_interface = func<T: Shape>(x: T) -> T => x;
+let unbounded = func<T>(x: T) -> T => x;
+let same = func<T: Box>(x: T, y: T) -> bool => x === y;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let box = new Box();
+        console.print_line((by_class(box).size() + by_interface(box).size() + unbounded(1)).to_string());
+        console.print_line(same(box, box).to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto lowered = lower_files({source});
+    require_valid_lowered_ir(lowered, "before specialization");
+    // The function `function`'s last load of a parameter, replaced with nil
+    // of the parameter's type T.
+    const auto forge = [&](std::string_view function) {
+        auto program = read_nir(write_nir(lowered), "pick.nir");
+        IrNode* last = nullptr;
+        const std::function<void(IrNode&)> visit = [&](IrNode& node) {
+            if (node.op == IrOp::Load && node.type.kind == TypeKind::TypeParameter) last = &node;
+            for (auto& child : node.operands) visit(child);
+            for (auto& child : node.body) visit(child);
+            for (auto& child : node.alternative) visit(child);
+        };
+        for (auto& body : program.bodies)
+            if (body.owner < program.symbols.size() && program.symbols[body.owner].name == function)
+                for (auto& node : body.instructions) visit(node);
+        check(last != nullptr, std::string(function) + ": the forge found a load of a T");
+        if (!last) return;
+        IrNode nil;
+        nil.op = IrOp::Nil;
+        nil.type = last->type;
+        nil.span = last->span;
+        *last = std::move(nil);
+        const auto forged = read_nir(write_nir(program), "forged.nir");
+        const auto issues = verify_ir(forged);
+        check(std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+                  return issue.message.find("nil must have a class or interface type, not T") != std::string::npos;
+              }),
+              std::string(function) + ": the verifier names the nil of T");
+        try {
+            require_valid_lowered_ir(forged, "before specialization");
+            fail(std::string(function) + ": nil of a type parameter was accepted");
+        } catch (const Diagnostic& error) {
+            check_equal(std::string(error.code()), std::string("E0899"), std::string(function) + ": " + error.what());
+        }
+    };
+    forge("by_class");
+    forge("by_interface");
+    forge("unbounded");
+    // The right operand of `x === y`: an identity comparison exempts a nil
+    // of a class type, never one of a type parameter.
+    forge("same");
+    fs::remove_all(directory);
+}
+
 // The unwrap of an optional names its failure in NeuraIR (NirFormat.md):
 // lowering writes `absent-optional`, and specialization, which makes `C?`
 // one word, rewrites the unwrap of such an optional to `absent-reference`,

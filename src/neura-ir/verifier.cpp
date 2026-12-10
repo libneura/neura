@@ -107,6 +107,19 @@ bool is_collection(const IrType& type) {
     return (type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1;
 }
 
+// The type a `nil` may have: a class or interface reference. A type
+// parameter is not one, whatever its bound: an absent T is written T?, the
+// None variant, and a T bounded by a class is as never absent as the class
+// (Types.md, Optional types). verify_ir refuses a nil of any other type,
+// and require_never_absent_nil refuses one of this type outside an identity
+// comparison, so the two checks name the same nils.
+bool nil_type(const IrProgram& program, const IrType& type) {
+    if (type.kind != TypeKind::Object || is_primitive_reference(type) || type.symbol >= program.symbols.size())
+        return false;
+    const auto kind = program.symbols[type.symbol].kind;
+    return kind == SymbolKind::Class || kind == SymbolKind::Interface;
+}
+
 bool prepared_constant(const IrNode& node) {
     const bool comparison = node.text == "==" || node.text == "!=" || node.text == "<" ||
         node.text == "<=" || node.text == ">" || node.text == ">=";
@@ -1361,7 +1374,11 @@ private:
         }
         case IrOp::Nil:
             expect_operands(node, 0, "nil");
-            if (!class_reference(node.type)) report(node.span, "nil must have a class reference type");
+            if (!nil_type(program_, node.type))
+                report(node.span, "nil must have a class or interface type, not " + describe(node.type) +
+                                      (node.type.kind == TypeKind::TypeParameter
+                                           ? "; an absent value of a type parameter is the None of its optional"
+                                           : ""));
             break;
         case IrOp::AnyPack:
             // A type parameter's value is checked on the specialized program.
@@ -2455,14 +2472,8 @@ namespace {
 // that the program and the image's OPTN metadata take to be never nil.
 // The unwrap reason of a one-word optional exists only after specialization.
 void require_never_absent_nil(const IrProgram& program, std::string_view stage) {
-    const auto never_absent = [&](const IrType& type) {
-        if (type.kind != TypeKind::Object || is_primitive_reference(type) || type.symbol >= program.symbols.size())
-            return false;
-        const auto kind = program.symbols[type.symbol].kind;
-        return kind == SymbolKind::Class || kind == SymbolKind::Interface;
-    };
     const std::function<void(const IrNode&, const IrNode*)> visit = [&](const IrNode& node, const IrNode* parent) {
-        if (node.op == IrOp::Nil && never_absent(node.type) &&
+        if (node.op == IrOp::Nil && nil_type(program, node.type) &&
             !(parent && parent->op == IrOp::Binary &&
               (parent->text == "===" || parent->text == "!==" || parent->text == "==" || parent->text == "!=")))
             throw Diagnostic(node.span, "invalid NeuraIR " + std::string(stage) + ": nil of the class type " +

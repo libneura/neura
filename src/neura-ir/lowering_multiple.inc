@@ -151,11 +151,11 @@ void Lowering::listed_declaration(std::vector<IrNode>& instructions, const State
 }
 
 // A multiple declaration at file level that gives a name the value of a
-// function literal, without a written type, declares that name as its own
-// declaration `let f = func ...;` would: a function at file level, which is
-// closed (CoreLanguage.md, Closed and open declarations). So `let` there is
-// E0582, as for the single declaration, and `last` is E0582's "'last' does
-// not introduce a definition"; `const` declares it. A written function type
+// function literal, without a written type, is judged as the name's own
+// declaration `let f = func ...;` would be: a function at file level is
+// closed (CoreLanguage.md, Closed and open declarations), so `let` there is
+// E0582 and `last` is E0582's "'last' does not introduce a definition".
+// With `const` the names are constant globals holding lambda values. A written function type
 // makes the name a variable holding a function value, as it does for one
 // name. The fix writes `const` only when every name is such a function,
 // since the introducer is shared and `const` would close the others too.

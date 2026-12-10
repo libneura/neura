@@ -4,6 +4,16 @@
 
 namespace neura {
 
+bool private_member(const IrProgram& program, SymbolId method) {
+    if (method >= program.symbols.size()) return false;
+    const auto& item = program.symbols[method];
+    return item.kind == SymbolKind::Function && !item.exported && !item.name.starts_with('$');
+}
+
+bool may_select(const IrProgram& program, SymbolId declared, SymbolId candidate) {
+    return candidate == declared || (!private_member(program, declared) && !private_member(program, candidate));
+}
+
 DispatchTargets::DispatchTargets(const IrProgram& program) : program_(program) {
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
@@ -47,6 +57,7 @@ const std::vector<SymbolId>& DispatchTargets::members(SymbolId owner, const std:
         const auto found = by_name_.find({scope, name});
         if (found == by_name_.end()) return;
         for (const auto id : found->second) {
+            if (private_member(program_, id)) continue;
             if (program_.symbols[id].has_body || program_.symbols[id].external) out.push_back(id);
         }
     };
@@ -76,7 +87,7 @@ std::vector<SymbolId> DispatchTargets::of(const IrNode& call) const {
     if (valid(call.symbol) && (program_.symbols[call.symbol].has_body || program_.symbols[call.symbol].external)) {
         result.insert(call.symbol);
     }
-    if (!call.operands.empty() && valid(call.symbol)) {
+    if (!call.operands.empty() && valid(call.symbol) && !private_member(program_, call.symbol)) {
         const auto& receiver = call.operands.front().type;
         if ((receiver.kind == TypeKind::Object || receiver.kind == TypeKind::Module) && valid(receiver.symbol)) {
             const auto& found = members(receiver.symbol, program_.symbols[call.symbol].name);

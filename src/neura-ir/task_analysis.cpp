@@ -228,6 +228,8 @@ void TaskAnalysis::find_stray_accesses() {
         // The body of a synchronized method runs as its locked copy.
         auto name = symbol(owner).name;
         if (name.starts_with("$locked.")) name = name.substr(8);
+        // The copy of a private method also names its original's symbol.
+        if (!name.empty() && name.front() >= '0' && name.front() <= '9') name = name.substr(name.find('.') + 1);
         return "'" + name + "'";
     };
     for (const auto& body : program_.bodies) {

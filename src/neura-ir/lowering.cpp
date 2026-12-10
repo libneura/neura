@@ -3,6 +3,7 @@
 #include "any.hpp"
 #include "attributes.hpp"
 #include "class_hooks.hpp"
+#include "dispatch.hpp"
 #include "conformance.hpp"
 #include "control_flow.hpp"
 #include "definite_assignment.hpp"
@@ -38,6 +39,7 @@
 #include "tooling/json.hpp"
 #include "util/sha256.hpp"
 #include "util/source_map.hpp"
+#include "util/work_counts.hpp"
 #include "util/suggest.hpp"
 
 #include <algorithm>
@@ -1540,7 +1542,10 @@ void Lowering::check_import_items(const Declaration& decl, SymbolId owner) {
         std::vector<SymbolId> modules;
         if (const auto found = entries_[owner].promoted_by_item.find(&item);
             found != entries_[owner].promoted_by_item.end())
-            for (const auto index : found->second) modules.push_back(entries_[owner].promoted_names[index].module);
+            for (const auto index : found->second) {
+                work::add(work::Count::ImportNamesRead);
+                modules.push_back(entries_[owner].promoted_names[index].module);
+            }
         bool exported = false;
         bool hidden = false;
         for (const auto module : modules) {
@@ -1641,6 +1646,7 @@ SymbolId Lowering::find_unrecorded(std::string_view name, const Context& context
         if (const auto found = entries_[scope].promoted_by_name.find(name);
             found != entries_[scope].promoted_by_name.end())
             for (const auto index : found->second) {
+                work::add(work::Count::ImportNamesRead);
                 const auto& selected = entries_[scope].promoted_names[index];
                 sources.emplace_back(selected.module, selected.member);
             }
@@ -3592,12 +3598,18 @@ IrNode Lowering::allocate(const Expr& expr, Context& context, const IrType* targ
         throw Diagnostic(expr.span, "a singleton cannot be constructed with new").with_code("E0505");
     if (id == root_class_)
         throw Diagnostic(expr.span, "class is an umbrella type and cannot be constructed").with_code("E0505");
+    // A private member is the declaring class's own, so no namesake further
+    // down implements it (neura-ir/dispatch.hpp).
     Names effective;
+    std::vector<std::pair<std::string, SymbolId>> unimplemented;
     for (auto scope = id; scope != no_symbol; scope = symbol(scope).base) {
         for (const auto& [name, member_id] : entries_[scope].names) {
-            if (name != "init" && name != "deinit") effective.emplace(name, member_id);
+            if (name == "init" || name == "deinit") continue;
+            if (!private_member(program_, member_id)) effective.emplace(name, member_id);
+            else if (!symbol(member_id).has_body) unimplemented.emplace_back(name, member_id);
         }
     }
+    for (const auto& [name, member_id] : unimplemented) effective.insert_or_assign(name, member_id);
     for (const auto& [name, member_id] : effective) {
         if (symbol(member_id).kind == SymbolKind::Function && !symbol(member_id).has_body)
             throw Diagnostic(expr.span, "cannot instantiate abstract class " + describe(object) +
@@ -4779,6 +4791,7 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
 
 IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
                             ValueUse use) {
+    work::add(work::Count::LoweredExpressions);
     if (expr.reference_mark && lowering_mark_ != &expr) {
         // A '&' counts as reached only when what it marks has lowered: one
         // whose own expression fails has no note, so the error stands alone.

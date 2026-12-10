@@ -1194,7 +1194,10 @@ struct LawCheckSession::Checker {
                     ill_typed(at, "method has an incompatible immutable receiver");
                 if (!non_nil(inputs.front(), scope)) partial(at, "a method call on a possibly nil receiver");
                 if (!session.dispatch) session.dispatch = std::make_unique<DispatchTargets>(session.program);
-                const auto& targets = session.dispatch->members(type.symbol, function.name);
+                // A private method runs itself (dispatch.hpp).
+                const auto targets = private_member(session.program, declared)
+                                         ? std::vector<SymbolId>{declared}
+                                         : session.dispatch->members(type.symbol, function.name);
                 if (targets.size() != 1 || targets.front() != declared || type.symbol != function.owner)
                     ill_typed(at, "Phase 1 laws require a statically resolved immutable method");
                 receiver = session.module_of(function.owner);
@@ -2145,7 +2148,11 @@ struct LawCheckSession::Checker {
              module = program.symbols[module].base) {
             const auto found = members.find({module, original.name});
             if (found == members.end()) continue;
-            const auto& choices = found->second;
+            // Only the members the call may run (dispatch.hpp).
+            std::vector<SymbolId> choices;
+            for (const auto candidate : found->second)
+                if (may_select(program, declared, candidate)) choices.push_back(candidate);
+            if (choices.empty()) continue;
             if (choices.size() == 1) return choices.front();
             if (std::ranges::find(choices, declared) != choices.end()) return declared;
             for (const auto candidate : choices) {

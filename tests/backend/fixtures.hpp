@@ -49,6 +49,10 @@ nvr::Image region_tasks_image(const Environment& environment, bool token_variant
 // aggregate collections (peak 18 cells, 15 at the end).
 nvr::Image aggregate_cells_image(const Environment& environment);
 
+// tests/backend/traps/uninitialized-field.nvra, assembled: a forged image
+// whose constructor returns before a store, so that a read of the field traps.
+nvr::Image uninitialized_field_image(const Environment& environment);
+
 // One image of the corpus that the decompiler tests use.
 struct CorpusImage {
     std::string label;

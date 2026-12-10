@@ -15,7 +15,10 @@
 
 #include <algorithm>
 #include <functional>
+#include <string>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace neura::testing {
 namespace {
@@ -196,11 +199,16 @@ NEURA_TEST(tier, the_shadow_finds_no_difference_in_clean_runs) {
         check_clean(build_program({program_path(environment, name)}), name);
     }
     // Traps of each kind, with the step limits that stop them early.
+    std::vector<std::pair<std::string, nvr::Image>> traps;
     for (const auto* name : {"overflow", "index-out-of-bounds", "deep-recursion", "endless-loop", "message-trap",
-                             "nil-receiver", "use-after-destroy", "uninitialized-field", "invalid-class-cast"}) {
-        const auto image = build_program({backend_dir(environment) / "traps" / (std::string(name) + ".nra")});
+                             "nil-receiver", "use-after-destroy", "invalid-class-cast"}) {
+        traps.emplace_back(name, build_program({backend_dir(environment) / "traps" / (std::string(name) + ".nra")}));
+    }
+    // Checked source cannot read a field before its store: the image is forged.
+    traps.emplace_back("uninitialized-field", uninitialized_field_image(environment));
+    for (const auto& [name, image] : traps) {
         for (const std::uint64_t steps : {7ULL, 1'000ULL, 200'000ULL}) {
-            check_clean(image, std::string(name) + " with " + std::to_string(steps) + " steps", {},
+            check_clean(image, name + " with " + std::to_string(steps) + " steps", {},
                         [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
         }
     }

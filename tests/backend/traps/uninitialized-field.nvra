@@ -1,0 +1,264 @@
+; A field read before any store: forged, since checked source cannot reach
+; it. Every path through `init` must assign every field without a value
+; (E0446), so the program below was compiled with both stores and then
+; edited here: block 2 of function 2, the constructor's `skip` branch, now
+; returns where it wrote `message`. Run without arguments, `skip` is true and
+; main's read of `message` traps "read of an uninitialized field"; run with
+; one argument, the constructor stores both fields and the run ends with 0.
+;
+;   let LogEntry = class (
+;       export let level: string;
+;       export let message: string;
+;       export let init = func(skip: bool) {
+;           level = "INFO";
+;           if (skip) {
+;               message = "";   // the store the edit removes
+;               return;
+;           }
+;           message = "text";
+;       };
+;   );
+;   main: let entry = new LogEntry(args.length == 0);
+;         return if (entry.message == "text") Ok else Ok;
+;
+; Neura assembly: the lossless text form of an NVR image.
+; `neura assemble` turns it back into the same image.
+nvr 1.7 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 unsigned 32
+type 4 bool
+type 5 object 0
+type 6 unsigned 64
+type 7 void
+layout 0 parent 1 fields [ 0 0 ] interfaces [ ]
+layout 1 parent - fields [ ] interfaces [ ]
+constant 0 type 2 bytes 00000000 ; 0
+constant 1 type 2 bytes 01000000 ; 1
+constant 2 type 2 bytes 02000000 ; 2
+constant 3 type 2 bytes 7f000000 ; 127
+constant 4 type 2 bytes 84000000 ; 132
+constant 5 type 2 bytes 85000000 ; 133
+constant 6 type 2 bytes 86000000 ; 134
+constant 7 type 2 bytes 88000000 ; 136
+constant 8 type 2 bytes 89000000 ; 137
+constant 9 type 2 bytes 8a000000 ; 138
+constant 10 type 2 bytes 8b000000 ; 139
+constant 11 type 2 bytes 98000000 ; 152
+constant 12 type 2 bytes 99000000 ; 153
+constant 13 type 0 bytes 696e76616c696420617267756d656e743a206578697420737461747573 ; "invalid argument: exit status"
+constant 14 type 0 bytes 74657874 ; "text"
+constant 15 type 3 bytes 00000000 ; 0
+constant 16 type 0 bytes 494e464f ; "INFO"
+constant 17 type 0 bytes - ; ""
+
+graph 0 inputs 0 outputs [ ]
+
+graph 1 inputs 32 outputs [ 33 ]
+  node 0 relu 1 [ 0*-1 1*-1 2*-1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 2 inputs 32 outputs [ 33 ]
+  node 0 relu 0 [ 0*1 1*-1 2*-1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 3 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*1 1*1 2*-1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 4 inputs 32 outputs [ 33 ]
+  node 0 relu 0 [ 0*-1 1*-1 2*1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 5 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*1 1*-1 2*1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 6 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*-1 1*1 2*1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 7 inputs 32 outputs [ 33 ]
+  node 0 relu -2 [ 0*1 1*1 2*1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 8 inputs 32 outputs [ 33 ]
+  node 0 relu 0 [ 0*-1 1*-1 2*-1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 9 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*1 1*-1 2*-1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 10 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*-1 1*1 2*-1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 11 inputs 32 outputs [ 33 ]
+  node 0 relu -2 [ 0*1 1*1 2*-1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 12 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*-1 1*-1 2*1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 13 inputs 32 outputs [ 33 ]
+  node 0 relu -2 [ 0*1 1*-1 2*1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 14 inputs 32 outputs [ 32 ]
+  node 0 identity 1 [ 31*-1 ]
+
+graph 15 inputs 32 outputs [ 55 ]
+  node 0 relu 1 [ 8*-1 9*-1 ]
+  node 1 relu 0 [ 10*-1 32*1 ]
+  node 2 relu 0 [ 11*-1 33*1 ]
+  node 3 relu 0 [ 12*-1 34*1 ]
+  node 4 relu 0 [ 13*-1 35*1 ]
+  node 5 relu 0 [ 14*-1 36*1 ]
+  node 6 relu 0 [ 15*-1 37*1 ]
+  node 7 relu 0 [ 16*-1 38*1 ]
+  node 8 relu 0 [ 17*-1 39*1 ]
+  node 9 relu 0 [ 18*-1 40*1 ]
+  node 10 relu 0 [ 19*-1 41*1 ]
+  node 11 relu 0 [ 20*-1 42*1 ]
+  node 12 relu 0 [ 21*-1 43*1 ]
+  node 13 relu 0 [ 22*-1 44*1 ]
+  node 14 relu 0 [ 23*-1 45*1 ]
+  node 15 relu 0 [ 24*-1 46*1 ]
+  node 16 relu 0 [ 25*-1 47*1 ]
+  node 17 relu 0 [ 26*-1 48*1 ]
+  node 18 relu 0 [ 27*-1 49*1 ]
+  node 19 relu 0 [ 28*-1 50*1 ]
+  node 20 relu 0 [ 29*-1 51*1 ]
+  node 21 relu 0 [ 30*-1 52*1 ]
+  node 22 relu 1 [ 31*-1 53*-1 ]
+  node 23 identity 1 [ 54*-1 ]
+
+graph 16 inputs 64 outputs [ 66 65 ]
+  node 0 relu 1 [ 31*-1 32*-1 33*-1 34*-1 35*-1 36*-1 37*-1 38*-1 39*-1 40*-1 41*-1 42*-1 43*-1 44*-1 45*-1 46*-1 47*-1 48*-1 49*-1 50*-1 51*-1 52*-1 53*-1 54*-1 55*-1 56*-1 57*-1 58*-1 59*-1 60*-1 61*-1 62*-1 63*-1 ]
+  node 1 relu 1 [ 0*-1 1*-1 2*-1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 2 identity 1 [ 64*-1 ]
+
+graph 17 inputs 1 outputs [ 1 ]
+  node 0 identity 1 [ 0*-1 ]
+
+
+function 0 parameters 1 result 2 frame [ 1 3 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit call target 1 arguments [ slot:1:0 ] result 1 resume 1 assign [ ]
+  block 1 graph 1 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 2 assign [ ]
+    exit continue resume 3 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:0 ] assign [ ]
+  block 3 graph 2 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 4 assign [ ]
+    exit continue resume 5 assign [ ]
+  block 4 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:1 ] assign [ ]
+  block 5 graph 3 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 6 assign [ ]
+    exit continue resume 7 assign [ ]
+  block 6 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:2 ] assign [ ]
+  block 7 graph 4 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 8 assign [ ]
+    exit continue resume 9 assign [ ]
+  block 8 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:3 ] assign [ ]
+  block 9 graph 5 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 10 assign [ ]
+    exit continue resume 11 assign [ ]
+  block 10 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:4 ] assign [ ]
+  block 11 graph 6 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 12 assign [ ]
+    exit continue resume 13 assign [ ]
+  block 12 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:5 ] assign [ ]
+  block 13 graph 7 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 14 assign [ ]
+    exit continue resume 15 assign [ ]
+  block 14 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:6 ] assign [ ]
+  block 15 graph 8 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 16 assign [ ]
+    exit continue resume 17 assign [ ]
+  block 16 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:7 ] assign [ ]
+  block 17 graph 9 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 18 assign [ ]
+    exit continue resume 19 assign [ ]
+  block 18 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:8 ] assign [ ]
+  block 19 graph 10 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 20 assign [ ]
+    exit continue resume 21 assign [ ]
+  block 20 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:9 ] assign [ ]
+  block 21 graph 11 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 22 assign [ ]
+    exit continue resume 23 assign [ ]
+  block 22 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:10 ] assign [ ]
+  block 23 graph 12 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 24 assign [ ]
+    exit continue resume 25 assign [ ]
+  block 24 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:11 ] assign [ ]
+  block 25 graph 13 selector 0 inputs [ slot:3:1 ]
+    exit continue resume 26 assign [ ]
+    exit continue resume 27 assign [ ]
+  block 26 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:12 ] assign [ ]
+  block 27 graph 14 selector 0 inputs [ slot:2:2 ]
+    exit continue resume 28 assign [ ]
+    exit continue resume 29 assign [ ]
+  block 28 graph 0 selector 0 inputs [ ]
+    exit message-trap arguments [ constant:0:13 ] assign [ ]
+  block 29 graph 15 selector 0 inputs [ slot:2:2 ]
+    exit continue resume 28 assign [ ]
+    exit continue resume 30 assign [ ]
+  block 30 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:2:2 ] assign [ ]
+
+function 1 parameters 1 result 3 more [ 2 ] frame [ 1 5 6 4 5 0 4 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state read-length immediate 0 arguments [ slot:1:0 ] result 2 resume 1 assign [ ]
+  block 1 graph 16 selector 0 inputs [ slot:6:2 ]
+    exit state allocate-object immediate 0 arguments [ ] result 4 resume 2 assign [ 3 = lanes:4:1 ]
+    exit trap reason 1 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit call target 2 arguments [ slot:5:4 slot:4:3 ] result - resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit state read-field non-nil-receiver immediate 1 arguments [ slot:5:4 ] result 5 resume 4 assign [ 1 = slot:5:4 ]
+  block 4 graph 0 selector 0 inputs [ ]
+    exit state text-equal immediate 0 arguments [ slot:0:5 constant:0:14 ] result 6 resume 5 assign [ ]
+  block 5 graph 17 selector 0 inputs [ slot:4:6 ]
+    exit continue resume 6 assign [ ]
+    exit continue resume 7 assign [ ]
+  block 6 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:3:15 constant:2:0 ] assign [ ]
+  block 7 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:3:15 constant:2:0 ] assign [ ]
+
+function 2 parameters 2 result 7 frame [ 5 4 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state write-field immediate 0 arguments [ slot:5:0 constant:0:16 ] result - resume 1 assign [ ]
+  block 1 graph 17 selector 0 inputs [ slot:4:1 ]
+    exit continue resume 2 assign [ ]
+    exit continue resume 3 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit return arguments [ ] assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit state write-field immediate 1 arguments [ slot:5:0 constant:0:14 ] result - resume 5 assign [ ]
+  block 4 graph 0 selector 0 inputs [ ]
+    exit return arguments [ ] assign [ ]
+  block 5 graph 0 selector 0 inputs [ ]
+    exit return arguments [ ] assign [ ]
+
+section "LIFT" 0100000002000000040000000006000000000000000402000000000000000102000000000000000000000003040000000a010000000200000001020000000100000003000000010000000100000003000000000000000100000000040000000000000003000000000000000000000000000000000000000003000000010000000100000000000000010000000500000001000000020000000100000001000000

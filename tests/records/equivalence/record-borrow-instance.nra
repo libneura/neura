@@ -1,8 +1,8 @@
 // '&instance' in a 'mut' method passes on the caller's place, which the
 // method borrows: a function writes it through '&R', in a generic record
-// too, and the method reads the write at once; a component is passed on
-// beside it. Each write reaches the caller's local, list element, array
-// element or class field.
+// too, a generic function reads it through '&T', and the method reads the
+// write at once; a component is passed on beside it. Each write reaches the
+// caller's local, list element, array element or class field.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -16,6 +16,10 @@ const P = record (let x: int, let q: Q) (
         assign(&instance, to);
         bump(&q);
         bump(&instance.q);
+    };
+    export mut const peeked = func() -> int {
+        x += 1;
+        return peek(&instance).x;
     };
     export mut const through = func(to: int) {
         assign(&instance, to);
@@ -31,6 +35,7 @@ const Cell = record<T> (let value: T, let changes: int) (
 );
 const assign = func(p: &P, to: int) { p.x = to; p.q.n = to * 10; };
 const bump = func(q: &Q) { q.n += 1; };
+const peek = func<T>(x: &T) -> T => x;
 const refill = func<T>(c: &Cell<T>, v: T) { c.put(v); };
 const H = class (export let p: P, export let items: P[list]);
 
@@ -42,7 +47,7 @@ export let Main = module : program.Entry (
         p.both(7);
         console.print_line(p.to_string());
         p.through(2);
-        console.print_line(p.to_string());
+        console.print_line(p.to_string() + " " + p.peeked().to_string());
         const h = new H(P(1, Q(1)), new([P(2, Q(2)), P(3, Q(3))]));
         h.p.both(4);
         h.items[1].reset(9);

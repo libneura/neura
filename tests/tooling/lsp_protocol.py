@@ -545,9 +545,9 @@ class LanguageServerTests(unittest.TestCase):
                     ');\n')
     LISTED_MAIN = ('import { hello as greet, bye } from Words;\n'
                    'import { print_line } from Std.Io.Console;\n'
-                   'let use = func() -> string => greet() + bye();\n'
-                   'let say = func() { print_line(greet()); };\n'
-                   'let more = func() -> string => bye();\n')
+                   'const use = func() -> string => greet() + bye();\n'
+                   'const say = func() { print_line(greet()); };\n'
+                   'const more = func() -> string => bye();\n')
 
     @staticmethod
     def at(source, line, word, nth=0):
@@ -606,22 +606,22 @@ class LanguageServerTests(unittest.TestCase):
             return sorted((pathlib.Path(item['uri']).name if item['uri'].startswith('file:') else item['uri'],
                            item['range']['start']['line'], item['range']['start']['character']) for item in found)
 
-        uses = [('main.nra', 0, 18), ('main.nra', 2, 30), ('main.nra', 3, 30)]
+        uses = [('main.nra', 0, 18), ('main.nra', 2, 32), ('main.nra', 3, 32)]
         self.assertEqual(references(0, 'greet'), uses)
         self.assertEqual(references(3, 'greet'), uses)
         self.assertEqual(references(0, 'hello'), [('main.nra', 0, 9), ('words.nra', 2, 15)])
-        self.assertEqual(references(4, 'bye'), [('main.nra', 0, 25), ('main.nra', 2, 40), ('main.nra', 4, 31),
+        self.assertEqual(references(4, 'bye'), [('main.nra', 0, 25), ('main.nra', 2, 42), ('main.nra', 4, 33),
                                                 ('words.nra', 3, 15)])
 
         def highlights(line, word):
             found = self.client.request('textDocument/documentHighlight', params(main, *self.at(source, line, word)))
             return sorted((item['range']['start']['line'], item['range']['start']['character']) for item in found)
 
-        self.assertEqual(highlights(2, 'greet'), [(0, 18), (2, 30), (3, 30)])
-        self.assertEqual(highlights(0, 'greet'), [(0, 18), (2, 30), (3, 30)])
+        self.assertEqual(highlights(2, 'greet'), [(0, 18), (2, 32), (3, 32)])
+        self.assertEqual(highlights(0, 'greet'), [(0, 18), (2, 32), (3, 32)])
         self.assertEqual(highlights(0, 'hello'), [(0, 9)])
-        self.assertEqual(highlights(0, 'bye'), [(0, 25), (2, 40), (4, 31)])
-        self.assertEqual(highlights(1, 'print_line'), [(1, 9), (3, 19)])
+        self.assertEqual(highlights(0, 'bye'), [(0, 25), (2, 42), (4, 33)])
+        self.assertEqual(highlights(1, 'print_line'), [(1, 9), (3, 21)])
         # The alias, the listed names and their uses are the export's kind of
         # token: function (11); nothing in the file is published as an error.
         data = self.client.request('textDocument/semanticTokens/full', params(main))['data']
@@ -631,11 +631,11 @@ class LanguageServerTests(unittest.TestCase):
             line += data[index]
             column = data[index + 1] if data[index] else column + data[index + 1]
             tokens[(line, column)] = data[index + 3]
-        for place in ((0, 9), (0, 18), (0, 25), (1, 9), (2, 30), (2, 40), (3, 19), (3, 30)):
+        for place in ((0, 9), (0, 18), (0, 25), (1, 9), (2, 32), (2, 42), (3, 21), (3, 32)):
             self.assertEqual(tokens.get(place), 11, place)
         self.assertEqual(self.published(main), [])
         # Signature help on a call through an alias is the export's.
-        help = self.client.request('textDocument/signatureHelp', params(main, 3, 36))
+        help = self.client.request('textDocument/signatureHelp', params(main, 3, 38))
         self.assertEqual(help['signatures'][0]['label'], 'hello() -> string')
 
     def test_listed_import_names_in_completion(self):
@@ -649,7 +649,7 @@ class LanguageServerTests(unittest.TestCase):
             self.assertIn(name, offered)
         self.assertNotIn('hello', offered)
         self.assertNotIn('later', offered)
-        self.assertIn('bye', labels(main, 4, 32))
+        self.assertIn('bye', labels(main, 4, 34))
         # In the braces: the exports of the module that the list does not
         # name yet; after `as`, or without the path after the braces, nothing.
         cases = (('import { h } from Words;\n', 10, ['hello']),
@@ -711,8 +711,8 @@ class LanguageServerTests(unittest.TestCase):
                           for change in result['documentChanges'] for edit in change['edits'])
 
         # An alias renames with its uses, and nothing of the module.
-        self.assertEqual(rename(2, 'greet', 'salute'), [('main.nra', 0, 18, 'salute'), ('main.nra', 2, 30, 'salute'),
-                                                         ('main.nra', 3, 30, 'salute')])
+        self.assertEqual(rename(2, 'greet', 'salute'), [('main.nra', 0, 18, 'salute'), ('main.nra', 2, 32, 'salute'),
+                                                         ('main.nra', 3, 32, 'salute')])
         self.assertEqual(rename(0, 'greet', 'salute'), rename(3, 'greet', 'salute'))
         # The name an alias renames is the export's: the declaration and the
         # listed name are renamed, the alias and its uses are not.
@@ -720,8 +720,8 @@ class LanguageServerTests(unittest.TestCase):
         # A name listed without `as` binds no name of its own: renaming it
         # renames the export, the listed name and every use, as from the
         # declaration.
-        expected = [('main.nra', 0, 25, 'farewell'), ('main.nra', 2, 40, 'farewell'),
-                    ('main.nra', 4, 31, 'farewell'), ('words.nra', 3, 15, 'farewell')]
+        expected = [('main.nra', 0, 25, 'farewell'), ('main.nra', 2, 42, 'farewell'),
+                    ('main.nra', 4, 33, 'farewell'), ('words.nra', 3, 15, 'farewell')]
         self.assertEqual(rename(0, 'bye', 'farewell'), expected)
         self.assertEqual(rename(4, 'bye', 'farewell'), expected)
         prepared = self.client.request('textDocument/prepareRename', params(main, *self.at(source, 2, 'greet')))
@@ -734,13 +734,13 @@ class LanguageServerTests(unittest.TestCase):
                 self.assertIn("is declared in the standard library, which a rename does not edit", str(raised.exception))
         # `import { hello as hello }`: the uses are the alias's.
         same = self.root / 'same.nra'
-        self.client.open(same, 'import { hello as hello } from Words;\nlet one = func() -> string => hello();\n')
-        found = self.client.request('textDocument/definition', params(same, 1, 31))
+        self.client.open(same, 'import { hello as hello } from Words;\nconst one = func() -> string => hello();\n')
+        found = self.client.request('textDocument/definition', params(same, 1, 33))
         self.assertEqual((found['uri'], found['range']['start']), (same.as_uri(), {'line': 0, 'character': 18}))
-        result = self.client.request('textDocument/rename', {**params(same, 1, 31), 'newName': 'hey'})
+        result = self.client.request('textDocument/rename', {**params(same, 1, 33), 'newName': 'hey'})
         self.assertEqual(sorted((edit['range']['start']['line'], edit['range']['start']['character'])
                                 for change in result['documentChanges'] for edit in change['edits']),
-                         [(0, 18), (1, 30)])
+                         [(0, 18), (1, 32)])
 
     def test_command_line_rename_of_listed_import_names(self):
         # `neura rename` does what the editor's rename does: an alias with its
@@ -751,7 +751,7 @@ class LanguageServerTests(unittest.TestCase):
         main.write_text(self.LISTED_MAIN)
         rename = lambda *arguments: subprocess.run([BINARY, 'rename', *arguments], capture_output=True, text=True,
                                                    cwd=self.root)
-        result = rename('main.nra', '3:31', 'salute')
+        result = rename('main.nra', '3:33', 'salute')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('applied 3 edits to 1 file', result.stderr)
         self.assertEqual(main.read_text(), self.LISTED_MAIN.replace('greet', 'salute'))
@@ -770,8 +770,8 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(check.returncode, 0, check.stderr)
 
     SHAPES = ('let Shapes = module (\n'
-              '    export let Point = record (x: int, y: int);\n'
-              '    export let Colour = enum (Red, Green, Blue);\n'
+              '    export const Point = record (x: int, y: int);\n'
+              '    export const Colour = enum (Red, Green, Blue);\n'
               '    export let Box = class<T> (\n'
               '        export let value: T?;\n'
               '    );\n'
@@ -785,15 +785,15 @@ class LanguageServerTests(unittest.TestCase):
               '    };\n'
               ');\n')
     SHAPES_USER = ('import { Point, Colour as Hue, Box, Thing as Item, write } from Shapes;\n'
-                   'let Tint = enum (Red, Green, Blue);\n'
-                   'let hue = func(c: Hue) -> int {\n'
+                   'const Tint = enum (Red, Green, Blue);\n'
+                   'const hue = func(c: Hue) -> int {\n'
                    '    return match (c) {\n'
                    '        Hue.Red => 1,\n'
                    '        Hue.Green => 2,\n'
                    '        Hue.Blue => 3,\n'
                    '    };\n'
                    '};\n'
-                   'let mk = func() -> int {\n'
+                   'const mk = func() -> int {\n'
                    '    let p = new Point(1, 2);\n'
                    '    let i = new Item();\n'
                    '    let q: Box<Hue>? = nil;\n'
@@ -819,7 +819,7 @@ class LanguageServerTests(unittest.TestCase):
         self.client.open(user, self.SHAPES_USER)
         source = self.SHAPES_USER
         self.assertEqual(self.published(user), [])
-        hue = [('user.nra', 0, 26), ('user.nra', 2, 18), ('user.nra', 4, 8), ('user.nra', 5, 8), ('user.nra', 6, 8),
+        hue = [('user.nra', 0, 26), ('user.nra', 2, 20), ('user.nra', 4, 8), ('user.nra', 5, 8), ('user.nra', 6, 8),
                ('user.nra', 12, 15)]
 
         def references(line, word, nth=0, path=user, text=source):
@@ -832,7 +832,7 @@ class LanguageServerTests(unittest.TestCase):
         # the alias; the export is reached only through the listed name.
         for line, word in ((0, 'Hue'), (2, 'Hue'), (4, 'Hue'), (12, 'Hue')):
             self.assertEqual(references(line, word), hue, (line, word))
-        self.assertEqual(references(0, 'Colour'), [('shapes.nra', 2, 15), ('user.nra', 0, 16)])
+        self.assertEqual(references(0, 'Colour'), [('shapes.nra', 2, 17), ('user.nra', 0, 16)])
         found = self.client.request('textDocument/definition', params(user, *self.at(source, 2, 'Hue')))
         self.assertEqual((found['uri'], found['range']['start']), (user.as_uri(), {'line': 0, 'character': 26}))
         found = self.client.request('textDocument/definition', params(user, *self.at(source, 12, 'Hue')))
@@ -843,12 +843,12 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(self.rename_edits(user, source, 2, 'Hue', 'Shade'),
                          [(file, line, column, 'Shade') for file, line, column in hue])
         self.assertEqual(self.rename_edits(user, source, 0, 'Colour', 'Tint'),
-                         [('shapes.nra', 2, 15, 'Tint'), ('user.nra', 0, 16, 'Tint')])
+                         [('shapes.nra', 2, 17, 'Tint'), ('user.nra', 0, 16, 'Tint')])
         self.assertEqual(self.rename_edits(shapes, self.SHAPES, 2, 'Colour', 'Tint'),
-                         [('shapes.nra', 2, 15, 'Tint'), ('user.nra', 0, 16, 'Tint')])
+                         [('shapes.nra', 2, 17, 'Tint'), ('user.nra', 0, 16, 'Tint')])
         # `new` refers to the class: a listed name and an alias rename with it.
         self.assertEqual(self.rename_edits(user, source, 10, 'Point', 'Spot'),
-                         [('shapes.nra', 1, 15, 'Spot'), ('user.nra', 0, 9, 'Spot'), ('user.nra', 10, 16, 'Spot')])
+                         [('shapes.nra', 1, 17, 'Spot'), ('user.nra', 0, 9, 'Spot'), ('user.nra', 10, 16, 'Spot')])
         self.assertEqual(self.rename_edits(user, source, 11, 'Item', 'Object'),
                          [('user.nra', 0, 45, 'Object'), ('user.nra', 11, 16, 'Object')])
         # A call of the overload after `or` refers to the group: renaming at
@@ -865,9 +865,9 @@ class LanguageServerTests(unittest.TestCase):
     def test_overload_and_new_under_import_all(self):
         shapes, star = self.root / 'shapes.nra', self.root / 'star.nra'
         source = ('import * from Shapes;\n'
-                  'let P2 = record (x: int);\n'
-                  'let w2 = func(t: string) -> int => 1 or func(t: string, n: int) -> int => n;\n'
-                  'let mk = func() -> int {\n'
+                  'const P2 = record (x: int);\n'
+                  'const w2 = func(t: string) -> int => 1 or func(t: string, n: int) -> int => n;\n'
+                  'const mk = func() -> int {\n'
                   '    let p = new Point(1, 2);\n'
                   '    let q = new P2(1);\n'
                   '    return write("x", 2) + w2("a", 1) + w2("b") + p.x + q.x;\n'
@@ -878,17 +878,17 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(self.rename_edits(star, source, 6, 'write', 'put'),
                          [('shapes.nra', 9, 15, 'put'), ('star.nra', 6, 11, 'put')])
         self.assertEqual(self.rename_edits(star, source, 6, 'w2', 'w3'),
-                         [('star.nra', 2, 4, 'w3'), ('star.nra', 6, 27, 'w3'), ('star.nra', 6, 40, 'w3')])
+                         [('star.nra', 2, 6, 'w3'), ('star.nra', 6, 27, 'w3'), ('star.nra', 6, 40, 'w3')])
         self.assertEqual(self.rename_edits(star, source, 4, 'Point', 'Spot'),
-                         [('shapes.nra', 1, 15, 'Spot'), ('star.nra', 4, 16, 'Spot')])
+                         [('shapes.nra', 1, 17, 'Spot'), ('star.nra', 4, 16, 'Spot')])
         self.assertEqual(self.rename_edits(star, source, 5, 'P2', 'Q2'),
-                         [('star.nra', 1, 4, 'Q2'), ('star.nra', 5, 16, 'Q2')])
+                         [('star.nra', 1, 6, 'Q2'), ('star.nra', 5, 16, 'Q2')])
 
     def test_rename_is_refused_when_a_name_would_resolve_differently(self):
         words, main = self.root / 'words.nra', self.root / 'main.nra'
         source = ('import { hello as greet, bye } from Words;\n'
-                  'let top = func() -> string => "top";\n'
-                  'let b = func() -> string {\n'
+                  'const top = func() -> string => "top";\n'
+                  'const b = func() -> string {\n'
                   '    let tmp = func() -> string => "local";\n'
                   '    return tmp() + greet() + top() + bye();\n'
                   '};\n')
@@ -928,12 +928,12 @@ class LanguageServerTests(unittest.TestCase):
         # name that type; an export renamed to a name another module of an
         # `import *` gives would make a file the rename does not edit stop
         # compiling.
-        files = {'shapes.nra': 'let Shapes = module (\n    export let Colour = enum (Red, Green, Blue);\n);\n',
-                 'user.nra': ('import { Colour as Hue } from Shapes;\nlet Tint = enum (Red, Green, Blue);\n'
-                              'let f = func(c: Hue) -> int => 1;\n'),
+        files = {'shapes.nra': 'let Shapes = module (\n    export const Colour = enum (Red, Green, Blue);\n);\n',
+                 'user.nra': ('import { Colour as Hue } from Shapes;\nconst Tint = enum (Red, Green, Blue);\n'
+                              'const f = func(c: Hue) -> int => 1;\n'),
                  'words.nra': 'let Words = module (\n    export let hello = func() -> int => 1;\n);\n',
                  'other.nra': 'let Other = module (\n    export let hi = func() -> int => 2;\n);\n',
-                 'star.nra': 'import * from Words;\nimport * from Other;\nlet g = func() -> int => hi();\n'}
+                 'star.nra': 'import * from Words;\nimport * from Other;\nconst g = func() -> int => hi();\n'}
         for name, text in files.items():
             (self.root / name).write_text(text)
         for name in ('shapes.nra', 'user.nra', 'words.nra'):
@@ -972,13 +972,13 @@ class LanguageServerTests(unittest.TestCase):
             path = self.root / 'm.nra'
             source = ('import { print_line, print as say } from Std.Io.Console;\n'
                       'import { Duration as D, of_seconds } from Std.Time.Duration;\n'
-                      'let f = func(d: D) -> D => of_seconds(1);\n'
-                      'let g = func() { print_line("x"); say("y"); };\n')
+                      'const f = func(d: D) -> D => of_seconds(1);\n'
+                      'const g = func() { print_line("x"); say("y"); };\n')
             client.open(path, source)
             self.assertEqual(self.rename_edits(path, source, 2, 'D', 'Span', client=client),
-                             [('m.nra', 1, 21, 'Span'), ('m.nra', 2, 16, 'Span'), ('m.nra', 2, 22, 'Span')])
+                             [('m.nra', 1, 21, 'Span'), ('m.nra', 2, 18, 'Span'), ('m.nra', 2, 24, 'Span')])
             self.assertEqual(self.rename_edits(path, source, 3, 'say', 'emit', client=client),
-                             [('m.nra', 0, 30, 'emit'), ('m.nra', 3, 34, 'emit')])
+                             [('m.nra', 0, 30, 'emit'), ('m.nra', 3, 36, 'emit')])
             for line, word in ((0, 'print_line'), (1, 'Duration'), (2, 'of_seconds')):
                 with self.subTest(word=word):
                     with self.assertRaises(AssertionError) as raised:
@@ -1929,38 +1929,38 @@ class LanguageServerTests(unittest.TestCase):
     # One small program for each retired form whose diagnostic carries a
     # machine-applicable fix (docs/lang/Neura0.3.1.md).
     RETIRED_FORMS = (
-        ('E0220', RESOURCE + 'let work = func() -> Result<Unit> {\n'
+        ('E0220', RESOURCE + 'const work = func() -> Result<Unit> {\n'
                              '    using (let source = new Resource()) {\n    }\n'
                              '    return Result<Unit>.Ok(Unit.Value);\n};\n'),
         ('E0272', '#Note("Initial count")\nlet count = 1;\n'),
         ('E0273', 'let Shape = class (\n    export let name = func -> string => "shape";\n);\n'
                   'let Square = class : Shape (\n    export let.override name = func -> string => "square";\n);\n'),
-        ('E0275', 'let console = import:Std.Io.Console;\nlet greet = func {\n    console.print_line("hello");\n};\n'),
+        ('E0275', 'let console = import:Std.Io.Console;\nconst greet = func {\n    console.print_line("hello");\n};\n'),
         ('E0276', 'let q: [int32, bool] = (2, true);\n'),
-        ('E0277', 'let ready = func(done: bool) -> bool => not done;\n'),
-        ('E0278', 'let larger = func(a: int32, b: int32) -> int32 => a > b ? a : b;\n'),
-        ('E0279', 'let pick = func(ready: bool) -> string {\n    return if (ready) -> "go"; else -> "wait";\n};\n'),
-        ('E0280', 'let first = func(items: int[]) -> int {\n    return 0 unless items.length > 0;\n'
+        ('E0277', 'const ready = func(done: bool) -> bool => not done;\n'),
+        ('E0278', 'const larger = func(a: int32, b: int32) -> int32 => a > b ? a : b;\n'),
+        ('E0279', 'const pick = func(ready: bool) -> string {\n    return if (ready) -> "go"; else -> "wait";\n};\n'),
+        ('E0280', 'const first = func(items: int[]) -> int {\n    return 0 unless items.length > 0;\n'
                   '    return items[0];\n};\n'),
-        ('E0281', 'let first = func(n: int) -> int {\n    let i = 0;\n    do {\n        i += 1;\n'
+        ('E0281', 'const first = func(n: int) -> int {\n    let i = 0;\n    do {\n        i += 1;\n'
                   '        if (i * i >= n) {\n            return i;\n        }\n    }\n};\n'),
-        ('E0282', RESOURCE + 'let work = func() -> Result<Unit> {\n'
+        ('E0282', RESOURCE + 'const work = func() -> Result<Unit> {\n'
                              '    using (source = new Resource()) {\n    }\n'
                              '    return Result<Unit>.Ok(Unit.Value);\n};\n'),
-        ('E0283', 'let User = record (id: int64, name: string);\nlet user = new User(7, "Ada");\n'
+        ('E0283', 'const User = record (id: int64, name: string);\nlet user = new User(7, "Ada");\n'
                   'let renamed = new with(user) { name: "Grace" };\n'),
-        ('E0284', 'let total = func(record: int) -> int => record + 1;\n'),
-        ('E0286', 'let increment = func(value: &int) {\n    ++value;\n};\n'
-                  'let run = func {\n    let count = 1;\n    increment(count);\n};\n'),
-        ('E0287', 'let greet = func(name: string) -> string => "Hello, " .. name;\n'),
+        ('E0284', 'const total = func(record: int) -> int => record + 1;\n'),
+        ('E0286', 'const increment = func(value: &int) {\n    ++value;\n};\n'
+                  'const run = func {\n    let count = 1;\n    increment(count);\n};\n'),
+        ('E0287', 'const greet = func(name: string) -> string => "Hello, " .. name;\n'),
         ('E0288', 'let p: (int32, string) = [1, "a"];\n'),
         ('E0290', "let letter: byte = 'A';\n"),
         ('E0291', 'let Shape = class (\n    export let sides: int = 0;\n);\n'
                   'let Circle = class : Shape (\n    export let radius: int = 1;\n);\n'
-                  'let plain = func(shape: Shape) -> bool => shape is not Circle;\n'),
-        ('E0292', 'let small = func(x: int) -> bool => x == 1 or 2;\n'),
-        ('E0293', 'let shown = func(value: int) -> string => value.to_string();\n'
-                  'let run = func {\n    let count = 1;\n    let text = shown(&count);\n};\n'),
+                  'const plain = func(shape: Shape) -> bool => shape is not Circle;\n'),
+        ('E0292', 'const small = func(x: int) -> bool => x == 1 or 2;\n'),
+        ('E0293', 'const shown = func(value: int) -> string => value.to_string();\n'
+                  'const run = func {\n    let count = 1;\n    let text = shown(&count);\n};\n'),
         ('E0294', '.Sealed\nlet Shape = class ();\n'),
     )
 
@@ -2042,10 +2042,10 @@ class LanguageServerTests(unittest.TestCase):
         'defer': 'defer work();',
         'using': 'using (const r = new Resource()) { }', 'yield': 'yield 1;', 'new': 'new P(1);',
         'with': 'with (new P(1)) { x: 2 };', 'typeof': 'typeof(1);', 'nameof': 'nameof(work);',
-        'export': 'export let z = 1;', 'static': 'static let z = func() -> int => 1;',
+        'export': 'export let z = 1;', 'static': 'static const z = func() -> int => 1;',
         'override': 'export override let value = func() -> bool => true;', 'sealed': 'sealed let Z = class ( );',
         'synchronized': 'synchronized let Z = class ( );',
-        'extension': 'extension let z = func(x: int) -> int => x;', 'proof': 'proof let AlwaysTrue: {==};',
+        'extension': 'extension const z = func(x: int) -> int => x;', 'proof': 'proof let AlwaysTrue: {==};',
         'import': 'import Std.Io.Console;', 'break': 'break;', 'continue': 'continue;', 'else': 'else { }',
     }
     WORD_VALUES = {
@@ -2072,58 +2072,61 @@ class LanguageServerTests(unittest.TestCase):
         ('after a modifier in a class', 'let C = class: Shape (\n    export §\n);\n', True, {'let', 'static', 'override'},
          {'override': 'override let value = func() -> bool => true;'}),
         ('after static', 'let C = class (\n    export static §\n);\n', True, {'let', 'const'}, {}),
-        ('after an else', 'let f = func() {\n    if (true) { } else §\n};\n', True, {'if'}, {}),
-        ('initializer', 'let a = §;\n', False, {'derive', 'class', 'record', 'if', 'with'}, {}),
+        ('after an else', 'const f = func() {\n    if (true) { } else §\n};\n', True, {'if'}, {}),
+        # A definition written after 'const' is closed; an interface is open
+        # (E0583), so there it is held to parse only.
+        ('initializer', 'const a = §;\n', False, {'derive', 'class', 'record', 'if', 'with'}, {'interface': None}),
         ('module member', 'let M = module:Base (\n    §\n);\n', True, {'let', 'export', 'extension', 'proof', 'override'},
          {}),
-        ('module initializer', 'let M = module (\n    export let a = §;\n);\n', False, {'law', 'derive'}, {}),
+        ('module initializer', 'let M = module (\n    export const a = §;\n);\n', False, {'law', 'derive'},
+         {'interface': None}),
         ('class member', 'let C = class: Shape (\n    §\n);\n', True, {'let', 'export', 'override', 'static'}, {}),
         ('generic class member', 'let C = class<T> (\n    let a = 1;\n    §\n);\n', True, {'let', 'export'},
          {'override': 'export override let to_string = func() -> string => "c";'}),
-        ('class initializer', 'let C = class (\n    export let a = §;\n);\n', False, {'if', 'class'}, {}),
+        ('class initializer', 'let C = class (\n    export const a = §;\n);\n', False, {'if', 'class'}, {'interface': None}),
         ('interface member', 'let I = interface (\n    §\n);\n', True, {'let', 'export', 'static'},
          {'let': 'let z = func() -> int;', 'export': 'export let z = func() -> int;',
-          'static': 'static let z = func() -> int;', 'const': 'const z = func() -> int;'}),
-        ('function', 'let f = func() {\n    §\n};\n', True,
+          'static': 'static const z = func() -> int;', 'const': 'const z = func() -> int => 1;'}),
+        ('function', 'const f = func() {\n    §\n};\n', True,
          {'let', 'loop', 'do', 'with', 'typeof', 'if', 'defer', 'match', 'return'}, {}),
-        ('loop', 'let f = func() {\n    while (true) {\n        §\n    }\n};\n', True, {'break', 'continue', 'loop'}, {}),
-        ('loop word', 'let f = func() {\n    loop {\n        §\n    }\n};\n', True, {'break', 'continue'}, {}),
-        ('scope', 'let f = func() {\n    scope {\n        §\n    }\n};\n', True, {'spawn', 'let'}, {}),
-        ('lambda in a loop', 'let f = func() {\n    while (true) {\n        let g = func() {\n            §\n'
+        ('loop', 'const f = func() {\n    while (true) {\n        §\n    }\n};\n', True, {'break', 'continue', 'loop'}, {}),
+        ('loop word', 'const f = func() {\n    loop {\n        §\n    }\n};\n', True, {'break', 'continue'}, {}),
+        ('scope', 'const f = func() {\n    scope {\n        §\n    }\n};\n', True, {'spawn', 'let'}, {}),
+        ('lambda in a loop', 'const f = func() {\n    while (true) {\n        let g = func() {\n            §\n'
          '        };\n    }\n};\n', True, {'return', 'let'}, {}),
         ('loop in a lambda', 'let ys = [1, 2].map(func(x: int) -> int {\n    while (true) {\n        §\n    }\n'
          '    return x;\n});\n', True, {'break'}, {'return': 'return 1;'}),
-        ('generator', 'let g = iterator() -> int {\n    §\n};\n', True, {'yield', 'return'}, {}),
-        ('loop in a generator', 'let g = iterator() -> int {\n    while (true) {\n        if (true) {\n            §\n'
+        ('generator', 'const g = iterator() -> int {\n    §\n};\n', True, {'yield', 'return'}, {}),
+        ('loop in a generator', 'const g = iterator() -> int {\n    while (true) {\n        if (true) {\n            §\n'
          '        }\n    }\n};\n', True, {'yield', 'break'}, {}),
-        ('function without parameters', 'let g = func {\n    §\n};\n', True, {'let', 'return', 'if'}, {}),
+        ('function without parameters', 'const g = func {\n    §\n};\n', True, {'let', 'return', 'if'}, {}),
         ('function with only a result', 'let C = class (\n    export let f = func -> int {\n        §\n'
          '        return 1;\n    };\n);\n', True, {'let', 'return'}, {'return': 'return 2;'}),
-        ('generator without parameters', 'let g = iterator -> int {\n    while (true) {\n        §\n    }\n};\n',
+        ('generator without parameters', 'const g = iterator -> int {\n    while (true) {\n        §\n    }\n};\n',
          True, {'yield', 'break', 'let'}, {'return': 'return;'}),
-        ('after an if block', 'let f = func() {\n    if (true) { }\n    §\n};\n', True, {'else'}, {}),
-        ('function returning a result', 'let f = func() -> Result<Unit> {\n    §\n    return Result<Unit>.Ok(Unit.Value);\n};\n',
+        ('after an if block', 'const f = func() {\n    if (true) { }\n    §\n};\n', True, {'else'}, {}),
+        ('function returning a result', 'const f = func() -> Result<Unit> {\n    §\n    return Result<Unit>.Ok(Unit.Value);\n};\n',
          True, {'using', 'defer', 'return'}, {'return': 'return Result<Unit>.Ok(Unit.Value);'}),
-        ('function initializer', 'let f = func() {\n    let x = §;\n};\n', False, {'if', 'with', 'match', 'new'}, {}),
-        ('after return', 'let f = func() -> int {\n    return §;\n};\n', False, {'unless', 'if', 'match'},
+        ('function initializer', 'const f = func() {\n    let x = §;\n};\n', False, {'if', 'with', 'match', 'new'}, {}),
+        ('after return', 'const f = func() -> int {\n    return §;\n};\n', False, {'unless', 'if', 'match'},
          {'new': 'new P(1).x', 'with': 'with (new P(1)) { x: 2 }.x', 'typeof': 'typeof(1).hash_code() as int',
           'nameof': 'nameof(work).byte_length', 'nil': None,
           'unless': 'unless (false) 1;\n    return 0', 'true': None, 'false': None, 'func': None,
           'iterator': None}),
-        ('argument', 'let f = func() {\n    keep(§);\n};\n', False, {'if', 'new'}, {'nil': None}),
-        ('condition', 'let f = func() {\n    if (§) { }\n};\n', False, {'true', 'nameof'},
+        ('argument', 'const f = func() {\n    keep(§);\n};\n', False, {'if', 'new'}, {'nil': None}),
+        ('condition', 'const f = func() {\n    if (§) { }\n};\n', False, {'true', 'nameof'},
          dict(WORD_IN_CONDITION, nil=None, iterator=None, func=None)),
-        ('if value', 'let f = func() -> int {\n    let x = if (true) 1 §;\n    return x;\n};\n', False, {'else'}, {}),
+        ('if value', 'const f = func() -> int {\n    let x = if (true) 1 §;\n    return x;\n};\n', False, {'else'}, {}),
         ('tag arguments', '.Since(§)\nlet z = 1;\n', False, set(), {'true': None, 'false': None}),
-        ('match arm value', 'let f = func() -> int {\n    return match (E.A) {\n        E.A => §,\n        E.B => 2,\n    };\n};\n',
+        ('match arm value', 'const f = func() -> int {\n    return match (E.A) {\n        E.A => §,\n        E.B => 2,\n    };\n};\n',
          False, {'if', 'match', 'new'},
          {'new': 'new P(1).x', 'with': 'with (new P(1)) { x: 2 }.x', 'typeof': None, 'nameof': None, 'nil': None,
           'true': None, 'false': None, 'func': None, 'iterator': None}),
-        ('iterable', 'let f = func() {\n    for (let i in §) { }\n};\n', False, {'if', 'match'},
+        ('iterable', 'const f = func() {\n    for (let i in §) { }\n};\n', False, {'if', 'match'},
          {'if': 'if (true) [1] else [2]', 'match': 'match (E.A) { E.A => [1], E.B => [2] }', 'new': None,
           'with': None, 'typeof': None, 'nameof': None, 'nil': None, 'true': None, 'false': None, 'func': None,
           'iterator': 'iterator() -> int { yield 1; }()'}),
-        ('type argument', 'let f = func() {\n    let (o, i, c) = channels.open<§>(1);\n};\n', False, {'func'},
+        ('type argument', 'const f = func() {\n    let (o, i, c) = channels.open<§>(1);\n};\n', False, {'func'},
          {'func': 'func() -> int'}),
     )
     JSON_IMPORT = 'import Std.Encoding.Json as json;\n'
@@ -2131,10 +2134,10 @@ class LanguageServerTests(unittest.TestCase):
                  'import Std.Io.Closeable as closeable;\nimport * from Std.Core.Result;\nimport * from Std.Core.Unit;\n'
                  'let Resource = class implements closeable.Closeable (\n'
                  '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n);\n'
-                 'let P = record (x: int);\nlet work = func() { };\n'
-                 'let inbox = func() -> channels.Receiver<int> {\n    let (o, i, c) = channels.open<int>(1);\n'
+                 'const P = record (x: int);\nconst work = func() { };\n'
+                 'const inbox = func() -> channels.Receiver<int> {\n    let (o, i, c) = channels.open<int>(1);\n'
                  '    return i;\n};\n'
-                 'let make = func() -> int => 1;\nlet keep = func<T>(v: T) { };\nlet E = enum (A, B);\n'
+                 'const make = func() -> int => 1;\nconst keep = func<T>(v: T) { };\nconst E = enum (A, B);\n'
                  'let Shape = class (\n    export let value = func() -> bool => false;\n);\n'
                  'let Base = module (\n    .Pure\n    export let value = func() -> bool => true;\n\n'
                  '    export let AlwaysTrue = law (\n        claim: { value() == true : bool };\n    );\n);\n')

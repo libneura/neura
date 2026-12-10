@@ -1977,7 +1977,7 @@ let Box = class (
             return size * 2;
         };
 );
-let effect = func() -> int => 1;
+const effect = func() -> int => 1;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let name: string = "Ada";

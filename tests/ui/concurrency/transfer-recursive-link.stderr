@@ -1,7 +1,12 @@
 error[E0602]: a value of type Chain is not transferable, so it cannot be given to a spawned task
   --> $DIR/transfer-recursive-link.nra:24:27
    |
+17 |     const Chain = enum (End, Note(Notes), More(Link));
+   |                              ----------- the variant 'Note' holds a value of type Notes here
+...
 24 |             spawn consume(chain);
    |                           ^^^^^ not transferable
+   |
+   = note: tasks may share an instance of a class marked .Immutable, or of a monitor, whose exported methods are 'synchronized'
 
 For more information about this error, try `neura explain E0602`.

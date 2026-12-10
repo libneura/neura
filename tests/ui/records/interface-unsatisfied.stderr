@@ -1,4 +1,4 @@
-error[E0504]: class must declare interface method 'area'
+error[E0504]: record must declare interface method 'area'
  --> $DIR/interface-unsatisfied.nra:5:1
   |
 5 | const P = record (x: int) implements Shape;

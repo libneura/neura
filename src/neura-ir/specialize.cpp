@@ -1,4 +1,5 @@
 #include "specialize.hpp"
+#include "inline_limit.hpp"
 #include "value_record.hpp"
 #include "optional_layout.hpp"
 
@@ -257,7 +258,10 @@ public:
             const auto instructions = program_.bodies[item.body].instructions;
             auto copied = region(instructions, context);
             program_.bodies.push_back({item.owner, std::move(copied)});
+            if (!item.origin.span.file.empty()) sites_.emplace(item.owner, item.origin.span);
         }
+        for (const auto& [instance, origin] : instance_origin_)
+            if (!origin.span.file.empty()) sites_.emplace(instance, origin.span);
         check_result();
         // Template bodies belong to pre-specialization IR. Their references
         // still use structural types, while concrete declarations have been
@@ -1457,6 +1461,7 @@ private:
         record_defaults_.emplace(std::pair{record, called}, copy);
         default_copies_.insert(copy);
         default_origin_.emplace(copy, original);
+        default_calls_.emplace(copy, std::pair{span, context.copying ? context.origin.span : Span{}});
         return copy;
     }
 
@@ -1487,8 +1492,12 @@ private:
                                                       "' is not converted to '" + interface.name + "'")
                 .with_code("E0596")
                 .label("the receiver is used here other than to call one of its members");
-            if (!context.origin.span.file.empty() && context.origin.span.offset != operand.span.offset)
-                error.label(context.origin.span, "the default is called on '" + record.name + "' here");
+            // The call that needed the copy, and, when it is in generic code,
+            // where the program instantiated that code.
+            const auto& [call, instantiated] = default_calls_.at(context.owner);
+            if (!call.file.empty()) error.label(call, "the default is called on '" + record.name + "' here");
+            if (!instantiated.file.empty() && (instantiated.file != call.file || instantiated.offset != call.offset))
+                error.label(instantiated, "instantiated here");
             error.note("a record gets an interface's default member as a copy whose receiver is the record");
             error.help("declare '" + original.name + "' in '" + record.name + "', or declare '" + record.name +
                        "' as a class");
@@ -1496,6 +1505,13 @@ private:
         }
     }
 
+public:
+    // Where the program instantiated each instance and copied body: the
+    // start of its chain of instantiations.
+    const std::map<SymbolId, Span>& instantiation_sites() const { return sites_; }
+
+private:
+    std::map<SymbolId, Span> sites_;
     IrProgram& program_;
     SpecializationLimits limits_;
     const std::size_t original_symbols_;
@@ -1526,6 +1542,7 @@ private:
     std::map<std::pair<SymbolId, SymbolId>, SymbolId> record_defaults_;
     std::set<SymbolId> default_copies_;
     std::map<SymbolId, SymbolId> default_origin_;
+    std::map<SymbolId, std::pair<Span, Span>> default_calls_;
 };
 
 // NeuraIR 1.20: a `request.take` of Std.Core.Unit, which a generic
@@ -1906,6 +1923,7 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     Specializer specializer(program, limits);
     specializer.run();
     const auto origins = specializer.origins();
+    const auto sites = specializer.instantiation_sites();
     take_unit_as_void(program);
     // typeof (docs/design/Expressions030.md) needs the concrete types and
     // the program's classes, which exist only now. It and reflection run
@@ -1924,6 +1942,10 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // C? is one word from here on (optional_layout.hpp), before anything
     // below reads a type's layout.
     if (limits.one_word_optionals) erase_reference_optionals(program);
+    // E0449 for a type that generic code stores inline is reported where the
+    // program instantiated that code; conversion checks the optimized
+    // program again.
+    check_inline_limit(program, sites);
     guard_managed_pointers_in_native_packing(program);
     // Polls are a property of the whole program, and the isolation rules of
     // Concurrency.md section 5 need the concrete types that exist only now:

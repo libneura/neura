@@ -10,6 +10,7 @@
 #include "purity.hpp"
 #include "tags.hpp"
 #include "value_record.hpp"
+#include "optional_layout.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -450,16 +451,56 @@ bool TaskAnalysis::transferable_in(const IrType& type, bool item) const {
 }
 
 void TaskAnalysis::explain_class(Diagnostic& error, const IrType& type) const {
+    std::set<std::string> seen;
+    explain_part(error, type, seen);
+}
+
+// The part of a tuple, an optional, a payload enum or a record that keeps it
+// from crossing, followed to the class that is the reason, each type once.
+void TaskAnalysis::explain_part(Diagnostic& error, const IrType& type, std::set<std::string>& seen) const {
+    if (!seen.insert(display(type)).second) return;
+    if (type.kind == TypeKind::Tuple) {
+        for (const auto& element : type.arguments) {
+            if (transferable(element) || seen.contains(display(element))) continue;
+            error.note("a value of type " + display(type) + " holds a value of type " + display(element));
+            explain_part(error, element, seen);
+            return;
+        }
+        return;
+    }
+    if (type.kind == TypeKind::Enum && valid(type.symbol)) {
+        if (const auto payload = library_optional_payload(program_, type.symbol)) {
+            if (!transferable(*payload)) {
+                error.note("an optional crosses between tasks when its payload, " + display(*payload) + ", can");
+                explain_part(error, *payload, seen);
+            }
+            return;
+        }
+        if (const auto found = variants_.find(type.symbol); found != variants_.end()) {
+            for (const auto variant : found->second) {
+                for (const auto& payload : symbol(variant).payload_types) {
+                    // A part already explained closes a cycle: the reason is elsewhere.
+                    if (transferable(payload) || seen.contains(display(payload))) continue;
+                    error.label(symbol(variant).span, "the variant '" + symbol(variant).name +
+                                                          "' holds a value of type " + display(payload) + " here");
+                    explain_part(error, payload, seen);
+                    return;
+                }
+            }
+        }
+        return;
+    }
     if (type.kind == TypeKind::Record && valid(type.symbol)) {
         // The first component that keeps the record from crossing, then why.
         const auto fields = all_fields(type.symbol);
         const auto parts = record_component_types(program_, type);
         for (std::size_t i = 0; i < fields.size() && i < parts.size(); ++i) {
-            if (transferable(parts[i])) continue;
+            if (transferable(parts[i]) || seen.contains(display(parts[i]))) continue;
             error.label(symbol(fields[i]).span, "'" + symbol(type.symbol).name + "' holds a value of type " +
                                                     display(parts[i]) + " here");
-            error.note("a record crosses between tasks when each of its components can");
-            explain_class(error, parts[i]);
+            if (seen.insert("$record-note").second)
+                error.note("a record crosses between tasks when each of its components can");
+            explain_part(error, parts[i], seen);
             return;
         }
         return;

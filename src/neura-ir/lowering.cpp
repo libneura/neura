@@ -3364,7 +3364,9 @@ void Lowering::check_interfaces(SymbolId id) {
             if (!shadowed) ++defaults;
         }
         if (defaults > 1) {
-            const auto kind = is_class ? std::string("class") : std::string("interface");
+            const auto kind = record_declaration(program_, id) ? std::string("record")
+                              : is_class                       ? std::string("class")
+                                                               : std::string("interface");
             throw Diagnostic(symbol(id).span, "more than one interface gives '" + name +
                                                   "' a default; the " + kind + " must declare '" + name + "' itself")
                 .with_code("E0504")
@@ -3372,7 +3374,8 @@ void Lowering::check_interfaces(SymbolId id) {
                       "requirement and replaces no inherited member");
         }
         if (defaults == 0 && is_class) {
-            throw Diagnostic(symbol(id).span, "class must declare interface method '" + name + "'").with_code("E0504");
+            throw Diagnostic(symbol(id).span, std::string(record_declaration(program_, id) ? "record" : "class") +
+                                                  " must declare interface method '" + name + "'").with_code("E0504");
         }
     }
     if (!conversions.empty()) check_conversions(id, conversions);

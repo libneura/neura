@@ -1,6 +1,8 @@
 error[E0602]: a value of type Held is not transferable, so it cannot be a channel's element type
   --> $DIR/task-channel-nested.nra:10:40
    |
+ 6 | const Inner = record (counter: Counter);
+   |                       ---------------- 'Inner' holds a value of type Counter here
  7 | const Held = record (label: string, inner: (int, Inner));
    |                                     ------------------- 'Held' holds a value of type (int32, Inner) here
 ...
@@ -8,5 +10,7 @@ error[E0602]: a value of type Held is not transferable, so it cannot be a channe
    |                                        ^^^^^^^^^^^^^^^^^^^^^^ not transferable
    |
    = note: a record crosses between tasks when each of its components can
+   = note: a value of type (int32, Inner) holds a value of type Inner
+   = note: tasks may share an instance of a class marked .Immutable, or of a monitor, whose exported methods are 'synchronized'
 
 For more information about this error, try `neura explain E0602`.

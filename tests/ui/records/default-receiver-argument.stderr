@@ -4,8 +4,10 @@ error[E0596]: the default member 'doubled' of 'Shape' uses its receiver as a val
  5 |     export let doubled = func() -> int => measure(instance) * 2;
    |                                                   ^^^^^^^^ the receiver is used here other than to call one of its members
 ...
+11 | const twice = func<T: Shape>(shape: T) -> int => shape.doubled();
+   |                                                  --------------- the default is called on 'Square' here
 12 | let eighteen = twice(Square(3));
-   |                ---------------- the default is called on 'Square' here
+   |                ---------------- instantiated here
    |
    = note: a record gets an interface's default member as a copy whose receiver is the record
    = help: declare 'doubled' in 'Square', or declare 'Square' as a class

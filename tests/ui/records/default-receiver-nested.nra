@@ -1,0 +1,13 @@
+// A default that the program calls through another default, inside generic
+// code: the use of the receiver is labelled in the interface, with the call
+// that needed the copy and where the generic code was instantiated.
+let Count = interface (
+    export let count = func() -> int;
+    export let outer = func() -> int => inner().count() + 1;
+    export let inner = func() -> Count => instance;
+);
+const Plain = record (n: int) implements Count (
+    export const count = func() -> int => n;
+);
+const call = func<T: Count>(x: T) -> int => x.outer();
+let result = call(Plain(1));

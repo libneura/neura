@@ -1219,9 +1219,12 @@ private:
                 // Before any other check of the attributes, and before a
                 // linker lifts an older file's references to optionals.
                 if (hook_attribute(value)) {
-                    if (minor_ >= nir_no_hooks_minor)
+                    // Before 1.11 a file could not carry them, and from 1.22
+                    // it cannot: malformed. Between, a 0.3.0 or 0.3.1 build
+                    // wrote them from a class hook clause.
+                    if (minor_ >= nir_no_hooks_minor || minor_ < nir_retired_hooks_minor)
                         fail("symbol '" + value.name + "': hook attributes do not exist in NeuraIR format 1." +
-                             std::to_string(nir_no_hooks_minor));
+                             std::to_string(minor_));
                     fail("symbol '" + value.name + "': class hooks were removed in 0.3.1; rebuild the source without them");
                 }
                 if (const auto problem = attribute_problem(value.kind, value.attributes))

@@ -71,13 +71,13 @@ class LegacyClassTests(unittest.TestCase):
             self.assertLess(int.from_bytes(data[6:8], 'little'), 21)
 
     def test_an_artifact_with_class_hooks_is_refused_before_its_lift(self):
-        # hooks-030.nir is NeuraIR 1.16 with class types and a class hook,
+        # hooks-prerelease.nir is NeuraIR 1.16 with class types and a class hook,
         # which 0.3.1 removed: the import is refused for the hook before its
         # class types are read as optionals.
-        hooks = pathlib.Path(__file__).resolve().parents[1] / 'backend' / 'nir-versions' / 'hooks-030.nir'
-        shutil.copy(hooks, self.scratch / 'hooks-030.nir')
+        hooks = pathlib.Path(__file__).resolve().parents[1] / 'backend' / 'nir-versions' / 'hooks-prerelease.nir'
+        shutil.copy(hooks, self.scratch / 'hooks-prerelease.nir')
         (self.scratch / 'hooked.nra').write_text(
-            'import "hooks-030.nir".Sessions as sessions;\n'
+            'import "hooks-prerelease.nir".Sessions as sessions;\n'
             'import Std.Program as program;\n\n'
             'export let Main = module:program.Entry (\n'
             '    export override let main = func(args: string[]) -> program.ExitCode {\n'

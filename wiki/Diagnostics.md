@@ -43,8 +43,8 @@ Errors about the grammar.
 | [E0212](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0212.md) | braces that do not enclose a range |
 | [E0213](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0213.md) | malformed binding clause |
 | [E0214](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0214.md) | parameter without a type |
-| [E0215](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0215.md) | malformed class hook clause |
-| [E0216](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0216.md) | class hook outside a declared class |
+| [E0215](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0215.md) | retired malformed class hook clause |
+| [E0216](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0216.md) | retired class hook outside a declared class |
 | [E0217](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0217.md) | malformed startup block |
 | [E0218](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0218.md) | misplaced startup block |
 | [E0219](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0219.md) | malformed defer statement |
@@ -267,15 +267,15 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0534](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0534.md) | untyped field in a fields-only anonymous class |
 | [E0536](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0536.md) | destructuring declared with last |
 | [E0537](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0537.md) | constructor shorthand names no instance field |
-| [E0538](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0538.md) | duplicate class hook clause |
-| [E0539](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0539.md) | class hook replaces an inherited one without `override` |
-| [E0540](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0540.md) | `override` on a class hook that overrides nothing |
-| [E0541](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0541.md) | class hook on a class with synchronized methods |
-| [E0542](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0542.md) | class hook that does not yield its class |
-| [E0543](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0543.md) | class hook that returns a new object |
-| [E0544](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0544.md) | class hook that may suspend |
-| [E0545](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0545.md) | hooked class storage without an initializer |
-| [E0546](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0546.md) | hooked class reference at a bodyless function |
+| [E0538](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0538.md) | retired duplicate class hook clause |
+| [E0539](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0539.md) | retired class hook replaces an inherited one without `override` |
+| [E0540](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0540.md) | retired `override` on a class hook that overrides nothing |
+| [E0541](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0541.md) | retired class hook on a class with synchronized methods |
+| [E0542](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0542.md) | retired class hook that does not yield its class |
+| [E0543](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0543.md) | retired class hook that returns a new object |
+| [E0544](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0544.md) | retired class hook that may suspend |
+| [E0545](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0545.md) | retired hooked class storage without an initializer |
+| [E0546](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0546.md) | retired hooked class reference at a bodyless function |
 | [E0550](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0550.md) | event emitted under a monitor guard |
 | [E0560](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0560.md) | parameter names differ from the overridden method |
 | [E0561](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0561.md) | incompatible default in an override or implementation |

@@ -199,7 +199,7 @@ Classes become layouts whose inherited fields form a prefix. A method takes its 
 
 ## Tuples and enums are words
 
-A tuple is not an object. IRtoNeuronConversion stores a tuple-typed NeuraIR value as its **value words**: its elements' words in order, a nested tuple flattened in place, each word one NVR value of a type the collector and every tier already know (`(int, (bool, string))` is the three words `int32`, `bool` and `text`). Nothing is allocated for a tuple, and copying one copies words: it never calls a class hook, and a reference word keeps the identity of the object it names ([design](https://github.com/libneura/neura/blob/main/docs/design/Storage030.md#inline-tuples-and-payload-enums)).
+A tuple is not an object. IRtoNeuronConversion stores a tuple-typed NeuraIR value as its **value words**: its elements' words in order, a nested tuple flattened in place, each word one NVR value of a type the collector and every tier already know (`(int, (bool, string))` is the three words `int32`, `bool` and `text`). Nothing is allocated for a tuple, and copying one copies words: it calls nothing, and a reference word keeps the identity of the object it names ([design](https://github.com/libneura/neura/blob/main/docs/design/Storage030.md#inline-tuples-and-payload-enums)).
 
 | Position | Representation |
 | --- | --- |

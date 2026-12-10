@@ -46,8 +46,8 @@ NEURA_DIAGNOSTIC(E0212, "braces that do not enclose a range")
 NEURA_DIAGNOSTIC(E0213, "malformed binding clause")
 NEURA_DIAGNOSTIC(E0214, "parameter without a type")
 #define NEURA_RETIRED_DIAGNOSTIC(code, title) NEURA_DIAGNOSTIC(code, title)
-NEURA_RETIRED_DIAGNOSTIC(E0215, "malformed class hook clause")  // class hooks are removed: E0295
-NEURA_RETIRED_DIAGNOSTIC(E0216, "class hook outside a declared class")  // class hooks are removed: E0295
+NEURA_RETIRED_DIAGNOSTIC(E0215, "retired malformed class hook clause")  // class hooks are removed: E0295
+NEURA_RETIRED_DIAGNOSTIC(E0216, "retired class hook outside a declared class")  // class hooks are removed: E0295
 #undef NEURA_RETIRED_DIAGNOSTIC
 NEURA_DIAGNOSTIC(E0217, "malformed startup block")
 NEURA_DIAGNOSTIC(E0218, "misplaced startup block")
@@ -266,15 +266,15 @@ NEURA_DIAGNOSTIC(E0534, "untyped field in a fields-only anonymous class")
 NEURA_DIAGNOSTIC(E0536, "destructuring declared with last")
 NEURA_DIAGNOSTIC(E0537, "constructor shorthand names no instance field")
 #define NEURA_RETIRED_DIAGNOSTIC(code, title) NEURA_DIAGNOSTIC(code, title)
-NEURA_RETIRED_DIAGNOSTIC(E0538, "duplicate class hook clause")  // class hooks are removed
-NEURA_RETIRED_DIAGNOSTIC(E0539, "class hook replaces an inherited one without `override`")  // class hooks are removed
-NEURA_RETIRED_DIAGNOSTIC(E0540, "`override` on a class hook that overrides nothing")  // class hooks are removed
-NEURA_RETIRED_DIAGNOSTIC(E0541, "class hook on a class with synchronized methods")  // class hooks are removed
-NEURA_RETIRED_DIAGNOSTIC(E0542, "class hook that does not yield its class")  // class hooks are removed
-NEURA_RETIRED_DIAGNOSTIC(E0543, "class hook that returns a new object")  // class hooks are removed
-NEURA_RETIRED_DIAGNOSTIC(E0544, "class hook that may suspend")  // class hooks are removed
-NEURA_RETIRED_DIAGNOSTIC(E0545, "hooked class storage without an initializer")  // class hooks are removed
-NEURA_RETIRED_DIAGNOSTIC(E0546, "hooked class reference at a bodyless function")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0538, "retired duplicate class hook clause")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0539, "retired class hook replaces an inherited one without `override`")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0540, "retired `override` on a class hook that overrides nothing")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0541, "retired class hook on a class with synchronized methods")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0542, "retired class hook that does not yield its class")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0543, "retired class hook that returns a new object")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0544, "retired class hook that may suspend")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0545, "retired hooked class storage without an initializer")  // class hooks are removed
+NEURA_RETIRED_DIAGNOSTIC(E0546, "retired hooked class reference at a bodyless function")  // class hooks are removed
 #undef NEURA_RETIRED_DIAGNOSTIC
 NEURA_DIAGNOSTIC(E0550, "event emitted under a monitor guard")
 NEURA_DIAGNOSTIC(E0560, "parameter names differ from the overridden method")

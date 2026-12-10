@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""A released image that uses class hooks still runs (docs/runtime/NVR.md, Class hooks).
+"""A 0.3.0-format image that uses class hooks still runs (docs/runtime/NVR.md, Class hooks).
 
 Class hooks were removed from the language in 0.3.1, but the runtime keeps
-executing the images 0.3.0 wrote. hooks030.nvr is such an image: NVR 1.9, with
+executing the images 0.3.0 wrote, which are NVR 1.9 at most. hooks030.nvr is in
+that format: it declares NVR 1.9 (checked below) and uses nothing newer, with
 the hook operations 33 and 34 and every extended reference state form (a read
 with a typed fallback, a whole-destination write to a field, a global and an
 aggregate component, a cast that checks a nil's policy). It was built from
 hooks030.source by the 0.3.1 pre-release compiler at commit 81ed2a2a3, the last
-that compiled class hooks; no v0.3.0 binary was at hand. The program runs a
+that compiled class hooks, not by 0.3.0 itself: no v0.3.0 binary was at hand. The program runs a
 getter and setters, stores a policy-carrying nil in a field, packs a hooked
 reference into a five-word `any`, and ends in a trap raised inside a setter.
 

@@ -2199,8 +2199,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(hook-forms PROPERTIES TIMEOUT 300)
 
-    # A class hook image that 0.3.0 wrote still runs in every execution mode
-    # and reads in the tools (docs/runtime/NVR.md, Class hooks).
+    # A class hook image in the 0.3.0 format (NVR 1.9) still runs in every
+    # execution mode and reads in the tools (docs/runtime/NVR.md, Class hooks).
     add_test(NAME released-hooks030 COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/released/hooks030.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}")

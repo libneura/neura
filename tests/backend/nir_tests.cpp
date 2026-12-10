@@ -2128,10 +2128,12 @@ NEURA_TEST(nir, a_reference_unpacks_from_any_as_the_root_class) {
 }
 
 // Class hooks were removed in 0.3.1. The writer never writes a hook
-// attribute. A file of 1.22 that holds one is malformed; an older file that
-// holds one, such as hooks-030.nir, which the 0.3.1 pre-release compiler
-// wrote from a module with a class hook, is refused as removed, before a
-// linker would read its class types as optionals.
+// attribute. A file of 1.22, or before 1.11, that holds one is malformed; a
+// file of 1.11 to 1.21 that holds one, such as hooks-prerelease.nir, which
+// the 0.3.1 pre-release compiler wrote from a module with a class hook as
+// NeuraIR 1.16, is refused as removed, before a linker would read its class
+// types as optionals. A copy declaring 1.15, the highest version 0.3.0
+// wrote, stands for a 0.3.0 artifact.
 NEURA_TEST(nir, class_hook_attributes_are_refused) {
     auto hooked = lower_files({backend_dir(environment) / "nir-versions" / "range.nra"});
     const auto function = std::ranges::find_if(hooked.symbols, [](const IrSymbol& item) {
@@ -2150,10 +2152,20 @@ NEURA_TEST(nir, class_hook_attributes_are_refused) {
               error.what());
     }
 
-    const auto released = read_bytes(backend_dir(environment) / "nir-versions" / "hooks-030.nir");
-    check_equal(static_cast<int>(released[6]), 16, "the released artifact is NeuraIR 1.16");
+    const auto released = read_bytes(backend_dir(environment) / "nir-versions" / "hooks-prerelease.nir");
+    check_equal(static_cast<int>(released[6]), 16, "the pre-release artifact is NeuraIR 1.16");
     const std::string removed = "class hooks were removed in 0.3.1; rebuild the source without them";
     expect_nir_error(released, removed);
+    auto as_030 = released;
+    as_030[6] = 15;
+    expect_nir_error(as_030, removed);
+    auto first = released;
+    first[6] = static_cast<std::uint8_t>(nir_retired_hooks_minor);
+    expect_nir_error(first, removed);
+    auto before = released;
+    before[6] = static_cast<std::uint8_t>(nir_retired_hooks_minor - 1);
+    expect_nir_error(before, "hook attributes do not exist in NeuraIR format 1." +
+                                 std::to_string(nir_retired_hooks_minor - 1));
     auto non_null = released;
     non_null[6] = static_cast<std::uint8_t>(nir_non_null_minor);
     expect_nir_error(non_null, removed);

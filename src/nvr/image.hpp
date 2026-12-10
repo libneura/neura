@@ -22,7 +22,8 @@ inline constexpr std::uint16_t major_version = 1;
 inline constexpr std::uint16_t minor_version = 16;
 // The minor version that adds the class hook operations HookEnter and
 // HookLeave and the extended reference state forms (docs/design/Hooks030.md).
-// Images of 1.8 to 1.15, which 0.3.0 wrote, keep them.
+// Images of 1.8 to 1.15 keep them: 0.3.0 released up to 1.9; 1.10 to 1.15
+// are versions of unreleased 0.3.1 builds, still read today.
 inline constexpr std::uint16_t hooks_minor_version = 8;
 // The minor version that adds ConcatText, the one-allocation string chain
 // (docs/design/Expressions030.md, String chains).

@@ -1628,6 +1628,9 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // before C? becomes one word, so that the names and descriptors they
     // build see the optional as written; the code they generate is then
     // erased with the rest.
+    for (const auto& instance : program.instances)
+        if (instance.arguments.size() == 1 && is_library_optional(program, instance.generic))
+            program.optional_instances.emplace(instance.instance, instance.arguments.front());
     expand_type_of(program);
     if (reflects) expand_reflection(program);
     // C? is one word from here on (optional_layout.hpp), before anything

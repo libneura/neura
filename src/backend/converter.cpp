@@ -21,7 +21,6 @@
 #include "neura-ir/integer.hpp"
 #include "neura-ir/kernel_signature.hpp"
 #include "neura-ir/lifetime.hpp"
-#include "neura-ir/optional_layout.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/scheduler_ops.hpp"
 #include "neura-ir/specialize.hpp"
@@ -48,6 +47,18 @@
 #include <utility>
 
 namespace neura::backend {
+namespace {
+
+// The payload of an instance of the library's Optional, as specialization
+// recorded it (IrProgram::optional_instances).
+std::optional<IrType> optional_instance_payload(const IrProgram& program, SymbolId symbol) {
+    const auto found = program.optional_instances.find(symbol);
+    if (found == program.optional_instances.end()) return std::nullopt;
+    return found->second;
+}
+
+} // namespace
+
 namespace {
 
 using nvr::absent;
@@ -2005,7 +2016,7 @@ std::optional<bool> Converter::declared_nullability(SymbolId id, const IrType& t
         if (candidate.kind == TypeKind::Any || (candidate.kind == TypeKind::Object && !candidate.name.starts_with('&')))
             return true;
         if (candidate.kind != TypeKind::Enum) return false;
-        const auto payload = library_optional_payload(program_, candidate.symbol);
+        const auto payload = optional_instance_payload(program_, candidate.symbol);
         return payload && referenced(*payload);
     };
     if (!referenced(type)) return std::nullopt;
@@ -5205,7 +5216,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
         };
         const auto bytes = c_.type_index({nvr::TypeKind::List, 0, byte});
         const auto accumulated = walks && hashing ? new_slot(hash_type) : absent;
-        const auto optional_payload = library_optional_payload(c_.program(), type.symbol);
+        const auto optional_payload = optional_instance_payload(c_.program(), type.symbol);
         // The payload of a present optional. Its own text, unless the payload
         // is an optional that is absent at its innermost layer (absent, or
         // present with such a payload): then the payload's text in Some(...),
@@ -5224,7 +5235,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
             Values layer_words = words;
             while (true) {
                 const auto inner = layer_written.kind == TypeKind::Enum
-                    ? library_optional_payload(c_.program(), layer_written.symbol) : std::nullopt;
+                    ? optional_instance_payload(c_.program(), layer_written.symbol) : std::nullopt;
                 if (!inner) {
                     jump(plain);
                     break;

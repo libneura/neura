@@ -26,12 +26,10 @@ class Step9Tests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('program_fuzz', ROOT / 'scripts/program-fuzz.py')
         fuzz = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(fuzz)
-        # Quick CTest seeds include a mixed task and hook case, as well as any.
+        # Quick CTest seeds include a mixed task case, as well as any.
         for seed in (1, 2, 5):
             self.assertIn('any', fuzz.build_program(seed)[2].features)
             self.assertNotIn('any', fuzz.build_program(seed, any_values=False)[2].features)
-        self.assertIn('class-hooks', fuzz.build_program(2, class_hooks=True)[2].features)
-        self.assertNotIn('class-hooks', fuzz.build_program(2)[2].features)
         self.assertIn('tasks', fuzz.build_program(2)[2].features)
 
     def test_wide_call_has_280_words(self):

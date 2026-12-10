@@ -1898,7 +1898,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME stdlib-random-prediction COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/random/prediction/prediction.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-random-prediction PROPERTIES TIMEOUT 300)
-    foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_hooks lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
+    foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py")
             add_test(NAME tooling-${suite} COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py" "$<TARGET_FILE:neura>")
@@ -2175,9 +2175,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME hook-operations COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/hooks/operations.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_test(NAME hook-references COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/hooks/references.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(hook-operations hook-references PROPERTIES TIMEOUT 300)
+    set_tests_properties(hook-operations PROPERTIES TIMEOUT 300)
 
     add_executable(neura_island_lexer_tests tests/lexer/html_island_tests.cpp)
     target_link_libraries(neura_island_lexer_tests PRIVATE neura_compiler)

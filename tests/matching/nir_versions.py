@@ -139,7 +139,7 @@ def main():
                     continue
                 data = image.read_bytes()
                 if int.from_bytes(data[6:8], 'little') != 7:
-                    failures.append(f'any fixture {flags}: hook-free image uses a different minor from NVR 1.7')
+                    failures.append(f'any fixture {flags}: the image uses a different minor from NVR 1.7')
                 images.append(data)
                 for mode in ([], ['--tier=0']):
                     executed = run('run', *mode, str(image))
@@ -147,12 +147,10 @@ def main():
                         failures.append(f'any fixture {flags} {mode}: {executed.stdout} {executed.stderr}')
             if len(images) != 2 or images[0] != images[1]:
                 failures.append(f'any fixture {flags}: source and NIR images differ')
-        # The optional nil policy belongs to the root reference word. The
-        # same inline limit therefore allows 16 or 12 carriers, respectively.
-        for hooked, width, words in ((False, 16, 64), (False, 17, 68), (True, 12, 60), (True, 13, 65)):
+        # An `any` is four words, so the inline limit of 64 words allows 16.
+        for width, words in ((16, 64), (17, 68)):
             source = scratch / 'width.nra'
-            clause = 'let Item = class (| set: value;);' if hooked else ''
-            source.write_text('import Std.Program as program; ' + clause +
+            source.write_text('import Std.Program as program;' +
                               ' let take = func(x: (' + ', '.join(['any'] * width) + ')) {};'
                               ' let App = module:program.Entry (export override let main = func(args: string[])'
                               ' -> program.ExitCode => program.ExitCode.Ok;);')

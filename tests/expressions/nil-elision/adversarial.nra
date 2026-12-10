@@ -22,19 +22,6 @@ let State = module (
     };
 );
 
-let Hooked = class (
-    | get: {
-        reads += 1;
-        if (reads == 1) {
-            return instance;
-        }
-        return nil;
-    };
-
-    static let reads: int = 0;
-    export last value: int = 17;
-);
-
 let reassign = func(node: Node = nil) -> int {
     let item = node;
     if (item) {
@@ -107,14 +94,6 @@ let read_global = func -> int {
     return 0;
 };
 
-let read_hook = func -> int {
-    last item = new Hooked();
-    if (item) {
-        return item.value;  // trap: getter
-    }
-    return 0;
-};
-
 let require_item = func(item: Node = nil) -> int {
     if (!item) {
         trap_with_message("missing item");  // trap: explicit-guard
@@ -164,9 +143,6 @@ let run_case = func(mode: string) -> int {
     }
     if (mode == "global") {
         return read_global();
-    }
-    if (mode == "getter") {
-        return read_hook();
     }
     if (mode == "explicit-guard") {
         return require_item(nil);

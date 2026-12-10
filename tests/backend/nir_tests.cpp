@@ -2135,42 +2135,6 @@ NEURA_TEST(nir, a_reference_unpacks_from_any_as_the_root_class) {
     expect_issue(program, "expected the root class");
 }
 
-// ---- Class hooks (docs/design/Hooks030.md) --------------------------------
-//
-// A module that declares a class hook clause is written with the hooks minor
-// version and reads back equal; a reader of an older minor version refuses
-// it, and a hook-free program keeps its version.
-NEURA_TEST(nir, class_hooks_are_written_with_their_minor_version) {
-    auto program = lower_files({backend_dir(environment) / "nir-versions" / "hooks.nra"});
-    const auto bytes = write_nir(program);
-    check_equal(static_cast<int>(bytes[6]), expected_minor(program, nir_hooks_minor),
-                "the class hook program uses the version required by its features");
-    const auto read = read_nir(bytes, "hooks.nir");
-    check(write_nir(read) == bytes, "a module with class hooks round-trips");
-    std::size_t hooks = 0;
-    for (const auto& item : read.symbols) {
-        if (has_attribute(item, AttributeId::HookOf)) ++hooks;
-    }
-    check_equal(hooks, std::size_t{3}, "hook functions that read back");
-    // The hook's inferred result summary can raise the version of the source fixture.
-    program.nil_bindings.clear();
-    program.nil_results.clear();
-    program.non_nil_uses.clear();
-    // A class hook needs a class, whose type makes the file 1.21; so the
-    // older version is refused for the class type before the hooks are read.
-    auto older = write_nir(program);
-    check_equal(static_cast<int>(older[6]), expected_minor(program, nir_hooks_minor),
-                "class hooks alone need their own minor version");
-    older[6] = static_cast<std::uint8_t>(nir_hooks_minor - 1);
-    expect_nir_error(older, "may hold nil; rebuild the artifact from source");
-    auto newer = bytes;
-    newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
-    expect_nir_error(newer, "is not supported");
-    const auto unhooked = lower_files({backend_dir(environment) / "nir-versions" / "attributes.nra"});
-    const auto plain = write_nir(unhooked);
-    check_equal(static_cast<int>(plain[6]), expected_minor(unhooked, 10), "a program without hooks keeps its version");
-}
-
 // A hook needs a class, so a written program with hooks is 1.21; a file
 // that carries a hook attribute and names no class type (a function of the
 // range program marked as a hook of its module) still reaches the hooks

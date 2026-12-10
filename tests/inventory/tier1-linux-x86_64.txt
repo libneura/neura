@@ -429,7 +429,7 @@ stdlib-net-tls-loopback
 stdlib-net-tls-policy
 stdlib-net-uri
 stdlib-net-ws
-stdlib-nil-warnings
+stdlib-modules-check
 stdlib-ordinal-map
 stdlib-path
 stdlib-priority-queue

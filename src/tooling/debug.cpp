@@ -701,9 +701,10 @@ InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std:
         inner = inspect(payload_words, payload_names, 0);
         // An optional of a class or interface reference is the reference
         // itself, so an object word under `Some` is one `C?` layer of its
-        // own. A function value or another class the compiler makes
-        // (layout name `$...`) is not: the word's type names the layout it
-        // refers to, which tells them apart even for a nil word.
+        // own. A function value is not: its layout is the compiler's `$signature`
+        // class and its value a `$closure`, and the word's type names the
+        // layout it refers to, which tells them apart even for a nil word.
+        // (The root `class` is a compiler-made layout too, and is a class.)
         const auto& word = payload_words[0];
         if (word.initialized && word.type < image_->types.size() &&
             image_->types[word.type].kind == nvr::TypeKind::Object && inner.type.empty()) {
@@ -713,7 +714,7 @@ InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std:
             if (!nil) layout_name = type_name(inner.raw);
             else if (declared.reference != nvr::absent && names_ && declared.reference < names_->layouts.size())
                 layout_name = names_->layouts[declared.reference];
-            if (layout_name.starts_with('$')) {
+            if (layout_name.starts_with("$closure") || layout_name.starts_with("$signature")) {
                 if (nil) inner.type = "func";
             } else {
                 inner.type = type_name(inner.raw) + "?";

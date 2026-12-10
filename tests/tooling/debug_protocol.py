@@ -734,12 +734,17 @@ let Item = class (
 let Holder = class (
     export let held: Item?? = (nil as Item?);
     export let absent: Item?? = nil;
+    export let any_held: class?? = (nil as class?);
+    export let any_absent: class?? = nil;
 );
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let some_nil: Item?? = (nil as Item?);
         let none: Item?? = nil;
         let some_item: Item?? = (new Item() as Item?);
+        let root_some_nil: class?? = (nil as class?);
+        let root_none: class?? = nil;
+        let root_item: class?? = (new Item() as class?);
         let holder: Holder = new Holder();
         let checkpoint = 1;
         return program.ExitCode.Ok;
@@ -754,6 +759,12 @@ let App = module:program.Entry (
         # Absent: `nil`, with the type of the reference word the image records.
         self.assertEqual((found['none']['type'], found['none']['value']), ('object??', 'nil'))
         self.assertEqual((found['holder/absent']['type'], found['holder/absent']['value']), ('object??', 'nil'))
+        # The umbrella `class` is a compiler-made class, not a function value.
+        for name in ('root_some_nil', 'holder/any_held'):
+            self.assertEqual((found[name]['type'], found[name]['value']), ('object??', 'Some(nil)'))
+        for name in ('root_none', 'holder/any_absent'):
+            self.assertEqual((found[name]['type'], found[name]['value']), ('object??', 'nil'))
+        self.assertTrue(found['root_item']['type'].endswith('??'))
         self.assertEqual(found['some_item']['type'], 'Item??')
         self.assertEqual(found['some_item/n']['value'], '1')
         self.client.request('continue')

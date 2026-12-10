@@ -3,7 +3,7 @@ import Std.Io.Console as console;
 
 let Payload = class (export let value: int = 39;);
 let Garbage = class (export let value: int = 0;);
-let stored: any? = nil;
+let stored: any = 0 as uint64;
 
 const place = func { stored = new Payload(); };
 const score = func -> int => match.is (stored) { p: Payload => p.value, _ => 0, };

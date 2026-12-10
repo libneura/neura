@@ -89,7 +89,6 @@ doc-examples
 expressions-equivalence
 expressions-nil-dispatch
 expressions-nil-elision
-expressions-nil-intentional
 expressions-nil-loop-scaling
 expressions-optional-layout
 expressions-optional-scaling
@@ -98,7 +97,6 @@ expressions-optional-steps
 expressions-nil-override-defaults
 expressions-nil-summary-kinds
 expressions-nil-table
-expressions-nil-warnings
 expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals

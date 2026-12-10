@@ -45,7 +45,7 @@ def main():
         return item.id == id;
     };
 );
-let probe = func(value: Item) -> bool => value.equals(nil);
+const probe = func(value: Item) -> bool => value.equals(nil);
 """, encoding="utf-8")
         found = diagnostics(invoke("check", "--error-format=json", unguarded, status=1))
         assert [item["code"] for item in found] == ["E0425"], found

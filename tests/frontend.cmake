@@ -1318,10 +1318,11 @@ endif()
 check_rejection(tag-final-sealed "sealed const C = class ();" "2:1" "error\\[E0907\\]: 'sealed' conflicts with 'const'")
 # The retired 'law.invariant' (E0273); its fix gives 'invariant law', which
 # is deferred (E1421), so it has no UI test with a fixed source.
-# A '.Final' interface method implemented with 'override': E0913 at the name
-# and E0591 at the word, both reported (the fixed source still has E0913).
-check_rejection(interface-final-word "let Shape = interface (\n    const area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "6:25" "error\\[E0913\\]: method 'area' implements a method declared 'const'")
-check_rejection(interface-final-word-override "let Shape = interface (\n    const area = func() -> int;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "6:12" "error\\[E0591\\]: 'area' overrides nothing")
+# A 'const' interface method, which has a body (a 'const' requirement without
+# one is E0583), implemented with 'override': E0913 at the name and E0591 at
+# the word, both reported (the fixed source still has E0913).
+check_rejection(interface-final-word "let Shape = interface (\n    const area = func() -> int => 0;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "6:25" "error\\[E0913\\]: method 'area' implements a method declared 'const'")
+check_rejection(interface-final-word-override "let Shape = interface (\n    const area = func() -> int => 0;\n);\nlet Square = class implements Shape (\n    export override let area = func() -> int => 4;\n);" "6:12" "error\\[E0591\\]: 'area' overrides nothing")
 check_rejection(retired-law-invariant "let C = class (\n    let Ready = law.invariant (\n        holds: true;\n    );\n);" "3:17" "error\\[E0273\\]: the dot modifier 'law.invariant' is retired; write 'invariant law'")
 check_rejection(tag-hot-cold ".Hot\n.Cold\nconst f = func() -> int32 {\n    return 1;\n};" "3:1" ".Cold conflicts with .Hot")
 check_rejection(tag-discard-name ".Stable\nlet _ = 3;" "2:1" "tags cannot apply to '_'")

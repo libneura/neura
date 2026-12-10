@@ -32,8 +32,9 @@ let ProgramCalls = module:program.Entry (
         export let weight = func(scale: int64) -> int64 => length - scale;
     );
 
+    // A fresh Cell's value is absent, so reading it through the unwrap traps.
     let Cell = class (
-        export let value: int64 = 0;
+        export let value: int64? = nil;
         export let label: string = "";
     );
 
@@ -114,7 +115,7 @@ let ProgramCalls = module:program.Entry (
     let index_middle = func(values: int64[list], at: int32) -> int64 => index_inner(values, at) + 1;
     let nil_inner = func(shape: Shape?, scale: int64) -> int64 => (shape as Shape).weight(scale);
     let nil_middle = func(shape: Shape?, scale: int64) -> int64 => nil_inner(shape, scale) + 1;
-    let field_inner = func(cell: Cell) -> int64 => cell.value;
+    let field_inner = func(cell: Cell) -> int64 => cell.value as int64;
     let field_middle = func(cell: Cell) -> int64 => field_inner(cell) + 1;
 
     let trap = func(kind: string, size: int32) -> int64 {

@@ -3,6 +3,9 @@ import Std.Reflect.Type.TypeKind as kinds;
 
 /// @brief Structural traversal (docs/design/Reflect030.md, The packages). `WalkEngine` walks a value depth first:
 /// the exported fields a Variant can hold of a class or record, the elements of a list or tuple, and the payloads of an enum's active variant.
+/// An optional is seen through: a present payload is walked at the optional's own path, through every layer, and an
+/// absent one is a nil value at that path whose type is the absent layer's (`T??` when the whole value is absent,
+/// `T?` for `Some(nil)`). An enum that only looks like an optional is walked as an enum.
 /// A visitor sees each value before its children and may skip them or stop the walk; an object reached again
 /// while it is being walked is reported as a cycle instead of being entered.
 /// @see [Std.Reflect.Codec.Walk](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Codec-Walk)
@@ -39,14 +42,17 @@ export let Walk = module (
             return visit("$", root, visitor, open);
         };
 
-        /// @brief Walks the fields of every object under `root`, letting `visitor` replace each field's value.
+        /// @brief Walks the fields of every object under `root`, letting `visitor` replace each field's value. The
+        /// objects in a list, a tuple or an enum's payloads are under it too. A field of an optional type is passed
+        /// as its present payload, or as nil when absent, and the value returned is stored back as present.
         export let walk_mut = func(root: model.Variant, visitor: ReflectMutVisitor) {
             last open: model.Variant[list] = new;
             rewrite(root, visitor, open);
         };
 
-        let visit = func(path: string, value: model.Variant, visitor: ReflectVisitor, open: model.Variant[list])
+        let visit = func(path: string, whole: model.Variant, visitor: ReflectVisitor, open: model.Variant[list])
             -> WalkControl {
+            last value = present(whole);
             if (is_open(open, value)) {
                 visitor.enter(path, value, WalkControl.Cycle);
                 return WalkControl.Cycle;
@@ -83,11 +89,21 @@ export let Walk = module (
             return WalkControl.Continue;
         };
 
-        let rewrite = func(value: model.Variant, visitor: ReflectMutVisitor, open: model.Variant[list]) {
+        let rewrite = func(whole: model.Variant, visitor: ReflectMutVisitor, open: model.Variant[list]) {
+            last value = present(whole);
             if (value.is_nil() || is_open(open, value)) {
                 return;
             }
             last type = value.descriptor();
+            if (type.kind == kinds.TypeKind.List || type.kind == kinds.TypeKind.Tuple ||
+                type.kind == kinds.TypeKind.Enum) {
+                // The objects an element or a payload holds, such as a present `Node?`, are walked; the
+                // element itself is not replaced.
+                for (let i in 0 .. value.length()) {
+                    rewrite(value.element(i), visitor, open);
+                }
+                return;
+            }
             if (type.kind != kinds.TypeKind.Class && type.kind != kinds.TypeKind.Record) {
                 return;
             }
@@ -96,7 +112,7 @@ export let Walk = module (
                 if (!field.exported || !field.dynamic) {
                     continue;
                 }
-                last current = value.field(field.index);
+                last current = present(value.field(field.index));
                 last replaced = visitor.visit_field(value, field, current);
                 if (!replaced.equals(current)) {
                     value.set_field(field.index, replaced);
@@ -104,6 +120,15 @@ export let Walk = module (
                 rewrite(replaced, visitor, open);
             }
             open.remove_at(open.length - 1);
+        };
+
+        /// The payload of a present standard optional, through every layer; any other value as it is.
+        let present = func(value: model.Variant) -> model.Variant {
+            let current = value;
+            while (model.is_standard_optional(current.descriptor()) && !current.is_nil()) {
+                current = current.element(0);
+            }
+            return current;
         };
 
         let is_open = func(open: model.Variant[list], value: model.Variant) -> bool {

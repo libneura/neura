@@ -7,6 +7,7 @@ import Std.Reflect.Core.ReflectPolicy as policies;
 import Std.Reflect.Core.TypeId as type_ids;
 import Std.Reflect.Core.TypeInfo as type_info;
 import Std.Reflect.Type.TypeKind as kinds;
+import Std.Text.Strings as strings;
 
 /// @brief The descriptors of Std.Reflect and the dynamic value, in one module because they refer to each other
 /// (docs/design/Reflect030.md). The public modules re-export these classes under the names of the
@@ -250,7 +251,8 @@ export let Model = module (
     /// @brief The full descriptor of one type of the program's reflection universe.
     .Since("0.3.0")
     export let TypeDescriptor = class (
-        /// @brief The type's ordinal in this program: 0 is nil, 1 to 14 the scalars and `string`.
+        /// @brief The type's ordinal in this program: 0 is nil, the type of no value, 1 to 14 the scalars and
+        /// `string`.
         export last ordinal: int;
         export last kind: kinds.TypeKind;
         export last name: string;
@@ -423,7 +425,8 @@ export let Model = module (
     export let Variant = class (
         /// @brief The value as an `any` (a box for arrays, lists, tuples, enums and function values).
         export last raw: any?;
-        /// @brief The ordinal of the value's type; 0 for nil.
+        /// @brief The ordinal of the value's type; 0 for nil, which only an absent `any?` and the result of a
+        /// `void` method are. An absent optional has its optional's ordinal.
         export last ordinal: int;
 
         export let init = func(value: any?, type_ordinal: int) {
@@ -434,15 +437,14 @@ export let Model = module (
         /// @brief The descriptor of the value's type.
         export let descriptor = func -> TypeDescriptor => descriptor_of(ordinal);
 
-        /// @brief Whether the value is nil: an empty any, or an absent optional, whose type stays the
-        /// optional's (`Box?`).
+        /// @brief Whether the value is nil: an absent optional, whose type stays the optional's (`Box?`), or
+        /// no value (ordinal 0).
         export let is_nil = func -> bool {
             if (ordinal == 0) {
                 return true;
             }
             last described = descriptor();
-            return described.kind == kinds.TypeKind.Enum && described.generic_origin == "Optional" &&
-                described.variants[variant_index()].name == "None";
+            return is_standard_optional(described) && described.variants[variant_index()].name == "None";
         };
 
         /// @brief The value as a `T`; a value of another type traps naming both types, and nil is an absent `T`
@@ -584,6 +586,13 @@ export let Model = module (
     /// @brief The value of `value`'s type.
     .Since("0.3.0")
     export let variant_of = func<T>(value: T) -> Variant => new Variant(intrinsics.pack(value), intrinsics.ordinal(value));
+
+    /// @brief Whether `type` is the standard optional `T?` (`Std.Core.Optional`), as opposed to an enum that only
+    /// looks like it, such as a program's own `Optional<T>` with `None` and `Some(T)`. The type is told by the file
+    /// that declares it.
+    export let is_standard_optional = func(type: TypeDescriptor) -> bool =>
+        type.kind == kinds.TypeKind.Enum && type.generic_origin == "Optional" &&
+            strings.ends_with(type.identity, "@std/std/core/optional.nra");
 
     /// @brief A Variant of a value already held in an any.
     .Since("0.3.0")

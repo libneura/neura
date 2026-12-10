@@ -199,12 +199,12 @@ def cast_chain(n):
 
 def optional_type(n):
     # n optional layers: `int??` is one token of two layers, and each layer is a level.
-    return "import Std.Core.Optional as opt;\nlet f = func(x: int" + "?" * n + ") -> int => 0;\n"
+    return "import Std.Core.Optional as opt;\nconst f = func(x: int" + "?" * n + ") -> int => 0;\n"
 
 
 def optional_cast_type(n):
     # The type of `as`, where a '?' is the type's when no expression follows it.
-    return "import Std.Core.Optional as opt;\nlet f = func(x: int) => x as int" + "?" * n + ";\n"
+    return "import Std.Core.Optional as opt;\nconst f = func(x: int) => x as int" + "?" * n + ";\n"
 
 
 def deferred_blocks(n):

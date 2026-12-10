@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -48,7 +49,10 @@ struct ValueLayout {
     std::vector<std::vector<std::vector<std::size_t>>> payloads;
     // The name of each word after the value's own name: "" for one word,
     // ".0", ".1.0" and so on for a tuple, ".tag" and ".Some.0" for an enum
-    // (a pooled word lists each use, as in ".Ok.0|Err.0.tag").
+    // (a pooled word lists each use, as in ".Ok.0|Err.0.tag"). The tag of the
+    // library's Optional enum is ".$optional.tag" and the first word of an
+    // `any` is ".$any.tag": names for tools (the image's NAME section) that
+    // mark where one value of that kind begins.
     std::vector<std::string> suffixes;
 
     // Stored as its words and boxed where the runtime carries one word. A
@@ -97,11 +101,15 @@ private:
     Counts counts(const IrType& type);
     void enter(SymbolId enumeration);
     ValueLayout build(const IrType& type, const Span& where);
+    // Whether the enum instance `symbol` is an instance of the library's
+    // Optional, by the compiler's own record of its instances.
+    bool library_optional(SymbolId symbol);
 
     const IrProgram& program_;
     IrType any_reference_{TypeKind::Object, "class", no_symbol, {}};
     std::map<SymbolId, std::vector<SymbolId>> variants_;
     std::set<SymbolId> payload_enums_;
+    std::optional<std::set<SymbolId>> optional_instances_;
     std::map<SymbolId, Counts> enum_counts_;
     std::map<std::string, ValueLayout> layouts_;
     std::set<SymbolId> active_;

@@ -4,6 +4,7 @@
 #include "containment.hpp"
 #include "float.hpp"
 #include "integer.hpp"
+#include "optional_layout.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -180,6 +181,15 @@ const ValueLayout& ValueLayouts::layout(const IrType& type, const Span& where) {
     return layouts_.emplace(std::move(key), std::move(built)).first->second;
 }
 
+bool ValueLayouts::library_optional(SymbolId symbol) {
+    if (!optional_instances_) {
+        auto& found = optional_instances_.emplace();
+        for (const auto& instance : program_.instances)
+            if (is_library_optional(program_, instance.generic)) found.insert(instance.instance);
+    }
+    return optional_instances_->contains(symbol);
+}
+
 ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
     ValueLayout result;
     if (!inline_value(type)) {
@@ -268,7 +278,7 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
             names[position].push_back(use.suffix);
         }
     }
-    result.suffixes.push_back(".tag");
+    result.suffixes.push_back(library_optional(type.symbol) ? ".$optional.tag" : ".tag");
     for (std::size_t i = 1; i < names.size(); ++i) {
         std::string suffix = ".";
         for (std::size_t u = 0; u < names[i].size(); ++u) suffix += (u == 0 ? "" : "|") + names[i][u];

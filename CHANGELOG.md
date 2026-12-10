@@ -19,6 +19,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Added
 
+- The debugger shows an optional as one variable of type `T?` (`nil` or the value it holds), for locals, parameters, fields, globals and captured locals, by the new `.$optional.tag` name of the library `Optional`'s tag word in the optional `NAME` section; the image's executable sections are unchanged.
 - The optional type `T?`, the library's `Optional<T>`, wherever a type is written, with layers that compose (`T??`). A `T` flows into `T?` without `Some` in an initializer, an assignment, an argument, a return, a collection element, a construction and an arm of an `if` or `match` expression, wrapped in exactly one layer, and `nil` there is the absent value ([Types](docs/lang/Types.md#optional-types)).
 - An equality operator with an optional operand tests absence first: two absent operands are equal, one absent and one present are not, and only two present operands are compared with the operator. `x == nil` and `x != nil` test an optional for absence, and `x === nil` no longer calls `equals`. A comparison of `nil` with a type that is never absent is E0425, as is a `nil` arm of a `match.is` on a class or interface reference.
 - Postfix `?` on an optional in a function whose result is optional returns `nil` when it is absent and otherwise gives its value. E0496 is retitled "? on a value that is not a Result or an optional", and E0497 "? outside a function that returns a Result or an optional", whose help for an optional offers `??` or an optional result.

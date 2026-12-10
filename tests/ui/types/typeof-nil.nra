@@ -1,0 +1,3 @@
+// `typeof(nil)` has no type to describe: `nil` is the absent value of the
+// optional type its context expects, and typeof expects none.
+let described = typeof(nil);

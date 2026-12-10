@@ -1,0 +1,65 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// 'is' and '!is' without a binding on an optional: false when the value is
+// absent, and on a present value the test of its payload, an any's on an
+// any? and a class test on a C?. A test that holds proves the value present.
+let Probes = module:program.Entry (
+    let Shape = class (
+        export let sides: int = 0;
+    );
+
+    let Circle = class:Shape ();
+
+    let Square = class:Shape ();
+
+    let Named = interface (
+        let name = func() -> string;
+    );
+
+    let Label = class implements Named (
+        export let name = func() -> string => "label";
+    );
+
+    let tests = func(value: any?) -> string {
+        let flags: bool[] = [value is int, value is string, value is Shape, value is Circle, value is Named,
+            value !is int, value !is Shape];
+        let text = "";
+        for (let flag in flags) {
+            text = text + (if (flag) "1" else "0");
+        }
+        if (value is int) {
+            let held: any = value;
+            text = text + " " + (match.is (held) {
+                number: int => "int " + number.to_string(),
+                _ => "other",
+            });
+        }
+        return text;
+    };
+
+    let shapes = func(shape: Shape?) -> string {
+        let flags: bool[] = [shape is Shape, shape is Circle, shape is Square, shape !is Circle, shape !is Shape];
+        let text = "";
+        for (let flag in flags) {
+            text = text + (if (flag) "1" else "0");
+        }
+        if (shape is Square) {
+            text = text + " sides " + shape.sides.to_string();
+        }
+        return text;
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let missing: Shape? = nil;
+        let values: any?[] = [nil, missing, 3, "three", new Circle(), new Square(), new Label()];
+        for (let value in values) {
+            console.print_line("any? " + tests(value));
+        }
+        let shaped: Shape?[] = [nil, new Shape(), new Circle(), new Square()];
+        for (let shape in shaped) {
+            console.print_line("Shape? " + shapes(shape));
+        }
+        return program.ExitCode.Ok;
+    };
+);

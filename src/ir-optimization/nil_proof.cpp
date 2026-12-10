@@ -5,23 +5,45 @@
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/tags.hpp"
 
+#include <functional>
+#include <map>
 #include <optional>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <utility>
 
 namespace neura::optimization {
 namespace {
 
+// A slot that holds the tag of a one-word optional slot, as specialization
+// reads it from a nil test: `(subject == nil) ? absent : present`.
+struct Tag {
+    SymbolId subject = no_symbol;
+    std::string absent;
+    std::string present;
+    bool operator==(const Tag&) const = default;
+};
+
 struct Flow {
     std::set<SymbolId> non_nil;
+    std::map<SymbolId, Tag> tags;
     bool reachable = true;
+
+    void forget() {
+        non_nil.clear();
+        tags.clear();
+    }
 };
 
 Flow join(Flow first, Flow second) {
     if (!first.reachable) return second;
     if (!second.reachable) return first;
     std::erase_if(first.non_nil, [&](SymbolId id) { return !second.non_nil.contains(id); });
+    std::erase_if(first.tags, [&](const auto& entry) {
+        const auto other = second.tags.find(entry.first);
+        return other == second.tags.end() || !(other->second == entry.second);
+    });
     return first;
 }
 
@@ -30,9 +52,18 @@ struct Condition {
     Flow no;
 };
 
+// What writes a function's frame slots: a Store to a slot, and its
+// Initialize statements, by the loops around them. Nothing else in
+// executable IR writes a slot, so a call cannot change one.
+struct Writes {
+    std::unordered_set<SymbolId> stored;
+    std::unordered_map<SymbolId, std::unordered_set<const IrNode*>> initialized_in_loops;
+};
+
 struct Body {
     SymbolId owner;
     bool record_proofs;
+    const Writes* writes = nullptr;
     bool saw_return = false;
     bool all_returns_proved = true;
 };
@@ -43,13 +74,14 @@ bool class_reference(const IrType& type) {
 
 class Analysis {
 public:
-    Analysis(const IrProgram& program, std::unordered_set<const IrNode*>& proved)
-        : program_(program), proved_(proved) {
+    Analysis(const IrProgram& program, std::unordered_set<const IrNode*>& proved,
+             std::unordered_set<const IrNode*>& redundant)
+        : program_(program), proved_(proved), redundant_(redundant) {
         for (const auto& body : program_.bodies) bodies_.emplace(body.owner, &body);
     }
 
     void run(const IrBody& body) {
-        Body scan{body.owner, true};
+        Body scan{body.owner, true, &writes(body)};
         Flow flow;
         region(body.instructions, flow, scan);
     }
@@ -59,11 +91,88 @@ private:
     std::optional<ModuleDispatch> modules_;
     std::optional<DispatchTargets> dispatch_;
     std::unordered_set<const IrNode*>& proved_;
+    std::unordered_set<const IrNode*>& redundant_;
     std::unordered_map<SymbolId, const IrBody*> bodies_;
+    std::unordered_map<const IrBody*, Writes> writes_;
     std::unordered_map<SymbolId, bool> results_;
     std::size_t summary_depth_ = 0;
 
     bool valid(SymbolId id) const { return id < program_.symbols.size(); }
+
+    const Writes& writes(const IrBody& body) {
+        const auto found = writes_.find(&body);
+        if (found != writes_.end()) return found->second;
+        auto& result = writes_[&body];
+        std::vector<const IrNode*> loops;
+        const std::function<void(const IrNode&)> walk = [&](const IrNode& node) {
+            if (node.op == IrOp::Store && !node.operands.empty() && node.operands.front().op == IrOp::Load)
+                result.stored.insert(node.operands.front().symbol);
+            if (node.op == IrOp::Initialize) {
+                auto& inside = result.initialized_in_loops[node.symbol];
+                inside.insert(loops.begin(), loops.end());
+            }
+            if (node.op == IrOp::Loop) loops.push_back(&node);
+            for (const auto* region : {&node.operands, &node.body, &node.alternative})
+                for (const auto& child : *region) walk(child);
+            if (node.op == IrOp::Loop) loops.pop_back();
+        };
+        for (const auto& node : body.instructions) walk(node);
+        return result;
+    }
+
+    // The facts that hold at every iteration of `loop` and after it: those of
+    // slots that the function never stores to and that no Initialize inside
+    // the loop writes again.
+    static Flow loop_invariant(const Flow& entry, const IrNode& loop, const Body& scan) {
+        Flow kept;
+        if (!scan.writes) return kept;
+        const auto invariant = [&](SymbolId id) {
+            if (scan.writes->stored.contains(id)) return false;
+            const auto found = scan.writes->initialized_in_loops.find(id);
+            return found == scan.writes->initialized_in_loops.end() || !found->second.contains(&loop);
+        };
+        for (const auto id : entry.non_nil)
+            if (invariant(id)) kept.non_nil.insert(id);
+        for (const auto& [id, tag] : entry.tags)
+            if (invariant(id) && invariant(tag.subject)) kept.tags.emplace(id, tag);
+        return kept;
+    }
+
+    // `(L == nil) ? a : b`, with L a reference slot of this function and a
+    // and b two different integers: the tag of the optional L.
+    std::optional<Tag> tag_of(const IrNode& value, const Body& scan) const {
+        if (value.op != IrOp::SelectValue || value.operands.size() != 1 || value.body.size() != 1 ||
+            value.alternative.size() != 1 || value.body.front().op != IrOp::Integer ||
+            value.alternative.front().op != IrOp::Integer || value.body.front().text == value.alternative.front().text)
+            return std::nullopt;
+        const auto& test = value.operands.front();
+        if (test.op != IrOp::Binary || test.text != "==" || test.operands.size() != 2 || test.operands[1].op != IrOp::Nil)
+            return std::nullopt;
+        const auto subject = reference_load(test.operands[0], scan);
+        if (subject == no_symbol) return std::nullopt;
+        return Tag{subject, value.body.front().text, value.alternative.front().text};
+    }
+
+    // A write of `binding`: its facts, and the tags it holds or is the
+    // subject of, end; `value` may make it a new tag.
+    void written(Flow& flow, SymbolId binding, const IrNode* value, const Body& scan) const {
+        std::erase_if(flow.tags,
+                      [&](const auto& entry) { return entry.first == binding || entry.second.subject == binding; });
+        if (!value) return;
+        if (const auto tag = tag_of(*value, scan); tag && tag->subject != binding) flow.tags.emplace(binding, *tag);
+    }
+
+    // `if (L == nil) fail` with L a slot of this function.
+    SymbolId trap_test(const IrNode& node, const Body& scan) const {
+        if (node.op != IrOp::Branch || node.operands.size() != 1 || !node.alternative.empty() ||
+            node.body.size() != 1 || node.body.front().op != IrOp::Fail)
+            return no_symbol;
+        const auto& test = node.operands.front();
+        if (test.op != IrOp::Binary || test.text != "==" || test.operands.size() != 2) return no_symbol;
+        if (test.operands[1].op == IrOp::Nil) return reference_load(test.operands[0], scan);
+        if (test.operands[0].op == IrOp::Nil) return reference_load(test.operands[1], scan);
+        return no_symbol;
+    }
 
     bool frame_slot(SymbolId id, const Body& scan) const {
         if (!valid(id)) return false;
@@ -115,7 +224,7 @@ private:
         // body with all incoming parameters unknown.
         results_.emplace(id, false);
         ++summary_depth_;
-        Body scan{id, false};
+        Body scan{id, false, &writes(*body->second)};
         Flow flow;
         region(body->second->instructions, flow, scan);
         --summary_depth_;
@@ -133,7 +242,7 @@ private:
         // Deferred work runs at scope exit. Its body is analyzed by neither
         // the current flow nor the result prover.
         if (cleanup) {
-            flow.non_nil.clear();
+            flow.forget();
             proved = false;
         }
         return proved;
@@ -141,8 +250,8 @@ private:
 
     Condition condition(const IrNode& test, Flow flow, Body& scan) {
         if (test.op == IrOp::Boolean) {
-            if (test.text == "true") return {std::move(flow), {{}, false}};
-            if (test.text == "false") return {{{}, false}, std::move(flow)};
+            if (test.text == "true") return {std::move(flow), {{}, {}, false}};
+            if (test.text == "false") return {{{}, {}, false}, std::move(flow)};
         }
         if (test.op == IrOp::Unary && test.text == "!" && test.operands.size() == 1) {
             auto inner = condition(test.operands.front(), std::move(flow), scan);
@@ -159,7 +268,7 @@ private:
                 auto right = condition(test.body.front(), std::move(left.no), scan);
                 return {join(std::move(left.yes), std::move(right.yes)), std::move(right.no)};
             }
-            flow.non_nil.clear();
+            flow.forget();
             return {flow, std::move(flow)};
         }
 
@@ -174,11 +283,29 @@ private:
             const auto& right = test.operands.back();
             const auto subject = left.op == IrOp::Nil ? reference_load(right, scan)
                                : right.op == IrOp::Nil ? reference_load(left, scan) : no_symbol;
+            // `T == k` or `T != k` of a tag T of L, k one of its two values:
+            // the edge on which T is L's present value proves L.
+            const auto tested = left.op == IrOp::Integer ? frame_load(right, scan)
+                              : right.op == IrOp::Integer ? frame_load(left, scan) : no_symbol;
+            const auto& value = left.op == IrOp::Integer ? left : right;
+            if (const auto tag = edges.yes.tags.find(tested); tested != no_symbol && tag != edges.yes.tags.end()) {
+                const bool equal = test.text == "==";
+                Flow* present = nullptr;
+                if (value.text == tag->second.present) present = equal ? &edges.yes : &edges.no;
+                if (value.text == tag->second.absent) present = equal ? &edges.no : &edges.yes;
+                if (present) present->non_nil.insert(tag->second.subject);
+            }
             if (subject != no_symbol) {
                 auto& present = test.text == "!=" ? edges.yes : edges.no;
                 auto& absent = test.text == "!=" ? edges.no : edges.yes;
+                // A slot already known present never takes the nil edge.
+                const bool known = present.non_nil.contains(subject);
                 present.non_nil.insert(subject);
-                absent.non_nil.erase(subject);
+                if (known) {
+                    absent = Flow{{}, {}, false};
+                } else {
+                    absent.non_nil.erase(subject);
+                }
             }
         }
         return edges;
@@ -198,13 +325,15 @@ private:
         case IrOp::ComparisonChain:
             return region(node.body, flow, scan);
         case IrOp::TaskScope:
-            flow.non_nil.clear();
+            flow.forget();
             region(node.body, flow, scan);
-            flow.non_nil.clear();
+            flow.forget();
             return false;
         case IrOp::Branch:
         case IrOp::SelectValue: {
             auto edges = condition(node.operands.front(), std::move(flow), scan);
+            if (scan.record_proofs && !edges.yes.reachable && edges.no.reachable && trap_test(node, scan) != no_symbol)
+                redundant_.insert(&node);
             const bool yes = region(node.body, edges.yes, scan) || !edges.yes.reachable;
             const bool no = region(node.alternative, edges.no, scan) || !edges.no.reachable;
             flow = join(std::move(edges.yes), std::move(edges.no));
@@ -216,15 +345,18 @@ private:
             return false;
         }
         case IrOp::Loop: {
-            // Forget the incoming state at the loop head. This covers the
-            // first entry, every back edge, and writes along break edges.
-            auto edges = condition(node.operands.front(), Flow{}, scan);
+            // Forget the incoming state at the loop head, but for the facts
+            // nothing in the loop or the function can change. This covers
+            // the first entry, every back edge, and writes along break edges.
+            const auto invariant = loop_invariant(flow, node, scan);
+            auto edges = condition(node.operands.front(), invariant, scan);
             if (edges.yes.reachable) {
                 region(node.body, edges.yes, scan);
-                Flow latch;
+                Flow latch = invariant;
                 region(node.alternative, latch, scan);
             }
-            flow.non_nil.clear();
+            flow.non_nil = invariant.non_nil;
+            flow.tags = invariant.tags;
             return false;
         }
         case IrOp::Cleanup:
@@ -237,7 +369,7 @@ private:
         if (!node.body.empty() || !node.alternative.empty()) {
             // An unfamiliar region may exit or resume the enclosing body.
             scan.all_returns_proved = false;
-            flow.non_nil.clear();
+            flow.forget();
             return false;
         }
 
@@ -254,12 +386,15 @@ private:
         case IrOp::Store: {
             const auto binding = node.op == IrOp::Initialize ? node.symbol : frame_load(node.operands.front(), scan);
             if (!frame_slot(binding, scan)) {
-                flow.non_nil.clear();
-            } else if (value && class_reference(program_.symbols[binding].type)) {
+                flow.forget();
+                return false;
+            }
+            if (value && class_reference(program_.symbols[binding].type)) {
                 flow.non_nil.insert(binding);
             } else {
                 flow.non_nil.erase(binding);
             }
+            written(flow, binding, node.operands.empty() ? nullptr : &node.operands.back(), scan);
             return false;
         }
         case IrOp::Return:
@@ -275,12 +410,14 @@ private:
             return false;
         case IrOp::Load:
             return flow.non_nil.contains(reference_load(node, scan));
+        // A call or an allocation writes no slot of this frame: in executable
+        // IR only this function's Initialize and Store do (a reference to a
+        // local is shared storage by now, reference_storage.hpp), and the
+        // flow follows those, the ones in the call's operands included.
         case IrOp::Allocate:
-            flow.non_nil.clear();
             return class_reference(node.type);
         case IrOp::Call:
         case IrOp::VirtualCall:
-            flow.non_nil.clear();
             return class_reference(node.type) && proved_result(target(node));
         case IrOp::Field:
         case IrOp::Index:
@@ -303,12 +440,12 @@ private:
             return false;
         case IrOp::Yield:
             scan.all_returns_proved = false;
-            flow.non_nil.clear();
+            flow.forget();
             return false;
         default:
             // This includes globals by indirection, field
             // mutation, destruction, scheduler operations and unknown calls.
-            flow.non_nil.clear();
+            flow.forget();
             return false;
         }
     }
@@ -317,7 +454,7 @@ private:
 } // namespace
 
 NilProof::NilProof(const IrProgram& program) {
-    Analysis analysis(program, proved_);
+    Analysis analysis(program, proved_, redundant_);
     for (const auto& body : program.bodies) analysis.run(body);
 }
 

@@ -213,6 +213,7 @@ backend-jit 13
 stdlib-crypto-contracts 13
 lifetime-programs-defer-exits 12
 nir-visibility-routes 12
+nir-absent-reference-forges 6
 stdlib-zone-offset 12
 stdlib-int-range 12
 lifetime-programs-generator-exhausted 12

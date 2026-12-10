@@ -202,6 +202,7 @@ nir-corpus-subset 60  # estimate: not yet measured on Windows (21 programs, thre
 parallel-step-clamp 30  # estimate: not yet measured on Windows (28 neura runs of about 0.1 s on Linux)
 parallel-heap-clamp 30  # estimate: not yet measured on Windows (28 neura runs of about 0.1 s on Linux)
 nir-visibility-routes 30  # estimate: not yet measured on Windows (one backend-test forge run and 54 neura runs, about 20 s on Linux)
+nir-absent-reference-forges 10  # estimate: not yet measured on Windows (one backend-test forge run, 28 neura builds and 168 runs, about 3 s on Linux)
 stdlib-bit-set 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-hash-set 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-quic 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

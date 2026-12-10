@@ -3,6 +3,8 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "host_binding.hpp"
+#include "monitors.hpp"
+#include "pointer_safety.hpp"
 #include "reference_storage.hpp"
 
 #include <map>
@@ -31,17 +33,6 @@ struct Erased {
 };
 
 
-// A class, an interface or `class`: a reference whose absent value is nil.
-// A function value's layout, a primitive reference's cell and other
-// compiler-made classes ('$' names) are not.
-bool one_word_payload(const IrProgram& program, const IrType& type) {
-    if (type.kind != TypeKind::Object || type.symbol >= program.symbols.size()) return false;
-    const auto& item = program.symbols[type.symbol];
-    if (item.kind != SymbolKind::Class && item.kind != SymbolKind::Interface) return false;
-    if (!item.name.empty() && item.name.front() == '$') return false;
-    return !is_primitive_reference(type);
-}
-
 class Eraser {
 public:
     explicit Eraser(IrProgram& program) : program_(program) {}
@@ -51,7 +42,7 @@ public:
         // rewritten: Optional<Optional<C>> has an enum payload and stays.
         for (const auto& instance : program_.instances) {
             if (!is_library_optional(program_, instance.generic) || instance.arguments.size() != 1) continue;
-            if (!one_word_payload(program_, instance.arguments.front())) continue;
+            if (!one_word_optional_payload(program_, instance.arguments.front())) continue;
             Erased erased{instance.arguments.front()};
             for (SymbolId id = instance.instance + 1; id < program_.symbols.size(); ++id) {
                 const auto& item = program_.symbols[id];
@@ -82,7 +73,11 @@ public:
             if (item.host_binding) erase(item.host_binding->success);
         }
         for (auto& [_, type] : program_.pointer_pointees) erase(type);
-        for (auto& body : program_.bodies) nodes(body.instructions);
+        for (auto& body : program_.bodies) {
+            owner_ = body.owner;
+            nodes(body.instructions);
+        }
+        owner_ = no_symbol;
         for (auto& constant : program_.static_constants) node(constant.value);
     }
 
@@ -98,8 +93,108 @@ private:
         if (const auto* found = erased(type)) type = found->payload;
     }
 
+    // A region's statements. A projection that is the statement right after
+    // its own trap test, `if (t == nil) fail` on the same local, as lowering
+    // writes the unwrap `x as C`, is guarded by that test and keeps no
+    // second one: nothing runs between the test and the projection.
     void nodes(std::vector<IrNode>& items) {
-        for (auto& item : items) node(item);
+        for (std::size_t i = 0; i < items.size(); ++i)
+            node(items[i], i > 0 ? trap_tested(items[i - 1]) : no_symbol);
+    }
+
+    // The local that `statement`, already erased, tests against nil with a
+    // trap when it is nil: a Branch on `load L == nil` whose only arm is
+    // one Fail.
+    SymbolId trap_tested(const IrNode& statement) const {
+        if (statement.op != IrOp::Branch || statement.operands.size() != 1 || !statement.alternative.empty() ||
+            statement.body.size() != 1 || statement.body.front().op != IrOp::Fail)
+            return no_symbol;
+        const auto& test = statement.operands.front();
+        if (test.op != IrOp::Binary || test.text != "==" || test.operands.size() != 2 ||
+            test.operands[1].op != IrOp::Nil)
+            return no_symbol;
+        return local_load(test.operands[0]);
+    }
+
+    SymbolId local_load(const IrNode& value) const {
+        if (value.op != IrOp::Load || !value.operands.empty() || !value.body.empty() || !value.alternative.empty() ||
+            value.symbol >= program_.symbols.size())
+            return no_symbol;
+        const auto kind = program_.symbols[value.symbol].kind;
+        return kind == SymbolKind::Local || kind == SymbolKind::Parameter ? value.symbol : no_symbol;
+    }
+
+    // A local, a parameter or a global, or a field of one or of the
+    // receiver: reading it twice in a row gives the same reference.
+    static bool place(const IrNode& value) {
+        if (!value.body.empty() || !value.alternative.empty()) return false;
+        if (value.op == IrOp::Load) return value.operands.empty();
+        if (value.op == IrOp::Field && value.operands.size() == 1)
+            return value.operands.front().op == IrOp::Receiver || place(value.operands.front());
+        return false;
+    }
+
+    // The present reference of a one-word optional, `value` already erased:
+    // a nil there is the absent value, and reading it traps as the unwrap
+    // does, so that no value of a never-absent type is ever nil. The value
+    // is held in a constant local, tested, and read:
+    //   { let $present = value; if ($present == nil) fail; $present }
+    // The local adds no class hook event: the read of `value` is the one
+    // the projection had. An owner (a UniquePointer) in a place is tested
+    // and read in place instead, `{ if (value == nil) fail; value }`, since
+    // copying it to a local would be a use the ownership check refuses.
+    // The optimizer's nil proof removes the test where an earlier test of
+    // the same unchanging value decides it (nil_proof.hpp).
+    IrNode present(IrNode value, const Span& span, std::uint32_t inline_site) {
+        const auto type = value.type;
+        if (type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique &&
+            place(value)) {
+            auto test = make_node(IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, span);
+            test.text = "==";
+            test.operands.push_back(value);
+            test.operands.push_back(make_node(IrOp::Nil, type, span));
+            return checked(std::move(test), std::move(value), type, span, inline_site);
+        }
+        IrSymbol local{};
+        local.kind = SymbolKind::Local;
+        local.name = "$present";
+        local.owner = owner_;
+        local.span = span;
+        local.type = type;
+        local.constant = true;
+        const auto id = static_cast<SymbolId>(program_.symbols.size());
+        program_.symbols.push_back(std::move(local));
+
+        auto load = make_node(IrOp::Load, type, span);
+        load.symbol = id;
+        load.inline_site = inline_site;
+        auto hold = make_node(IrOp::Initialize, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
+        hold.symbol = id;
+        hold.operands.push_back(std::move(value));
+        auto test = make_node(IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, span);
+        test.text = "==";
+        test.operands.push_back(load);
+        test.operands.push_back(make_node(IrOp::Nil, type, span));
+        auto result = checked(std::move(test), std::move(load), type, span, inline_site);
+        result.body.insert(result.body.begin(), std::move(hold));
+        result.body.front().inline_site = inline_site;
+        return result;
+    }
+
+    // `{ if (test) fail; value }`.
+    static IrNode checked(IrNode test, IrNode value, const IrType& type, const Span& span, std::uint32_t inline_site) {
+        auto fail = make_node(IrOp::Fail, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
+        fail.text = "absent-reference";
+        fail.type_arguments.push_back(type);
+        auto check = make_node(IrOp::Branch, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
+        check.operands.push_back(std::move(test));
+        check.body.push_back(std::move(fail));
+        auto result = make_node(IrOp::ScopedValue, type, span);
+        result.inline_site = inline_site;
+        check.inline_site = inline_site;
+        result.body.push_back(std::move(check));
+        result.body.push_back(std::move(value));
+        return result;
     }
 
     // `tag(x) == k` and `tag(x) != k` of a one-word optional x, with k one of
@@ -129,7 +224,7 @@ private:
         return false;
     }
 
-    void node(IrNode& item) {
+    void node(IrNode& item, SymbolId trap_tested = no_symbol) {
         if (presence_test(item)) return;
         // `!(x == nil)` of such a test is `x != nil`.
         if (item.op == IrOp::Unary && item.text == "!" && item.operands.size() == 1 &&
@@ -175,7 +270,8 @@ private:
             if (!operand_optional) break;
             {
                 auto payload = std::move(item.operands.front());
-                item = std::move(payload);
+                const bool tested = trap_tested != no_symbol && local_load(payload) == trap_tested;
+                item = tested ? std::move(payload) : present(std::move(payload), item.span, item.inline_site);
             }
             break;
         case IrOp::EnumTag:
@@ -207,9 +303,24 @@ private:
 
     IrProgram& program_;
     std::map<SymbolId, Erased> erased_;
+    // The function whose body is being erased, which owns its new locals.
+    SymbolId owner_ = no_symbol;
 };
 
 } // namespace
+
+// A class, an interface or `class`: a reference whose absent value is nil.
+// A function value's layout, a primitive reference's cell and other
+// compiler-made classes ('$' names) are not; the umbrella `class` ($class)
+// is a written type and is one word like any class.
+bool one_word_optional_payload(const IrProgram& program, const IrType& type) {
+    if (type.kind != TypeKind::Object || type.symbol >= program.symbols.size()) return false;
+    const auto& item = program.symbols[type.symbol];
+    if (item.kind != SymbolKind::Class && item.kind != SymbolKind::Interface) return false;
+    if (umbrella_class(program, type.symbol)) return true;
+    if (!item.name.empty() && item.name.front() == '$') return false;
+    return !is_primitive_reference(type);
+}
 
 bool is_library_optional(const IrProgram& program, SymbolId generic) {
     if (generic >= program.symbols.size()) return false;

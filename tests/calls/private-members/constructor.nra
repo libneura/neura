@@ -8,8 +8,7 @@ let Base = class (
     export let init = func() {
         console.print_line("init sees " + helper().to_string());
     };
-    .Final
-    let helper = func() -> int => 1;
+    const helper = func() -> int => 1;
     export let run = func() -> int => helper();
 );
 

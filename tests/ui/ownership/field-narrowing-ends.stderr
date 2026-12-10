@@ -1,35 +1,14 @@
-warning[W0006]: field 'owner' may be nil
-  --> $DIR/field-narrowing-ends.nra:22:21
+error[E0592]: a member read or call through an optional
+  --> $DIR/field-narrowing-ends.nra:21:21
    |
-12 |     export let owner: UniquePointer<Point> = nil;
-   |                                              --- initially nil here
-...
-22 |         return take(holder.owner.move());
-   |                     ^^^^^^^^^^^^ may be nil at this access
+21 |         return take(holder.owner.move());
+   |                     ^^^^^^^^^^^^^^^^^
+   |                     ------------ this has type UniquePointer<Point>?, which may be absent
    |
-   = help: guard the access with 'if (holder.owner) { ... }'
-help: narrow the reference with an if condition
+   = help: '?.' in place of '.' would read it only when present, but the result becomes optional, which is not what is expected here: give a value for absence after it with '??'
+help: unwrap it, which traps when it is absent
+   |
+21 |         return take((holder.owner as UniquePointer<Point>).move());
+   |                     +            +++++++++++++++++++++++++
 
-warning[W0006]: field 'owner' may be nil
-  --> $DIR/field-narrowing-ends.nra:26:21
-   |
-12 |     export let owner: UniquePointer<Point> = nil;
-   |                                              --- initially nil here
-...
-26 |         return take(third.owner.move());
-   |                     ^^^^^^^^^^^ may be nil at this access
-   |
-   = help: guard the access with 'if (third.owner) { ... }'
-help: narrow the reference with an if condition
-
-warning[W0006]: field 'owner' may be nil
-  --> $DIR/field-narrowing-ends.nra:30:21
-   |
-12 |     export let owner: UniquePointer<Point> = nil;
-   |                                              --- initially nil here
-...
-30 |         return take(other.owner.move());
-   |                     ^^^^^^^^^^^ may be nil at this access
-   |
-   = help: guard the access with 'if (other.owner) { ... }'
-help: narrow the reference with an if condition
+For more information about this error, try `neura explain E0592`.

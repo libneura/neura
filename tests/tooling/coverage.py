@@ -16,13 +16,13 @@ class Coverage(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="neura-coverage-")
         self.directory = pathlib.Path(self.temp.name).resolve()
         self.source = self.directory / "coverage.nra"
-        self.source.write_text('''let choose = func(flag: bool) -> int32 {
+        self.source.write_text('''const choose = func(flag: bool) -> int32 {
     if (flag) {
         return 10;
     }
     return 20;
 };
-let never_called = func() -> int32 {
+const never_called = func() -> int32 {
     return 30;
 };
 let Examples = module (

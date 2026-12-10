@@ -5,17 +5,17 @@ export let HttpServer = module (
     /// @brief The assigned request: kind (1 request, 2 startup check), identifier, method, target, header
     /// fields as alternating lowercase names and values, body length, peer address, scheme, and deadline in
     /// Unix nanoseconds. Header and log fields cross the host boundary as one flat list of names and values.
-    export let RequestOutcome = enum (
-        Ok((uint32, string, string, string, string[list], int64, string, string, int64)),
+    export const RequestOutcome = enum (
+        Ok((uint32, string, string, string, List<string>, int64, string, string, int64)),
         Error(uint32)
     );
 
     /// @brief Returned bytes or an unsigned host error code.
-    export let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    export const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief Host success without a value or an unsigned host error code.
-    export let DoneOutcome = enum (Ok, Error(uint32));
+    export const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief A configuration lookup: found flag and value, or an unsigned host error code.
-    export let ConfigOutcome = enum (Ok((bool, string)), Error(uint32));
+    export const ConfigOutcome = enum (Ok((bool, string)), Error(uint32));
 
     /// @brief The request the host assigned to this execution. A second call fails with InvalidInput.
     export let next_request = func() -> RequestOutcome host("neura.http.server.next", 1);
@@ -23,18 +23,18 @@ export let HttpServer = module (
     /// at its end. Fails when the body cannot be read to its end.
     export let read_body = func(max: int) -> BytesOutcome host("neura.http.server.body.read", 1);
     /// @brief Sends the status, the header pairs and the first body bytes; `complete` ends the body.
-    export let respond = func(status: uint32, headers: string[list], body: uint8[list], complete: bool)
+    export let respond = func(status: uint32, headers: List<string>, body: List<uint8>, complete: bool)
         -> DoneOutcome host("neura.http.server.respond", 1);
 
     /// @brief Sends further response body bytes after a respond whose body was not complete.
-    export let write_body = func(bytes: uint8[list]) -> DoneOutcome host("neura.http.server.body.write", 1);
+    export let write_body = func(bytes: List<uint8>) -> DoneOutcome host("neura.http.server.body.write", 1);
     /// @brief Ends a response body that respond left open.
     export let close_body = func() -> DoneOutcome host("neura.http.server.body.close", 1);
     /// @brief The host configuration value of `key`.
     export let config = func(key: string) -> ConfigOutcome host("neura.app.config", 1);
     /// @brief Writes one JSON log record through the host: level 0 trace through 4 error, a message, and
     /// named fields.
-    export let log = func(level: uint32, message: string, fields: string[list]) -> DoneOutcome
+    export let log = func(level: uint32, message: string, fields: List<string>) -> DoneOutcome
         host("neura.app.log", 1);
 
     /// @brief Adds `value` to the host counter `name` (kind 1) or sets the host gauge `name` (kind 2), shown

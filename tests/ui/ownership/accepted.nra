@@ -7,21 +7,21 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
+const take = func(p: UniquePointer<Point>?) -> int64 => 1;
 
-let make = func -> UniquePointer<Point> {
+const make = func -> UniquePointer<Point> {
     let made: UniquePointer<Point> = new(new Point());
     return made;
 };
 
 let Holder = class (
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 );
 
-let run = func(flag: bool, holder: Holder) -> int64 {
-    let owner = make();
-    let x = owner.with_read<int64>(func(point: Point) -> int64 => point.x);
-    owner.with_mut(func(point: Point) {
+const run = func(flag: bool, holder: Holder) -> int64 {
+    let owner: UniquePointer<Point>? = make();
+    let x = (owner as UniquePointer<Point>).with_read<int64>(func(point: Point) -> int64 => point.x);
+    (owner as UniquePointer<Point>).with_mut(func(point: Point) {
         point.x = 2;
     });
     if (owner == owner && owner != nil) {
@@ -31,7 +31,7 @@ let run = func(flag: bool, holder: Holder) -> int64 {
         return take(owner);
     }
     holder.owner = owner;
-    owner = holder.owner.move();
+    owner = (holder.owner as UniquePointer<Point>).move();
     for (let i: int = 0; i < 3; i++) {
         x += take(owner);
         owner = make();

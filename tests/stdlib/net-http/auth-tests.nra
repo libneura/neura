@@ -22,23 +22,23 @@ let AuthTests = module (
         result.Result<http.Response>.Ok(http.text(200, "changed"));
 
     // The application's token check: "t-alice" is alice; "t-broken" makes the check fail.
-    let check_token = func(token: string) -> result.Result<optional.Optional<http.Principal>> {
+    let check_token = func(token: string) -> result.Result<http.Principal?> {
         if (token == "t-alice") {
-            return result.Result<optional.Optional<http.Principal>>.Ok(
+            return result.Result<http.Principal?>.Ok(
                 optional.Optional<http.Principal>.Some(new http.Principal("alice", "bearer")));
         }
         if (token == "t-broken") {
-            return result.Result<optional.Optional<http.Principal>>.Err(errors.custom("auth.store", "token store down"));
+            return result.Result<http.Principal?>.Err(errors.custom("auth.store", "token store down"));
         }
-        return result.Result<optional.Optional<http.Principal>>.Ok(optional.Optional<http.Principal>.None);
+        return result.Result<http.Principal?>.Ok(optional.Optional<http.Principal>.None);
     };
 
-    let request_with = func(method: string, target: string, names: string[list], values: string[list]) -> http.Request {
+    let request_with = func(method: string, target: string, names: List<string>, values: List<string>) -> http.Request {
         last fields = new http.Headers();
         for (let i = 0; i < names.length; i++) {
             fields.add(names[i], values[i]);
         }
-        return http.request_with(method, target, fields, new uint8[list]());
+        return http.request_with(method, target, fields, new List<uint8>());
     };
 
     let authorized = func(value: string) -> http.Request => request_with("GET", "/me", new(["Authorization"]), new([value]));
@@ -155,7 +155,7 @@ let AuthTests = module (
     };
 
     export let test_request_log = func {
-        last lines: string[list] = new;
+        last lines: List<string> = new;
         last logger = logging.create("http", new func(line: string) {
             lines.append(line);
         }, logging.LogLevel.Info);
@@ -167,7 +167,7 @@ let AuthTests = module (
         router.get("/fail", new func(request: http.Request, params: http.Params) -> result.Result<http.Response> =>
             result.Result<http.Response>.Err(errors.custom("x", "y")));
         last fields = new http.Headers();
-        last request = new http.Request("GET", "/parts/3?x=1", fields, new http.MemoryBody(new uint8[list]()), 10, "", "http", "rq-1");
+        last request = new http.Request("GET", "/parts/3?x=1", fields, new http.MemoryBody(new List<uint8>()), 10, "", "http", "rq-1");
         test.assert_equal<int>(200, router.dispatch(request).status);
         test.assert_equal<int>(404, router.dispatch(http.request("GET", "/none")).status);
         test.assert_equal<int>(500, router.dispatch(http.request("GET", "/fail")).status);

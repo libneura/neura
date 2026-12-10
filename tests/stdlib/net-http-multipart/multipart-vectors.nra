@@ -52,8 +52,8 @@ let MultipartVectorTests = module (
         + "...text encoded in iso-8859-1 ...\r\n"
         + "AaB03x--\r\n";
 
-    let parts_of = func(body: string, boundary: string) -> multipart.Part[list] =>
-        test.assert_ok<multipart.Part[list]>(multipart.parse_all(strings.to_bytes(body), boundary));
+    let parts_of = func(body: string, boundary: string) -> List<multipart.Part> =>
+        test.assert_ok<List<multipart.Part>>(multipart.parse_all(strings.to_bytes(body), boundary));
 
     let text = func(part: multipart.Part) -> string => strings.from_bytes_lossy(part.body);
 
@@ -88,7 +88,7 @@ let MultipartVectorTests = module (
         test.assert_equal_string("_charset_", test.assert_some<string>(charset[0].name()));
         test.assert_equal_string("iso-8859-1", text(charset[0]));
         // RFC 7578 section 4.2: "form-data; name=\"user\"".
-        test.assert_equal_string("user", test.assert_some<string>(test.assert_ok<Optional<string>>(
+        test.assert_equal_string("user", test.assert_some<string>(test.assert_ok<string?>(
             multipart.parameter("form-data; name=\"user\"", "name"))));
     };
 
@@ -123,13 +123,13 @@ let MultipartVectorTests = module (
 
     export let test_parameters = func {
         last value = "form-data; name=\"files\"; filename=\"a \\\"b\\\".txt\";; x=y";
-        test.assert_equal_string("files", test.assert_some<string>(test.assert_ok<Optional<string>>(multipart.parameter(value, "NAME"))));
-        test.assert_equal_string("a \"b\".txt", test.assert_some<string>(test.assert_ok<Optional<string>>(multipart.parameter(value, "filename"))));
-        test.assert_equal_string("y", test.assert_some<string>(test.assert_ok<Optional<string>>(multipart.parameter(value, "x"))));
-        test.assert_none<string>(test.assert_ok<Optional<string>>(multipart.parameter(value, "size")));
-        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<Optional<string>>(multipart.parameter("form-data; name", "name"))));
-        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<Optional<string>>(multipart.parameter("form-data name=a", "name"))));
-        test.assert_equal_string("é.txt", test.assert_some<string>(test.assert_ok<Optional<string>>(
+        test.assert_equal_string("files", test.assert_some<string>(test.assert_ok<string?>(multipart.parameter(value, "NAME"))));
+        test.assert_equal_string("a \"b\".txt", test.assert_some<string>(test.assert_ok<string?>(multipart.parameter(value, "filename"))));
+        test.assert_equal_string("y", test.assert_some<string>(test.assert_ok<string?>(multipart.parameter(value, "x"))));
+        test.assert_none<string>(test.assert_ok<string?>(multipart.parameter(value, "size")));
+        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<string?>(multipart.parameter("form-data; name", "name"))));
+        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<string?>(multipart.parameter("form-data name=a", "name"))));
+        test.assert_equal_string("é.txt", test.assert_some<string>(test.assert_ok<string?>(
             multipart.parameter("form-data; filename=\"é.txt\"", "filename"))));
     };
 
@@ -146,7 +146,7 @@ let MultipartVectorTests = module (
         test.assert_equal_string("application/octet-stream", a.content_type());
         test.assert(strings.starts_with(a.to_string(), "Part{Headers{Content-Disposition: "));
         test.assert(strings.ends_with(a.to_string(), ", 3 bytes}"));
-        last broken = new multipart.Part(http_headers.of(new(["Content-Disposition"]), new(["form-data; name"])), new uint8[list]());
+        last broken = new multipart.Part(http_headers.of(new(["Content-Disposition"]), new(["form-data; name"])), new List<uint8>());
         test.assert_none<string>(broken.name());
         test.assert_equal_string("form-data", test.assert_some<string>(broken.disposition()));
         test.assert(strings.starts_with(new multipart.MultipartLimits().to_string(), "MultipartLimits{parts=1000"));

@@ -3,10 +3,10 @@ error[E0452]: the standard library would keep or return a value of type 'S', whi
    |
 19 |         console.print_line(peek(optional.value_or<S>(maybe, S.Empty)).to_string());
    |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this use instantiates library code with 'S'
-  ::: $ROOT/stdlib/std/core/optional.nra:27:72
+  ::: $ROOT/stdlib/std/core/optional.nra:26:63
    |
-27 |     export let value_or = func<T>(o: Optional<T>, fallback: T) -> T => match (o) {
-   |                                                                        -----------... the library returns the value here, without creating it
+26 |     export let value_or = func<T>(o: T?, fallback: T) -> T => match (o) {
+   |                                                               -----------... the library returns the value here, without creating it
    |
    = note: a value that holds a borrow obeys the same rules as the borrow itself, in library code too
    = help: hold the value itself rather than a borrow of it, or keep the borrow in a type that this generic does not store or return

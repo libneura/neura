@@ -32,8 +32,8 @@ export let Main = module:program.Entry (
     };
 
     // The scalars of a column with its \uXXXX and \x{XXXX} escapes replaced; "" stands for the empty string.
-    let decode_column = func(column: string) -> uint32[list] {
-        last scalars: uint32[list] = new;
+    let decode_column = func(column: string) -> List<uint32> {
+        last scalars: List<uint32> = new;
         if (column == "\"\"") {
             return scalars;
         }
@@ -65,7 +65,7 @@ export let Main = module:program.Entry (
     };
 
     // Whether an escape names a surrogate code point, which no Neura string holds.
-    let has_surrogate = func(scalars: uint32[list]) -> bool {
+    let has_surrogate = func(scalars: List<uint32>) -> bool {
         for (let scalar in scalars) {
             if (scalar >= 55296 && scalar <= 57343) {
                 return true;

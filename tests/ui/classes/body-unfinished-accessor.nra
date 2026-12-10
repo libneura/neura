@@ -1,0 +1,2 @@
+// 'let.' begins an accessor, not a header component, so the group is a body.
+let Cell = class (let.as );

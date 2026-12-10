@@ -17,15 +17,15 @@ let EqualityHashTests = module (
         agree(layouts.struct_layout(int_layout, layouts.padding_layout(4)),
             layouts.struct_layout(layouts.value(layouts.Carrier.Int32), layouts.padding_layout(4)));
         test.assert(!int_layout.equals(layouts.value(layouts.Carrier.Int64)));
-        agree(segments.of_address(4096), segments.of_address(4096));
-        test.assert(!segments.of_address(4096).equals(segments.of_address(8192)));
+        agree(segments.of_address(4096) as segments.MemorySegment, segments.of_address(4096) as segments.MemorySegment);
+        test.assert(!(segments.of_address(4096) as segments.MemorySegment).equals(segments.of_address(8192) as segments.MemorySegment));
     };
 
     export let test_descriptors_agree_and_format = func() -> void {
         last int_layout = layouts.value(layouts.Carrier.Int32);
         agree(descriptors.of(int_layout, int_layout), descriptors.of(int_layout, int_layout));
         test.assert(!descriptors.of(int_layout, int_layout).equals(descriptors.of_void(int_layout)));
-        test.assert_equal_string("MemorySegment(0x1000, 0)", segments.of_address(4096).to_string());
+        test.assert_equal_string("MemorySegment(0x1000, 0)", (segments.of_address(4096) as segments.MemorySegment).to_string());
     };
 
     export let test_arena_has_a_name = func() -> void {

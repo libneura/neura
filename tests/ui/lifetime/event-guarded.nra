@@ -3,11 +3,11 @@
 import Std.Events.Event as events;
 import Std.Concurrent.Guarded as guards;
 
-let announce = func(event: events.Event<int>, value: int) {
+const announce = func(event: events.Event<int>, value: int) {
     event.emit(value);
 };
 
-let update = func(state: guards.Guarded<int>, event: events.Event<int>) -> int {
+const update = func(state: guards.Guarded<int>, event: events.Event<int>) -> int {
     return state.with<int>(func(value: int) -> int {
         announce(event, value);
         return value + 1;

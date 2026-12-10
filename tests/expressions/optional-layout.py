@@ -25,10 +25,8 @@ LIBRARY = '''
 import * from Std.Core.Optional;
 
 export let Shelf = module (
-    export let Box = class (
-        export last name: string;
+    export let Box = class (export name: string) (
         export let link: Box? = nil;
-        export let init = func(name: string) => set;
         export let linked = func -> Box? => link;
         export override let to_string = func -> string => "box " + name;
     );

@@ -289,7 +289,9 @@ def check_tables(source):
     text = (source / "stdlib/std/net/http/internal/huffman.nra").read_text()
 
     def table(name):
-        found = re.search(r"let " + name + r" = func -> int\[list\] => new\(\[(.*?)\]\);", text, re.S)
+        found = re.search(r"let " + name + r" = func -> List<int> => new\(\[(.*?)\]\);", text, re.S)
+        if found is None:
+            raise SystemExit(f"huffman.nra: no table '{name}' of the form 'let {name} = func -> List<int> => new([...]);'")
         return [int(x) for x in re.findall(r"\d+", found.group(1))]
 
     lengths, codes, counts, symbols = table("lengths"), table("codes"), table("counts"), table("symbols")

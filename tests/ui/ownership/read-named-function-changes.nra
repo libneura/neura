@@ -3,7 +3,7 @@ import * from Std.Core.Pointer;
 
 let Point = class (
     export let x: int64 = 0;
-    export let next: Point = nil;
+    export let next: Point? = nil;
 
     export let bump = func() -> int64 {
         x = x + 1;
@@ -11,11 +11,11 @@ let Point = class (
     };
 );
 
-let reset = func(point: Point) -> int64 {
+const reset = func(point: Point) -> int64 {
     point.x = 0;
     return 0;
 };
 
-let run = func(owner: UniquePointer<Point>) -> int64 {
+const run = func(owner: UniquePointer<Point>) -> int64 {
     return owner.with_read<int64>(reset);
 };

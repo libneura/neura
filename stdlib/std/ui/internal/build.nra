@@ -12,7 +12,7 @@ export let Build = module (
     .NotThreadSafe
     export let Builder = class (
         /// The slot evaluated last; each slot's `next` is the one evaluated before it.
-        export let last_slot: storage.Slot = nil;
+        export let last_slot: storage.Slot? = nil;
 
         /// @brief Names the builder.
         export override let to_string = func -> string => "Builder";
@@ -23,9 +23,12 @@ export let Build = module (
         export last key: string;
         export last view: ui.View;
         /// The item before this one in iteration order; `add_item` sets it.
-        export let next: Item = nil;
+        export let next: Item? = nil;
 
-        export let init = func(key: string, view: ui.View) => set;
+        export let init = func(key: string, view: ui.View) {
+            instance.key = key;
+            instance.view = view;
+        };
 
         /// @brief Names the item and its key.
         export override let to_string = func -> string => "Item(" + key + ")";
@@ -34,7 +37,7 @@ export let Build = module (
     .NotThreadSafe
     export let Items = class (
         /// The last item in iteration order. Walk the items in order with `items_in_order`.
-        export let last_item: Item = nil;
+        export let last_item: Item? = nil;
 
         /// @brief Names the list.
         export override let to_string = func -> string => "Items";
@@ -64,14 +67,14 @@ export let Build = module (
     };
 
     /// @brief The slot values of `view` in the order their holes were evaluated (document order).
-    export let slots_in_order = func(view: ui.View) -> storage.Slot[list] {
-        last reversed: storage.Slot[list] = new();
+    export let slots_in_order = func(view: ui.View) -> List<storage.Slot> {
+        last reversed: List<storage.Slot> = new();
         let slot = view.last_slot;
         while (slot != nil) {
             reversed.append(slot);
             slot = slot.next;
         }
-        last result: storage.Slot[list] = new();
+        last result: List<storage.Slot> = new();
         let i = reversed.length - 1;
         while (i >= 0) {
             result.append(reversed[i]);
@@ -81,14 +84,14 @@ export let Build = module (
     };
 
     /// @brief The items of an `@for` in iteration order.
-    export let items_in_order = func(items: Items) -> Item[list] {
-        last reversed: Item[list] = new();
+    export let items_in_order = func(items: Items) -> List<Item> {
+        last reversed: List<Item> = new();
         let item = items.last_item;
         while (item != nil) {
             reversed.append(item);
             item = item.next;
         }
-        last result: Item[list] = new();
+        last result: List<Item> = new();
         let i = reversed.length - 1;
         while (i >= 0) {
             result.append(reversed[i]);

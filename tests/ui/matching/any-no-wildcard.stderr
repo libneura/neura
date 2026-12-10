@@ -1,8 +1,8 @@
 error[E0410]: non-exhaustive match.is on a value of type any
- --> $DIR/any-no-wildcard.nra:4:35
+ --> $DIR/any-no-wildcard.nra:4:37
   |
-4 | let read = func(v: any) -> int => match.is (v) {
-  |                                   ^^^^^ a value may match no arm
+4 | const read = func(v: any) -> int => match.is (v) {
+  |                                     ^^^^^ a value may match no arm
   |
   = note: type patterns never cover a class, an interface, 'class' or 'any', whatever its attributes
   = help: add a final '_' arm

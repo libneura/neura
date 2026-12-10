@@ -1,8 +1,8 @@
 error[E0901]: 'sealed' does not apply to a function
  --> $DIR/sealed-word-function.nra:2:1
   |
-2 | sealed let helper = func -> int => 1;
+2 | sealed const helper = func -> int => 1;
   | ^^^^^^ 'sealed' applies to classes and interfaces
-  |            ------ this is a function
+  |              ------ this is a function
 
 For more information about this error, try `neura explain E0901`.

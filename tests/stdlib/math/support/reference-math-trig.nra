@@ -229,7 +229,7 @@ export let ReferenceMathTrig = module (
         // set z = scalbn(|x|,ilogb(x)-23)
         let e0 = (ix >> 20) - 1046; // e0 = ilogb(z)-23;
         let z = words.from_words(ix - (e0 << 20), words.low(x));
-        let tx: float64[list] = new;
+        let tx: List<float64> = new;
         for (let i = 0; i < 2; i++) {
             let chunk = (z as int) as float64;
             tx.append(chunk);
@@ -261,8 +261,8 @@ export let ReferenceMathTrig = module (
     };
 
     /// @brief two_over_pi: 2/pi in 24-bit chunks, most significant first.
-    let two_over_pi = func -> int[list] {
-        let table: int[list] = new([
+    let two_over_pi = func -> List<int> {
+        let table: List<int> = new([
             10680707, 7228996, 1387004, 2578385, 16069853, 12639074, // 0xA2F983 0x6E4E44 0x1529FC 0x2757D1 0xF534DD 0xC0DB62
             9804092, 4427841, 16666979, 11263675, 12935607, 2387514, // 0x95993C 0x439041 0xFE5163 0xABDEBB 0xC561B7 0x246E3A
             4345298, 14681673, 3074569, 13734428, 16653803, 1880361, // 0x424DD2 0xE00649 0x2EEA09 0xD1921C 0xFE1DEB 0x1CB129
@@ -279,8 +279,8 @@ export let ReferenceMathTrig = module (
     };
 
     /// @brief PIo2: pi/2 in 24-bit chunks, as float64 values.
-    let pio2_chunks = func -> float64[list] {
-        let table: float64[list] = new([
+    let pio2_chunks = func -> List<float64> {
+        let table: List<float64> = new([
             float64.from_bits(4609753056584663040), // 0x3FF921FB40000000 1.57079625129699707031e+00
             float64.from_bits(4500296887714185216), // 0x3E74442D00000000 7.54978941586159635335e-08
             float64.from_bits(4393339057296375808), // 0x3CF8469880000000 5.39030252995776476554e-15
@@ -298,7 +298,7 @@ export let ReferenceMathTrig = module (
 
     /// @brief __kernel_rem_pio2 with prec 2 (53-bit result in y0 + y1) and the two_over_pi table. x holds nx
     /// 24-bit chunks of |input| scaled by 2^-e0; returns [n mod 8, y0, y1].
-    let rem_pio2_kernel = func(x: float64[list], e0: int, nx: int) -> (int, float64, float64) {
+    let rem_pio2_kernel = func(x: List<float64>, e0: int, nx: int) -> (int, float64, float64) {
         let two24 = float64.from_bits(4715268809856909312); // 0x4170000000000000 1.67772160000000000000e+07
         let twon24 = float64.from_bits(4499096027743125504); // 0x3E70000000000000 5.96046447753906250000e-08
         let ipio2 = two_over_pi();
@@ -313,10 +313,10 @@ export let ReferenceMathTrig = module (
         }
         let q0 = e0 - 24 * (jv + 1);
         // set up f[0] to f[jx+jk] where f[jx+jk] = ipio2[jv+jk]
-        let f: float64[list] = new;
-        let iq: int[list] = new;
-        let q: float64[list] = new;
-        let fq: float64[list] = new;
+        let f: List<float64> = new;
+        let iq: List<int> = new;
+        let q: List<float64> = new;
+        let fq: List<float64> = new;
         for (let i = 0; i < 20; i++) {
             f.append(0.0);
             iq.append(0);

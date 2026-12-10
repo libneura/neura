@@ -61,6 +61,7 @@ c-import
 c-import-windows-coff
 calls-format-corpus
 calls-private-members
+class-headers
 imports-legacy-classes
 concurrency-frontend
 concurrency-io
@@ -96,9 +97,10 @@ diagnostics-unit-source-map
 diagnostics-unit-width
 doc-examples
 expressions-equivalence
+collections-equivalence
+collections-scale
 expressions-nil-dispatch
 expressions-nil-elision
-expressions-nil-intentional
 expressions-nil-loop-scaling
 expressions-optional-layout
 expressions-optional-scaling
@@ -107,14 +109,16 @@ expressions-optional-steps
 expressions-nil-override-defaults
 expressions-nil-summary-kinds
 expressions-nil-table
-expressions-nil-warnings
 expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
 expressions-interpolation-text
+expressions-multiple-assignment
+expressions-multiple-assignment-scale
 frontend
 hook-operations
-hook-references
+hook-forms
+released-hooks030
 host-windows-secret-memory
 hpack-codec
 image-fuzz-append-runs
@@ -122,7 +126,6 @@ image-fuzz-corpus
 ir-optimization-behavior
 ir-optimization-cli
 ir-optimization-concurrency
-ir-optimization-hooks
 ir-optimization-structure
 ir-optimization-verifier
 kernels-abi
@@ -178,9 +181,6 @@ lifetime-programs-generator-reentry
 lifetime-programs-generator-regions
 lifetime-programs-generator-resume-deopt
 lifetime-programs-generator-twice
-lifetime-programs-hook-defer
-lifetime-programs-hook-using
-lifetime-programs-hook-yield
 lifetime-programs-iterator-owned
 lifetime-programs-propagation-cleanup
 lifetime-programs-region-cleanup
@@ -456,8 +456,8 @@ tooling-image_inspection
 tooling-laws
 tooling-lsp_editor_regressions
 tooling-lsp_format_regressions
-tooling-lsp_hooks
 tooling-lsp_parameters
+tooling-lsp_startup
 tooling-lsp_protocol
 tooling-lsp_scaling
 tooling-refactor_protocol
@@ -466,6 +466,7 @@ tooling-test-output
 tooling-test_protocol
 tools-components
 tools-install
+tools-nil-migrate
 tools-parity
 typed-numeric-literals
 ui-accessors
@@ -478,7 +479,6 @@ ui-concurrency
 ui-copies
 ui-expressions
 ui-frozen
-ui-hooks
 ui-kernels
 ui-laws
 ui-lexer

@@ -785,7 +785,7 @@ foreach(trap IN LISTS traps)
     expect_run("trap ${name}" "${TEST_DIR}/${name}.nvr" "${expected}" "${status}" "${pattern}" ${options})
     # The traps of absent optionals and nil references stop the same way at
     # every tier and with native code on and off.
-    if(name MATCHES "^(unwrap-absent|nil-receiver|hook-.*absent|optional-)")
+    if(name MATCHES "^(unwrap-absent|nil-receiver|optional-)")
         foreach(mode IN LISTS optional_modes)
             string(REPLACE "," ";" mode_args "${mode}")
             expect_run("trap ${name} ${mode}" "${TEST_DIR}/${name}.nvr" "${expected}" "${status}" "${pattern}"

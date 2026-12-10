@@ -1,8 +1,8 @@
 error[E0473]: 'using' needs a function that returns 'Result<T>'
   --> $DIR/using-int-function.nra:11:5
    |
-10 | let work = func() -> int {
-   |                      --- the function returns 'int32'
+10 | const work = func() -> int {
+   |                        --- the function returns 'int32'
 11 |     using (const source = open()) {
    |     ^^^^^
    |

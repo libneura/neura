@@ -7,14 +7,14 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Result;
 
-let Wide = record (low: int64, high: int64, zero: uint64, top: uint64, small: int8);
+const Wide = record (low: int64, high: int64, zero: uint64, top: uint64, small: int8);
 let WideJson = derive json.Codec<Wide>;
 let PinnedJson = derive json.Codec<Wide> {
     field Wide.low: "min";
     field Wide.top: "max";
 };
 
-let result_line = func<T>(value: Result<T>) {
+const result_line = func<T>(value: Result<T>) {
     match (value) {
         Result.Ok(_) => {
             console.print_line("ok");
@@ -35,7 +35,7 @@ let result_line = func<T>(value: Result<T>) {
     }
 };
 
-let text_of = func(value: Result<string>) -> string => match (value) {
+const text_of = func(value: Result<string>) -> string => match (value) {
     Result.Ok(text) => text,
     Result.Err(_) => "error",
 };

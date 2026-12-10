@@ -44,11 +44,11 @@ export let HashCore = module (
     /// @brief The index and entry metadata for an open-addressed hash table.
     export let HashCore = class (
         /// @brief Power-of-two array of dense entry numbers, empty slots, and tombstones.
-        export let index: int[list] = new;
+        export let index: List<int> = new;
         /// @brief Spread hashes in insertion order.
-        export let hashes: uint32[list] = new;
+        export let hashes: List<uint32> = new;
         /// @brief False for a removed entry.
-        export let live: bool[list] = new;
+        export let live: List<bool> = new;
         /// @brief The number of live entries.
         export let count: int = 0;
         /// @brief Advanced by every structural change and every compaction.
@@ -166,8 +166,8 @@ export let HashCore = module (
 
         /// @brief The old entry numbers of the live entries, in order.
         .Pure
-        export let live_entries = func -> int[list] {
-            last order: int[list] = new;
+        export let live_entries = func -> List<int> {
+            last order: List<int> = new;
             last length = live.length;
             let entry = 0;
             while (entry < length) {
@@ -182,7 +182,7 @@ export let HashCore = module (
         /// @brief Rebuilds the dense lists and the index from `order` (from
         /// live_entries) for a table of `table_size` slots, by probing from
         /// each cached hash for the first Empty slot.
-        export let rebuild = func(order: int[list], table_size: int) {
+        export let rebuild = func(order: List<int>, table_size: int) {
             hashes = reordered_hashes(hashes, order);
             live = all_live(order.length);
             index = filled_index(hashes, table_size);
@@ -216,7 +216,7 @@ export let HashCore = module (
             if (live.length != length || length > (size >> 1)) {
                 trap_with_message("invalid state: hash table entries");
             }
-            last seen: int[list] = new;
+            last seen: List<int> = new;
             let live_count = 0;
             let entry = 0;
             while (entry < length) {
@@ -295,8 +295,8 @@ export let HashCore = module (
     export let with_capacity = func(capacity: int) -> HashCore => new(table_size_for(capacity));
 
     /// @brief Allocates `size` index slots initialized to `Empty`.
-    let empty_index = func(size: int) -> int[list] {
-        last slots: int[list] = new;
+    let empty_index = func(size: int) -> List<int> {
+        last slots: List<int> = new;
         let i = 0;
         while (i < size) {
             slots.append(Empty);
@@ -306,8 +306,8 @@ export let HashCore = module (
     };
 
     /// @brief Copies cached hashes at the old entry numbers in `order`.
-    let reordered_hashes = func(old: uint32[list], order: int[list]) -> uint32[list] {
-        last result: uint32[list] = new;
+    let reordered_hashes = func(old: List<uint32>, order: List<int>) -> List<uint32> {
+        last result: List<uint32> = new;
         last count = order.length;
         let i = 0;
         while (i < count) {
@@ -318,8 +318,8 @@ export let HashCore = module (
     };
 
     /// @brief Builds a list of `count` true flags for compacted entries.
-    let all_live = func(count: int) -> bool[list] {
-        last result: bool[list] = new;
+    let all_live = func(count: int) -> List<bool> {
+        last result: List<bool> = new;
         let i = 0;
         while (i < count) {
             result.append(true);
@@ -329,7 +329,7 @@ export let HashCore = module (
     };
 
     /// @brief Reinserts every cached spread hash by linear probing into a fresh index.
-    let filled_index = func(spread_hashes: uint32[list], size: int) -> int[list] {
+    let filled_index = func(spread_hashes: List<uint32>, size: int) -> List<int> {
         last slots = empty_index(size);
         last mask = size - 1;
         last count = spread_hashes.length;

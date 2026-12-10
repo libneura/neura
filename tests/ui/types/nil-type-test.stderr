@@ -1,8 +1,8 @@
 error[E0425]: nil requires an optional type
- --> $DIR/nil-type-test.nra:3:30
+ --> $DIR/nil-type-test.nra:3:32
   |
-3 | let test = func() -> bool => nil is Shape;
-  |                              ^^^ nil has no type to test
+3 | const test = func() -> bool => nil is Shape;
+  |                                ^^^ nil has no type to test
   |
   = help: test an optional for absence with '== nil'
 

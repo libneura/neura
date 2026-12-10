@@ -27,13 +27,13 @@ import * from Std.Collections.StringMap;
 export let Json = module (
     /// @brief Represents null, booleans, number text, strings, arrays, and ordered object members.
     .Since("0.1.0")
-    export let JsonValue = enum (
+    export const JsonValue = enum (
         Null,
         Boolean(bool),
         Number(string),
         Text(string),
-        Array(JsonValue[list]),
-        Object((string, JsonValue)[list])
+        Array(List<JsonValue>),
+        Object(List<(string, JsonValue)>)
     );
 
     /// @brief The deepest nesting of arrays and objects that parse accepts.
@@ -57,7 +57,7 @@ export let Json = module (
 
     /// @brief The value of the first member with the name.
     .[NoDiscard, Pure, ThreadSafe]
-    export let member = func(members: (string, JsonValue)[list], name: string) -> Optional<JsonValue> {
+    export let member = func(members: List<(string, JsonValue)>, name: string) -> JsonValue? {
         for (let entry in members) {
             if (entry[0] == name) {
                 return Optional<JsonValue>.Some(entry[1]);
@@ -69,7 +69,7 @@ export let Json = module (
     /// @brief Some(the value) when the text is a JSON number with no fraction and no exponent whose value fits
     /// in int64; otherwise None, including for text that is not a JSON number.
     .[Pure, ThreadSafe]
-    export let number_to_int64 = func(text: string) -> Optional<int64> {
+    export let number_to_int64 = func(text: string) -> int64? {
         last count = text.byte_length;
         if (scan_number(text, 0) != count) {
             return Optional<int64>.None;
@@ -159,7 +159,7 @@ export let Json = module (
     /// "invalid argument: number text".
     .[NoDiscard, Pure, ThreadSafe]
     export let write = func(value: JsonValue) -> string {
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         write_value(out, value, -1, 0);
         return text_of(out);
     };
@@ -174,7 +174,7 @@ export let Json = module (
         if (indent < 0) {
             trap_with_message("invalid argument: negative indent");
         }
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         write_value(out, value, indent, 0);
         return text_of(out);
     };
@@ -249,7 +249,7 @@ export let Json = module (
     /// @brief A TreeMap from each member name to its value, ordered by `Strings.compare`, so a lookup costs
     /// O(log n) whatever the names' hash codes. For a repeated name the last value wins, as in parse.
     .ThreadSafe
-    export let index = func(members: (string, JsonValue)[list]) -> tree_maps.TreeMap<string, JsonValue> {
+    export let index = func(members: List<(string, JsonValue)>) -> tree_maps.TreeMap<string, JsonValue> {
         last map = tree_maps.create<string, JsonValue>(strings.compare);
         for (let entry in members) {
             map.set(entry[0], entry[1]);
@@ -265,15 +265,15 @@ export let Json = module (
     .NotThreadSafe
     let NameIndex = class (
         /// @brief The name of each node.
-        last names: string[list] = new;
+        last names: List<string> = new;
         /// @brief The member position of each node.
-        last positions: int[list] = new;
+        last positions: List<int> = new;
         /// @brief The smaller child of each node, or -1.
-        last lesser: int[list] = new;
+        last lesser: List<int> = new;
         /// @brief The greater child of each node, or -1.
-        last greater: int[list] = new;
+        last greater: List<int> = new;
         /// @brief The height of each node's subtree; a leaf is 1.
-        last heights: int[list] = new;
+        last heights: List<int> = new;
         /// @brief The root node, or -1 when empty.
         let root: int = -1;
 
@@ -368,8 +368,7 @@ export let Json = module (
     /// read, or -1 after recording the first failure. Values and strings are returned through the fields
     /// `value` and `text_value`. Offsets travel as arguments rather than fields because every field access is
     /// an NVM step.
-    .Final
-    let Parser = class (
+    const Parser = class (
         /// @brief The parsed JSON value, initially Null.
         export let value: JsonValue = JsonValue.Null;
         /// @brief The last string decoded by the parser.
@@ -384,11 +383,11 @@ export let Json = module (
         export let failure_message: string = "";
 
         /// @brief Initializes a parser with an empty result and no recorded failure.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Parses the whole text; afterwards `value` or the failure fields hold the outcome.
-        export let document = func(text: string) {
+        export const document = func(text: string) {
             last count = text.byte_length;
             let p = skip_whitespace(text, count, 0);
             if (p == count) {
@@ -406,7 +405,7 @@ export let Json = module (
         };
 
         /// @brief Records only the first parse failure and returns the failure sentinel.
-        let fail = func(kind: ParseErrorKind, offset: int, message: string) -> int {
+        const fail = func(kind: ParseErrorKind, offset: int, message: string) -> int {
             if (!failed) {
                 failed = true;
                 failure_kind = kind;
@@ -417,12 +416,12 @@ export let Json = module (
         };
 
         /// @brief Reports premature end at the input's byte length.
-        let end_of_input = func(count: int) -> int =>
+        const end_of_input = func(count: int) -> int =>
             fail(ParseErrorKind.UnexpectedEnd, count, "unexpected end of input");
 
         /// @brief The value at the first non-whitespace byte at or after `start`; `depth` arrays and objects
         /// enclose it.
-        let value_at = func(text: string, count: int, start: int, depth: int) -> int {
+        const value_at = func(text: string, count: int, start: int, depth: int) -> int {
             let p = start;
             if (p == count) {
                 return end_of_input(count);
@@ -472,7 +471,7 @@ export let Json = module (
         };
 
         /// @brief Matches a JSON literal and reports the first mismatch or premature end.
-        let literal = func(text: string, count: int, p: int, word: string) -> int {
+        const literal = func(text: string, count: int, p: int, word: string) -> int {
             last length = word.byte_length;
             last end = p + length;
             // The slice is valid when its end is a character boundary.
@@ -494,7 +493,7 @@ export let Json = module (
         };
 
         /// @brief The failure for a number whose grammar breaks at `at`.
-        let number_failure = func(text: string, count: int, at: int) -> int {
+        const number_failure = func(text: string, count: int, at: int) -> int {
             if (at == count) {
                 return end_of_input(count);
             }
@@ -506,11 +505,11 @@ export let Json = module (
         };
 
         /// @brief Parses an array, enforcing the nesting limit and rejecting trailing commas.
-        let array_at = func(text: string, count: int, start: int, depth: int) -> int {
+        const array_at = func(text: string, count: int, start: int, depth: int) -> int {
             if (depth > MaxDepth) {
                 return fail(ParseErrorKind.OutOfRange, start, "nesting deeper than 512");
             }
-            last items: JsonValue[list] = new;
+            last items: List<JsonValue> = new;
             let p = skip_whitespace(text, count, start + 1);
             if (p < count && text.byte_at(p) == 93) {
                 value = JsonValue.Array(items);
@@ -545,18 +544,18 @@ export let Json = module (
         };
 
         /// @brief Parses an object, replacing a duplicate name's value at its original position.
-        let object_at = func(text: string, count: int, start: int, depth: int) -> int {
+        const object_at = func(text: string, count: int, start: int, depth: int) -> int {
             if (depth > MaxDepth) {
                 return fail(ParseErrorKind.OutOfRange, start, "nesting deeper than 512");
             }
-            last members: (string, JsonValue)[list] = new;
+            last members: List<(string, JsonValue)> = new;
             // The member names, read without unpacking the tuples, and the
             // member positions by name once the object is large enough
             // that scanning for a repeated name would cost more. The
             // positions are ordered by name, so names chosen to share a
             // hash code cost no more than any others.
-            last names: string[list] = new;
-            let positions: NameIndex = nil;
+            last names: List<string> = new;
+            let positions: NameIndex? = nil;
             let p = skip_whitespace(text, count, start + 1);
             if (p < count && text.byte_at(p) == 125) {
                 value = JsonValue.Object(members);
@@ -606,9 +605,9 @@ export let Json = module (
                     if (existing < 0 && size == 16) {
                         positions = new NameIndex();
                         for (let k = 0; k < size; k++) {
-                            positions.add(names[k], k);
+                            (positions as NameIndex).add(names[k], k);
                         }
-                        positions.add(name, size);
+                            (positions as NameIndex).add(name, size);
                     }
                 } else {
                     existing = positions.find(name);
@@ -646,14 +645,14 @@ export let Json = module (
 
         /// @brief The string whose opening quote is at `start`, into `text_value`. Text without escapes is one
         /// slice; otherwise the bytes are copied and the escapes decoded.
-        let string_at = func(text: string, count: int, start: int) -> int {
+        const string_at = func(text: string, count: int, start: int) -> int {
             last first = start + 1;
             let i = plain_end(text, count, first);
             if (i < count && text.byte_at(i) == 34) {
                 text_value = text.slice(first, i);
                 return i + 1;
             }
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             copy_bytes(out, text, first, i);
             while (i < count) {
                 last b = text.byte_at(i);
@@ -705,7 +704,7 @@ export let Json = module (
 
         /// @brief Decodes the \u escape whose backslash is at `at`, and the low half of a surrogate pair after
         /// it, into `out`. Returns the offset after the escape or pair.
-        let unicode_escape = func(out: uint8[list], text: string, count: int, at: int) -> int {
+        const unicode_escape = func(out: List<uint8>, text: string, count: int, at: int) -> int {
             last unit = hex_unit(text, count, at);
             if (unit < 0) {
                 return -1;
@@ -739,7 +738,7 @@ export let Json = module (
 
         /// @brief The 16-bit value of the four hex digits after the \u at `at`, or -1 after recording a
         /// failure.
-        let hex_unit = func(text: string, count: int, at: int) -> int {
+        const hex_unit = func(text: string, count: int, at: int) -> int {
             let unit = 0;
             for (let k = 2; k < 6; k++) {
                 if (at + k >= count) {
@@ -763,7 +762,7 @@ export let Json = module (
         };
 
         /// @brief Names the parser and whether it has failed.
-        export override let to_string = func -> string => "Parser(" + (if (failed) "failed" else "ok") + ")";
+        export override const to_string = func -> string => "Parser(" + (if (failed) "failed" else "ok") + ")";
     );
 
     /// @brief The first offset at or after `start` that is not JSON whitespace (space, tab, LF, CR), or
@@ -808,7 +807,7 @@ export let Json = module (
     };
 
     /// @brief Appends the bytes of `text` from `start` up to `end`, four at a time where possible.
-    let copy_bytes = func(out: uint8[list], text: string, start: int, end: int) {
+    let copy_bytes = func(out: List<uint8>, text: string, start: int, end: int) {
         let i = start;
         while (i + 4 <= end) {
             out.append(text.byte_at(i));
@@ -916,7 +915,7 @@ export let Json = module (
 
     /// @brief Appends the value's text. A negative indent writes no whitespace; otherwise `level` is the
     /// nesting depth of the value.
-    let write_value = func(out: uint8[list], value: JsonValue, indent: int, level: int) {
+    let write_value = func(out: List<uint8>, value: JsonValue, indent: int, level: int) {
         match (value) {
             JsonValue.Null => {
                 copy_bytes(out, "null", 0, 4);
@@ -975,7 +974,7 @@ export let Json = module (
     };
 
     /// @brief Appends a newline and indentation in pretty mode.
-    let new_line = func(out: uint8[list], indent: int, level: int) {
+    let new_line = func(out: List<uint8>, indent: int, level: int) {
         if (indent < 0) {
             return;
         }
@@ -987,7 +986,7 @@ export let Json = module (
     };
 
     /// @brief Appends the string in quotes, escaping the quote, the backslash, and every byte below 0x20.
-    let append_string = func(out: uint8[list], s: string) {
+    let append_string = func(out: List<uint8>, s: string) {
         out.append(34);
         last count = s.byte_length;
         let i = 0;
@@ -1041,7 +1040,7 @@ export let Json = module (
     };
 
     /// @brief Encodes a scalar into UTF-8 bytes and appends them to the output.
-    let append_scalar = func(out: uint8[list], value: uint32) {
+    let append_scalar = func(out: List<uint8>, value: uint32) {
         if (value < 128) {
             out.append(value as uint8);
         } else if (value < 2048) {
@@ -1060,7 +1059,7 @@ export let Json = module (
     };
 
     /// @brief Text from bytes this module built from whole characters.
-    let text_of = func(bytes: uint8[list]) -> string {
+    let text_of = func(bytes: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(bytes);
         if (!valid) {
             trap_with_message("invalid state: built text is not UTF-8");
@@ -1080,7 +1079,7 @@ export let Json = module (
     };
 
     /// @brief Tests equal length and recursively compares corresponding elements.
-    let arrays_equal = func(a: JsonValue[list], b: JsonValue[list]) -> bool {
+    let arrays_equal = func(a: List<JsonValue>, b: List<JsonValue>) -> bool {
         last count = a.length;
         if (count != b.length) {
             return false;
@@ -1092,7 +1091,7 @@ export let Json = module (
     };
 
     /// @brief Compares object members without regard to order, with a fast path for matching order.
-    let objects_equal = func(a: (string, JsonValue)[list], b: (string, JsonValue)[list]) -> bool {
+    let objects_equal = func(a: List<(string, JsonValue)>, b: List<(string, JsonValue)>) -> bool {
         last count = a.length;
         if (count != b.length) {
             return false;
@@ -1106,7 +1105,7 @@ export let Json = module (
     };
 
     /// @brief Whether each member of `a` has a member of `b` with the same name and an equal value.
-    let each_matched = func(a: (string, JsonValue)[list], b: (string, JsonValue)[list]) -> bool {
+    let each_matched = func(a: List<(string, JsonValue)>, b: List<(string, JsonValue)>) -> bool {
         for (let entry in a) {
             let found = false;
             for (let other in b) {
@@ -1121,7 +1120,7 @@ export let Json = module (
     };
 
     /// @brief Combines the hashes of the array elements in order.
-    let array_hash = func(items: JsonValue[list]) -> uint32 {
+    let array_hash = func(items: List<JsonValue>) -> uint32 {
         let h: uint32 = 5;
         for (let item in items) {
             h = hashing.combine(h, hash(item));
@@ -1130,8 +1129,8 @@ export let Json = module (
     };
 
     /// @brief Combines distinct member-pair hashes without regard to member order.
-    let object_hash = func(members: (string, JsonValue)[list]) -> uint32 {
-        last pairs: uint32[list] = new;
+    let object_hash = func(members: List<(string, JsonValue)>) -> uint32 {
+        last pairs: List<uint32> = new;
         for (let entry in members) {
             pairs.append(hashing.combine(entry[0].hash_code(), hash(entry[1])));
         }
@@ -1176,7 +1175,7 @@ export let Json = module (
         }
         // The significant digits, read through the integer part and then
         // the fraction.
-        last digits: uint8[list] = new;
+        last digits: List<uint8> = new;
         let started = false;
         for (let k = i; k < integer_end; k++) {
             last b = text.byte_at(k);
@@ -1247,7 +1246,7 @@ export let Json = module (
             delta = -adjustment;
         }
         // Ten leading zeros absorb any carry: the adjustment is below 10^10.
-        last bytes: uint8[list] = new([48, 48, 48, 48, 48, 48, 48, 48, 48, 48]);
+        last bytes: List<uint8> = new([48, 48, 48, 48, 48, 48, 48, 48, 48, 48]);
         for (let k = 0; k < length; k++) {
             bytes.append(digits.byte_at(k));
         }
@@ -1270,7 +1269,7 @@ export let Json = module (
         while (bytes[first] == 48) {
             first++;
         }
-        last kept: uint8[list] = new;
+        last kept: List<uint8> = new;
         if (negative) {
             kept.append(45);
         }
@@ -1283,10 +1282,10 @@ export let Json = module (
 
     /// @brief Static signatures of a compiler-derived JSON codec for T.
     export let Codec = interface<T> (
-        static let to_json = func(value: T) -> Result<JsonValue>;
-        static let encode = func(value: T) -> Result<string>;
-        static let from_json = func(value: JsonValue) -> Result<T>;
-        static let decode = func(text: string) -> Result<T>;
+        static const to_json = func(value: T) -> Result<JsonValue>;
+        static const encode = func(value: T) -> Result<string>;
+        static const from_json = func(value: JsonValue) -> Result<T>;
+        static const decode = func(text: string) -> Result<T>;
     );
 
     /// @brief Parses the JSON grammar while preserving every object member in encounter order.
@@ -1314,22 +1313,21 @@ export let Json = module (
 
     // The ordinary parser keeps its original class, code, and source locations.
     // This parser shares its token scanners and asks it to decode escaped strings.
-    .Final
-    let OrderedParser = class (
+    const OrderedParser = class (
         export let value: JsonValue = JsonValue.Null;
         let string_value: string = "";
-        let escaped_string: Parser = nil;
+        let escaped_string: Parser? = nil;
 
-        export let init = func {
+        export const init = func {
         };
 
-        export let document = func(text: string) -> bool {
+        export const document = func(text: string) -> bool {
             last count = text.byte_length;
             last end = value_at(text, count, 0, 0);
             return end >= 0 && skip_whitespace(text, count, end) == count;
         };
 
-        let value_at = func(text: string, count: int, start: int, depth: int) -> int {
+        const value_at = func(text: string, count: int, start: int, depth: int) -> int {
             last p = skip_whitespace(text, count, start);
             if (p == count) {
                 return -1;
@@ -1370,7 +1368,7 @@ export let Json = module (
             return -1;
         };
 
-        let literal = func(text: string, count: int, start: int, word: string) -> int {
+        const literal = func(text: string, count: int, start: int, word: string) -> int {
             last length = word.byte_length;
             if (length > count - start) {
                 return -1;
@@ -1383,11 +1381,11 @@ export let Json = module (
             return start + length;
         };
 
-        let array_at = func(text: string, count: int, start: int, depth: int) -> int {
+        const array_at = func(text: string, count: int, start: int, depth: int) -> int {
             if (depth > MaxDepth) {
                 return -1;
             }
-            last items: JsonValue[list] = new;
+            last items: List<JsonValue> = new;
             let p = skip_whitespace(text, count, start + 1);
             if (p < count && text.byte_at(p) == 93) {
                 value = JsonValue.Array(items);
@@ -1416,11 +1414,11 @@ export let Json = module (
             return -1;
         };
 
-        let object_at = func(text: string, count: int, start: int, depth: int) -> int {
+        const object_at = func(text: string, count: int, start: int, depth: int) -> int {
             if (depth > MaxDepth) {
                 return -1;
             }
-            last members: (string, JsonValue)[list] = new;
+            last members: List<(string, JsonValue)> = new;
             let p = skip_whitespace(text, count, start + 1);
             if (p < count && text.byte_at(p) == 125) {
                 value = JsonValue.Object(members);
@@ -1458,7 +1456,7 @@ export let Json = module (
             return -1;
         };
 
-        let string_at = func(text: string, count: int, start: int) -> int {
+        const string_at = func(text: string, count: int, start: int) -> int {
             last first = start + 1;
             let p = plain_end(text, count, first);
             if (p < count && text.byte_at(p) == 34) {
@@ -1478,11 +1476,11 @@ export let Json = module (
                 decoder = new Parser();
                 escaped_string = decoder;
             }
-            decoder.document(text.slice(start, p + 1));
-            if (decoder.failed) {
+                (decoder as Parser).document(text.slice(start, p + 1));
+            if ((decoder as Parser).failed) {
                 return -1;
             }
-            match (decoder.value) {
+            match ((decoder as Parser).value) {
                 JsonValue.Text(decoded) => {
                     string_value = decoded;
                 },
@@ -1494,6 +1492,6 @@ export let Json = module (
         };
 
         /// @brief Names the parser.
-        export override let to_string = func -> string => "OrderedParser";
+        export override const to_string = func -> string => "OrderedParser";
     );
 );

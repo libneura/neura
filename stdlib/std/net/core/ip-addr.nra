@@ -23,7 +23,7 @@ import * from Std.Core.Optional;
 export let IpAddr = module (
     /// @brief An IPv4 or an IPv6 address.
     .Since("0.3.0")
-    export let IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr));
+    export const IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr));
 
     /// @brief Parses an IPv6 address (with optional zone) when the text contains `:`, otherwise a strict
     /// dotted-decimal IPv4 address; the error is that of the parser chosen.
@@ -52,7 +52,7 @@ export let IpAddr = module (
 
     /// @brief The address bytes in network order: 4 for IPv4, 16 for IPv6 (the zone is not included).
     .[NoDiscard, Pure, ThreadSafe]
-    export let octets = func(ip: IpAddr) -> uint8[list] => match (ip) {
+    export let octets = func(ip: IpAddr) -> List<uint8> => match (ip) {
         IpAddr.V4(a) => a.octets(),
         IpAddr.V6(a) => a.octets(),
     };

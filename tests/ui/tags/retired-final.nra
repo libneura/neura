@@ -1,0 +1,45 @@
+// The retired tag '.Final' (E0234): the fix removes the tag, or its item
+// of a group, and writes 'const' for the introducer 'let'.
+/// A point that no class extends.
+.Final
+export let Point = class (
+    export let x: int = 0;
+);
+
+.[Final, NotThreadSafe]
+let Counter = class (
+    export let n: int = 0;
+);
+
+.[NotThreadSafe, Final]
+let Gauge = class (
+    export let n: int = 0;
+);
+
+.[Final]
+let Meter = class (
+    export let n: int = 0;
+);
+
+let Shape = class (
+    .Final
+    export let sides = func -> int => 0;
+    .Final export let name = func -> string => "shape";
+    /// Already closed.
+    .Final
+    export const area = func -> int => 0;
+);
+
+let Named = interface (
+    .Final
+    let name = func -> string => "named";
+);
+
+let Base = class (
+    export let name = func -> string => "base";
+);
+
+let Derived = class : Base (
+    .Final
+    export override let name = func -> string => "derived";
+);

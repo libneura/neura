@@ -5,7 +5,7 @@ import Std.Events.Event as events;
 let Counter = class (
     export let total: int = 0;
 );
-let attach = func(event: events.Event<int>, counter: Counter) -> events.Subscription {
+const attach = func(event: events.Event<int>, counter: Counter) -> events.Subscription {
     return event.subscribe(new func(value: int) {
         counter.total += value;
     });

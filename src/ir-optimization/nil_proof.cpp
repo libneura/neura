@@ -443,7 +443,7 @@ private:
             flow.forget();
             return false;
         default:
-            // This includes hook results, globals by indirection, field
+            // This includes globals by indirection, field
             // mutation, destruction, scheduler operations and unknown calls.
             flow.forget();
             return false;

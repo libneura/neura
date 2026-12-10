@@ -3,4 +3,4 @@ let Box = class (
     export let size: int = 1;
     export let grow = func() -> int => size + 1;
 );
-let grown = func(box: Box?) -> int => box.grow();
+const grown = func(box: Box?) -> int => box.grow();

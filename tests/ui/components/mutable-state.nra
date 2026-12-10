@@ -1,4 +1,4 @@
 // A state of a list (E0580; Components030 case 25).
 import Std.Ui as ui;
 
-let rows = new ui.State<int32[list]>(new);
+let rows = new ui.State<List<int32>>(new);

@@ -28,7 +28,7 @@ std::size_t count_named(const IrProgram& program, std::string_view name) {
 }
 
 IrProgram lower_source(std::string_view name, const std::string& source) {
-    const auto path = fs::temp_directory_path() / "neura-generics-tests" / (std::string(name) + ".nra");
+    const auto path = scratch_path("neura-generics-tests") / (std::string(name) + ".nra");
     fs::create_directories(path.parent_path());
     std::ofstream(path) << source;
     return lower_files({path});
@@ -64,11 +64,9 @@ NEURA_TEST(generics, specialization_is_deterministic) {
 
 NEURA_TEST(generics, limits_stop_unbounded_specialization) {
     const std::string nested = R"(
-let Box = class<T> (
-    export let value: T;
-);
-let use = func() -> int32 {
-    let deep = new Box<Box<Box<Box<int32>>>>();
+let Box = class<T> (export value: T);
+const use = func() -> int32 {
+    let deep = new Box<Box<Box<Box<int32>>>>(new Box<Box<Box<int32>>>(new Box<Box<int32>>(new Box<int32>(0))));
     return 0;
 };
 )";
@@ -83,7 +81,7 @@ let use = func() -> int32 {
         fail("a nesting limit of 3 should stop Box<Box<Box<Box<int32>>>>");
     } catch (const Diagnostic& error) {
         check(std::string(error.what()).find("nest deeper than 3 levels") != std::string::npos, error.what());
-        check_equal(error.span.line, std::size_t{6}, "the diagnostic points at the instantiating line");
+        check_equal(error.span.line, std::size_t{4}, "the diagnostic points at the instantiating line");
     }
     auto many = lower_files({program_path(environment, "generics")});
     limits = {};

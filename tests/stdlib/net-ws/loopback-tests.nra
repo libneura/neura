@@ -20,16 +20,16 @@ let LoopbackTests = module (
     let Pump = class (
         last client: tcp_stream.TcpStream;
         last server_stream: tcp_stream.TcpStream;
-        export let server: optional.Optional<ws.WebSocket> = optional.Optional<ws.WebSocket>.None;
+        export let server: ws.WebSocket? = optional.Optional<ws.WebSocket>.None;
 
         export let init = func(client_side: tcp_stream.TcpStream, server_side: tcp_stream.TcpStream) {
             client = client_side;
             server_stream = server_side;
         };
 
-        export let read = func(max: int) -> result.Result<uint8[list]> {
+        export let read = func(max: int) -> result.Result<List<uint8>> {
             if (!optional.is_some<ws.WebSocket>(server)) {
-                last supported: string[list] = new(["echo"]);
+                last supported: List<string> = new(["echo"]);
                 server = optional.Optional<ws.WebSocket>.Some(test.assert_ok<ws.WebSocket>(
                     ws.accept(ws.over_tcp(server_stream), supported, random.seeded(2), ws.default_options())));
             }
@@ -41,7 +41,7 @@ let LoopbackTests = module (
 
     let text_of = func(socket: ws.WebSocket) -> string {
         last message = test.assert_some<messages.Message>(
-            test.assert_ok<optional.Optional<messages.Message>>(socket.receive()));
+            test.assert_ok<messages.Message?>(socket.receive()));
         return match (message) {
             messages.Message.Text(text) => text,
             messages.Message.Binary(_) => "<binary>",
@@ -56,13 +56,13 @@ let LoopbackTests = module (
         last pump = new Pump(client_stream, server_stream);
         last transport = new ws.StreamTransport(new bound(pump.read), new bound(client_stream.write),
             new bound(client_stream.close), 4096);
-        last protocols: string[list] = new(["echo"]);
+        last protocols: List<string> = new(["echo"]);
         last request = handshake.client_request("127.0.0.1", "/echo", random.seeded(1), protocols, "");
         last client = test.assert_ok<ws.WebSocket>(ws.connect(transport, request, random.seeded(3), ws.default_options()));
         last server = test.assert_some<ws.WebSocket>(pump.server);
         test.assert_equal_string("echo", test.assert_some<string>(client.protocol));
         // A 70,000-byte message uses the 64-bit length form and two fragments.
-        last big: uint8[list] = new;
+        last big: List<uint8> = new;
         for (let i = 0; i < 70000; i++) {
             big.append((i % 251) as uint8);
         }
@@ -70,7 +70,7 @@ let LoopbackTests = module (
         test.assert_ok<unit.Unit>(client.send(messages.Message.Binary(big)));
         test.assert_equal_string("hello over tcp", text_of(server));
         last received = test.assert_some<messages.Message>(
-            test.assert_ok<optional.Optional<messages.Message>>(server.receive()));
+            test.assert_ok<messages.Message?>(server.receive()));
         last bytes = messages.bytes_of(received);
         test.assert_equal<int>(70000, bytes.length);
         test.assert_equal<uint8>(big[69999], bytes[69999]);
@@ -80,9 +80,9 @@ let LoopbackTests = module (
         test.assert_ok<unit.Unit>(server.ping(new));
         test.assert_ok<unit.Unit>(client.send_close(1000, "done"));
         test.assert(client.state == ws.ReadyState.Closing);
-        test.assert_none<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(server.receive()));
+        test.assert_none<messages.Message>(test.assert_ok<messages.Message?>(server.receive()));
         test.assert_equal_string("1000 done", test.assert_some<close_status.CloseReason>(server.peer_close).to_string());
-        test.assert_none<messages.Message>(test.assert_ok<optional.Optional<messages.Message>>(client.receive()));
+        test.assert_none<messages.Message>(test.assert_ok<messages.Message?>(client.receive()));
         test.assert(client.state == ws.ReadyState.Closed);
         test.assert_equal<int>(1000, test.assert_some<close_status.CloseReason>(client.peer_close).code);
         test.assert_ok<unit.Unit>(listener.close());

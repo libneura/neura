@@ -10,7 +10,7 @@ import * from Std.Core.Error;
 import * from Std.Core.Result;
 
 let BiscuitV3Tests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let code_of = func(error: Error) -> string {
         match (error) {
@@ -62,8 +62,8 @@ let BiscuitV3Tests = module (
 
     let scoped_policy = func -> string => ambient() + " allow if group(\"admin\") trusting " + third_party_scope() + ";";
 
-    let key_bytes = func(byte: uint8) -> uint8[list] {
-        let seed: uint8[list] = new;
+    let key_bytes = func(byte: uint8) -> List<uint8> {
+        let seed: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             seed.append(byte);
         }
@@ -105,7 +105,7 @@ let BiscuitV3Tests = module (
         last high_ids = test.assert_ok(biscuit.revocation_identifiers(high, root));
         test.assert(hex.encode(low_ids[0]) != hex.encode(high_ids[0]));
         last policy = "deny if revocation_id(0, hex:" + fixture[3] + "); allow if true;";
-        for (let token in new uint8[list][list]([low, high])) {
+        for (let token in new List<List<uint8>>([low, high])) {
             last stable = test.assert_ok(biscuit.stable_revocation_identifiers(token, root));
             test.assert_equal_string(fixture[3], hex.encode(stable[0]));
             test.assert_equal_string("biscuit.denied", code_of(test.assert_err(biscuit.authorize(token, root, policy))));

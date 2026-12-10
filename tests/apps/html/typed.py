@@ -23,7 +23,7 @@ export let Pages = module (
                            receive: func(ui.ClickEvent) -> void)
 """
 FRAGMENT = """
-        <section title={optional.Optional<string>.Some(title)} hidden={flag} aria-hidden={flag}>
+        <section title={title} hidden={flag} aria-hidden={flag}>
             <button on:click.prevent_default={receive}>Café</button>
             <a href={ui.url("/items")} var:--space={ui.length(2.0, "px")}>Items</a>
             {child("ready")}
@@ -48,8 +48,8 @@ let App = module:program.Entry (
 
     export override let main = func(args: string[]) -> program.ExitCode {
         let parts: int32[] = [0, -1, 2];
-        last rendered = pages.show(false, parts, "title", receive);
-        return if (rendered == nil) program.ExitCode.Failure else program.ExitCode.Ok;
+        pages.show(false, parts, "title", receive);
+        return program.ExitCode.Ok;
     };
 );
 """
@@ -60,9 +60,9 @@ let view = html(value: int32) { <p>{value}</p> }
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last numeric = view(42);
-        last text = view("text");
-        return if (numeric == nil || text == nil) program.ExitCode.Failure else program.ExitCode.Ok;
+        view(42);
+        view("text");
+        return program.ExitCode.Ok;
     };
 );
 """
@@ -222,8 +222,8 @@ def retired_tuples(root):
     # A tuple in square brackets in a standalone template file: the type (E0276) stops the parse, and after its
     # fix lowering reports the literal it makes a tuple (E0288); `check --fix` writes parentheses for each.
     source = root / "tuples.nra"
-    reader = ('let id = func<T>(value: T) -> T => value;\n'
-              'let take = func(p: (int32, string)) -> int32 => p[0];\n'
+    reader = ('const id = func<T>(value: T) -> T => value;\n'
+              'const take = func(p: (int32, string)) -> int32 => p[0];\n'
               'let view = html(count: int32) from "./tuples.html";\n')
     source.write_text(reader, encoding="utf-8")
     template = root / "tuples.html"
@@ -288,10 +288,7 @@ let App = module:program.Entry (
     source.write_text(program.format(body="""\
 last urls = [ui.url("./item"), ui.url("HTTPS://example.org/item"), ui.url("http://example.org/item"),
                         ui.url("mailto:hello@example.org"), ui.url("tel:+15550100")];
-        last numbers = [ui.length(2.0, "rem"), ui.color(10682368), ui.number(-0.5), ui.percent(100.0)];
-        if (urls[1] == nil || numbers[3] == nil) {
-            return program.ExitCode.Failure;
-        }"""), encoding="utf-8")
+        last numbers = [ui.length(2.0, "rem"), ui.color(10682368), ui.number(-0.5), ui.percent(100.0)];"""), encoding="utf-8")
     neura(root, "build", source.name, "-o", "values.nvr")
     neura(root, "run", "values.nvr")
     for body, error in (

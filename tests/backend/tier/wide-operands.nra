@@ -18,7 +18,7 @@ let WideOperands = module:program.Entry (
     };
 
     let wide_list = func() -> int64 {
-        let values: int64[list] = new([
+        let values: List<int64> = new([
             1, 4, 7, 10, 13, 16, 19, 22, 25, 28,
             31, 34, 37, 40, 43, 46, 49, 52, 55, 58,
             61, 64, 67, 70, 73, 76, 79, 82, 85, 88,
@@ -98,7 +98,7 @@ let WideOperands = module:program.Entry (
     };
 
     let wide_text = func() -> int64 {
-        let values: string[list] = new([
+        let values: List<string> = new([
             "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9",
             "s10", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18", "s19",
             "s20", "s21", "s22", "s23", "s24", "s25", "s26", "s27", "s28", "s29",

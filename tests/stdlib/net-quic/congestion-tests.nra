@@ -147,8 +147,8 @@ let CongestionTests = module (
         cc.on_packet_sent(24000, 0);
         let expected: int64 = 2400;
         let t: int64 = 1;
-        last delays: int64[list] = new([20, 70, 70, 70, 70, 300, 300, 300, 300]);
-        last queuing: int64[list] = new([0, 0, 0, 0, 50000, 50000, 50000, 50000, 280000]);
+        last delays: List<int64> = new([20, 70, 70, 70, 70, 300, 300, 300, 300]);
+        last queuing: List<int64> = new([0, 0, 0, 0, 50000, 50000, 50000, 50000, 280000]);
         let i = 0;
         while (i < delays.length) {
             last before = cc.window();

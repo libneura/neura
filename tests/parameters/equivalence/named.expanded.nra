@@ -3,7 +3,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let area = func(width: int, height: int) -> int => width * height;
+const area = func(width: int, height: int) -> int => width * height;
 
 let Box = class (
     export let width: int;

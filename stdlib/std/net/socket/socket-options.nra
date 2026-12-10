@@ -30,7 +30,7 @@ import * from Std.Core.Result;
 .Since("0.3.0")
 export let SocketOptions = module (
     /// @brief The kind of socket an option set is built for.
-    export let SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDatagram);
+    export const SocketKind = enum (TcpStream, TcpListener, Udp, UnixStream, UnixDatagram);
 
     /// @brief The index of the multipath flag in the value list, after the twelve option numbers.
     const MultipathSlot: int = 13;
@@ -43,7 +43,7 @@ export let SocketOptions = module (
 
     /// @brief The option names by option number, for messages and text.
     let name_of = func(option: int) -> string {
-        last names: string[list] = new(["", "reuse_address", "reuse_port", "no_delay", "fast_open", "user_timeout",
+        last names: List<string> = new(["", "reuse_address", "reuse_port", "no_delay", "fast_open", "user_timeout",
             "keep_alive", "keep_alive_idle", "keep_alive_interval", "keep_alive_count", "receive_buffer",
             "send_buffer", "broadcast", "multipath"]);
         return names[option];
@@ -51,17 +51,16 @@ export let SocketOptions = module (
 
     /// @brief A validated option set: the host option numbers and values in option-number order, and whether
     /// the socket uses Multipath TCP.
-    .Final
-    export let SocketOptions = class (
+    export const SocketOptions = class (
         /// @brief The kind the set was validated for.
         export last kind: SocketKind;
         /// @brief True when the socket is created with Multipath TCP (`IPPROTO_MPTCP`).
         export last multipath: bool;
         /// @brief The pairs of option number and value.
-        last pairs: (int, int64)[list];
+        last pairs: List<(int, int64)>;
 
         /// @brief Use `SocketOptionsBuilder.build` or `none`.
-        export let init = func(for_kind: SocketKind, settings: (int, int64)[list], uses_multipath: bool) {
+        export const init = func(for_kind: SocketKind, settings: List<(int, int64)>, uses_multipath: bool) {
             kind = for_kind;
             pairs = settings;
             multipath = uses_multipath;
@@ -71,8 +70,8 @@ export let SocketOptions = module (
         /// `neura.net.option.set`: 1 `SO_REUSEADDR` through 12 `SO_BROADCAST`; booleans are 0 or 1, the user
         /// timeout is in milliseconds and the keepalive timers in seconds). A copy.
         .NoDiscard
-        export let settings = func -> (int, int64)[list] {
-            let copy: (int, int64)[list] = new;
+        export const settings = func -> List<(int, int64)> {
+            let copy: List<(int, int64)> = new;
             for (let pair in pairs) {
                 copy.append(pair);
             }
@@ -81,11 +80,11 @@ export let SocketOptions = module (
 
         /// @brief True when no option is set and multipath is off, so applying needs no host call.
         .Pure
-        export let is_empty = func -> bool => pairs.length == 0 && !multipath;
+        export const is_empty = func -> bool => pairs.length == 0 && !multipath;
 
         /// @brief The value set for option number `option`, or -1 when it is not set.
         .Pure
-        export let value_of = func(option: int) -> int64 {
+        export const value_of = func(option: int) -> int64 {
             for (let pair in pairs) {
                 let (number, value) = pair;
                 if (number == option) {
@@ -96,7 +95,7 @@ export let SocketOptions = module (
         };
 
         /// @brief Equal when the kind, the settings and the multipath flag are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: SocketOptions) {
                 return false;
             }
@@ -116,7 +115,7 @@ export let SocketOptions = module (
         };
 
         /// @brief A hash consistent with equals.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h = hashing.combine(hashing.of_bool(multipath), kind.to_string().hash_code());
             for (let pair in pairs) {
                 let (number, value) = pair;
@@ -127,7 +126,7 @@ export let SocketOptions = module (
         };
 
         /// @brief Text such as "SocketOptions(TcpStream: no_delay=1, keep_alive=1)".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "SocketOptions(" + kind.to_string() + ":";
             let first = true;
             for (let pair in pairs) {
@@ -144,15 +143,15 @@ export let SocketOptions = module (
 
     /// @brief Collects option values; `build` validates them for one socket kind. Setting an option again
     /// replaces its value.
-    .[Final, NotThreadSafe]
-    export let SocketOptionsBuilder = class (
+    .[NotThreadSafe]
+    export const SocketOptionsBuilder = class (
         /// @brief Requested values by option number (index 13 is multipath). Durations in nanoseconds.
-        last values: int64[list] = new;
+        last values: List<int64> = new;
         /// @brief Whether each value was set.
-        last present: bool[list] = new;
+        last present: List<bool> = new;
 
         /// @brief An empty builder.
-        export let init = func {
+        export const init = func {
             let i = 0;
             while (i <= MultipathSlot) {
                 values.append(0);
@@ -162,77 +161,77 @@ export let SocketOptions = module (
         };
 
         /// @brief `SO_REUSEADDR` (on Windows, the semantics of `SO_EXCLUSIVEADDRUSE`).
-        export let set_reuse_address = func(enabled: bool) {
+        export const set_reuse_address = func(enabled: bool) {
             put(1, flag(enabled));
         };
 
         /// @brief `SO_REUSEPORT`: several sockets bind the same port and the kernel spreads the load. Unsupported
         /// on Windows.
-        export let set_reuse_port = func(enabled: bool) {
+        export const set_reuse_port = func(enabled: bool) {
             put(2, flag(enabled));
         };
 
         /// @brief `TCP_NODELAY`: disables Nagle's algorithm.
-        export let set_no_delay = func(enabled: bool) {
+        export const set_no_delay = func(enabled: bool) {
             put(3, flag(enabled));
         };
 
         /// @brief `TCP_FASTOPEN` on a listener: the queue length of pending fast-open requests.
-        export let set_fast_open = func(queue_length: int) {
+        export const set_fast_open = func(queue_length: int) {
             put(4, queue_length as int64);
         };
 
         /// @brief `TCP_USER_TIMEOUT`: how long sent data may stay unacknowledged before the connection is
         /// dropped; zero keeps the system default. Unsupported on Windows.
-        export let set_user_timeout = func(timeout: Duration) {
+        export const set_user_timeout = func(timeout: Duration) {
             put(5, timeout.to_nanos());
         };
 
         /// @brief `SO_KEEPALIVE`.
-        export let set_keep_alive = func(enabled: bool) {
+        export const set_keep_alive = func(enabled: bool) {
             put(6, flag(enabled));
         };
 
         /// @brief `TCP_KEEPIDLE`: idle time before the first probe. Needs keepalive.
-        export let set_keep_alive_idle = func(idle: Duration) {
+        export const set_keep_alive_idle = func(idle: Duration) {
             put(7, idle.to_nanos());
         };
 
         /// @brief `TCP_KEEPINTVL`: time between probes. Needs keepalive.
-        export let set_keep_alive_interval = func(interval: Duration) {
+        export const set_keep_alive_interval = func(interval: Duration) {
             put(8, interval.to_nanos());
         };
 
         /// @brief `TCP_KEEPCNT`: unanswered probes before the connection is dropped. Needs keepalive.
-        export let set_keep_alive_count = func(probes: int) {
+        export const set_keep_alive_count = func(probes: int) {
             put(9, probes as int64);
         };
 
         /// @brief `SO_RCVBUF` in bytes.
-        export let set_receive_buffer = func(bytes: int) {
+        export const set_receive_buffer = func(bytes: int) {
             put(10, bytes as int64);
         };
 
         /// @brief `SO_SNDBUF` in bytes.
-        export let set_send_buffer = func(bytes: int) {
+        export const set_send_buffer = func(bytes: int) {
             put(11, bytes as int64);
         };
 
         /// @brief `SO_BROADCAST`.
-        export let set_broadcast = func(enabled: bool) {
+        export const set_broadcast = func(enabled: bool) {
             put(12, flag(enabled));
         };
 
         /// @brief Creates the socket with Multipath TCP (`IPPROTO_MPTCP`, Linux 5.6 and later; Unsupported on
         /// Windows).
-        export let set_multipath = func(enabled: bool) {
+        export const set_multipath = func(enabled: bool) {
             put(MultipathSlot, flag(enabled));
         };
 
         /// @brief The validated option set for `kind`, or the first problem as a Custom error with the code
         /// `socket.options` (see the module documentation).
         .NoDiscard
-        export let build = func(kind: SocketKind) -> Result<SocketOptions> {
+        export const build = func(kind: SocketKind) -> Result<SocketOptions> {
             let option = 1;
             while (option <= MultipathSlot) {
                 if (present[option] && !applies(option, kind)) {
@@ -240,7 +239,7 @@ export let SocketOptions = module (
                 }
                 option++;
             }
-            let pairs: (int, int64)[list] = new;
+            let pairs: List<(int, int64)> = new;
             for (let number in [1, 2, 3]) {
                 add(pairs, number);
             }
@@ -290,16 +289,16 @@ export let SocketOptions = module (
         };
 
         /// @brief Text such as "SocketOptionsBuilder".
-        export override let to_string = func -> string => "SocketOptionsBuilder";
+        export override const to_string = func -> string => "SocketOptionsBuilder";
 
         /// @brief Records a requested value.
-        let put = func(number: int, value: int64) {
+        const put = func(number: int, value: int64) {
             values[number] = value;
             present[number] = true;
         };
 
         /// @brief Appends a set value that needs no conversion.
-        let add = func(pairs: (int, int64)[list], number: int) {
+        const add = func(pairs: List<(int, int64)>, number: int) {
             if (present[number]) {
                 pairs.append((number, values[number]));
             }

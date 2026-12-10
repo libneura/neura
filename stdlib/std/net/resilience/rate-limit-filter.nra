@@ -19,23 +19,23 @@ export let RateLimitFilter = module (
     export const LimitedCode = "resilience.rate_limited";
 
     /// @brief Admits requests through a keyed limiter.
-    .[Final, NotThreadSafe]
-    export let RateLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[NotThreadSafe]
+    export const RateLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief The limiter consulted per request.
         last limiter: limiters.RateLimiter;
         /// @brief The key of a request.
         last key_of: func(Req) -> string;
         /// @brief The decision for the latest request, if any.
-        let latest: limiters.RateDecision[list] = new;
+        let latest: List<limiters.RateDecision> = new;
 
         /// @brief A filter that asks `rates` for one permit under `key(request)`.
-        export let init = func(rates: limiters.RateLimiter, key: func(Req) -> string) {
+        export const init = func(rates: limiters.RateLimiter, key: func(Req) -> string) {
             limiter = rates;
             key_of = key;
         };
 
         /// @brief Calls `next` when the limiter grants a permit for the request's key.
-        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             last decision = limiter.try_acquire(key_of(request), 1)?;
             if (latest.length == 0) {
                 latest.append(decision);
@@ -51,13 +51,13 @@ export let RateLimitFilter = module (
 
         /// @brief The decision for the latest request that reached the limiter, or None before the first.
         .NoDiscard
-        export let last_decision = func -> optional.Optional<limiters.RateDecision> {
+        export const last_decision = func -> limiters.RateDecision? {
             return if (latest.length == 0) optional.Optional<limiters.RateDecision>.None
                 else optional.Optional<limiters.RateDecision>.Some(latest[0]);
         };
 
         /// @brief The fixed text "RateLimitFilter".
-        export override let to_string = func -> string => "RateLimitFilter";
+        export override const to_string = func -> string => "RateLimitFilter";
     );
 
     /// @brief A filter over `limiter` keyed by `key`.

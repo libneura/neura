@@ -1,11 +1,11 @@
 // A place bound as a reference in a statement that lowering leaves at an
 // error is not E0286: the binding is not final there, so the statement's
 // own error stands alone.
-let bump = func(value: &int) -> int {
+const bump = func(value: &int) -> int {
     ++value;
     return value;
 };
-let run = func() {
+const run = func() {
     let count = 1;
     let r: string = bump(count);
 };

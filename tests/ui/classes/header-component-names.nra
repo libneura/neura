@@ -1,0 +1,10 @@
+// A component is not named 'last', a keyword, 'init' or 'instance' (E0311),
+// and takes no 'const', 'static' or 'last' (E0202), wherever it stands.
+let A = class (const x: int);
+let B = class (static x: int);
+let C = class (last x: int);
+let D = class (export last x: int);
+let E = class (last: int);
+let F = class (x: int, if: int);
+let G = class (init: int);
+let H = class (instance: int);

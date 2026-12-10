@@ -1,0 +1,9 @@
+error[E0485]: a default is a literal, nil, or a variant without payload
+ --> $DIR/header-default-map.nra:5:57
+  |
+5 | const Index = class (let counts: map.Map<string, int> = map.create<string, int>());
+  |                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^ not a constant
+  |
+  = help: declare it in the class body instead of the header: 'let counts: map.Map<string, int> = map.create<string, int>();'
+
+For more information about this error, try `neura explain E0485`.

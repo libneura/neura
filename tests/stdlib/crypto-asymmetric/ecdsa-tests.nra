@@ -9,7 +9,7 @@ import EcdsaVectors as vectors;
 // Deterministic ECDSA against RFC 6979 appendix A.2.5-A.2.7 and OpenSSL's deterministic ECDSA
 // (support/ecdsa-vectors.nra, scripts/crypto-vectors/gen-asymmetric-ecdsa.py).
 let EcdsaTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let curve_of = func(text: string) -> ecdsa.Curve {
         if (text == "P256") {

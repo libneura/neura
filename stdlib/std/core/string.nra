@@ -34,7 +34,7 @@ export let String = module:strings (
     .[Pure, ThreadSafe]
     export let content_equals = func(s: string, other: string) -> bool => s == other
         /// @brief Tests against a builder's current text. A nil builder compares unequal.
-        or func(s: string, other: string_builder.StringBuilder) -> bool =>
+        or func(s: string, other: string_builder.StringBuilder?) -> bool =>
             other != nil && s == other.to_string();
 
     /// @brief Compares UTF-8 bytes lexicographically and returns -1, 0, or 1.
@@ -169,45 +169,45 @@ export let String = module:strings (
 
     /// @brief Copies all Unicode scalars into a list in order.
     .[Pure, ThreadSafe]
-    export let code_points = func(s: string) -> uint32[list] => strings.scalars(s);
+    export let code_points = func(s: string) -> List<uint32> => strings.scalars(s);
 
     /// @brief Copies the UTF-8 bytes into a new list.
-    export let get_bytes = func(s: string) -> uint8[list] => strings.to_bytes(s)
+    export let get_bytes = func(s: string) -> List<uint8> => strings.to_bytes(s)
         /// @brief Encodes using the specified charset, substituting `?` for unrepresentable narrow-charset
         /// scalars.
-        or func(s: string, charset: Charset) -> uint8[list] => charsets.encode(s, charset)
+        or func(s: string, charset: Charset) -> List<uint8> => charsets.encode(s, charset)
         /// @brief Encodes using a case-insensitive charset name. An unsupported name traps.
-        or func(s: string, charset_name: string) -> uint8[list] =>
+        or func(s: string, charset_name: string) -> List<uint8> =>
             charsets.encode(s, result.expect<Charset>(charsets.for_name(charset_name), "encode text"));
 
     /// @brief Encodes strictly and reports the byte offset of an unrepresentable scalar.
     .[NoDiscard, Pure, ThreadSafe]
-    export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<uint8[list]> =>
+    export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<List<uint8>> =>
         charsets.try_encode(s, charset)
         /// @brief Resolves the charset name and encodes strictly, returning an error for either failure.
-        or func(s: string, charset_name: string) -> result.Result<uint8[list]> =>
+        or func(s: string, charset_name: string) -> result.Result<List<uint8>> =>
             match (charsets.for_name(charset_name)) {
                 result.Result.Ok(charset) => charsets.try_encode(s, charset),
-                result.Result.Err(failure) => result.Result<uint8[list]>.Err(failure),
+                result.Result.Err(failure) => result.Result<List<uint8>>.Err(failure),
             };
 
     /// @brief Decodes UTF-8, substituting U+FFFD for each maximal malformed subpart.
-    export let decode_bytes = func(bytes: uint8[list]) -> string => charsets.decode(bytes, Charset.Utf8)
+    export let decode_bytes = func(bytes: List<uint8>) -> string => charsets.decode(bytes, Charset.Utf8)
         /// @brief Decodes the specified charset, substituting U+FFFD for malformed input.
-        or func(bytes: uint8[list], charset: Charset) -> string => charsets.decode(bytes, charset)
+        or func(bytes: List<uint8>, charset: Charset) -> string => charsets.decode(bytes, charset)
         /// @brief Decodes a named charset with replacement. An unsupported name traps.
-        or func(bytes: uint8[list], charset_name: string) -> string =>
+        or func(bytes: List<uint8>, charset_name: string) -> string =>
             charsets.decode(bytes, result.expect<Charset>(charsets.for_name(charset_name), "decode bytes"));
 
     /// @brief Decodes UTF-8 strictly, returning an error at the first invalid sequence.
     .[NoDiscard, Pure, ThreadSafe]
-    export let try_decode_bytes = func(bytes: uint8[list]) -> result.Result<string> =>
+    export let try_decode_bytes = func(bytes: List<uint8>) -> result.Result<string> =>
         charsets.try_decode(bytes, Charset.Utf8)
         /// @brief Decodes the supplied charset strictly, returning an error for malformed input.
-        or func(bytes: uint8[list], charset: Charset) -> result.Result<string> =>
+        or func(bytes: List<uint8>, charset: Charset) -> result.Result<string> =>
             charsets.try_decode(bytes, charset)
         /// @brief Resolves the charset name and decodes strictly, returning an error for either failure.
-        or func(bytes: uint8[list], charset_name: string) -> result.Result<string> =>
+        or func(bytes: List<uint8>, charset_name: string) -> result.Result<string> =>
             match (charsets.for_name(charset_name)) {
                 result.Result.Ok(charset) => charsets.try_decode(bytes, charset),
                 result.Result.Err(failure) => result.Result<string>.Err(failure),
@@ -250,11 +250,11 @@ export let String = module:strings (
 
     /// @brief Copies the text into UTF-16 code units in a new list.
     .[Pure, ThreadSafe]
-    export let to_char_array = func(s: string) -> uint16[list] => utf16_window(s, 0, s.byte_length);
+    export let to_char_array = func(s: string) -> List<uint16> => utf16_window(s, 0, s.byte_length);
 
     /// @brief Returns the UTF-16 code units as a list.
     .[Pure, ThreadSafe]
-    export let chars = func(s: string) -> uint16[list] => to_char_array(s);
+    export let chars = func(s: string) -> List<uint16> => to_char_array(s);
 
     /// @brief Copies a half-open UTF-16 code-unit range into an existing array or list. Invalid ranges trap.
     export let get_chars =
@@ -263,7 +263,7 @@ export let String = module:strings (
             for (let i in 0 .. units.length) {
                 destination[destination_start + i] = units[i];
             }
-        } or func(s: string, start: int, end: int, destination: uint16[list], destination_start: int) {
+        } or func(s: string, start: int, end: int, destination: List<uint16>, destination_start: int) {
             last units = checked_utf16_window(s, start, end, destination.length, destination_start);
             for (let i in 0 .. units.length) {
                 destination[destination_start + i] = units[i];
@@ -272,7 +272,7 @@ export let String = module:strings (
 
     /// @brief Decodes UTF-16 code units. Unpaired surrogates trap.
     .[Pure, ThreadSafe]
-    export let from_char_array = func(units: uint16[list]) -> string {
+    export let from_char_array = func(units: List<uint16>) -> string {
         last text = string_builder.create();
         let i = 0;
         while (i < units.length) {
@@ -358,8 +358,8 @@ export let String = module:strings (
 
     /// @brief CR, LF, and CRLF each end a line. An empty string has no lines.
     .[Pure, ThreadSafe]
-    export override let lines = func(s: string) -> string[list] {
-        last pieces: string[list] = new;
+    export override let lines = func(s: string) -> List<string> {
+        last pieces: List<string> = new;
         let start = 0;
         let i = 0;
         last length = s.byte_length;
@@ -390,7 +390,7 @@ export let String = module:strings (
         }
         last prefix = if (count > 0) strings.repeat(" ", count) else "";
         last remove_count = if (count < 0) -(count as int64) else 0;
-        last changed: string[list] = new;
+        last changed: List<string> = new;
         for (let line in parts) {
             last start = leading_whitespace_end(line, remove_count);
             changed.append(prefix + line.slice(start, line.byte_length));
@@ -424,7 +424,7 @@ export let String = module:strings (
                 }
             }
         }
-        last changed: string[list] = new;
+        last changed: List<string> = new;
         for (let line in parts) {
             last start = leading_whitespace_end(line, common as int64);
             changed.append(strip_trailing(line.slice(start, line.byte_length)));
@@ -455,15 +455,15 @@ export let String = module:strings (
         compile_pattern(pattern).replace_first(s, replacement);
 
     /// @brief Splits at regex matches and keeps empty pieces.
-    export let split_regex = func(s: string, pattern: string) -> string[list] =>
+    export let split_regex = func(s: string, pattern: string) -> List<string> =>
         compile_pattern(pattern).split(s);
 
     /// @brief Splits into at most the positive limit of pieces, leaving the remainder in the last one.
-    export let split_regex_limit = func(s: string, pattern: string, limit: int) -> string[list] =>
+    export let split_regex_limit = func(s: string, pattern: string, limit: int) -> List<string> =>
         split_pattern(s, pattern, limit, false);
 
     /// @brief Splits into at most the positive limit of pieces and interleaves the matched delimiters.
-    export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> string[list] =>
+    export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> List<string> =>
         split_pattern(s, pattern, limit, true);
 
     /// @brief Formats the arguments into text with the console format grammar. Invalid formats trap.
@@ -543,8 +543,8 @@ export let String = module:strings (
     };
 
     /// @brief Copies the half-open range of UTF-16 units, possibly selecting only one half of a surrogate pair.
-    let utf16_window = func(s: string, start: int, end: int) -> uint16[list] {
-        last units: uint16[list] = new;
+    let utf16_window = func(s: string, start: int, end: int) -> List<uint16> {
+        last units: List<uint16> = new;
         let offset = 0;
         let index = 0;
         while (index < end && offset < s.byte_length) {
@@ -563,7 +563,7 @@ export let String = module:strings (
 
     /// @brief Checks UTF-16 source and destination ranges before copying.
     let checked_utf16_window =
-        func(s: string, start: int, end: int, destination_length: int, destination_start: int) -> uint16[list] {
+        func(s: string, start: int, end: int, destination_length: int, destination_start: int) -> List<uint16> {
             if (start < 0 || end < start || end > utf16_length(s)) {
                 trap_with_message("invalid argument: UTF-16 range out of bounds");
             }
@@ -616,12 +616,12 @@ export let String = module:strings (
         result.expect<regex.Regex>(regex.compile(pattern), "invalid regular expression");
 
     /// @brief Splits at successive regex matches with a limit on pieces and optional delimiter retention.
-    let split_pattern = func(s: string, pattern: string, limit: int, keep_delimiters: bool) -> string[list] {
+    let split_pattern = func(s: string, pattern: string, limit: int, keep_delimiters: bool) -> List<string> {
         if (limit < 1) {
             trap_with_message("invalid argument: limit below 1");
         }
         last expression = compile_pattern(pattern);
-        last pieces: string[list] = new;
+        last pieces: List<string> = new;
         let start = 0;
         let from = 0;
         let remaining = limit - 1;

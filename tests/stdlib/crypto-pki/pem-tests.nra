@@ -21,7 +21,7 @@ let PemTests = module (
         return text + cell.slice(start, cell.byte_length);
     };
 
-    let der_of = func(name: string) -> uint8[list] {
+    let der_of = func(name: string) -> List<uint8> {
         last rows = vectors.certificates;
         for (let i = 0; i < rows.length; i += 2) {
             if (rows[i] == name) {
@@ -124,8 +124,8 @@ let PemTests = module (
         test.assert_equal_int32(0, test.assert_ok(pem.decode_all("just text\n")).length);
     };
 
-    let split = func(text: string) -> string[list] {
-        let out: string[list] = new;
+    let split = func(text: string) -> List<string> {
+        let out: List<string> = new;
         let start = 0;
         for (let i = 0; i < text.byte_length; i++) {
             if (text.byte_at(i) == 10) {
@@ -136,7 +136,7 @@ let PemTests = module (
         return out;
     };
 
-    let rest = func(lines: string[list], from: int) -> string {
+    let rest = func(lines: List<string>, from: int) -> string {
         let text = "";
         for (let i = from; i < lines.length; i++) {
             text += lines[i] + "\n";

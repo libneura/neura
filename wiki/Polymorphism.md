@@ -13,7 +13,7 @@ An override uses `override let` or `override const` and must match the inherited
 
 A bodyless class method declares a requirement. A class with an unimplemented requirement is abstract and cannot be instantiated; a concrete subclass must implement every inherited requirement. An intermediate subclass may remain abstract. The example's `Renderable` is abstract, `Text` implements `render`, and `Alert` overrides it again. This extends the existing use of bodyless function signatures in module interfaces to classes.
 
-The [`#Final` tag](Tags#final-and-sealed) on a class forbids subclasses (`E0912`), and on a method forbids overrides (`E0913`). `sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or its file for a type declared at the top of a file (`E0914`), so every subtype is known where the type is declared.
+A class declared [`const`](CoreLanguage#closed-and-open-declarations) forbids subclasses (`E0912`), and a method declared `const` forbids overrides (`E0913`). `sealed` on a class or interface allows subclasses and implementations only inside the module that declares it, or its file for a type declared at the top of a file (`E0914`), so every subtype is known where the type is declared.
 
 <!-- example: check -->
 ```neura
@@ -22,9 +22,8 @@ let Shapes = module (
         let sides = func() -> int32;
     );
 
-    .Final
-    export let Square = class implements Shape (
-        export let sides = func() -> int32 {
+    export const Square = class implements Shape (
+        export const sides = func() -> int32 {
             return 4;
         };
     );
@@ -73,7 +72,7 @@ A generic declaration introduces type parameters in angle brackets after `func` 
 
 <!-- example: check -->
 ```neura
-let identity = func<T>(value: T) -> T {
+const identity = func<T>(value: T) -> T {
     return value;
 };
 let name: string = identity<string>("Neura");
@@ -91,15 +90,9 @@ A method of a class can be generic itself:
 
 <!-- example: check -->
 ```neura
-let Pair = class<A, B> (
-    export let first: A;
-    export let second: B;
-    export let init = func(first: A, second: B) => set;
-);
+let Pair = class<A, B> (export let first: A, export let second: B);
 
-let Box = class<T> (
-    export let value: T;
-    export let init = func(value: T) => set;
+let Box = class<T> (export let value: T) (
     export let pair = func<U>(other: U) -> Pair<T, U> => new Pair<T, U>(value, other);
 );
 ```
@@ -112,14 +105,14 @@ A call of a generic function or method that writes no type arguments infers them
 
 <!-- example: check -->
 ```neura
-let identity = func<T>(value: T) -> T => value;
-let same = func<T>(a: T, b: T) -> T => b;
-let empty = func<T>() -> T[list] => new;
+const identity = func<T>(value: T) -> T => value;
+const same = func<T>(a: T, b: T) -> T => b;
+const empty = func<T>() -> List<T> => new;
 
-let use = func(big: int64) {
+const use = func(big: int64) {
     let seven = identity(7);          // T is int32, a literal's default type
     let wide = same(1, big);          // T is int64 from big; the literal takes it
-    let names: string[list] = empty(); // T is string from the expected type
+    let names: List<string> = empty(); // T is string from the expected type
 };
 ```
 
@@ -147,7 +140,7 @@ For constructor and destructor behavior, including cleanup through a base-typed 
 
 ## Interfaces
 
-An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon. A member that implements an interface's requirement is declared without `override`, which marks only the replacement of a base class's or module's member; `override` on a member that only implements a requirement is [E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md). An implementation is bound to the requirement it implements as an override is to its base member, written with the word or without it: a requirement marked `.Final` cannot be implemented ([E0913](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0913.md)), and one marked `.Deprecated` warns at each implementation.
+An interface declares method signatures and can give methods default bodies. An interface extends other interfaces after its colon. A class lists implemented interfaces after `implements` and can also name one class base after its colon. A member that implements an interface's requirement is declared without `override`, which marks only the replacement of a base class's or module's member; `override` on a member that only implements a requirement is [E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md). An implementation is bound to the requirement it implements as an override is to its base member, written with the word or without it: a requirement declared `const` cannot be implemented ([E0913](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0913.md)), and one marked `.Deprecated` warns at each implementation.
 
 <!-- example: check -->
 ```neura
@@ -155,9 +148,7 @@ let Comparable = interface<T> (
     let compare_to = func(other: T) -> int;
 );
 
-let Rank = class implements Comparable<Rank> (
-    export let value: int;
-    export let init = func(value: int) => set;
+let Rank = class (export let value: int) implements Comparable<Rank> (
     export let compare_to = func(other: Rank) -> int {
         return value - other.value;
     };
@@ -193,10 +184,10 @@ let Rank = class implements Named, Counter (
     export let count: int = 0;
 );
 
-let bump = func(counter: Counter) {
+const bump = func(counter: Counter) {
     counter.count += 1;
 };
-let label = func<T: Named>(value: T) -> string => value.name;
+const label = func<T: Named>(value: T) -> string => value.name;
 ```
 
 A property requirement is a pair of hidden bodyless functions of the interface, `$get_name` and `$set_name`, marked `property.requirement` ([NeuraIR format](NirFormat#symbol-attributes)). The read is a virtual call that reaches the getter of the receiver's class by the runtime's usual rule. For a field without clauses, lowering generates a hidden *adapter* that reads or stores the field, marked `accessor.of` and `generated`, in each class that implements the interface and has no method of that name; a class that implements no such interface gains no function.
@@ -221,7 +212,7 @@ let Circle = class : Shape (
     export override let label: string;
         | override get: "circle of " + label;
 );
-let describe = func(shape: Shape) -> string => shape.label;
+const describe = func(shape: Shape) -> string => shape.label;
 ```
 
 A slot's accessor is the field's hidden method with the attribute `accessor.virtual`; an override is a hidden method of the same name in the subclass, linked to the method it overrides and to the inherited field by `accessor.of`. No field is added to any layout. Since the runtime calls a method only by dispatch, each slot and override also has a hidden *twin* with the same body under a name that only its class declares, which is what an override clause calls for the base's accessor.
@@ -239,18 +230,16 @@ Inside a generic body, `T.name(arguments)` calls the requirement `name` of the b
 <!-- example: check -->
 ```neura
 let Additive = interface<T> (
-    static let zero = func() -> T;
-    static let add = func(left: T, right: T) -> T;
+    static const zero = func() -> T;
+    static const add = func(left: T, right: T) -> T;
 );
 
-let Money = class implements Additive<Money> (
-    export last cents: int64;
-    export let init = func(cents: int64) => set;
-    export static let zero = func() -> Money => new Money(0);
-    export static let add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
+let Money = class (export cents: int64) implements Additive<Money> (
+    export static const zero = func() -> Money => new Money(0);
+    export static const add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
 );
 
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);

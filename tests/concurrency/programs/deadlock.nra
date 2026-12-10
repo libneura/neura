@@ -6,7 +6,7 @@ import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 import Std.Concurrent.Task as tasks;
 
-let wait_for = func(name: string, incoming: channels.Receiver<int>, reply: channels.Sender<int>) -> int {
+const wait_for = func(name: string, incoming: channels.Receiver<int>, reply: channels.Sender<int>) -> int {
     console.print_line(name + " waits");
     match (incoming.receive()) {
         channels.Received.Value(value) => {

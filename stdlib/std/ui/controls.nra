@@ -12,18 +12,13 @@ import Std.Ui as ui;
 .Since("0.3.0")
 export let Controls = module (
     /// @brief One option of a `select`: the value submitted and the text shown.
-    .[Final, Immutable]
-    export let Choice = class (
-        export last value: string;
-        export last label: string;
-
-        export let init = func(value: string, label: string) => set;
-
+    .[Immutable]
+    export const Choice = class (export value: string, export label: string) (
         /// @brief `value: label`.
-        export override let to_string = func -> string => value + ": " + label;
+        export override const to_string = func -> string => value + ": " + label;
 
         /// @brief Another choice with the same value and label.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Choice) {
                 return false;
             }
@@ -31,22 +26,17 @@ export let Controls = module (
         };
 
         /// @brief Combines the hashes of the value and label.
-        export override let hash_code = func -> uint32 => value.hash_code() ^ label.hash_code();
+        export override const hash_code = func -> uint32 => value.hash_code() ^ label.hash_code();
     );
 
     /// @brief One row of a `table`: a key that stays with the row when rows move, and its cells' text.
-    .[Final, Immutable]
-    export let TableRow = class (
-        export last key: string;
-        export last cells: frozen.FrozenList<string>;
-
-        export let init = func(key: string, cells: frozen.FrozenList<string>) => set;
-
+    .[Immutable]
+    export const TableRow = class (export key: string, export cells: frozen.FrozenList<string>) (
         /// @brief `TableRow(` the key `)`.
-        export override let to_string = func -> string => "TableRow(" + key + ")";
+        export override const to_string = func -> string => "TableRow(" + key + ")";
 
         /// @brief Another row with the same key and cells.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: TableRow) {
                 return false;
             }
@@ -54,11 +44,11 @@ export let Controls = module (
         };
 
         /// @brief Combines the hashes of the key and cells.
-        export override let hash_code = func -> uint32 => key.hash_code() ^ cells.hash_code();
+        export override const hash_code = func -> uint32 => key.hash_code() ^ cells.hash_code();
     );
 
     let text_input_view = html(id: string, label: string, kind: string, value: string, invalid: bool,
-        described: optional.Optional<string>, error_id: string, message: string,
+        described: string?, error_id: string, message: string,
         on_input: func(ui.InputEvent) -> void, on_blur: func(ui.FocusEvent) -> void) {
         <div>
             <label for={id}>{label}</label>
@@ -71,7 +61,7 @@ export let Controls = module (
     };
 
     let text_area_view = html(id: string, label: string, value: string, invalid: bool,
-        described: optional.Optional<string>, error_id: string, message: string,
+        described: string?, error_id: string, message: string,
         on_input: func(ui.InputEvent) -> void, on_blur: func(ui.FocusEvent) -> void) {
         <div>
             <label for={id}>{label}</label>
@@ -114,7 +104,7 @@ export let Controls = module (
         <form novalidate on:submit.prevent_default={on_submit}>{content}</form>
     };
 
-    let list_view = html(indexes: frozen.FrozenList<int32>, keys: string[list], views: ui.View[list]) {
+    let list_view = html(indexes: frozen.FrozenList<int32>, keys: List<string>, views: List<ui.View>) {
         <ul>
             @for (const index in indexes; key: keys[index]) {
                 <li>{views[index]}</li>
@@ -225,9 +215,9 @@ export let Controls = module (
     export let list = func<T>(items: ui.State<frozen.FrozenList<T>>, key: func(T) -> string,
         item: func(T) -> ui.View) -> ui.Component =>
             ui.component<frozen.FrozenList<T>>(items, new func(all: frozen.FrozenList<T>) -> ui.View {
-                last indexes: int32[list] = new;
-                last keys: string[list] = new;
-                last views: ui.View[list] = new;
+                last indexes: List<int32> = new;
+                last keys: List<string> = new;
+                last views: List<ui.View> = new;
                 for (let i = 0; i < all.length(); i++) {
                     indexes.append(i as int32);
                     keys.append(key(all.get(i)));
@@ -241,7 +231,7 @@ export let Controls = module (
     /// traps when it renders. Two columns with one name are refused by the host (a duplicate key).
     export let table = func(caption: string, columns: frozen.FrozenList<string>,
         rows: ui.State<frozen.FrozenList<TableRow>>) -> ui.Component {
-        last counted: int32[list] = new;
+        last counted: List<int32> = new;
         for (let i = 0; i < columns.length(); i++) {
             counted.append(i as int32);
         }
@@ -271,7 +261,7 @@ export let Controls = module (
             dialog_view(id, id + "-title", title, shown, content(), on_close, on_dismiss));
     };
 
-    let described_by = func(id: string, state: forms.FieldState) -> optional.Optional<string> {
+    let described_by = func(id: string, state: forms.FieldState) -> string? {
         if (state.shows_error()) {
             return optional.Optional<string>.Some(id + "-error");
         }

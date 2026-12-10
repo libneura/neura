@@ -5,6 +5,6 @@ let Shape = class (
     export let sides: int = 0;
 );
 let Circle = class:Shape ();
-let counted = func(value: any?) -> bool => value is int;
-let other = func(value: any?) -> bool => value !is Shape;
-let round = func(shape: Shape?) -> bool => shape is Circle && shape !is Shape;
+const counted = func(value: any?) -> bool => value is int;
+const other = func(value: any?) -> bool => value !is Shape;
+const round = func(shape: Shape?) -> bool => shape is Circle && shape !is Shape;

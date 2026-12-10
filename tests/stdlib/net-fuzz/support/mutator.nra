@@ -15,24 +15,24 @@ export let Mutator = module (
     let Interesting: int[] = [0, 1, 9, 10, 13, 32, 34, 44, 45, 48, 57, 58, 59, 61, 70, 102, 127, 128, 255];
 
     /// @brief A linear congruential generator: the same seed gives the same sequence everywhere.
-    .[Final, NotThreadSafe]
-    export let Random = class (
+    .[NotThreadSafe]
+    export const Random = class (
         let state: int64;
 
-        export let init = func(seed: int64) {
+        export const init = func(seed: int64) {
             state = seed & 2147483647;
         };
 
         /// @brief A value in [0, bound), for a positive `bound`.
-        export let below = func(bound: int) -> int {
+        export const below = func(bound: int) -> int {
             state = (state * 1103515245 + 12345) % 2147483648;
             return ((state >> 8) % (bound as int64)) as int;
         };
     );
 
     /// @brief Bytes `from` to `to` of `bytes`.
-    export let copy = func(bytes: uint8[list], from: int, to: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    export let copy = func(bytes: List<uint8>, from: int, to: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = from; i < to; i++) {
             out.append(bytes[i]);
         }
@@ -40,8 +40,8 @@ export let Mutator = module (
     };
 
     /// @brief `bytes` split at random points into pieces, for incremental decoders.
-    export let pieces = func(bytes: uint8[list], random: Random) -> uint8[list][list] {
-        last out: uint8[list][list] = new;
+    export let pieces = func(bytes: List<uint8>, random: Random) -> List<List<uint8>> {
+        last out: List<List<uint8>> = new;
         let at = 0;
         while (at < bytes.length) {
             last size = 1 + random.below(if (bytes.length - at < 64) bytes.length - at else 64);
@@ -52,7 +52,7 @@ export let Mutator = module (
     };
 
     /// @brief One random edit of `bytes`; the result is at most about four times the seed's length.
-    export let edit = func(bytes: uint8[list], random: Random, limit: int) -> uint8[list] {
+    export let edit = func(bytes: List<uint8>, random: Random, limit: int) -> List<uint8> {
         if (bytes.length == 0) {
             return new([Interesting[random.below(Interesting.length)] as uint8]);
         }
@@ -78,7 +78,7 @@ export let Mutator = module (
             // Insert: random bytes (3), a copy of a span (4), or a span repeated up to 32 times (6).
             last span = 1 + random.below(if (bytes.length - at < 64) bytes.length - at else 64);
             last times = if (kind == 6) 2 + random.below(31) else 1;
-            last inserted: uint8[list] = new;
+            last inserted: List<uint8> = new;
             for (let t = 0; t < times && inserted.length + bytes.length < limit; t++) {
                 for (let i = 0; i < span; i++) {
                     inserted.append(if (kind == 3) random.below(256) as uint8 else bytes[at + i]);
@@ -97,24 +97,23 @@ export let Mutator = module (
     };
 
     /// @brief A mutation campaign of a test file: a parser's check run on the inputs made from one seed.
-    .Final
-    export let Campaign = class (
+    export const Campaign = class (
         /// @brief The name that the per-input step bound reports.
         export last name: string;
         /// @brief Makes the seed; a run of one input does not need it.
-        export last seed: func() -> uint8[list];
+        export last seed: func() -> List<uint8>;
         /// @brief Every `stride`th byte of the seed is flipped.
         export last stride: int;
         /// @brief How many inputs of random edits follow.
         export last rounds: int;
         /// @brief The seed of the generator of the random edits.
         export last generator: int64;
-        export last check: func(uint8[list]) -> bool;
+        export last check: func(List<uint8>) -> bool;
         /// @brief The steps an input may take for each byte of its length class (tests/fuzz/README.md).
         export last steps_per_byte: int64;
 
-        export let init = func(label: string, bytes: func() -> uint8[list], flip_stride: int, random_rounds: int,
-            generator_seed: int64, parser: func(uint8[list]) -> bool, per_byte: int64) {
+        export const init = func(label: string, bytes: func() -> List<uint8>, flip_stride: int, random_rounds: int,
+            generator_seed: int64, parser: func(List<uint8>) -> bool, per_byte: int64) {
             name = label;
             seed = bytes;
             stride = flip_stride;
@@ -126,7 +125,7 @@ export let Mutator = module (
     );
 
     /// @brief The campaign of `campaigns` called `name`.
-    export let named = func(campaigns: Campaign[list], name: string) -> Campaign {
+    export let named = func(campaigns: List<Campaign>, name: string) -> Campaign {
         for (let campaign in campaigns) {
             if (campaign.name == name) {
                 return campaign;
@@ -137,9 +136,9 @@ export let Mutator = module (
 
     /// @brief The inputs of `campaign`, in order: every truncation of its seed, two bit flips of every `stride`th
     /// byte and `rounds` inputs of one to four random edits each.
-    export let inputs = func(campaign: Campaign) -> uint8[list][list] {
+    export let inputs = func(campaign: Campaign) -> List<List<uint8>> {
         last seed = campaign.seed();
-        last out: uint8[list][list] = new;
+        last out: List<List<uint8>> = new;
         for (let n = 0; n < seed.length; n++) {
             out.append(copy(seed, 0, n));
         }
@@ -178,7 +177,7 @@ export let Mutator = module (
     /// campaign, a line `campaign <name> <generator> <steps per byte>` and then a line `<name> <hex>` for each
     /// input, with `""` for the empty one. `<name> <hex>` runs that campaign's check on one input, and `noop`
     /// runs nothing, which measures what every run costs before its check.
-    export let member = func(campaigns: Campaign[list], args: string[]) -> program.ExitCode {
+    export let member = func(campaigns: List<Campaign>, args: string[]) -> program.ExitCode {
         if (args.length == 1 && args[0] == "noop") {
             return program.ExitCode.Ok;
         }

@@ -1,2 +1,2 @@
 // An any? hole among other holes is refused at its own span.
-let read = func(n: int?, v: any?) -> string => $"{n} {v} {n}";
+const read = func(n: int?, v: any?) -> string => $"{n} {v} {n}";

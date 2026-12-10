@@ -1,0 +1,33 @@
+// Closures in field initializers read the components of a header and the
+// fields declared before them, whether the closure is called at once or
+// stored in a field and called by a later initializer or after
+// construction; in a class with a written 'init' they read the fields
+// declared before them.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Counter = class (export start: int, export step: int) (
+    export let base: int = start * 10;
+    export let next: func(int) -> int = new func(n: int) -> int => base + step * n;
+    export let first: int = next(1);
+    export let doubled: int = (new func() -> int => first * 2 + start)();
+);
+
+const Tally = class (
+    export let prefix: string = "[t]";
+    export let show: func(int) -> string = new func(n: int) -> string => prefix + " " + n.to_string();
+    export let opening: string = show(0);
+    export const init = func() {
+    };
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let counter = new Counter(3, 4);
+        console.print_line(counter.first.to_string() + " " + counter.doubled.to_string() + " " +
+                           counter.next(5).to_string());
+        let tally = new Tally();
+        console.print_line(tally.opening + " / " + tally.show(7));
+        return program.ExitCode.Ok;
+    };
+);

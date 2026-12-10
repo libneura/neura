@@ -6,13 +6,13 @@ import Std.Test as test;
 import MacaroonVectors as vectors;
 
 let MacaroonTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let format = func(version: string) -> macaroons.WireFormat =>
         if (version == "1") macaroons.WireFormat.V1 else macaroons.WireFormat.V2;
 
-    let checker = func(first: string, second: string, third: string) -> func(uint8[list]) -> bool {
-        return new func(predicate: uint8[list]) -> bool {
+    let checker = func(first: string, second: string, third: string) -> func(List<uint8>) -> bool {
+        return new func(predicate: List<uint8>) -> bool {
             last text = hex.encode(predicate);
             return text == first || text == second || text == third;
         };
@@ -100,8 +100,8 @@ let MacaroonTests = module (
     export let test_tampered_wire_and_order_fail_before_callbacks = func {
         last broken = vectors.malformed;
         last rows = vectors.third;
-        let calls: int[list] = new([0]);
-        last accepts = new func(predicate: uint8[list]) -> bool {
+        let calls: List<int> = new([0]);
+        last accepts = new func(predicate: List<uint8>) -> bool {
             calls[0]++;
             return true;
         };

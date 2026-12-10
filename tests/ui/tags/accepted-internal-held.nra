@@ -4,9 +4,9 @@
 // argument is of an .Internal type. None of these names or constructs the class.
 import Acme.Kit as kit;
 
-let same = func<T>(value: T) -> T => value;
+const same = func<T>(value: T) -> T => value;
 
-let run = func -> int32 {
+const run = func -> int32 {
     last held = kit.give();
     last passed = same(held);
     return kit.take(passed) + passed.read() + kit.visit(func(s) => s.v) + kit.take_mode();

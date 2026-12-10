@@ -11,13 +11,15 @@
 
 namespace neura {
 
-// A suffix written after a type, in order: `[]`, `[list]`, or `?` for the
-// optional of the type before it (docs/lang/Types.md, Optional types).
+// A suffix of a type, in order: `[]`, a list (`List<T>`, or the retired
+// `T[list]`), or `?` for the optional of the type before it
+// (docs/lang/Types.md, Optional types).
 // `T??` is two Optional suffixes, `string?[]` an array of optionals and
 // `string[]?` an optional array.
 enum class TypeSuffix { Array, List, Optional };
 
-// The suffix as it is written.
+// The suffix as it is written after the type; a list is written around
+// it (with_suffixes).
 inline const char* suffix_text(TypeSuffix suffix) {
     switch (suffix) {
     case TypeSuffix::Array: return "[]";
@@ -44,6 +46,18 @@ struct TypeSyntax {
     // `??` name its one token.
     std::vector<Span> suffix_spans{};
 };
+
+// `text`, a type written without its suffixes, written with the suffixes
+// of `type`: `T[]` and `T?` follow the type to their left and `List<T>`
+// wraps it (Collections.md, Lists), so `List<int?>?` is the suffixes `?`,
+// list and `?` of `int`. A reference's `&` stays in front.
+inline std::string with_suffixes(const TypeSyntax& type, std::string text) {
+    const bool reference = type.reference && text.starts_with('&');
+    if (reference) text.erase(0, 1);
+    for (const auto suffix : type.suffixes)
+        text = suffix == TypeSuffix::List ? "List<" + text + ">" : text + suffix_text(suffix);
+    return (reference ? "&" : "") + text;
+}
 
 struct GenericParameter {
     Span span;
@@ -291,6 +305,10 @@ struct Statement {
         // generator body: the value is expressions[0]. `keyword` is the
         // contextual word.
         Defer, Using, Yield,
+        // docs/lang/CoreLanguage.md, Multiple assignment. `a, b = x, y;`:
+        // `expressions` holds the `targets` places, then the values, one
+        // per place or a single tuple. A place written `_` is a Name "_".
+        MultipleAssignment,
     };
 
     Kind kind;
@@ -323,8 +341,20 @@ struct Statement {
     // the `if` when `body` cannot complete normally).
     bool negated_narrowing{};
     // A destructuring declaration's tuple annotation, `let (a, b): (A, B)`.
-    // Its `expressions` hold one initializer, or one per name.
+    // Its `expressions` hold one initializer, the tuple.
     std::optional<TypeSyntax> binding_type{};
+    // A Destructure written as a multiple declaration (docs/lang/
+    // CoreLanguage.md, Multiple declarations): `let a, b: int = x, y;`.
+    // `binding_types` holds each name's annotation, the type written after
+    // its group of names, or none for a group without one; `expressions`
+    // holds one value per name, a single tuple, or none for `last a: T;`.
+    // `last_bindings` is set for `last`, with `constant_bindings`.
+    bool listed_names{};
+    bool last_bindings{};
+    std::vector<std::optional<TypeSyntax>> binding_types{};
+    // A MultipleAssignment's number of places, the first `targets` of
+    // `expressions`.
+    std::size_t targets{};
     // A Block written `static scope { ... }` (Modules.md, Startup blocks).
     // `keyword` spans the two words `static scope`.
     bool startup{};
@@ -518,28 +548,6 @@ struct RecordSyntax {
     std::vector<std::pair<Span, std::string>> problems{};
 };
 
-// A class hook clause, written after the '(' of a declared class and before
-// its first member (docs/design/Hooks030.md, Class hook clauses):
-// `| get: expression;`, `| override set: { block };`. `get`, `set`, and
-// `value` are contextual words; `override` is the keyword, written before
-// `get` or `set` or, in the retiring form, after a '.'.
-struct HookClause {
-    bool setter{};
-    // From the '|' through the clause's ';'.
-    Span span;
-    // The word `get` or `set`.
-    Span keyword;
-    // The word `override`, when written.
-    std::optional<Span> override_word{};
-    // The expression form. Empty for a block body.
-    std::optional<Expr> expression{};
-    // The statements of a block body.
-    std::vector<Statement> body{};
-    bool block{};
-    // The block's closing '}', where a path that falls through ends.
-    Span close{};
-};
-
 struct Declaration {
     // An enum's variants are its members. Their parameters describe the payload.
     enum class Kind { Binding, Function, Class, Module, Enum, Interface, Law, LawProof };
@@ -547,6 +555,10 @@ struct Declaration {
     Kind kind;
     Span span;
     std::string name;
+    // The introducer `let`, `const` or `last` as written. On a class or a
+    // function member, `const` closes it and `let` leaves it open
+    // (CoreLanguage.md, Closed and open declarations).
+    Span introducer{};
     bool constant{};
     // `last`: an assign-once binding. It is also `constant`; without an
     // initializer it is deferred and assigned exactly once later.
@@ -610,8 +622,6 @@ struct Declaration {
     std::optional<Span> name_span{};
     // Accessor clauses after the member's ';', in source order.
     std::vector<AccessorClause> accessors{};
-    // The class hook clauses after a declared class's '(', in source order.
-    std::vector<HookClause> hooks{};
     // The startup blocks written among a module's members, in source order
     // (Modules.md, Startup blocks). Each is a Block statement with `startup`.
     std::vector<Statement> startup_blocks{};
@@ -649,6 +659,19 @@ struct Declaration {
     // A member that lowering generated and no source spells, such as a
     // record's value members. Tools skip it where they show written source.
     bool generated{};
+    // The constructor that lowering declares for a class header (Types.md,
+    // Class headers); it is also `generated`. The parser sets it on no
+    // declaration.
+    bool header{};
+    // A field that a component of its class's header declares.
+    bool component{};
+    // A class's header: its '(' and ')', and its components in order, each
+    // the parameter of the constructor that lowering declares: its name,
+    // type, span (the name's) and default (Types.md, Class headers). The
+    // fields they declare are the first `members`, marked `component`.
+    std::optional<Span> header_open{};
+    std::optional<Span> header_close{};
+    std::vector<Parameter> components{};
     // A generator, `iterator(parameters) -> T { body }`
     // (docs/design/Lifetime030.md): `type` is `[generator]` with the element
     // type as its argument, which lowering reads as Sequence<T>.

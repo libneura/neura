@@ -8,7 +8,7 @@ import Std.Core.Error as errors;
 import Std.Core.Result as result;
 import Std.Net.TcpStream as streams;
 
-let attempt = func(label: string, host: string) {
+const attempt = func(label: string, host: string) {
     match (streams.connect(host, 9, durations.of_seconds(2))) {
         result.Result.Ok(_) => {
             console.print_line(label + ": connected");

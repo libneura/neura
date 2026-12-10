@@ -8,13 +8,13 @@ import Std.Test as test;
 import Std.Collections.TreeSet as tree_set;
 
 let TreeSetTests = module (
-    let of = func(items: int[list]) -> tree_set.TreeSet<int> {
+    let of = func(items: List<int>) -> tree_set.TreeSet<int> {
         let set = tree_set.create<int>(int32.compare);
         set.add_all(items);
         return set;
     };
 
-    let text = func(value: optional.Optional<int>) -> string {
+    let text = func(value: int?) -> string {
         return optional.to_string<int>(value);
     };
 
@@ -130,7 +130,6 @@ let TreeSetTests = module (
             return ordering.Ordering.Equal;
         });
         test.assert(!a.equals(other));
-        test.assert(!a.equals(nil));
     };
 
     // Elements the comparator calls Equal are the same element.

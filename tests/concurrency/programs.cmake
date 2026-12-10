@@ -52,7 +52,7 @@ set(status_fan-out 0)
 set(status_values 0)
 set(status_detached 0)
 set(status_child-trap 136)
-set(stderr_child-trap "child-trap.nvr: trap: source arithmetic failure \\(trap reason 1\\): \\(task 2 spawned at child-trap.nra:10:21 by task 1 spawned at child-trap.nra:18:24 by task 0\\) in function [0-9]+ block [0-9]+ at child-trap.nra:6:50\n$")
+set(stderr_child-trap "child-trap.nvr: trap: source arithmetic failure \\(trap reason 1\\): \\(task 2 spawned at child-trap.nra:10:21 by task 1 spawned at child-trap.nra:18:24 by task 0\\) in function [0-9]+ block [0-9]+ at child-trap.nra:6:52\n$")
 set(status_child-exit 7)
 set(status_task-limit 0)
 foreach(phase2 IN ITEMS channel-order backpressure select-rotation cancellation tasks-helpers worker-group

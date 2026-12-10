@@ -12,7 +12,7 @@ import * from Std.Core.Optional;
 import * from Std.Core.Result;
 
 let BiscuitFfiTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let code_of = func(error: Error) -> string {
         match (error) {
@@ -26,7 +26,7 @@ let BiscuitFfiTests = module (
         return "";
     };
 
-    let test_callback = func(receiver: biscuit.ExternalValue, argument: Optional<biscuit.ExternalValue>)
+    let test_callback = func(receiver: biscuit.ExternalValue, argument: biscuit.ExternalValue?)
         -> Result<biscuit.ExternalValue> {
         match (argument) {
             Optional.None => {
@@ -45,7 +45,7 @@ let BiscuitFfiTests = module (
         return Result<biscuit.ExternalValue>.Err(errors.custom("fixture.operand", "unsupported operands"));
     };
 
-    let registrations = func -> biscuit.ExternalFunction[list] =>
+    let registrations = func -> List<biscuit.ExternalFunction> =>
         new([new biscuit.ExternalFunction("test", test_callback)]);
 
     let key = func -> ed25519.Ed25519PublicKey =>
@@ -88,7 +88,7 @@ let BiscuitFfiTests = module (
                 new([new biscuit.ExternalFunction("unrelated", test_callback)])))));
     };
 
-    let replace_callback = func(receiver: biscuit.ExternalValue, argument: Optional<biscuit.ExternalValue>)
+    let replace_callback = func(receiver: biscuit.ExternalValue, argument: biscuit.ExternalValue?)
         -> Result<biscuit.ExternalValue> {
         match (receiver) {
             biscuit.ExternalValue.Array(items) => {
@@ -107,8 +107,8 @@ let BiscuitFfiTests = module (
             "item([1]); allow if item($x), $x.extern::replace() === [9], $x === [1];", functions));
     };
 
-    let key_bytes = func(byte: uint8) -> uint8[list] {
-        let out: uint8[list] = new;
+    let key_bytes = func(byte: uint8) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             out.append(byte);
         }

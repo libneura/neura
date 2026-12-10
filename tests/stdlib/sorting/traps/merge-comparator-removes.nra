@@ -6,13 +6,13 @@ import Std.Collections.Sorting as sorting;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let items: int[list] = new;
+        let items: List<int> = new;
         let i = 0;
         while (i < 40) {
             items.append(40 - i);
             i = i + 1;
         }
-        let calls: int[list] = new;
+        let calls: List<int> = new;
         sorting.sort<int>(items, func(a: int, b: int) -> ordering.Ordering {
             calls.append(a);
             if (calls.length == 120) {

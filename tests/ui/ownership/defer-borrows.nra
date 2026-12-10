@@ -7,14 +7,14 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-let make = func -> UniquePointer<Point> {
+const make = func -> UniquePointer<Point> {
     let made: UniquePointer<Point> = new(new Point());
     return made;
 };
 
-let run = func(flag: bool) -> int64 {
+const run = func(flag: bool) -> int64 {
     let owner = make();
     if (flag) {
         defer owner.with_mut(func(point: Point) {

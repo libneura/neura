@@ -3,7 +3,6 @@
 #include "reference_storage.hpp"
 #include "lexer/lexer.hpp"
 #include "attributes.hpp"
-#include "hook_arguments.hpp"
 #include "host_binding.hpp"
 #include "integer.hpp"
 #include "law_program.hpp"
@@ -42,7 +41,11 @@ constexpr std::uint8_t max_op_1_4 = static_cast<std::uint8_t>(IrOp::RepeatCollec
 constexpr std::uint8_t max_op_1_7 = static_cast<std::uint8_t>(IrOp::ReferencePlace);
 constexpr std::uint8_t max_op_1_9 = static_cast<std::uint8_t>(IrOp::SchedulerCall);
 constexpr std::uint8_t max_op_1_12 = static_cast<std::uint8_t>(IrOp::AnyUnpack);
-static_assert(static_cast<unsigned>(IrOp::HookRead) == 64 && static_cast<unsigned>(IrOp::HookAdmit) == 65);
+// Operation tags 64 and 65 are retired (the class hook events, which no file
+// held); the reader refuses them and they are never reused.
+constexpr std::uint8_t retired_op_hook_read = 64;
+constexpr std::uint8_t retired_op_hook_admit = 65;
+static_assert(static_cast<unsigned>(IrOp::SchedulerCall) == retired_op_hook_read - 1);
 static_assert(static_cast<unsigned>(IrOp::AnyPack) == 66 && static_cast<unsigned>(IrOp::AnyTag) == 67 &&
               max_op_1_12 == 68);
 constexpr std::uint8_t max_op_records = static_cast<std::uint8_t>(IrOp::ConformanceCall);
@@ -390,7 +393,8 @@ public:
             if (host_callback(item)) version = std::max<std::uint16_t>(version, 8);
             if (item.host_binding && item.host_binding->started) version = std::max(version, nir_started_minor);
             if (!item.attributes.empty()) version = std::max(version, attribute_minor);
-            if (hook_attribute(item)) version = std::max(version, nir_hooks_minor);
+            if (hook_attribute(item))
+                throw NirError("symbol '" + item.name + "': class hooks were removed in 0.3.1 and are not written");
             if (item.host_binding || !item.library_path.empty() || item.kind == SymbolKind::Interface ||
                 !item.interfaces.empty() || !item.additional_bounds.empty()) {
                 version = std::max<std::uint16_t>(version, 3);
@@ -430,6 +434,7 @@ public:
             if (needs_payload_names(program) || library_payload_names(program)) version = nir_records_minor;
             else named_variants = 0;
         }
+        if (version == nir_non_null_minor) version = nir_no_hooks_minor;
         polls_ = version >= 9;
         u16(version);
         count(files_.size());
@@ -757,14 +762,10 @@ private:
     }
 
     void node(const IrNode& value, std::size_t depth) {
-        // Events are derived on the linked program and never stored.
-        if (value.op == IrOp::HookRead || value.op == IrOp::HookAdmit)
-            throw NirError("class hook events exist only in an elaborated program and are not written to .nir");
         if (static_cast<std::uint8_t>(value.op) > max_op_soft)
             throw NirError("invalid operation tag " + std::to_string(static_cast<unsigned>(value.op)));
         if (value.op == IrOp::Field && value.text == retained_cell_field)
             throw NirError("retained Cell field access is derived after linking");
-        if (linked_argument_annotation(value)) throw NirError("argument transport is derived after linking");
         // Only bodies carry polls, and a body with one makes the file 1.9.
         u8(static_cast<std::uint8_t>(value.op) | (polls_ && value.poll ? poll_bit : 0));
         const auto outer = near_;
@@ -807,7 +808,7 @@ public:
         constexpr std::uint8_t operation_limits[]{
             max_op_1_0, max_op_1_1, max_op_1_2, max_op_1_3, max_op_1_4, max_op_1_4, max_op_1_4, max_op_1_7,
             max_op_1_7, max_op_1_9, max_op_1_9, max_op_1_9, max_op_1_12, max_op_records, max_op_1_14,
-            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft, max_op_soft};
+            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft, max_op_soft, max_op_soft};
         static_assert(std::size(operation_limits) == nir_minor_version + 1);
         max_op_ = operation_limits[minor_];
         latches_ = minor_ > 0;
@@ -1215,10 +1216,19 @@ private:
                     if (!find_attribute_info(id)) fail("unknown symbol attribute " + std::to_string(id));
                     value.attributes.push_back({static_cast<AttributeId>(id), attribute_value(0)});
                 }
+                // Before any other check of the attributes, and before a
+                // linker lifts an older file's references to optionals.
+                if (hook_attribute(value)) {
+                    // Before 1.11 a file could not carry them, and from 1.22
+                    // it cannot: malformed. Between, a 0.3.0 or 0.3.1 build
+                    // wrote them from a class hook clause.
+                    if (minor_ >= nir_no_hooks_minor || minor_ < nir_retired_hooks_minor)
+                        fail("symbol '" + value.name + "': hook attributes do not exist in NeuraIR format 1." +
+                             std::to_string(minor_));
+                    fail("symbol '" + value.name + "': class hooks were removed in 0.3.1; rebuild the source without them");
+                }
                 if (const auto problem = attribute_problem(value.kind, value.attributes))
                     fail("symbol '" + value.name + "': " + *problem);
-                if (hook_attribute(value) && minor_ < nir_hooks_minor)
-                    fail("class hooks require NeuraIR format 1." + std::to_string(nir_hooks_minor));
                 if (has_attribute(value, AttributeId::HostEffects) &&
                     (value.has_body || !value.external || !value.host_binding))
                     fail("symbol '" + value.name + "': a host-effects contract belongs to a host binding without a body");
@@ -1272,8 +1282,8 @@ private:
         if (minor_ >= 9) {
             const auto byte = u8();
             const auto operation = static_cast<std::uint8_t>(byte & ~poll_bit);
-            if (operation > max_op_ || operation == static_cast<unsigned>(IrOp::HookRead) ||
-                operation == static_cast<unsigned>(IrOp::HookAdmit) || operation == static_cast<unsigned>(IrOp::Reflect))
+            if (operation > max_op_ || operation == retired_op_hook_read || operation == retired_op_hook_admit ||
+                operation == static_cast<unsigned>(IrOp::Reflect))
                 fail("invalid operation tag " + std::to_string(byte));
             value.op = static_cast<IrOp>(operation);
             value.poll = (byte & poll_bit) != 0;
@@ -1289,7 +1299,6 @@ private:
             fail("collection view failures require NeuraIR format 1." + std::to_string(nir_pointer_minor));
         if (value.op == IrOp::Field && value.text == retained_cell_field)
             fail("retained Cell field access is derived after linking");
-        if (linked_argument_annotation(value)) fail("argument transport is derived after linking");
         if (!aggregates_ && new_operator(value)) fail("bitwise operations require NeuraIR format 1.2");
         value.operands = nodes(depth + 1);
         if (minor_ < attribute_minor && is_deferred_initialize(value))

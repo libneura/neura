@@ -6,8 +6,8 @@ let Resource = class implements closeable.Closeable (
     export let flush = func() -> void {};
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-let open = func() -> Resource => new Resource();
-let work = func() -> void {
+const open = func() -> Resource => new Resource();
+const work = func() -> void {
     using (const source = open()) {
         source.flush();
     }

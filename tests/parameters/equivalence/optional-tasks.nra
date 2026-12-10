@@ -1,0 +1,36 @@
+// An optional class reference crosses task boundaries as it is: absent or
+// present, sent over a channel, held in a Guarded, and returned from a spawned
+// task.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+
+.[Immutable]
+const Token = class (export name: string);
+
+const absent = func -> Token? => nil;
+const present = func -> Token? => new Token("t");
+
+const show = func(item: Token?) -> string => if (item == nil) "absent" else (item as Token).name;
+
+let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        for (let made in [absent, present]) {
+            let (out, inbox, closer) = channels.open<Token?>(1);
+            out.send(made());
+            match (inbox.receive()) {
+                channels.Received.Value(item) => { console.print_line("channel " + show(item)); },
+                _ => { return program.ExitCode.Failure; },
+            }
+            closer.close();
+            let guard = guarded.create<Token?>(made);
+            console.print_line("guarded " + guard.with<string>(func(item: Token?) -> string => show(item)));
+            scope {
+                let worker = spawn made();
+                console.print_line("spawn " + show(worker.join()));
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

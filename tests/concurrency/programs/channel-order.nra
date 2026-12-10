@@ -4,20 +4,20 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 
-let received = func(r: channels.Received<int>) -> string => match (r) {
+const received = func(r: channels.Received<int>) -> string => match (r) {
     channels.Received.Value(value) => "value " + value.to_string(),
     channels.Received.Closed => "closed",
     channels.Received.Cancelled => "cancelled",
 };
 
-let tried = func(r: channels.TryReceived<int>) -> string => match (r) {
+const tried = func(r: channels.TryReceived<int>) -> string => match (r) {
     channels.TryReceived.Value(value) => "value " + value.to_string(),
     channels.TryReceived.Empty => "empty",
     channels.TryReceived.Closed => "closed",
 };
 
 // Gives every other task a turn: the loop polls more often than a quantum, and each task runs until it parks.
-let let_others_run = func -> int {
+const let_others_run = func -> int {
     let rounds = 0;
     for (let i: int = 0; i < 4000; i++) {
         rounds += 1;
@@ -25,12 +25,12 @@ let let_others_run = func -> int {
     return rounds;
 };
 
-let send_and_report = func(label: string, out: channels.Sender<int>, value: int) -> void {
+const send_and_report = func(label: string, out: channels.Sender<int>, value: int) -> void {
     console.print_line(label + " sends " + value.to_string());
     console.print_line(label + " send -> " + out.send(value).to_string());
 };
 
-let receive_and_report = func(label: string, incoming: channels.Receiver<int>) -> void {
+const receive_and_report = func(label: string, incoming: channels.Receiver<int>) -> void {
     console.print_line(label + " receive -> " + received(incoming.receive()));
 };
 

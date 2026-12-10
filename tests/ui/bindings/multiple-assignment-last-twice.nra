@@ -1,0 +1,8 @@
+// A deferred `last` binding assigned again by a multiple assignment (E0440).
+const f = func() -> int {
+    last a: int;
+    let b = 0;
+    a = 1;
+    a, b = 2, 3;
+    return a + b;
+};

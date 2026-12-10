@@ -31,7 +31,7 @@ import Std.Net.Core.SocketAddr as socket_addr;
 import Std.Net.Quic.QuicStream as streams;
 import Std.Net.Tls.TlsConfig as tls;
 
-let server_config = func(certificate: string, key: string, alpn: string) -> config.QuicConfig {
+const server_config = func(certificate: string, key: string, alpn: string) -> config.QuicConfig {
     let builder = tls.builder();
     builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
     builder.set_alpn(new([alpn]));
@@ -43,8 +43,8 @@ let server_config = func(certificate: string, key: string, alpn: string) -> conf
 };
 
 // The stream's bytes up to its FIN, or the error that ended it.
-let read_query = func(stream: streams.QuicStream) -> result.Result<uint8[list]> {
-    let query: uint8[list] = new;
+const read_query = func(stream: streams.QuicStream) -> result.Result<List<uint8>> {
+    let query: List<uint8> = new;
     while (true) {
         match (stream.read(65536)) {
             result.Result.Ok(optional.Optional.Some(data)) => {
@@ -53,20 +53,20 @@ let read_query = func(stream: streams.QuicStream) -> result.Result<uint8[list]> 
                 }
             },
             result.Result.Ok(optional.Optional.None) => {
-                return result.Result<uint8[list]>.Ok(query);
+                return result.Result<List<uint8>>.Ok(query);
             },
             result.Result.Err(failure) => {
-                return result.Result<uint8[list]>.Err(failure);
+                return result.Result<List<uint8>>.Err(failure);
             },
         }
     }
-    return result.Result<uint8[list]>.Ok(query);
+    return result.Result<List<uint8>>.Ok(query);
 };
 
 // The query as a response: the QR bit set in the first flags byte, which is
 // the third byte of the message and the fifth of the framed query.
-let response_of = func(query: uint8[list]) -> uint8[list] {
-    let reply: uint8[list] = new;
+const response_of = func(query: List<uint8>) -> List<uint8> {
+    let reply: List<uint8> = new;
     for (let byte in query) {
         reply.append(byte);
     }
@@ -74,7 +74,7 @@ let response_of = func(query: uint8[list]) -> uint8[list] {
     return reply;
 };
 
-let send = func(stream: streams.QuicStream, reply: uint8[list], fin: bool) {
+const send = func(stream: streams.QuicStream, reply: List<uint8>, fin: bool) {
     match (stream.write(reply)) {
         result.Result.Ok(_) => {},
         result.Result.Err(failure) => {
@@ -92,13 +92,13 @@ let send = func(stream: streams.QuicStream, reply: uint8[list], fin: bool) {
     }
 };
 
-let answer = func(mode: string, connection: connections.QuicConnection, stream: streams.QuicStream,
-    query: uint8[list]) {
+const answer = func(mode: string, connection: connections.QuicConnection, stream: streams.QuicStream,
+    query: List<uint8>) {
     let reply = response_of(query);
     if (mode == "valid") {
         send(stream, reply, true);
     } else if (mode == "truncated") {
-        let part: uint8[list] = new;
+        let part: List<uint8> = new;
         while (part.length < 8) {
             part.append(reply[part.length]);
         }

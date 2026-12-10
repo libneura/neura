@@ -7,8 +7,8 @@ import Std.Program as program;
 // rebalancing in both directions. If removed elements stayed reachable the
 // loop would need about 200,000 cells, far above the limit.
 export let Main = module:program.Entry (
-    let block = func(seed: int) -> int[list] {
-        let values: int[list] = new;
+    let block = func(seed: int) -> List<int> {
+        let values: List<int> = new;
         let i = 0;
         while (i < 100) {
             values.append(seed + i);
@@ -18,7 +18,7 @@ export let Main = module:program.Entry (
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let items = array_deque.create<int[list]>();
+        let items = array_deque.create<List<int>>();
         let total: int64 = 0;
         let round = 0;
         while (round < 400) {

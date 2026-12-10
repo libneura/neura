@@ -1,0 +1,39 @@
+// An enum that only looks like the standard optional, `Optional<T>` with `None` and `Some(T)`, is an ordinary
+// enum to reflection: not nil when `None`, and walked by its payload's element path.
+import Std.Reflect.Codec.Walk as walks;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Test as test;
+
+const Optional = enum<T> (None, Some(T));
+
+let Holder = class (
+    export let mine: Optional<int32> = Optional<int32>.Some(3);
+    export let empty: Optional<int32> = Optional<int32>.None;
+);
+
+let Paths = class implements walks.ReflectVisitor (
+    export let seen: List<string> = new;
+    export let enter = func(path: string, value: variants.Variant, control: walks.WalkControl) -> walks.WalkControl {
+        seen.append(path + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);
+        return walks.WalkControl.Continue;
+    };
+    export let leave = func(path: string, value: variants.Variant) { };
+);
+
+let LookalikeTests = module (
+    export let test_a_lookalike_none_is_not_nil = func() -> void {
+        test.assert(!variants.of(Optional<int32>.None).is_nil());
+        let absent: int32? = nil;
+        test.assert(variants.of(absent).is_nil());
+    };
+
+    export let test_a_lookalike_is_walked_as_an_enum = func() -> void {
+        last paths = new Paths();
+        new walks.WalkEngine().walk(variants.of(new Holder()), paths);
+        test.assert_equal_int32(4, paths.seen.length);
+        test.assert_equal_string("$ Holder", paths.seen[0]);
+        test.assert_equal_string("$.mine Optional<int32>", paths.seen[1]);
+        test.assert_equal_string("$.mine[0] int32", paths.seen[2]);
+        test.assert_equal_string("$.empty Optional<int32>", paths.seen[3]);
+    };
+);

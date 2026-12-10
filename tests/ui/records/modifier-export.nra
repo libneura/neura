@@ -1,2 +1,2 @@
 // A component takes no modifier (edge case 7).
-let P = record (export x: int);
+const P = record (export x: int);

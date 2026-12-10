@@ -17,6 +17,6 @@ export let Variant = module (
     /// @brief A new value of `type`: constructor `selector` of a class or record, variant `selector` of an enum,
     /// or an array, list or tuple of the arguments (selector 0). Each argument is checked against its parameter.
     .Since("0.3.0")
-    export let construct = func(type: model.TypeDescriptor, selector: int, arguments: Variant[list]) -> Variant =>
+    export let construct = func(type: model.TypeDescriptor, selector: int, arguments: List<Variant>) -> Variant =>
         model.construct(type.ordinal, selector, arguments);
 );

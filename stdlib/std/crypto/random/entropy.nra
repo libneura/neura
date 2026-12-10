@@ -14,25 +14,25 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let Entropy = module (
     /// @brief Carries the provider's entropy bytes or error code.
-    let FillOutcome = enum (Ok(uint8[list]), Error(uint32));
+    const FillOutcome = enum (Ok(List<uint8>), Error(uint32));
     // The native provider accepts requests of at most 1 MiB.
     const MaximumRequest: int = 1048576;
     let fill_entropy = func(count: int) -> FillOutcome host("neura.entropy.fill", 1);
     let fill_hardware = func(count: int) -> FillOutcome host("neura.entropy.hardware", 1);
 
-    let checked_response = func(response: FillOutcome, count: int, message: string) -> Result<uint8[list]> {
+    let checked_response = func(response: FillOutcome, count: int, message: string) -> Result<List<uint8>> {
         match (response) {
             FillOutcome.Ok(bytes) => {
                 if (bytes.length != count) {
-                    return Result<uint8[list]>.Err(Error.Io {
+                    return Result<List<uint8>>.Err(Error.Io {
                         kind: IoErrorKind.InvalidData,
                         message: "entropy source returned " + bytes.length.to_string() + " bytes", path: ""
                     });
                 }
-                return Result<uint8[list]>.Ok(bytes);
+                return Result<List<uint8>>.Ok(bytes);
             },
             FillOutcome.Error(code) => {
-                return Result<uint8[list]>.Err(host_error.io(code, message, ""));
+                return Result<List<uint8>>.Err(host_error.io(code, message, ""));
             },
         }
     };
@@ -41,19 +41,19 @@ export let Entropy = module (
     /// 1 MiB. A denied capability or a failed request is an `Io` error ("entropy request failed",
     /// `CapabilityDenied` when denied). A short answer is `InvalidData`. A negative count traps.
     .[NoDiscard, Since("0.3.0")]
-    export let os_bytes = func(count: int) -> Result<uint8[list]> {
+    export let os_bytes = func(count: int) -> Result<List<uint8>> {
         if (count < 0) {
             trap_with_message("invalid argument: negative length");
         }
         crypto_policy.require(Algorithm.OsEntropy);
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         while (out.length < count) {
             last remaining = count - out.length;
             last want = if (remaining < MaximumRequest) remaining else MaximumRequest;
             last bytes = checked_response(fill_entropy(want), want, "entropy request failed")?;
             words.append_all(out, bytes);
         }
-        return Result<uint8[list]>.Ok(out);
+        return Result<List<uint8>>.Ok(out);
     };
 
     /// @brief `count` bytes from the native RDSEED or RNDR provider, up to 1 MiB per request.
@@ -62,7 +62,7 @@ export let Entropy = module (
     /// exhaustion gives `Io(Other)`. The Modern policy admits this source.
     /// @see [Std.Crypto.Random.Entropy](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Random-Entropy)
     .[NoDiscard, Since("0.3.0")]
-    export let hardware_bytes = func(count: int) -> Result<uint8[list]> {
+    export let hardware_bytes = func(count: int) -> Result<List<uint8>> {
         if (count < 0) {
             trap_with_message("invalid argument: negative length");
         }
@@ -74,7 +74,7 @@ export let Entropy = module (
     /// Both sources must be allowed by policy. Returns either provider's error without a fallback.
     /// @see [Std.Crypto.Random.Entropy](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Random-Entropy)
     .[NoDiscard, Since("0.3.0")]
-    export let fused_seed = func -> Result<uint8[list]> {
+    export let fused_seed = func -> Result<List<uint8>> {
         last system = os_bytes(64)?;
         defer words.wipe(system);
         last cpu = hardware_bytes(64)?;
@@ -83,10 +83,10 @@ export let Entropy = module (
         digest.update(words.utf8("Neura entropy fusion"));
         digest.update(system);
         digest.update(cpu);
-        return Result<uint8[list]>.Ok(digest.finish());
+        return Result<List<uint8>>.Ok(digest.finish());
     };
 
-    let GenerationOutcome = enum (Ok(uint64), Error(uint32));
+    const GenerationOutcome = enum (Ok(uint64), Error(uint32));
     let generation = func -> GenerationOutcome host("neura.process.generation", 1);
 
     /// @brief Observes the host generation, returning its typed error if the observation fails.

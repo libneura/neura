@@ -10,7 +10,7 @@ let Box = class ( export let n: int = 7; );
 let K = class (
     export static let first: int = peek();
     export static let second: Box = new Box();
-    static let peek = func() -> int => K.second.n;
+    static const peek = func() -> int => K.second.n;
 );
 
 let StaticReadBeforeInitializer = module:program.Entry (

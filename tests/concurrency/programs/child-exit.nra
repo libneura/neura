@@ -2,12 +2,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let stop = func(status: int) {
+const stop = func(status: int) {
     console.print_line("stopping");
     program.Process.exit(status);
 };
 
-let spin = func -> int {
+const spin = func -> int {
     let count = 0;
     while (true) {
         count = count + 1;

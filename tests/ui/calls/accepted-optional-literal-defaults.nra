@@ -1,7 +1,7 @@
 // A literal or a payload-free variant as the default of an optional
 // parameter is lifted (Types.md, Optional types), and an override writes the
 // same default.
-let Light = enum (Red, Green);
+const Light = enum (Red, Green);
 let Shape = class (
     export let label = func(text: string? = "shape", sides: uint8? = 3, light: Light? = Light.Red) -> string
         => text ?? "-";
@@ -11,5 +11,5 @@ let Square = class:Shape (
         -> string => text ?? "square";
 );
 
-let small = func(a: int8? = -128, b: float32? = 0.5, c: bool? = false) -> bool => a != nil;
-let use = func(shape: Shape) -> string => shape.label() + shape.label(sides: nil) + small().to_string();
+const small = func(a: int8? = -128, b: float32? = 0.5, c: bool? = false) -> bool => a != nil;
+const use = func(shape: Shape) -> string => shape.label() + shape.label(sides: nil) + small().to_string();

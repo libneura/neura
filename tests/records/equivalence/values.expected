@@ -5,7 +5,7 @@ p == p: true
 p === named: true
 p === new P(2, 1): false
 new A(1) === new B(1): false
-p.equals(nil): false
+p == absent: false
 NaN === NaN: true
 0.0 === -0.0: false
 hash(NaN) == hash(NaN): true

@@ -1,0 +1,4 @@
+// A class with a base has no header (E0202): its constructor is an
+// explicit 'init' that calls 'super.init(...)' first.
+let Base = class ();
+let Point = class : Base (x: int);

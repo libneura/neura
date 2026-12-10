@@ -6,14 +6,11 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Member.Members as members;
 
-let Button = class (
-    export last label: string;
-    export last press: func() -> int32;
+let Button = class (export label: string, export press: func() -> int32) (
     export let on_hold: func() -> int32 = func -> int32 => 0;
     export let taps: int32 = 0;
-
-    export let init = func(label: string, press: func() -> int32) => set;
 
     export let handler = func -> func() -> int32 => press;
 );
@@ -23,12 +20,12 @@ let App = module:program.Entry (
         let button = variants.of(new Button("Go", func -> int32 => 1));
         console.print_line(button.descriptor().name + " " + button.field_named("label").to_string());
         let described = types.of<Button>();
-        console.print_line("press dynamic " + described.field("press").dynamic.to_string() + ", label dynamic " +
-            described.field("label").dynamic.to_string());
-        console.print_line("on_hold writable " + described.field("on_hold").writable().to_string() + ", taps writable " +
-            described.field("taps").writable().to_string());
-        console.print_line("handler invocable " + described.method("handler").invocable.to_string());
-        let actions: (func() -> int32)[list] = new([func -> int32 => 1, func -> int32 => 2]);
+        console.print_line("press dynamic " + (described.field("press") as members.FieldInfo).dynamic.to_string() + ", label dynamic " +
+            (described.field("label") as members.FieldInfo).dynamic.to_string());
+        console.print_line("on_hold writable " + (described.field("on_hold") as members.FieldInfo).writable().to_string() + ", taps writable " +
+            (described.field("taps") as members.FieldInfo).writable().to_string());
+        console.print_line("handler invocable " + (described.method("handler") as members.MethodInfo).invocable.to_string());
+        let actions: List<(func() -> int32)> = new([func -> int32 => 1, func -> int32 => 2]);
         console.print_line("actions " + variants.of(actions).length().to_string());
         return program.ExitCode.Ok;
     };

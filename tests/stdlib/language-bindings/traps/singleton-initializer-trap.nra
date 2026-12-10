@@ -3,12 +3,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let fail = func -> int {
+const fail = func -> int {
     trap_with_message("failure during singleton startup");
     return 0;
 };
 
-let unused = singleton (
+const unused = singleton (
     let value = fail();
 );
 

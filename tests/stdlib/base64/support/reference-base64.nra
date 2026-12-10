@@ -33,13 +33,13 @@ export let ReferenceBase64 = module (
     const UrlAlphabet: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
     /// @brief Byte to digit value, 255 outside the alphabet. Built on first use.
-    let standard_values: uint8[list] = new;
+    let standard_values: List<uint8> = new;
     /// @brief The lazily initialized URL-safe byte-to-digit lookup table.
-    let url_values: uint8[list] = new;
+    let url_values: List<uint8> = new;
 
     /// @brief Builds a byte-to-digit lookup table for the selected alphabet.
-    let values_of = func(alphabet: string) -> uint8[list] {
-        let values: uint8[list] = new;
+    let values_of = func(alphabet: string) -> List<uint8> {
+        let values: List<uint8> = new;
         for (let b = 0; b < 256; b++) {
             values.append(255);
         }
@@ -50,7 +50,7 @@ export let ReferenceBase64 = module (
     };
 
     /// @brief Returns the standard lookup table, creating it on first use.
-    let ready_standard = func -> uint8[list] {
+    let ready_standard = func -> List<uint8> {
         if (standard_values.length == 0) {
             standard_values = values_of(StandardAlphabet);
         }
@@ -58,7 +58,7 @@ export let ReferenceBase64 = module (
     };
 
     /// @brief Returns the URL-safe lookup table, creating it on first use.
-    let ready_url = func -> uint8[list] {
+    let ready_url = func -> List<uint8> {
         if (url_values.length == 0) {
             url_values = values_of(UrlAlphabet);
         }
@@ -66,38 +66,38 @@ export let ReferenceBase64 = module (
     };
 
     /// @brief Encodes bytes with the standard alphabet and padding.
-    export let encode = func(bytes: uint8[list]) -> string => encode_with(bytes, StandardAlphabet, true);
+    export let encode = func(bytes: List<uint8>) -> string => encode_with(bytes, StandardAlphabet, true);
 
     /// @brief Encodes bytes with the standard alphabet and omits padding.
-    export let encode_unpadded = func(bytes: uint8[list]) -> string =>
+    export let encode_unpadded = func(bytes: List<uint8>) -> string =>
         encode_with(bytes, StandardAlphabet, false);
 
     /// @brief Encodes bytes with the URL-safe alphabet and padding.
-    export let encode_url = func(bytes: uint8[list]) -> string => encode_with(bytes, UrlAlphabet, true);
+    export let encode_url = func(bytes: List<uint8>) -> string => encode_with(bytes, UrlAlphabet, true);
 
     /// @brief Encodes bytes with the URL-safe alphabet and omits padding.
-    export let encode_url_unpadded = func(bytes: uint8[list]) -> string =>
+    export let encode_url_unpadded = func(bytes: List<uint8>) -> string =>
         encode_with(bytes, UrlAlphabet, false);
 
     /// @brief Strict decoding of padded standard text.
-    export let decode = func(text: string) -> Result<uint8[list]> =>
+    export let decode = func(text: string) -> Result<List<uint8>> =>
         decode_with(text, ready_standard(), true);
 
     /// @brief Strict decoding of unpadded standard text.
-    export let decode_unpadded = func(text: string) -> Result<uint8[list]> =>
+    export let decode_unpadded = func(text: string) -> Result<List<uint8>> =>
         decode_with(text, ready_standard(), false);
 
     /// @brief Strict decoding of padded URL-safe text.
-    export let decode_url = func(text: string) -> Result<uint8[list]> =>
+    export let decode_url = func(text: string) -> Result<List<uint8>> =>
         decode_with(text, ready_url(), true);
 
     /// @brief Strict decoding of unpadded URL-safe text.
-    export let decode_url_unpadded = func(text: string) -> Result<uint8[list]> =>
+    export let decode_url_unpadded = func(text: string) -> Result<List<uint8>> =>
         decode_with(text, ready_url(), false);
 
     /// @brief Packs each group of bytes into six-bit digits and adds padding when requested.
-    let encode_with = func(bytes: uint8[list], alphabet: string, padded: bool) -> string {
-        let chars: uint8[list] = new;
+    let encode_with = func(bytes: List<uint8>, alphabet: string, padded: bool) -> string {
+        let chars: List<uint8> = new;
         let count = bytes.length;
         let i = 0;
         while (i + 3 <= count) {
@@ -135,9 +135,9 @@ export let ReferenceBase64 = module (
 
     /// @brief Decodes using the selected alphabet and padding policy, rejecting malformed tails and nonzero
     /// unused bits.
-    let decode_with = func(text: string, values: uint8[list], padded: bool) -> Result<uint8[list]> {
+    let decode_with = func(text: string, values: List<uint8>, padded: bool) -> Result<List<uint8>> {
         let count = text.byte_length;
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         // Whole groups of four alphabet characters.
         let i = 0;
         while (i + 4 <= count) {
@@ -154,7 +154,7 @@ export let ReferenceBase64 = module (
             i += 4;
         }
         if (i == count) {
-            return Result<uint8[list]>.Ok(bytes);
+            return Result<List<uint8>>.Ok(bytes);
         }
         // The group at i is the last one, or it holds a byte outside the
         // alphabet. Count its alphabet characters; there are at most three.
@@ -208,10 +208,10 @@ export let ReferenceBase64 = module (
             bytes.append((v0 << 2) | (v1 >> 4));
             bytes.append(((v1 & 15) << 4) | (v2 >> 2));
         }
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 
     /// @brief Creates an Encoding error with its input byte offset.
-    let failure = func(offset: int, message: string) -> Result<uint8[list]> =>
-        Result<uint8[list]>.Err(Error.Encoding { offset: offset, message: message });
+    let failure = func(offset: int, message: string) -> Result<List<uint8>> =>
+        Result<List<uint8>>.Err(Error.Encoding { offset: offset, message: message });
 );

@@ -20,17 +20,17 @@ import Std.Net.Quic.QuicStream as streams;
 import Std.Net.Quic.SessionTicket as tickets;
 import Std.Net.Tls.TlsConfig as tls;
 
-let describe = func(failure: errors.Error) -> string => match (failure) {
+const describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Custom(detail) => detail.code() + ": " + errors.message(failure),
     _ => errors.message(failure),
 };
 
-let opened = func(outcome: result.Result<streams.QuicStream>) -> string => match (outcome) {
+const opened = func(outcome: result.Result<streams.QuicStream>) -> string => match (outcome) {
     result.Result.Ok(stream) => "stream " + stream.id.to_string(),
     result.Result.Err(failure) => describe(failure),
 };
 
-let configured = func(outcome: result.Result<config.QuicConfig>) -> string => match (outcome) {
+const configured = func(outcome: result.Result<config.QuicConfig>) -> string => match (outcome) {
     result.Result.Ok(settings) => "lifetime " + settings.stream_lifetime.to_string(),
     result.Result.Err(failure) => describe(failure),
 };

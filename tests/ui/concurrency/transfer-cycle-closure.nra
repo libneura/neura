@@ -5,7 +5,7 @@
 // built, and the spawn trapped at run time with "transferred handle has an
 // unmarked layout".
 let Cycle = module (
-    let E = enum (Nil, X(func() -> int), Y(int[list]));
+    const E = enum (Nil, X(func() -> int), Y(List<int>));
 
     const ge: E = E.Nil;
 
@@ -18,7 +18,7 @@ let Cycle = module (
 
     export let run = func() -> int {
         let n = peek();
-        let items: int[list] = new([1, 2]);
+        let items: List<int> = new([1, 2]);
         let e = E.Y(items);
         let f = new func() -> int {
             match (e) {

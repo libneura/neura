@@ -17,5 +17,5 @@ let Index = class implements Finder (
     export let find = func(key: Entry?) -> bool => key == nil;
 );
 
-let through_derived = func(value: Derived) -> bool => value.look();
-let through_index = func(value: Index) -> bool => value.find();
+const through_derived = func(value: Derived) -> bool => value.look();
+const through_index = func(value: Index) -> bool => value.find();

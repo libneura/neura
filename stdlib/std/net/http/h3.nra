@@ -83,21 +83,21 @@ export let H3 = module (
     export const ErrorVersionFallback: uint64 = 272;
 
     /// @brief A decoded value and the offset just after it.
-    .[Final, Immutable, ThreadSafe]
-    export let Decoded = class (
+    .[Immutable, ThreadSafe]
+    export const Decoded = class (
         /// @brief The value.
         export last value: uint64;
         /// @brief The offset of the first byte after the value.
         export last next: int;
 
         /// @brief Stores the value and the offset.
-        export let init = func(decoded: uint64, after: int) {
+        export const init = func(decoded: uint64, after: int) {
             value = decoded;
             next = after;
         };
 
         /// @brief Equal values and offsets.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Decoded) {
                 return false;
             }
@@ -105,17 +105,17 @@ export let H3 = module (
         };
 
         /// @brief Combines the value and the offset.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, hashing.of_int64((value & 9223372036854775807) as int64)),
                 next.hash_code());
 
         /// @brief "value@next".
-        export override let to_string = func -> string => value.to_string() + "@" + next.to_string();
+        export override const to_string = func -> string => value.to_string() + "@" + next.to_string();
     );
 
     /// @brief A frame header: the type and the payload length, and the offset of the payload.
-    .[Final, Immutable, ThreadSafe]
-    export let FrameHeader = class (
+    .[Immutable, ThreadSafe]
+    export const FrameHeader = class (
         /// @brief The frame type.
         export last frame_type: uint64;
         /// @brief The payload length in bytes.
@@ -124,14 +124,14 @@ export let H3 = module (
         export last payload_offset: int;
 
         /// @brief Stores the fields.
-        export let init = func(kind: uint64, size: uint64, offset: int) {
+        export const init = func(kind: uint64, size: uint64, offset: int) {
             frame_type = kind;
             length = size;
             payload_offset = offset;
         };
 
         /// @brief Equal fields.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: FrameHeader) {
                 return false;
             }
@@ -139,34 +139,34 @@ export let H3 = module (
         };
 
         /// @brief Combines the fields.
-        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief The fields by name.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "FrameHeader{type=" + frame_type.to_string() + ", length=" + length.to_string() + ", payload_offset="
             + payload_offset.to_string() + "}";
     );
 
     /// @brief The identifiers and values of a SETTINGS frame, in order.
-    .[Final, NotThreadSafe]
-    export let Settings = class (
+    .[NotThreadSafe]
+    export const Settings = class (
         /// @brief The identifiers.
-        export last ids: uint64[list] = new;
+        export last ids: List<uint64> = new;
         /// @brief The values, parallel to `ids`.
-        export last values: uint64[list] = new;
+        export last values: List<uint64> = new;
 
         /// @brief An empty list.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Appends a setting.
-        export let add = func(id: uint64, value: uint64) {
+        export const add = func(id: uint64, value: uint64) {
             ids.append(id);
             values.append(value);
         };
 
         /// @brief The value of `id`, or `fallback` when absent.
-        export let get_or = func(id: uint64, fallback: uint64) -> uint64 {
+        export const get_or = func(id: uint64, fallback: uint64) -> uint64 {
             for (let i = 0; i < ids.length; i++) {
                 if (ids[i] == id) {
                     return values[i];
@@ -176,7 +176,7 @@ export let H3 = module (
         };
 
         /// @brief Equal settings in the same order.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Settings) {
                 return false;
             }
@@ -184,10 +184,10 @@ export let H3 = module (
         };
 
         /// @brief The hash of the text form.
-        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief "Settings{id=value, ...}".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "Settings{";
             for (let i = 0; i < ids.length; i++) {
                 if (i > 0) {
@@ -202,14 +202,14 @@ export let H3 = module (
     /// @brief The shortest encoding of `value` (RFC 9000 section 16): 1, 2, 4 or 8 bytes with the length in
     /// the two high bits. Traps with "invalid argument: varint out of range" above 2^62 - 1.
     .[NoDiscard, Pure, ThreadSafe]
-    export let encode_varint = func(value: uint64) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    export let encode_varint = func(value: uint64) -> List<uint8> {
+        last bytes: List<uint8> = new;
         append_varint(bytes, value);
         return bytes;
     };
 
     /// @brief Appends the shortest encoding of `value` to `out`; traps as `encode_varint` does.
-    export let append_varint = func(out: uint8[list], value: uint64) {
+    export let append_varint = func(out: List<uint8>, value: uint64) {
         if (value > MaxVarint) {
             trap_with_message("invalid argument: varint out of range");
         }
@@ -235,7 +235,7 @@ export let H3 = module (
     /// @brief The variable-length integer at `offset` (RFC 9000 section 16, Appendix A.1). Err (UnexpectedEnd)
     /// when the bytes end inside it.
     .[NoDiscard, Pure, ThreadSafe]
-    export let decode_varint = func(bytes: uint8[list], offset: int) -> Result<Decoded> {
+    export let decode_varint = func(bytes: List<uint8>, offset: int) -> Result<Decoded> {
         if (offset < 0 || offset >= bytes.length) {
             return Result<Decoded>.Err(failure(ParseErrorKind.UnexpectedEnd, offset, "missing varint"));
         }
@@ -253,8 +253,8 @@ export let H3 = module (
 
     /// @brief The frame header Type (i), Length (i) (RFC 9114 section 7.1).
     .[NoDiscard, Pure, ThreadSafe]
-    export let encode_frame_header = func(frame_type: uint64, length: uint64) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    export let encode_frame_header = func(frame_type: uint64, length: uint64) -> List<uint8> {
+        last bytes: List<uint8> = new;
         append_varint(bytes, frame_type);
         append_varint(bytes, length);
         return bytes;
@@ -263,7 +263,7 @@ export let H3 = module (
     /// @brief The frame header at `offset`; errors are those of `decode_varint`. The payload may extend past
     /// the end of `bytes`.
     .[NoDiscard, Pure, ThreadSafe]
-    export let decode_frame_header = func(bytes: uint8[list], offset: int) -> Result<FrameHeader> {
+    export let decode_frame_header = func(bytes: List<uint8>, offset: int) -> Result<FrameHeader> {
         last kind = decode_varint(bytes, offset)?;
         last size = decode_varint(bytes, kind.next)?;
         return Result<FrameHeader>.Ok(new FrameHeader(kind.value, size.value, size.next));
@@ -271,8 +271,8 @@ export let H3 = module (
 
     /// @brief The SETTINGS frame payload holding `settings` in order (section 7.2.4).
     .[NoDiscard]
-    export let encode_settings = func(settings: Settings) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    export let encode_settings = func(settings: Settings) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < settings.ids.length; i++) {
             append_varint(bytes, settings.ids[i]);
             append_varint(bytes, settings.values[i]);
@@ -284,7 +284,7 @@ export let H3 = module (
     /// a repeated identifier, or an HTTP/2 identifier reserved by section 11.2.2 (0x00, 0x02 through 0x05);
     /// the last two are H3_SETTINGS_ERROR conditions (Syntax, at the identifier). Unknown identifiers are kept.
     .[NoDiscard]
-    export let decode_settings = func(payload: uint8[list]) -> Result<Settings> {
+    export let decode_settings = func(payload: List<uint8>) -> Result<Settings> {
         last settings = new Settings();
         let at = 0;
         while (at < payload.length) {
@@ -314,30 +314,30 @@ export let H3 = module (
     export let is_grease = func(value: uint64) -> bool => value >= 33 && (value - 33) % 31 == 0;
 
     /// @brief An HTTP/3 connection descriptor whose transport operations currently return `Io(Unsupported)`.
-    .[Final, NotThreadSafe]
-    export let H3Connection = class (
+    .[NotThreadSafe]
+    export const H3Connection = class (
         /// @brief The authority recorded by the descriptor.
         export last authority: string;
 
         /// @brief Records an authority only; this value owns no native connection.
-        export let init = func(target: string) {
+        export const init = func(target: string) {
             authority = target;
         };
 
         /// @brief Returns `Io(Unsupported)` because general HTTP/3 QUIC stream I/O is unavailable.
         /// @stub needs general HTTP/3 QUIC stream I/O
         .[NoDiscard, Since("0.3.1")]
-        export let send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit> =>
+        export const send_frame = func(stream_id: uint64, frame_type: uint64, payload: List<uint8>) -> Result<Unit> =>
             Result<Unit>.Err(unavailable("HTTP/3 request streams are unavailable"));
 
         /// @brief Returns `Io(Unsupported)` because this value owns no native QUIC connection to close.
         /// @stub needs general QUIC connection close
         .[NoDiscard, Since("0.3.1")]
-        export let close = func(error_code: uint64) -> Result<Unit> =>
+        export const close = func(error_code: uint64) -> Result<Unit> =>
             Result<Unit>.Err(unavailable("HTTP/3 connection close is unavailable"));
 
         /// @brief The authority.
-        export override let to_string = func -> string => "H3Connection{" + authority + "}";
+        export override const to_string = func -> string => "H3Connection{" + authority + "}";
     );
 
     /// @brief Returns `Io(Unsupported)` because HTTP/3 connection establishment, control streams and QPACK
@@ -349,17 +349,17 @@ export let H3 = module (
         Result<H3Connection>.Err(unavailable("HTTP/3 connection establishment is unavailable"));
 
     /// @brief Returns `Io(Unsupported)` because QPACK field compression is unavailable.
-    /// Since 0.3.1 this returns `Result<uint8[list]>` so callers can handle unavailable compression without
+    /// Since 0.3.1 this returns `Result<List<uint8>>` so callers can handle unavailable compression without
     /// trapping; the former unwrapped byte-list result never produced a value.
     /// @stub QPACK field compression is unavailable
     .[NoDiscard, Since("0.3.1")]
-    export let encode_field_section = func(fields: header_map.Headers) -> Result<uint8[list]> =>
-        Result<uint8[list]>.Err(unavailable("QPACK field compression is unavailable"));
+    export let encode_field_section = func(fields: header_map.Headers) -> Result<List<uint8>> =>
+        Result<List<uint8>>.Err(unavailable("QPACK field compression is unavailable"));
 
     /// @brief Returns `Io(Unsupported)` because QPACK field decompression is unavailable.
     /// @stub QPACK field decompression is unavailable
     .[NoDiscard, Since("0.3.1")]
-    export let decode_field_section = func(encoded: uint8[list]) -> Result<header_map.Headers> =>
+    export let decode_field_section = func(encoded: List<uint8>) -> Result<header_map.Headers> =>
         Result<header_map.Headers>.Err(unavailable("QPACK field decompression is unavailable"));
 
     let unavailable = func(message: string) -> Error =>

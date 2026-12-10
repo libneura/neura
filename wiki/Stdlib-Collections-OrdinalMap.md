@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
   Removes all entries while preserving the permitted key range. Invalidates active iterators.
 - **OrdinalMap.OrdinalMap** · [`export let contains_key = func(key: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L98)
   Reports whether an entry exists for `key`.
-- **OrdinalMap.OrdinalMap** · [`export let get = func(key: int) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L102)
+- **OrdinalMap.OrdinalMap** · [`export let get = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L102)
   Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
 - **OrdinalMap.OrdinalMap** · [`export let get_or = func(key: int, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L111)
   Returns the associated value, or `fallback` when the key is absent.
@@ -39,15 +39,15 @@ The following public declarations are taken from the module source; each links t
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
 - **OrdinalMap.OrdinalMap** · [`export let delete = func(key: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L136)
   Removes the entry for `key`. Returns true if an entry was present.
-- **OrdinalMap.OrdinalMap** · [`export let put = func(key: int, value: V) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L146)
+- **OrdinalMap.OrdinalMap** · [`export let put = func(key: int, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L146)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-- **OrdinalMap.OrdinalMap** · [`export let remove = func(key: int) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L158)
+- **OrdinalMap.OrdinalMap** · [`export let remove = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L158)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **OrdinalMap.OrdinalMap** · [`export let keys = func -> int[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L169)
+- **OrdinalMap.OrdinalMap** · [`export let keys = func -> List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L169)
   Copies the keys to a new built-in list in ascending key order.
-- **OrdinalMap.OrdinalMap** · [`export let values = func -> V[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L183)
+- **OrdinalMap.OrdinalMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L183)
   Copies the values to a new built-in list in ascending key order.
-- **OrdinalMap.OrdinalMap** · [`export let entries = func -> (int, V)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L198)
+- **OrdinalMap.OrdinalMap** · [`export let entries = func -> List<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L198)
   Copies the `[key, value]` tuples to a new built-in list in ascending key order.
 - **OrdinalMap.OrdinalMap** · [`export let iterator = func -> iterators.Iterator<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L213)
   Returns a fail-fast iterator over `[key, value]` tuples in ascending key order.
@@ -63,7 +63,7 @@ The following public declarations are taken from the module source; each links t
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
 - **OrdinalMap.OrdinalMap** · [`export let merge = func(key: int, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L289)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **OrdinalMap.OrdinalMap** · [`export let compute = func(key: int, f: func(int, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L305)
+- **OrdinalMap.OrdinalMap** · [`export let compute = func(key: int, f: func(int, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L305)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
 - **OrdinalMap.OrdinalMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/ordinal-map.nra#L321)
   Reports whether `other` is an OrdinalMap with the same value type and equal associations. The permitted key limits may differ.
@@ -90,8 +90,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -110,7 +110,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -134,7 +134,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -156,7 +156,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 

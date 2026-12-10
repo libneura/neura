@@ -6,4 +6,4 @@ let Plain = class (
 );
 
 .Pure
-let label = func(item: Plain) -> string => $"item {item}";
+const label = func(item: Plain) -> string => $"item {item}";

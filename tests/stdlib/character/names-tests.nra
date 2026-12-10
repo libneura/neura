@@ -12,7 +12,7 @@ import Std.Test as test;
 // for every name of both kinds.
 let CharacterNameTests = module (
     /// @brief The digest of one name, continuing `digest`.
-    let add = func(digest: uint32, name: Optional<string>) -> uint32 => match (name) {
+    let add = func(digest: uint32, name: string?) -> uint32 => match (name) {
         Optional.None => hashing.combine(digest, 257),
         Optional.Some(text) => named(digest, text),
     };

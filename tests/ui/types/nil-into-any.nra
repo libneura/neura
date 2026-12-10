@@ -1,2 +1,2 @@
 // Packing nil needs an expected any?.
-let empty = func() -> any => nil;
+const empty = func() -> any => nil;

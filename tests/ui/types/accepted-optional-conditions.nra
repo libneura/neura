@@ -6,7 +6,7 @@ let Node = class (
     export let next: Node? = nil;
 );
 
-let sum = func(first: Node?) -> int {
+const sum = func(first: Node?) -> int {
     let total = 0;
     let node = first;
     while (node) {
@@ -16,11 +16,11 @@ let sum = func(first: Node?) -> int {
     return total;
 };
 
-let head = func(first: Node?) -> int {
+const head = func(first: Node?) -> int {
     if (!first) {
         return -1;
     }
     return first.value;
 };
 
-let either = func(first: Node?) -> int => if (first) first.value else 0;
+const either = func(first: Node?) -> int => if (first) first.value else 0;

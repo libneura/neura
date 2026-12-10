@@ -31,11 +31,11 @@ The following public declarations are taken from the module source; each links t
   Returns the first element. Traps with `no such element` when empty.
 - **LinkedList.LinkedList** · [`export let last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L160)
   Returns the last element. Traps with `no such element` when empty.
-- **LinkedList.LinkedList** · [`export let first_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L170)
+- **LinkedList.LinkedList** · [`export let first_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L170)
   Returns the first element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
-- **LinkedList.LinkedList** · [`export let last_or_none = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L177)
+- **LinkedList.LinkedList** · [`export let last_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L177)
   Returns the last element as `Some`, or `None` when empty. Tagged `.NoDiscard`.
-- **LinkedList.LinkedList** · [`export let peek = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L184)
+- **LinkedList.LinkedList** · [`export let peek = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L184)
   The first element, or None when empty. Tagged `.NoDiscard`.
 - **LinkedList.LinkedList** · [`export let add = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L187)
   Appends `value` and returns true.
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
   Inserts `value` at the front.
 - **LinkedList.LinkedList** · [`export let add_at = func(index: int, value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L210)
   Inserts before `index` or appends if the index equals the size. Traps with "invalid argument: index out of range" otherwise.
-- **LinkedList.LinkedList** · [`export let add_all = func(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L221)
+- **LinkedList.LinkedList** · [`export let add_all = func(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L221)
   Appends each element in order, reading by position up to the starting length.
 - **LinkedList.LinkedList** · [`export let remove_at = func(index: int) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L231)
   Unlinks and returns the element at `index`. Traps with `invalid argument: index out of range` for an invalid index.
@@ -57,7 +57,7 @@ The following public declarations are taken from the module source; each links t
   Removes and returns the last element. Traps with `no such element` when empty.
 - **LinkedList.LinkedList** · [`export let dequeue = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L252)
   Removes and returns the first element. Traps with `no such element` when empty.
-- **LinkedList.LinkedList** · [`export let try_dequeue = func -> optional.Optional<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L255)
+- **LinkedList.LinkedList** · [`export let try_dequeue = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L255)
   Removes the first element and returns it as `Some`, or returns `None` when empty.
 - **LinkedList.LinkedList** · [`export let swap = func(i: int, j: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L265)
   Exchanges the values in two nodes without invalidating iterators. An invalid index traps with `invalid argument: index out of range`.
@@ -71,7 +71,7 @@ The following public declarations are taken from the module source; each links t
   Clears every node's links, so iterators that still hold a node keep nothing else reachable.
 - **LinkedList.LinkedList** · [`export let slice = func(start: int, end: int) -> LinkedList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L338)
   A new LinkedList with the elements from `start` inclusive to `end` exclusive. Traps with "invalid argument: range" unless 0 <= start <= end <= size().
-- **LinkedList.LinkedList** · [`export let to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L360)
+- **LinkedList.LinkedList** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L360)
   A new built-in list in order.
 - **LinkedList.LinkedList** · [`export let iterator = func -> iterators.Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L371)
   Returns a fail-fast iterator from the first node to the last.
@@ -107,7 +107,7 @@ The following public declarations are taken from the module source; each links t
   Formats the list as `[a, b, c]`. The list prints "(this collection)" where its own text reaches it again.
 - **LinkedList** · [`export let create = func<T> -> LinkedList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L638)
   Creates an empty linked list.
-- **LinkedList** · [`export let of = func<T>(items: T[list]) -> LinkedList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L641)
+- **LinkedList** · [`export let of = func<T>(items: List<T>) -> LinkedList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/linked-list.nra#L641)
   Copies `items`.
 <!-- END SOURCE API -->
 
@@ -126,8 +126,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -146,7 +146,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -170,7 +170,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -192,7 +192,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -236,7 +236,7 @@ It follows both the list and the deque contracts. Prefer `ArrayList` or `ArrayDe
 - **Compaction rule 1** also compacts when live entries plus tombstones fill `E`. Trailing releases leave tombstones behind, so without this addition the index could fill and a lookup for a missing key would not terminate.
 - **Modification counts are `uint64`**, as [section 5.4](Stdlib-Design#54-iteration) states; compaction and `trim()` advance them, so an iterator traps after either. `clear()` returns to the table size chosen at construction.
 - **Bulk removal.** `remove_if` and `retain_if` call the callback on every entry, then release the chosen entries and compact at most once. `compute` returns the result of its callback. A `with_keys` collection hashes with its stored function, so `hash_code` agrees with its equality.
-- **IntMap and StringMap** are generated from `hash-map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
+- **IntMap and StringMap** are generated from `map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
 - **Extra members.** `with_keys_and_capacity`; `trim` and `validate` on every hash collection; `TreeMap.key_iterator`, `key_range`, and `descending_keys`, which `TreeSet` uses to avoid a tuple per element; `Sequence.from_iterator`, a public `Sequence` constructor from two functions, and `Sequence.iterator()` so that a sequence works once in for-each. Constructors of these collections take a module-private token, so only their module functions build them.
 - **Sequence choices.** `range(from, to)` on a sorted collection is empty when `to` is not above `from`. `windowed` emits only full windows. `zip` and `chain` mark the other sequence used. `from_list` fails fast on a structural change to its list. `sum_float64` starts from the first element, so `[-0.0]` sums to `-0.0`, and an empty sequence sums to `0.0`. Maps and sets have no `sequence()` member; `ArrayList` and `LinkedList` build theirs with `from_iterator`.
 - **Trap details.** `duplicate key`, `negative count`, `chunk size`, and `window size` after `invalid argument: `; `invalid state: hash table …` and `invalid state: tree …` for a failed `validate()`.

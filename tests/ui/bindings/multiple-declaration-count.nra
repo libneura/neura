@@ -1,0 +1,2 @@
+// Three values for two names (E0436).
+let a, b = 1, 2, 3;

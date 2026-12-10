@@ -4,12 +4,12 @@ import Std.Concurrent.Channel as channels;
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Point = record (x: int, y: int);
-let Path = record (start: Point, end: Point, label: string);
+const Point = record (x: int, y: int);
+const Path = record (start: Point, end: Point, label: string);
 
-let length = func(path: Path) -> int => path.end.x - path.start.x + path.end.y - path.start.y;
+const length = func(path: Path) -> int => path.end.x - path.start.x + path.end.y - path.start.y;
 
-let forward = func(paths: channels.Sender<Path>, path: Path) -> int {
+const forward = func(paths: channels.Sender<Path>, path: Path) -> int {
     paths.send(path);
     return 1;
 };
@@ -21,7 +21,7 @@ export let Main = module : program.Entry (
         scope {
             last measured = spawn length(path);
             last sent = spawn forward(sender, path);
-            last arrived = match (receiver.receive()) {
+            last arrived: Path? = match (receiver.receive()) {
                 channels.Received.Value(value) => value,
                 _ => nil,
             };

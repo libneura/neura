@@ -13,9 +13,9 @@ import * from Std.Core.Result;
 // The step limit above bounds each test: before a padded exponent was sized from its value, the verification
 // below alone took more than 2,700,000,000 steps.
 let RsaKeyTests = module (
-    let decode = func(text: string) -> uint8[list] {
+    let decode = func(text: string) -> List<uint8> {
         if (text == "-") {
-            let none: uint8[list] = new;
+            let none: List<uint8> = new;
             return none;
         }
         return test.assert_ok(hex.decode(text));
@@ -65,7 +65,7 @@ let RsaKeyTests = module (
         last key = test.assert_ok(rsa.parse_private_key(decode(rows[1]), decode(rows[2]), decode(rows[3]),
             decode(rows[4]), decode(rows[5]), decode(rows[6]), decode(rows[7]), decode(rows[8])));
         last message = decode("00112233");
-        let salt: uint8[list] = new;
+        let salt: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             salt.append(i as uint8);
         }
@@ -81,8 +81,8 @@ let RsaKeyTests = module (
     };
 
     /// @brief A fixed generator seed, so the blinding factors (and the step counts) repeat run to run.
-    let salt_seed = func(value: uint8) -> uint8[list] {
-        let out: uint8[list] = new;
+    let salt_seed = func(value: uint8) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             out.append(value);
         }

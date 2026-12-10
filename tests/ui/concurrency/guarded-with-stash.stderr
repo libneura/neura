@@ -5,10 +5,10 @@ error[E0608]: method 'with<bool>' of .ThreadSafe class 'Guarded<Box>' is not tas
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^... calls a .ThreadSafe function that is not task-safe
 15 |         stash = state;
    |         ----- uses the reassignable binding 'stash' here
-  ::: $ROOT/stdlib/std/concurrent/guarded.nra:7:14
+  ::: $ROOT/stdlib/std/concurrent/guarded.nra:7:7
    |
- 7 |     .[Final, ThreadSafe]
-   |              ---------- .ThreadSafe promises task safety
+ 7 |     .[ThreadSafe]
+   |       ---------- .ThreadSafe promises task safety
    |
    = note: `neura check --task-safety` reports for every function whether it is task-safe, and why not
    = help: remove the use of shared state from the function labelled above; every function value of the same type is checked together, so it may be one that is not passed at this call

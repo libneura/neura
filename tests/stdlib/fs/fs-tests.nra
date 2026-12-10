@@ -6,6 +6,7 @@ import Std.Fs.Path as path;
 import Std.Core.Result as result;
 import Std.Test as test;
 import Std.Core.Unit as unit;
+import Std.Time.Instant as instant;
 
 // Runs against the real file system in fs-work/ below the test's working
 // directory, the only path the capability grants.
@@ -41,8 +42,8 @@ let FsTests = module (
         test.assert_with(kind_of(failure) == expected, "expected " + expected.to_string() + ", got " + error.message(failure));
     };
 
-    let numbers = func(count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let numbers = func(count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < count) {
             out.append((i % 253) as uint8);
@@ -51,7 +52,7 @@ let FsTests = module (
         return out;
     };
 
-    let names = func(entries: path.Path[list]) -> string {
+    let names = func(entries: List<path.Path>) -> string {
         let text = "";
         for (let entry in entries) {
             text = text + entry.to_string() + ";";
@@ -73,21 +74,21 @@ let FsTests = module (
         let b = dir.join("b.bin");
         let data = numbers(70000);
         test.assert_ok<unit.Unit>(fs.write_bytes(b, data));
-        let back = test.assert_ok<uint8[list]>(fs.read_bytes(b));
+        let back = test.assert_ok<List<uint8>>(fs.read_bytes(b));
         test.assert(back.equals(data));
-        let empty: uint8[list] = new;
+        let empty: List<uint8> = new;
         test.assert_ok<unit.Unit>(fs.write_bytes(b, empty));
-        test.assert_equal_int32(0, test.assert_ok<uint8[list]>(fs.read_bytes(b)).length);
+        test.assert_equal_int32(0, test.assert_ok<List<uint8>>(fs.read_bytes(b)).length);
         test.assert_equal_string("", test.assert_ok<string>(fs.read_text(b)));
         finish(dir);
     };
 
     export let test_read_errors = func() -> void {
         let dir = fresh("read-errors");
-        expect_kind<uint8[list]>(fs.read_bytes(dir.join("missing")), error.IoErrorKind.NotFound);
+        expect_kind<List<uint8>>(fs.read_bytes(dir.join("missing")), error.IoErrorKind.NotFound);
         expect_kind<string>(fs.read_text(dir.join("missing")), error.IoErrorKind.NotFound);
         expect_kind<string>(fs.read_text(dir), error.IoErrorKind.IsADirectory);
-        let invalid: uint8[list] = new([104, 105, 255]);
+        let invalid: List<uint8> = new([104, 105, 255]);
         test.assert_ok<unit.Unit>(fs.write_bytes(dir.join("bad.txt"), invalid));
         let failure = test.assert_err<string>(fs.read_text(dir.join("bad.txt")));
         test.assert_equal_string("InvalidData: invalid UTF-8 (fs-work/read-errors/bad.txt)", error.message(failure));
@@ -120,9 +121,9 @@ let FsTests = module (
         test.assert(!(file_data === unknown));
         test.assert_equal_string("Other(0, nil)", unknown.to_string());
         // Modified after 2020-01-01 and before 2200-01-01.
-        test.assert(file_data.modified.epoch_seconds > 1577836800);
-        test.assert(file_data.modified.epoch_seconds < 7258118400);
-        test.assert(file_data.modified.nanos >= 0 && file_data.modified.nanos < 1000000000);
+        test.assert((file_data.modified as instant.Instant).epoch_seconds > 1577836800);
+        test.assert((file_data.modified as instant.Instant).epoch_seconds < 7258118400);
+        test.assert((file_data.modified as instant.Instant).nanos >= 0 && (file_data.modified as instant.Instant).nanos < 1000000000);
         let dir_data = test.assert_ok<fs.FileMetadata>(fs.metadata(dir));
         test.assert(dir_data.kind == fs.FileKind.Directory);
         let failure = test.assert_err<fs.FileMetadata>(fs.metadata(dir.join("none")));
@@ -133,7 +134,7 @@ let FsTests = module (
 
     export let test_list_is_sorted_by_bytes = func() -> void {
         let dir = fresh("list");
-        test.assert_equal_string("", names(test.assert_ok<path.Path[list]>(fs.list(dir))));
+        test.assert_equal_string("", names(test.assert_ok<List<path.Path>>(fs.list(dir))));
         // "Q" sorts before "a" by bytes; no two names differ only by case, which
         // a case-insensitive file system (the macOS default) treats as one file.
         for (let name in ["b", "é", "a", "Q", "z", "a2"]) {
@@ -142,9 +143,9 @@ let FsTests = module (
         test.assert_ok<unit.Unit>(fs.create_directory(dir.join("sub")));
         test.assert_equal_string(
             "fs-work/list/Q;fs-work/list/a;fs-work/list/a2;fs-work/list/b;fs-work/list/sub;fs-work/list/z;fs-work/list/é;",
-            names(test.assert_ok<path.Path[list]>(fs.list(dir))));
-        expect_kind<path.Path[list]>(fs.list(dir.join("missing")), error.IoErrorKind.NotFound);
-        expect_kind<path.Path[list]>(fs.list(dir.join("a")), error.IoErrorKind.NotADirectory);
+            names(test.assert_ok<List<path.Path>>(fs.list(dir))));
+        expect_kind<List<path.Path>>(fs.list(dir.join("missing")), error.IoErrorKind.NotFound);
+        expect_kind<List<path.Path>>(fs.list(dir.join("a")), error.IoErrorKind.NotADirectory);
         finish(dir);
     };
 
@@ -195,7 +196,7 @@ let FsTests = module (
         test.assert_ok<unit.Unit>(fs.remove_tree(dir.join("single")));
         test.assert(!test.assert_ok<bool>(fs.exists(dir.join("single"))));
         expect_kind<unit.Unit>(fs.remove_tree(dir.join("missing")), error.IoErrorKind.NotFound);
-        test.assert_equal_string("", names(test.assert_ok<path.Path[list]>(fs.list(dir))));
+        test.assert_equal_string("", names(test.assert_ok<List<path.Path>>(fs.list(dir))));
         finish(dir);
     };
 
@@ -228,7 +229,7 @@ let FsTests = module (
         test.assert_ok<unit.Unit>(fs.write_bytes(source, data));
         test.assert_ok<unit.Unit>(fs.write_text(target, "old contents that are replaced"));
         test.assert_ok<unit.Unit>(fs.copy_file(source, target));
-        test.assert(test.assert_ok<uint8[list]>(fs.read_bytes(target)).equals(data));
+        test.assert(test.assert_ok<List<uint8>>(fs.read_bytes(target)).equals(data));
         expect_kind<unit.Unit>(fs.copy_file(dir.join("missing"), target), error.IoErrorKind.NotFound);
         expect_kind<unit.Unit>(fs.copy_file(source, dir.join("no/target")), error.IoErrorKind.NotFound);
         expect_kind<unit.Unit>(fs.copy_file(dir, target), error.IoErrorKind.IsADirectory);
@@ -253,8 +254,8 @@ let FsTests = module (
 
     export let test_paths_outside_the_capability_are_denied = func() -> void {
         expect_kind<bool>(fs.exists(path.of("fs-other")), error.IoErrorKind.CapabilityDenied);
-        expect_kind<path.Path[list]>(fs.list(path.of(".")), error.IoErrorKind.CapabilityDenied);
-        expect_kind<path.Path[list]>(fs.list(path.of("fs-work/..")), error.IoErrorKind.CapabilityDenied);
+        expect_kind<List<path.Path>>(fs.list(path.of(".")), error.IoErrorKind.CapabilityDenied);
+        expect_kind<List<path.Path>>(fs.list(path.of("fs-work/..")), error.IoErrorKind.CapabilityDenied);
         expect_kind<unit.Unit>(fs.create_directory(path.of("/tmp/neura-denied")), error.IoErrorKind.CapabilityDenied);
         expect_kind<unit.Unit>(fs.remove_tree(path.of("fs-work/../fs-other")), error.IoErrorKind.CapabilityDenied);
         expect_kind<unit.Unit>(fs.rename(path.of("fs-work/x"), path.of("x")), error.IoErrorKind.CapabilityDenied);

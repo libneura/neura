@@ -9,11 +9,11 @@ let OptionalTests = module (
         export let label: string = "node";
     );
 
-    let some = func(value: int) -> optional.Optional<int> {
+    let some = func(value: int) -> int? {
         return optional.Optional<int>.Some(value);
     };
 
-    let none = func() -> optional.Optional<int> {
+    let none = func() -> int? {
         return optional.Optional<int>.None;
     };
 
@@ -47,7 +47,7 @@ let OptionalTests = module (
         test.assert_equal_string("12", optional.value_or<string>(text, ""));
         let missing = optional.map<int, string>(none(), func(v: int) -> string { return "called"; });
         test.assert(optional.is_none<string>(missing));
-        let halve = func(v: int) -> optional.Optional<int> {
+        let halve = func(v: int) -> int? {
             if (v % 2 == 0) {
                 return optional.Optional<int>.Some(v / 2);
             }
@@ -63,7 +63,7 @@ let OptionalTests = module (
     };
 
     export let test_or_else = func() -> void {
-        let other = func() -> optional.Optional<int> { return optional.Optional<int>.Some(8); };
+        let other = func() -> int? { return optional.Optional<int>.Some(8); };
         test.assert_equal_int32(1, optional.value_or<int>(optional.or_else<int>(some(1), other), 0));
         test.assert_equal_int32(8, optional.value_or<int>(optional.or_else<int>(none(), other), 0));
     };
@@ -89,14 +89,14 @@ let OptionalTests = module (
 
     // None and Some(nil) are distinct values.
     export let test_some_nil_is_not_none = func() -> void {
-        let absent: Node = nil;
-        let held = optional.Optional<Node>.Some(absent);
-        let empty = optional.Optional<Node>.None;
-        test.assert(optional.is_some<Node>(held));
-        test.assert(!optional.equals<Node>(held, empty));
-        test.assert(optional.equals<Node>(held, optional.Optional<Node>.Some(nil)));
-        test.assert_equal_string("Some(nil)", optional.to_string<Node>(held));
-        test.assert_equal_uint64(0, optional.hash<Node>(held) as uint64);
-        test.assert(test.assert_some<Node>(held) == nil);
+        let absent: Node? = nil;
+        let held = optional.Optional<Node?>.Some(absent);
+        let empty = optional.Optional<Node?>.None;
+        test.assert(optional.is_some<Node?>(held));
+        test.assert(!optional.equals<Node?>(held, empty));
+        test.assert(optional.equals<Node?>(held, optional.Optional<Node?>.Some(nil)));
+        test.assert_equal_string("Some(nil)", optional.to_string<Node?>(held));
+        test.assert_equal_uint64(0, optional.hash<Node?>(held) as uint64);
+        test.assert(test.assert_some<Node?>(held) == nil);
     };
 );

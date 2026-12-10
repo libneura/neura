@@ -22,20 +22,20 @@ import Std.Time.Duration as durations;
 
 const Largest: uint32 = 4294967295;
 
-let received = func(r: channels.Received<int>) -> string => match (r) {
+const received = func(r: channels.Received<int>) -> string => match (r) {
     channels.Received.Value(value) => "value " + value.to_string(),
     channels.Received.Closed => "closed",
     channels.Received.Cancelled => "cancelled",
 };
 
-let wait_for = func(gate: channels.Receiver<int>) -> int {
+const wait_for = func(gate: channels.Receiver<int>) -> int {
     gate.receive();
     return 7;
 };
 
-let seven = func -> int => 7;
+const seven = func -> int => 7;
 
-let typed = func -> void {
+const typed = func -> void {
     let (out, incoming, closer) = channels.open<int>(4);
     for (let code: uint32 in [0 as uint32, 1, Largest]) {
         console.print_line("send_selected(" + code.to_string() + "): " + out.send_selected(code).to_string());
@@ -72,12 +72,12 @@ let typed = func -> void {
     }
 };
 
-let close_later = func(closer: channels.Closer<int>, gate: channels.Receiver<int>) {
+const close_later = func(closer: channels.Closer<int>, gate: channels.Receiver<int>) {
     gate.receive();
     closer.close();
 };
 
-let honest = func -> void {
+const honest = func -> void {
     let (out, incoming, closer) = channels.open<int>(1);
     closer.close();
     select {

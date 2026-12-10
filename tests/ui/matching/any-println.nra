@@ -2,6 +2,6 @@
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 import Std.Io.Console as console;
-let show = func(v: any) {
+const show = func(v: any) {
     console.println("{}", v);
 };

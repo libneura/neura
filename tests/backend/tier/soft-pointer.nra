@@ -7,20 +7,20 @@ import Std.Program as program;
 import * from Std.Core.Pointer;
 
 let Blob = class (
-    export last values: int64[list];
+    export last values: List<int64>;
     export let init = func(size: int64) {
         values = new(0 .. size);
     };
 );
 
-let make = func(size: int64) -> SharedPointer<Blob> {
+const make = func(size: int64) -> SharedPointer<Blob> {
     let made: SharedPointer<Blob> = new(new Blob(size));
     return made;
 };
 
 let SoftPointers = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let caches: SoftPointer<Blob>[list] = new;
+        let caches: List<SoftPointer<Blob>> = new;
         let available: int64 = 0;
         for (let i: int = 0; i < 400; i++) {
             let strong = make(50);

@@ -7,7 +7,7 @@ import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-let work = func() -> Result<int> {
+const work = func() -> Result<int> {
     using (const source = new Resource()) {
     }
     using ( // the second resource

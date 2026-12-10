@@ -12,7 +12,7 @@ import RsaVectors as vectors;
 // FIPS 186-5 A.1.3 procedure (support/rsa-vectors.nra, scripts/crypto-vectors/gen-asymmetric-rsa.py). The
 // smallest allowed size, 2048 bits, keeps the test short.
 let RsaKeygenTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_seeded_generation = func {
         last rows = vectors.keygen;

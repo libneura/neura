@@ -5,7 +5,7 @@
 // comparisons would bind differently.
 let Point = class ( export let x: int = 0; export let y: int = 0; );
 
-let accepted = func(b: uint8, point: Point, flag: bool) -> bool {
+const accepted = func(b: uint8, point: Point, flag: bool) -> bool {
     let local = 3;
     const both = point.x != 0 and 1;
     if (!(b == 44 or 10 or 13)) {
@@ -22,4 +22,4 @@ let accepted = func(b: uint8, point: Point, flag: bool) -> bool {
     return pick && other && label != "" && arm && negated && spread && beside;
 };
 
-let arrow = func(value: int) -> bool => value == 1 or 2;
+const arrow = func(value: int) -> bool => value == 1 or 2;

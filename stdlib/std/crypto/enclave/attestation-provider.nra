@@ -11,6 +11,6 @@ export let AttestationProvider = module (
         /// @brief Requests evidence containing the specified challenge or transcript binding.
         /// @see [Std.Crypto.Enclave.AttestationProvider](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-AttestationProvider)
         .Since("0.3.0")
-        let request = func(report_data: uint8[list]) -> Result<uint8[list]>;
+        let request = func(report_data: List<uint8>) -> Result<List<uint8>>;
     );
 );

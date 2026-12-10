@@ -1,4 +1,4 @@
 // A type parameter named any.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let first = func<any>(value: any) => value;
+const first = func<any>(value: any) => value;

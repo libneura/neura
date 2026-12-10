@@ -7,7 +7,7 @@ import * from Std.DynamicForeign.MemorySegment;
 .Since("0.1.0")
 export let ForeignValue = module (
     /// @brief A native argument or result, tagged by its carrier.
-    export let ForeignValue = enum (
+    export const ForeignValue = enum (
         Void,
         Bool(bool),
         Int8(int8),
@@ -20,7 +20,7 @@ export let ForeignValue = module (
         UInt64(uint64),
         Float32(float32),
         Float64(float64),
-        Address(MemorySegment),
+        Address(MemorySegment?),
         Struct(MemorySegment)
     );
 
@@ -130,7 +130,7 @@ export let ForeignValue = module (
     };
 
     /// @brief The segment of an Address or Struct result.
-    export let as_segment = func(value: ForeignValue) -> MemorySegment {
+    export let as_segment = func(value: ForeignValue) -> MemorySegment? {
         match (value) {
             ForeignValue.Address(v) => {
                 return v;
@@ -140,7 +140,7 @@ export let ForeignValue = module (
             },
             _ => {
                 mismatch("Address", value);
-                return null_segment();
+                return nil;
             },
         }
     };
@@ -160,7 +160,7 @@ export let ForeignValue = module (
         ForeignValue.UInt64(v) => "UInt64(" + v.to_string() + ")",
         ForeignValue.Float32(v) => "Float32(" + v.to_string() + ")",
         ForeignValue.Float64(v) => "Float64(" + v.to_string() + ")",
-        ForeignValue.Address(v) => "Address(" + v.to_string() + ")",
+        ForeignValue.Address(v) => "Address(" + (v?.to_string() ?? "nil") + ")",
         ForeignValue.Struct(v) => "Struct(" + v.to_string() + ")",
     };
 );

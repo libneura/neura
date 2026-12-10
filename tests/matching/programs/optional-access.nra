@@ -9,7 +9,7 @@ let Owner = class (
     export let name: string = "";
 );
 let Pet = class (
-    export let owner: Owner = nil;
+    export let owner: Owner? = nil;
     export let age: int = 0;
     export let rename = func(name: string) -> string {
         console.print_line("rename " + name);
@@ -20,59 +20,56 @@ let Pet = class (
     };
 );
 
-let next = func(text: string) -> string {
+const next = func(text: string) -> string {
     console.print_line("next " + text);
     return text;
 };
-let fallback = func(text: string) -> string {
+const fallback = func(text: string) -> string {
     console.print_line("fallback " + text);
     return text;
 };
 
-let show = func(name: Optional<string>) -> string => match (name) {
+const show = func(name: string?) -> string => match (name) {
     Optional.None => "None",
     Optional.Some(text) => "Some(" + text + ")",
 };
 
-let owner_name = func(pet: Pet = nil) -> string => pet?.owner?.name ?? "nobody";
+const owner_name = func(pet: Pet? = nil) -> string => pet?.owner?.name ?? "nobody";
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let none: Pet = nil;
+        let none: Pet? = nil;
         let pet = new Pet();
         let owned = new Pet();
         last owner = new Owner();
         owned.owner = owner;
         owner.name = "ada";
         console.print_line(show(none?.rename(next("a"))));
-        console.print_line(show(pet?.rename(next("b"))));
-        console.print_line(match (pet?.owner) {
+        console.print_line(show((pet as Pet?)?.rename(next("b"))));
+        console.print_line(match ((pet as Pet?)?.owner) {
             Optional.None => "None",
-            Optional.Some(owner) => if (owner == nil) "Some(nil)" else "Some(owner)",
+            Optional.Some(owner) => "Some(owner)",
         });
-        console.print_line(show(none?.owner?.name) + " " + show(pet?.owner?.name) + " " + show(owned?.owner?.name));
+        console.print_line(show(none?.owner?.name) + " " + show((pet as Pet?)?.owner?.name) + " " + show((owned as Pet?)?.owner?.name));
         console.print_line(owner_name(none) + " " + owner_name(pet) + " " + owner_name(owned));
-        pet?.close();
+        (pet as Pet?)?.close();
         none?.close();
         let missing = Optional<string>.None;
         let present = Optional<string>.Some("here");
         console.print_line(missing ?? fallback("one"));
         console.print_line(present ?? fallback("two"));
-        let empty = Optional<Owner>.Some(nil);
+        let empty = Optional<Owner?>.Some(nil);
         let other = new Owner();
         console.print_line(if ((empty ?? other) == nil) "nil" else "owner");
         let amount = Optional<int64>.None;
         let total: int64 = amount ?? 0;
         console.println("{}", total + 1);
-        let a: Owner = nil;
-        let b: Owner = nil;
-        last first = a ?? b ?? owned.owner;
-        if (!first) {
-            trap_with_message("expected an owner");
-        }
+        let a: Owner? = nil;
+        let b: Owner? = nil;
+        last first = a ?? b ?? (owned.owner as Owner);
         console.print_line(first.name);
-        console.print_line((owned.owner ?? (new Owner())).name);
-        let ages = pet?.age ?? -1;
+        console.print_line(((owned.owner ?? (new Owner())) as Owner).name);
+        let ages = (pet as Pet?)?.age ?? -1;
         console.println("{} {}", ages, none?.age ?? -1);
         return program.ExitCode.Ok;
     };

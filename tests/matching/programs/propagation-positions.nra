@@ -9,41 +9,41 @@ import Std.Core.Error as errors;
 import * from Std.Core.Error;
 let failure = errors.custom("E1", "bad");
 let calls = 0;
-let parse = func(t: string) -> Result<int> => if (t == "bad") Result<int>.Err(failure) else Result<int>.Ok(1);
-let next = func() -> Result<bool> {
+const parse = func(t: string) -> Result<int> => if (t == "bad") Result<int>.Err(failure) else Result<int>.Ok(1);
+const next = func() -> Result<bool> {
     calls += 1;
     return if (calls < 3) Result<bool>.Ok(true) else if (calls == 3) Result<bool>.Ok(false) else Result<bool>.Err(failure);
 };
-let step = func(i: int) -> Result<int> => if (i < 4) Result<int>.Ok(1) else Result<int>.Err(failure);
-let bare = func(r: Result<int>) -> Result<int> {
+const step = func(i: int) -> Result<int> => if (i < 4) Result<int>.Ok(1) else Result<int>.Err(failure);
+const bare = func(r: Result<int>) -> Result<int> {
     r?;
     let unused = r?;
     return Result<int>.Ok(7);
 };
-let line = func(t: string) -> Result<int> => Result<int>.Ok(parse(t)?);
-let caller = func(t: string) -> int {
+const line = func(t: string) -> Result<int> => Result<int>.Ok(parse(t)?);
+const caller = func(t: string) -> int {
     let r = line(t);
     console.print_line("after " + t);
     return match (r) { Result.Ok(v) => v, Result.Err(_) => -1, };
 };
-let loop_condition = func() -> Result<int> {
+const loop_condition = func() -> Result<int> {
     let n = 0;
     while (next()?) {
         n += 1;
     }
     return Result<int>.Ok(n);
 };
-let short = func(ok: bool, t: string) -> Result<bool> => Result<bool>.Ok(ok && parse(t)? == 1);
-let latch = func() -> Result<int> {
+const short = func(ok: bool, t: string) -> Result<bool> => Result<bool>.Ok(ok && parse(t)? == 1);
+const latch = func() -> Result<int> {
     let total = 0;
     for (let i = 0; i < 10; i += step(i)?) {
         total += 1;
     }
     return Result<int>.Ok(total);
 };
-let Child = enum (Leaf(int), Empty);
-let Tree = enum (Leaf(int), Node(Child, Child));
-let captured = func(tree: Tree) -> int {
+const Child = enum (Leaf(int), Empty);
+const Tree = enum (Leaf(int), Node(Child, Child));
+const captured = func(tree: Tree) -> int {
     let add: func(int) -> int = func(x: int) -> int => x;
     match (tree) {
         Tree.Node(Child.Leaf(value), _) if value > 0 => {
@@ -53,8 +53,8 @@ let captured = func(tree: Tree) -> int {
     }
     return add(1);
 };
-let show = func(r: Result<int>) -> string => match (r) { Result.Ok(v) => "Ok(" + v.to_string() + ")", Result.Err(_) => "Err", };
-let showb = func(r: Result<bool>) -> string => match (r) { Result.Ok(v) => if (v) "Ok(true)" else "Ok(false)", Result.Err(_) => "Err", };
+const show = func(r: Result<int>) -> string => match (r) { Result.Ok(v) => "Ok(" + v.to_string() + ")", Result.Err(_) => "Err", };
+const showb = func(r: Result<bool>) -> string => match (r) { Result.Ok(v) => if (v) "Ok(true)" else "Ok(false)", Result.Err(_) => "Err", };
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(show(bare(Result<int>.Ok(1))) + " " + show(bare(Result<int>.Err(failure))));

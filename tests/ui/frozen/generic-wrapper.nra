@@ -2,7 +2,7 @@
 // outermost written argument (E0580).
 import Std.Collections.Frozen as frozen;
 
-let wrap = func<T>(items: T[]) -> frozen.FrozenList<T> => frozen.copy_of<T>(items);
-let count = func<U>(items: U[]) -> int => wrap<U>(items).length();
+const wrap = func<T>(items: T[]) -> frozen.FrozenList<T> => frozen.copy_of<T>(items);
+const count = func<U>(items: U[]) -> int => wrap<U>(items).length();
 
 let total = count<int32[]>([[1], [2]]);

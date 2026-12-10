@@ -17,19 +17,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Utf8Reader** · [`export let Utf8Reader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L12)
-  Decodes UTF-8 from a byte source and retains bytes read ahead. Tagged `.Final`, `.NotThreadSafe`.
-- **Utf8Reader.Utf8Reader** · [`export let init = func(input: func(int) -> result.Result<uint8[list]>)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L21)
+- **Utf8Reader** · [`export const Utf8Reader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L12)
+  Decodes UTF-8 from a byte source and retains bytes read ahead. Tagged `.NotThreadSafe`.
+- **Utf8Reader.Utf8Reader** · [`export const init = func(input: func(int) -> result.Result<List<uint8>>)`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L21)
   Initializes the reader with a byte source and an empty buffer.
-- **Utf8Reader.Utf8Reader** · [`export let read_scalar = func -> result.Result<Optional<uint32>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L30)
+- **Utf8Reader.Utf8Reader** · [`export const read_scalar = func -> result.Result<uint32?>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L30)
   The next Unicode scalar value; None at the end of the stream. An invalid or truncated sequence fails with InvalidData; the bytes before the offending byte are consumed and that byte is not. Tagged `.NoDiscard`.
-- **Utf8Reader.Utf8Reader** · [`export let read_line = func -> result.Result<Optional<string>>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L88)
+- **Utf8Reader.Utf8Reader** · [`export const read_line = func -> result.Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L88)
   The next line without its LF or a CR before it; None at the end of the stream. A final line without an LF is returned. Invalid UTF-8 fails with InvalidData and consumes the line. Tagged `.NoDiscard`.
-- **Utf8Reader.Utf8Reader** · [`export let read_to_end = func -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L117)
+- **Utf8Reader.Utf8Reader** · [`export const read_to_end = func -> result.Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L117)
   The rest of the stream as text. Tagged `.NoDiscard`.
-- **Utf8Reader.Utf8Reader** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L174)
+- **Utf8Reader.Utf8Reader** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L174)
   Names the reader.
-- **Utf8Reader** · [`export let create = func(source: func(int) -> result.Result<uint8[list]>) -> Utf8Reader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L179)
+- **Utf8Reader** · [`export let create = func(source: func(int) -> result.Result<List<uint8>>) -> Utf8Reader`](https://github.com/libneura/neura/blob/main/stdlib/std/io/utf8-reader.nra#L179)
   Creates a UTF-8 reader over the supplied byte source. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
@@ -57,8 +57,8 @@ Console output is unbuffered in the library. Each completed format is sent in pr
 
 | Shape | Type | Contract |
 | --- | --- | --- |
-| `ByteSource` | `(int) → Result<uint8[list]>` | Called with a maximum count of at least 1. Returns a new list of 1 through that many bytes, or an empty list at the end of the stream. |
-| `ByteSink` | `(uint8[list]) → Result<Unit>` | Writes every byte, repeating partial host writes. Does not keep the list. |
+| `ByteSource` | `(int) → Result<List<uint8>>` | Called with a maximum count of at least 1. Returns a new list of 1 through that many bytes, or an empty list at the end of the stream. |
+| `ByteSink` | `(List<uint8>) → Result<Unit>` | Writes every byte, repeating partial host writes. Does not keep the list. |
 | `TextSink` | `(string) → Result<Unit>` | Writes the string. |
 
 The three names are this page's shorthand. A type overlay cannot name a function type, so library source spells each type out. Reading the method `read` of a `File` as a value binds the file and gives a `ByteSource`; a closure over anything else gives one too. Closing is not part of a stream: the code that opened a resource closes it.
@@ -66,7 +66,7 @@ The three names are this page's shorthand. A type overlay cannot name a function
 | Class | Behavior | Needs |
 | --- | --- | --- |
 | `ByteBuffer` | An in-memory accumulator over a built-in `uint8` list. `write` (a `ByteSink` when bound), `to_list()`, the read-only field `size`, `clear()`, and `reader()`, a `ByteSource` over a copy. Equality, hashing, and text use the current ordered bytes. A reader's position is independent of its buffer, and mutating a buffer used as a hash key invalidates that key's stored hash. | None |
-| `BufferedReader` | Built from a `ByteSource`. Holds up to 8,192 bytes (configurable, at least 16). `read` is a `ByteSource`; `read_exact(count) → Result<uint8[list]>` fails with kind `UnexpectedEnd`; `read_all()`. | None |
+| `BufferedReader` | Built from a `ByteSource`. Holds up to 8,192 bytes (configurable, at least 16). `read` is a `ByteSource`; `read_exact(count) → Result<List<uint8>>` fails with kind `UnexpectedEnd`; `read_all()`. | None |
 | `BufferedWriter` | Built from a `ByteSink`. Collects up to 8,192 bytes and passes them on when full and on `flush() → Result<Unit>`; the read-only field `buffered` is the number of bytes waiting. It does not close anything. | None |
 | `Utf8Reader` | Built from a `ByteSource`. `read_scalar() → Result<Optional<uint32>>`, `read_line() → Result<Optional<string>>`, `read_to_end() → Result<string>`. Invalid UTF-8 fails with kind `InvalidData`. | T1 |
 | `Utf8Writer` | Built from a `ByteSink`. `write` is a `TextSink`; `write_line(s)` adds one LF. | T1 |

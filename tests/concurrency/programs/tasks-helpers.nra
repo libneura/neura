@@ -10,12 +10,12 @@ import Std.Concurrent.Tasks as tasks;
 
 const Limit = 30000;
 
-let square = func(x: int) -> func() -> int {
+const square = func(x: int) -> func() -> int {
     return new func() -> int => x * x;
 };
 
 // Works until it is cancelled or runs out of work. Cancelled, it says so and fails; otherwise it succeeds.
-let works = func(name: string, value: int) -> func() -> result.Result<int> {
+const works = func(name: string, value: int) -> func() -> result.Result<int> {
     return new func() -> result.Result<int> {
         let rounds = 0;
         while (!cancellation.requested() && rounds < Limit) {
@@ -30,26 +30,26 @@ let works = func(name: string, value: int) -> func() -> result.Result<int> {
     };
 };
 
-let fails = func(name: string) -> func() -> result.Result<int> {
+const fails = func(name: string) -> func() -> result.Result<int> {
     return new func() -> result.Result<int> {
         console.print_line(name + ": fails");
         return result.Result<int>.Err(error.custom("test.failed", name + " failed"));
     };
 };
 
-let succeeds = func(name: string, value: int) -> func() -> result.Result<int> {
+const succeeds = func(name: string, value: int) -> func() -> result.Result<int> {
     return new func() -> result.Result<int> {
         console.print_line(name + ": succeeds");
         return result.Result<int>.Ok(value);
     };
 };
 
-let show = func(outcome: result.Result<int[list]>) -> string => match (outcome) {
+const show = func(outcome: result.Result<List<int>>) -> string => match (outcome) {
     result.Result.Ok(values) => "Ok with " + values.length.to_string() + " values, first " + values[0].to_string(),
     result.Result.Err(failure) => "Err " + error.message(failure),
 };
 
-let show_one = func(outcome: result.Result<int>) -> string => match (outcome) {
+const show_one = func(outcome: result.Result<int>) -> string => match (outcome) {
     result.Result.Ok(value) => "Ok " + value.to_string(),
     result.Result.Err(failure) => "Err " + error.message(failure),
 };
@@ -57,28 +57,28 @@ let show_one = func(outcome: result.Result<int>) -> string => match (outcome) {
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("== all");
-        let squares: (func() -> int)[list] = new([square(2), square(3), square(4)]);
+        let squares: List<(func() -> int)> = new([square(2), square(3), square(4)]);
         let values = tasks.all<int>(squares);
         console.print_line("all returned " + values[0].to_string() + ", " + values[1].to_string() + ", " + values[2].to_string());
 
         console.print_line("== all_ok, every call succeeds");
-        let good: (func() -> result.Result<int>)[list] = new([works("a", 1), works("b", 2)]);
+        let good: List<(func() -> result.Result<int>)> = new([works("a", 1), works("b", 2)]);
         console.print_line("all_ok returned " + show(tasks.all_ok<int>(good)));
 
         console.print_line("== all_ok, the first failure cancels the rest");
-        let mixed: (func() -> result.Result<int>)[list] = new([works("slow", 1), fails("quick"), works("other", 3)]);
+        let mixed: List<(func() -> result.Result<int>)> = new([works("slow", 1), fails("quick"), works("other", 3)]);
         console.print_line("all_ok returned " + show(tasks.all_ok<int>(mixed)));
 
         console.print_line("== first_ok, the first success cancels the rest");
-        let racing: (func() -> result.Result<int>)[list] = new([works("slow", 1), succeeds("quick", 5), works("other", 3)]);
+        let racing: List<(func() -> result.Result<int>)> = new([works("slow", 1), succeeds("quick", 5), works("other", 3)]);
         console.print_line("first_ok returned " + show_one(tasks.first_ok<int>(racing)));
 
         console.print_line("== first_ok, failures before the success are skipped");
-        let late: (func() -> result.Result<int>)[list] = new([fails("first"), fails("second"), succeeds("third", 8)]);
+        let late: List<(func() -> result.Result<int>)> = new([fails("first"), fails("second"), succeeds("third", 8)]);
         console.print_line("first_ok returned " + show_one(tasks.first_ok<int>(late)));
 
         console.print_line("== first_ok, every call fails");
-        let none: (func() -> result.Result<int>)[list] = new([fails("first"), fails("second"), fails("third")]);
+        let none: List<(func() -> result.Result<int>)> = new([fails("first"), fails("second"), fails("third")]);
         console.print_line("first_ok returned " + show_one(tasks.first_ok<int>(none)));
         return program.ExitCode.Ok;
     };

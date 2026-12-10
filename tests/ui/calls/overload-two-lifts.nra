@@ -1,4 +1,4 @@
 let Base = class ();
 let Derived = class : Base ();
-let g = func(x: Base?) -> int => 1 or func(x: Derived?) -> int => 2;
+const g = func(x: Base?) -> int => 1 or func(x: Derived?) -> int => 2;
 let r = g(new Derived());

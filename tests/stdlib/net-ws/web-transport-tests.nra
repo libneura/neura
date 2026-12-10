@@ -7,7 +7,7 @@ import Std.Net.Realtime.WebTransport.Wire as wire;
 
 // The pure parts of Std.Net.Realtime.WebTransport: wire rules and the session request.
 let WebTransportTests = module (
-    let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
+    let bytes_of = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
 
     let read_one = func(text: string) -> uint64 {
         last reader = new wire.WireReader(bytes_of(text));
@@ -124,12 +124,12 @@ let WebTransportTests = module (
         last request = test.assert_ok<session.SessionRequest>(session.validate_connect_request(fields));
         test.assert_equal_string("SessionRequest(example.com/wt, origin https://example.com)", request.to_string());
         test.assert_equal_string(":protocol: webtransport", fields[1].to_string());
-        last http: session.Field[list] = new;
+        last http: List<session.Field> = new;
         for (let field in fields) {
             http.append(if (field.name == ":scheme") new session.Field(":scheme", "http") else field);
         }
         test.assert_err<session.SessionRequest>(session.validate_connect_request(http));
-        last websocket: session.Field[list] = new;
+        last websocket: List<session.Field> = new;
         for (let field in fields) {
             websocket.append(if (field.name == ":protocol") new session.Field(":protocol", "websocket") else field);
         }

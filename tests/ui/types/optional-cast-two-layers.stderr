@@ -1,8 +1,8 @@
 error[E0403]: cannot convert Shape?? to Shape
- --> $DIR/optional-cast-two-layers.nra:3:43
+ --> $DIR/optional-cast-two-layers.nra:3:45
   |
-3 | let unwrap = func(o: Shape??) -> Shape => o as Shape;
-  |                                           ^^^^^^^^^^ a cast removes one optional layer
+3 | const unwrap = func(o: Shape??) -> Shape => o as Shape;
+  |                                             ^^^^^^^^^^ a cast removes one optional layer
   |
   = help: remove them one at a time: '(o as Shape?) as Shape'
 

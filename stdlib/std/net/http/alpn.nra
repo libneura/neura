@@ -32,24 +32,24 @@ export let Alpn = module (
     export const H3Id: string = "h3";
 
     /// @brief The outcome of server-side selection (section 3.2).
-    export let Selection = enum (Selected(uint8[list]), NoApplicationProtocol);
+    export const Selection = enum (Selected(List<uint8>), NoApplicationProtocol);
 
     /// @brief The bytes of "http/1.1": 0x68 0x74 0x74 0x70 0x2f 0x31 0x2e 0x31 (RFC 7301 section 6).
     .[NoDiscard, Pure, ThreadSafe]
-    export let http11 = func -> uint8[list] => bytes_of(Http11Id);
+    export let http11 = func -> List<uint8> => bytes_of(Http11Id);
 
     /// @brief The bytes of "h2": 0x68 0x32 (RFC 9113 section 3).
     .[NoDiscard, Pure, ThreadSafe]
-    export let h2 = func -> uint8[list] => bytes_of(H2Id);
+    export let h2 = func -> List<uint8> => bytes_of(H2Id);
 
     /// @brief The bytes of "h3": 0x68 0x33 (RFC 9114 section 11.1).
     .[NoDiscard, Pure, ThreadSafe]
-    export let h3 = func -> uint8[list] => bytes_of(H3Id);
+    export let h3 = func -> List<uint8> => bytes_of(H3Id);
 
     /// @brief The bytes of a text protocol name (its UTF-8 encoding).
     .[NoDiscard, Pure, ThreadSafe]
-    export let bytes_of = func(name: string) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    export let bytes_of = func(name: string) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < name.byte_length; i++) {
             bytes.append(name.byte_at(i));
         }
@@ -59,22 +59,22 @@ export let Alpn = module (
     /// @brief The ProtocolNameList holding `names` in order (section 3.1). Err (OutOfRange) for no names, an
     /// empty name or one over 255 bytes (at the index of the name), or a list over 65,535 bytes.
     .[NoDiscard, Pure, ThreadSafe]
-    export let encode = func(names: uint8[list][list]) -> Result<uint8[list]> {
+    export let encode = func(names: List<List<uint8>>) -> Result<List<uint8>> {
         if (names.length == 0) {
-            return Result<uint8[list]>.Err(failure(ParseErrorKind.Empty, 0, "no protocol names"));
+            return Result<List<uint8>>.Err(failure(ParseErrorKind.Empty, 0, "no protocol names"));
         }
         let total = 0;
         for (let i = 0; i < names.length; i++) {
             last count = names[i].length;
             if (count < 1 || count > MaxNameLength) {
-                return Result<uint8[list]>.Err(failure(ParseErrorKind.OutOfRange, i, "protocol name length"));
+                return Result<List<uint8>>.Err(failure(ParseErrorKind.OutOfRange, i, "protocol name length"));
             }
             total += count + 1;
         }
         if (total > 65535) {
-            return Result<uint8[list]>.Err(failure(ParseErrorKind.OutOfRange, 0, "protocol name list too long"));
+            return Result<List<uint8>>.Err(failure(ParseErrorKind.OutOfRange, 0, "protocol name list too long"));
         }
-        last wire: uint8[list] = new;
+        last wire: List<uint8> = new;
         wire.append((total / 256) as uint8);
         wire.append((total % 256) as uint8);
         for (let name in names) {
@@ -83,62 +83,62 @@ export let Alpn = module (
                 wire.append(b);
             }
         }
-        return Result<uint8[list]>.Ok(wire);
+        return Result<List<uint8>>.Ok(wire);
     };
 
     /// @brief The names of a ProtocolNameList (section 3.1). Errors at the offending byte offset: UnexpectedEnd
     /// for fewer than two bytes or a name cut short, Syntax when the length prefix disagrees with the size,
     /// Empty for an empty list, OutOfRange for a zero-length name.
     .[NoDiscard, Pure, ThreadSafe]
-    export let decode = func(wire: uint8[list]) -> Result<uint8[list][list]> {
+    export let decode = func(wire: List<uint8>) -> Result<List<List<uint8>>> {
         if (wire.length < 2) {
-            return Result<uint8[list][list]>.Err(
+            return Result<List<List<uint8>>>.Err(
                 failure(ParseErrorKind.UnexpectedEnd, wire.length, "missing list length"));
         }
         last declared = (wire[0] as int) * 256 + (wire[1] as int);
         if (declared != wire.length - 2) {
-            return Result<uint8[list][list]>.Err(failure(ParseErrorKind.Syntax, 0, "list length does not match"));
+            return Result<List<List<uint8>>>.Err(failure(ParseErrorKind.Syntax, 0, "list length does not match"));
         }
         if (declared == 0) {
-            return Result<uint8[list][list]>.Err(failure(ParseErrorKind.Empty, 2, "empty protocol name list"));
+            return Result<List<List<uint8>>>.Err(failure(ParseErrorKind.Empty, 2, "empty protocol name list"));
         }
-        last names: uint8[list][list] = new;
+        last names: List<List<uint8>> = new;
         let at = 2;
         while (at < wire.length) {
             last count = wire[at] as int;
             if (count == 0) {
-                return Result<uint8[list][list]>.Err(failure(ParseErrorKind.OutOfRange, at, "empty protocol name"));
+                return Result<List<List<uint8>>>.Err(failure(ParseErrorKind.OutOfRange, at, "empty protocol name"));
             }
             if (at + 1 + count > wire.length) {
-                return Result<uint8[list][list]>.Err(
+                return Result<List<List<uint8>>>.Err(
                     failure(ParseErrorKind.UnexpectedEnd, wire.length, "truncated protocol name"));
             }
-            last name: uint8[list] = new;
+            last name: List<uint8> = new;
             for (let i = at + 1; i < at + 1 + count; i++) {
                 name.append(wire[i]);
             }
             names.append(name);
             at += 1 + count;
         }
-        return Result<uint8[list][list]>.Ok(names);
+        return Result<List<List<uint8>>>.Ok(names);
     };
 
     /// @brief The protocol of a ServerHello ALPN extension: a ProtocolNameList with exactly one name (section
     /// 3.1). Errors are those of `decode`, and Syntax when the list holds more than one name.
     .[NoDiscard, Pure, ThreadSafe]
-    export let decode_server_selection = func(wire: uint8[list]) -> Result<uint8[list]> {
+    export let decode_server_selection = func(wire: List<uint8>) -> Result<List<uint8>> {
         last names = decode(wire)?;
         if (names.length != 1) {
-            return Result<uint8[list]>.Err(
+            return Result<List<uint8>>.Err(
                 failure(ParseErrorKind.Syntax, 0, "server must select exactly one protocol"));
         }
-        return Result<uint8[list]>.Ok(names[0]);
+        return Result<List<uint8>>.Ok(names[0]);
     };
 
     /// @brief Server-side selection (section 3.2): the first of `server_preference` that `client_offer`
     /// contains, or `NoApplicationProtocol`.
     .[NoDiscard, Pure, ThreadSafe]
-    export let select = func(server_preference: uint8[list][list], client_offer: uint8[list][list]) -> Selection {
+    export let select = func(server_preference: List<List<uint8>>, client_offer: List<List<uint8>>) -> Selection {
         for (let candidate in server_preference) {
             for (let offered in client_offer) {
                 if (same(candidate, offered)) {
@@ -151,7 +151,7 @@ export let Alpn = module (
 
     /// @brief Whether two names hold the same bytes.
     .[Pure, ThreadSafe]
-    export let same = func(a: uint8[list], b: uint8[list]) -> bool {
+    export let same = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -165,8 +165,8 @@ export let Alpn = module (
 
     /// @brief A new list with the bytes of `name`.
     .[Pure, ThreadSafe]
-    let copy = func(name: uint8[list]) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let copy = func(name: List<uint8>) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let b in name) {
             bytes.append(b);
         }

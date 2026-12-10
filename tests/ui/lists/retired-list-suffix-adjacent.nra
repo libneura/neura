@@ -1,0 +1,12 @@
+// A `>` written straight before `=` would join them into `>=`: the fix
+// writes a space after it there, and only there. A space written before
+// `[list]` goes with it.
+let first: int[list]= new;
+
+let second: int[list][list]= new;
+
+let third: int[list] = new;
+
+let spaced: class [list] = new;
+
+let twice: int [list] [list] = new;

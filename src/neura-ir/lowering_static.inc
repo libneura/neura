@@ -29,7 +29,7 @@ void Lowering::check_static_requirement_syntax(const Declaration& decl) const {
         return Diagnostic(at, "invalid static requirement").with_code("E0576")
             .label(label)
             .note("a static requirement is a plain signature that each implementing class declares")
-            .help("write it as 'static let " + decl.name + " = func(parameters) -> T;'");
+            .help("write it as 'static const " + decl.name + " = func(parameters) -> T;'");
     };
     const auto name = decl.name_span.value_or(decl.span);
     if (!decl.generics.empty()) throw reject(decl.generics.front().span, "a static requirement is not generic");
@@ -66,7 +66,7 @@ void Lowering::check_static_requirements(SymbolId id) {
                     required.push_back(substitute(symbol(parameter).type, replacements));
                 const auto result = substitute(symbol(requirement).type, replacements);
                 const auto signature = [&] {
-                    std::string text = "static let " + name + " = func(";
+                    std::string text = "static const " + name + " = func(";
                     for (std::size_t i = 0; i < required.size(); ++i)
                         text += (i ? ", " : "") + symbol(symbol(requirement).parameters[i]).name + ": " +
                                 describe(required[i]);

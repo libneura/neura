@@ -20,14 +20,14 @@ let panel_view = html(title: string, child: ui.View) {
 };
 
 // Doubles its input; a negative input fails.
-let double = func(value: int32) -> result.Result<int32> {
+const double = func(value: int32) -> result.Result<int32> {
     if (value < 0) {
         return result.Result<int32>.Err(error.custom("ui.negative", "the input is negative"));
     }
     return result.Result<int32>.Ok(value * 2);
 };
 
-let describe = func(state: commands.CommandState<int32>) -> string => match (state) {
+const describe = func(state: commands.CommandState<int32>) -> string => match (state) {
     commands.CommandState.Idle => "idle",
     commands.CommandState.Running => "running",
     commands.CommandState.Succeeded(value) => "succeeded " + value.to_string(),
@@ -39,7 +39,7 @@ let UiCommandsTests = module (
     let mounted = func(host: model.Host, target: string, top: ui.Component) -> ui.Root =>
         test.assert_ok<ui.Root>(ui.mount(host, target, top));
 
-    let join = func(items: string[list]) -> string {
+    let join = func(items: List<string>) -> string {
         let text = "";
         for (let i = 0; i < items.length; i++) {
             if (i > 0) {
@@ -51,7 +51,7 @@ let UiCommandsTests = module (
     };
 
     // A component that renders the state of `command`, bound to it.
-    let command_component = func(command: commands.Command<int32, int32>, trace: string[list]) -> ui.Component {
+    let command_component = func(command: commands.Command<int32, int32>, trace: List<string>) -> ui.Component {
         last top = ui.component<commands.CommandState<int32>>(command.state, new func(state: commands.CommandState<int32>) -> ui.View {
             trace.append(describe(state));
             return status_view(describe(state));
@@ -62,7 +62,7 @@ let UiCommandsTests = module (
 
     // A run succeeds in a later turn: Running is rendered, then the result.
     export let test_run_succeeds = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let command = new commands.Command<int32, int32>(double);
         let top = command_component(command, trace);
@@ -82,7 +82,7 @@ let UiCommandsTests = module (
 
     // A failed run is Failed with the error's portable form.
     export let test_run_fails = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let command = new commands.Command<int32, int32>(double);
         let top = command_component(command, trace);
@@ -97,7 +97,7 @@ let UiCommandsTests = module (
 
     // Case 13: a command run twice quickly: the first completion is discarded.
     export let test_run_twice_discards_first = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let command = new commands.Command<int32, int32>(double);
         let top = command_component(command, trace);
@@ -118,7 +118,7 @@ let UiCommandsTests = module (
     // its component cancels it and raises the generation, so its completion is discarded after
     // the remount too, and the work saw the cancellation.
     export let test_unmount_and_remount_discard = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         const (open_gate, gate, _) = channels.open<int32>(4);
         const (report, reports, _) = channels.open<string>(4);
         let command = new commands.Command<int32, int32>(new func(value: int32) -> result.Result<int32> {
@@ -175,7 +175,7 @@ let UiCommandsTests = module (
 
     // Case 15: cancel when idle, or after a run has ended, does nothing.
     export let test_cancel_when_idle = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let command = new commands.Command<int32, int32>(double);
         let top = command_component(command, trace);
@@ -199,7 +199,7 @@ let UiCommandsTests = module (
     // Cancelling a running command: the state is Cancelled at once, the work sees the request, and
     // its completion is discarded.
     export let test_cancel_running = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         const (open_gate, gate, _) = channels.open<int32>(4);
         let command = new commands.Command<int32, int32>(new func(value: int32) -> result.Result<int32> {
             match (gate.receive()) {
@@ -229,7 +229,7 @@ let UiCommandsTests = module (
 
     // A gated run that is opened completes normally, in the turn after the event that opened it.
     export let test_gate_opened_by_event = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         const (open_gate, gate, _) = channels.open<int32>(4);
         let command = new commands.Command<int32, int32>(new func(value: int32) -> result.Result<int32> {
             match (gate.receive()) {
@@ -259,7 +259,7 @@ let UiCommandsTests = module (
     // U-10: over the limit, run is Rejected and starts nothing; an unbound or unmounted command is
     // Rejected too.
     export let test_limit_and_rejection = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let loose = new commands.Command<int32, int32>(double);
         test.assert(loose.run(1) == commands.RunOutcome.Rejected);
         let host = new model.Host();
@@ -269,7 +269,7 @@ let UiCommandsTests = module (
         second.bind(top);
         let root = mounted(host, "#app", top);
         root.set_command_limit(2);
-        let outcomes: string[list] = new;
+        let outcomes: List<string> = new;
         host.click(1, top, new func(event: ui.ClickEvent) {
             outcomes.append(first.run(1).to_string());
             outcomes.append(second.run(2).to_string());
@@ -288,7 +288,7 @@ let UiCommandsTests = module (
     // Closing the root with a run in flight: run_with_commands cancels it, waits for its task, and
     // leaves no run in flight.
     export let test_close_with_run_in_flight = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         const (open_gate, gate, _) = channels.open<int32>(4);
         let command = new commands.Command<int32, int32>(new func(value: int32) -> result.Result<int32> {
             let _ = gate.receive();
@@ -316,7 +316,7 @@ let UiCommandsTests = module (
     // A run started between turns, before the loop: it starts when run_with_commands begins, and
     // Running is never rendered because the completion's turn is the next one.
     export let test_run_on_mount = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let host = new model.Host();
         let command = new commands.Command<int32, int32>(double);
         let top = command_component(command, trace);
@@ -331,7 +331,7 @@ let UiCommandsTests = module (
     export let test_no_retained_runs = func() -> void {
         let host = new model.Host();
         let command = new commands.Command<int32, int32>(double);
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let top = command_component(command, trace);
         for (let cycle = 0; cycle < 100; cycle++) {
             let root = mounted(host, "#app", top);

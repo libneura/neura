@@ -32,11 +32,10 @@ export let Frame = module (
     export const MaxControlPayload: int = 125;
 
     /// @brief Which end of the connection a codec serves; it fixes the masking rule.
-    export let Role = enum (Client, Server);
+    export const Role = enum (Client, Server);
 
     /// @brief One WebSocket frame with its payload unmasked.
-    .Final
-    export let Frame = class (
+    export const Frame = class (
         /// @brief The final fragment of a message.
         export last fin: bool;
         /// @brief RSV1, used by an extension such as permessage-deflate.
@@ -48,12 +47,12 @@ export let Frame = module (
         /// @brief The opcode, 0 to 15.
         export last opcode: int;
         /// @brief The application data, unmasked.
-        export last payload: uint8[list];
+        export last payload: List<uint8>;
 
         /// @brief A frame with every field given. An opcode outside 0 to 15 traps with "invalid argument:
         /// opcode".
-        export let init = func(final: bool, reserved1: bool, reserved2: bool, reserved3: bool, code: int,
-            data: uint8[list]) {
+        export const init = func(final: bool, reserved1: bool, reserved2: bool, reserved3: bool, code: int,
+            data: List<uint8>) {
             if (code < 0 || code > 15) {
                 trap_with_message("invalid argument: opcode");
             }
@@ -67,10 +66,10 @@ export let Frame = module (
 
         /// @brief Whether the opcode is a control opcode (8 to 15).
         .NoDiscard
-        export let is_control = func -> bool => opcode >= 8;
+        export const is_control = func -> bool => opcode >= 8;
 
         /// @brief Equal when every field and every payload byte are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Frame) {
                 return false;
             }
@@ -87,7 +86,7 @@ export let Frame = module (
         };
 
         /// @brief Combines the header bits, the opcode and the payload bytes.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, (opcode as uint32) + (if (fin) 16 else 0) + (if (rsv1) 32 else 0) + (if (rsv2) 64 else 0)
                 + (if (rsv3) 128 else 0));
             for (let b in payload) {
@@ -97,7 +96,7 @@ export let Frame = module (
         };
 
         /// @brief The opcode, flags and payload length.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let flags = if (fin) "FIN" else "";
             if (rsv1) {
                 flags += " RSV1";
@@ -115,7 +114,7 @@ export let Frame = module (
 
     /// @brief A final frame with no reserved bits.
     .NoDiscard
-    export let of = func(opcode: int, payload: uint8[list]) -> Frame =>
+    export let of = func(opcode: int, payload: List<uint8>) -> Frame =>
         new Frame(true, false, false, false, opcode, payload);
 
     /// @brief Encodes the frame, masked with `mask` when it is `Some` (it must hold 4 bytes).
@@ -124,17 +123,17 @@ export let Frame = module (
     /// bytes or not final, or a reserved opcode (3 to 7, 11 to 15). A mask that is not 4 bytes traps with
     /// "invalid argument: mask".
     .NoDiscard
-    export let encode = func(frame: Frame, mask: Optional<uint8[list]>) -> Result<uint8[list]> {
+    export let encode = func(frame: Frame, mask: List<uint8>?) -> Result<List<uint8>> {
         last code = frame.opcode;
         if ((code >= 3 && code <= 7) || code >= 11) {
-            return Result<uint8[list]>.Err(close_status.failure(close_status.ProtocolError,
+            return Result<List<uint8>>.Err(close_status.failure(close_status.ProtocolError,
                 "reserved opcode " + code.to_string()));
         }
         if (code >= 8 && (!frame.fin || frame.payload.length > MaxControlPayload)) {
-            return Result<uint8[list]>.Err(close_status.failure(close_status.ProtocolError,
+            return Result<List<uint8>>.Err(close_status.failure(close_status.ProtocolError,
                 "a control frame must be final and at most 125 bytes"));
         }
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         let first = code;
         if (frame.fin) {
             first += 128;
@@ -149,7 +148,7 @@ export let Frame = module (
             first += 16;
         }
         out.append(first as uint8);
-        last masked = is_some<uint8[list]>(mask);
+        last masked = is_some<List<uint8>>(mask);
         last mask_bit = if (masked) 128 else 0;
         last length = frame.payload.length;
         if (length < 126) {
@@ -184,7 +183,7 @@ export let Frame = module (
                 }
             },
         }
-        return Result<uint8[list]>.Ok(out);
+        return Result<List<uint8>>.Ok(out);
     };
 
     /// @brief Encodes a frame as `role` must send it: a client masks with 4 fresh bytes from `random`, a server
@@ -194,9 +193,9 @@ export let Frame = module (
     /// pass `SecureRandom.create()` in production. A seeded `Random`, or one from `Random.from_entropy`, makes the
     /// keys predictable; use it only in tests.
     .NoDiscard
-    export let encode_as = func(role: Role, frame: Frame, random: RandomSource) -> Result<uint8[list]> => match (role) {
-        Role.Client => encode(frame, Optional<uint8[list]>.Some(random.fill_bytes(4))),
-        Role.Server => encode(frame, Optional<uint8[list]>.None),
+    export let encode_as = func(role: Role, frame: Frame, random: RandomSource) -> Result<List<uint8>> => match (role) {
+        Role.Client => encode(frame, Optional<List<uint8>>.Some(random.fill_bytes(4))),
+        Role.Server => encode(frame, Optional<List<uint8>>.None),
     };
 
     /// @brief Decodes frames from a byte stream that arrives in chunks of any size.
@@ -207,8 +206,8 @@ export let Frame = module (
     /// is a bit set of the reserved bits an extension negotiated (4 for RSV1, 2 for RSV2, 1 for RSV3) on data
     /// frames; any other reserved bit, and any on a control frame (RFC 7692 section 6.1), fails with 1002. After a failure the decoder stays failed. The buffered bytes are read through an
     /// offset and compacted once the consumed prefix is at least half the buffer.
-    .[Final, NotThreadSafe]
-    export let FrameDecoder = class (
+    .[NotThreadSafe]
+    export const FrameDecoder = class (
         /// @brief The role of the reading endpoint.
         last receiver: Role;
         /// @brief The largest payload accepted.
@@ -216,7 +215,7 @@ export let Frame = module (
         /// @brief The reserved bits an extension allows (RSV1 = 4, RSV2 = 2, RSV3 = 1).
         last allowed_rsv: int;
         /// @brief Bytes received and not yet consumed from `offset` on.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief The start of the unconsumed bytes in `buffer`.
         let offset: int = 0;
         /// @brief Set once a frame failed to decode.
@@ -224,7 +223,7 @@ export let Frame = module (
 
         /// @brief A decoder for the endpoint `role`. A maximum below 125 traps with "invalid argument:
         /// max_frame_size".
-        export let init = func(role: Role, max_size: int, rsv_bits: int) {
+        export const init = func(role: Role, max_size: int, rsv_bits: int) {
             if (max_size < MaxControlPayload) {
                 trap_with_message("invalid argument: max_frame_size");
             }
@@ -235,10 +234,10 @@ export let Frame = module (
 
         /// @brief The number of received bytes not yet decoded.
         .NoDiscard
-        export let buffered = func -> int => buffer.length - offset;
+        export const buffered = func -> int => buffer.length - offset;
 
         /// @brief Adds received bytes.
-        export let push = func(chunk: uint8[list]) {
+        export const push = func(chunk: List<uint8>) {
             for (let b in chunk) {
                 buffer.append(b);
             }
@@ -246,13 +245,13 @@ export let Frame = module (
 
         /// @brief The next whole frame, `None` when more bytes are needed, or the failure of a malformed frame.
         .NoDiscard
-        export let next = func -> Result<Optional<Frame>> {
+        export const next = func -> Result<Frame?> {
             if (failed) {
                 return fail("the decoder already failed", close_status.ProtocolError);
             }
             last available = buffer.length - offset;
             if (available < 2) {
-                return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                return Result<Frame?>.Ok(Optional<Frame>.None);
             }
             last first = buffer[offset] as int;
             last second = buffer[offset + 1] as int;
@@ -289,7 +288,7 @@ export let Frame = module (
             if (short_length == 126) {
                 header = 4;
                 if (available < header) {
-                    return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                    return Result<Frame?>.Ok(Optional<Frame>.None);
                 }
                 length = ((buffer[offset + 2] as uint64) << 8) | (buffer[offset + 3] as uint64);
                 if (length < 126) {
@@ -298,7 +297,7 @@ export let Frame = module (
             } else if (short_length == 127) {
                 header = 10;
                 if (available < header) {
-                    return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                    return Result<Frame?>.Ok(Optional<Frame>.None);
                 }
                 if (buffer[offset + 2] >= 128) {
                     return fail("the most significant bit of a 64-bit length is set", close_status.ProtocolError);
@@ -319,9 +318,9 @@ export let Frame = module (
             last key_start = offset + header;
             last data_start = if (masked) key_start + 4 else key_start;
             if (buffer.length - data_start < size) {
-                return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
+                return Result<Frame?>.Ok(Optional<Frame>.None);
             }
-            last payload: uint8[list] = new;
+            last payload: List<uint8> = new;
             if (masked) {
                 last k0 = buffer[key_start];
                 last k1 = buffer[key_start + 1];
@@ -339,20 +338,20 @@ export let Frame = module (
             }
             offset = data_start + size;
             compact();
-            return Result<Optional<Frame>>.Ok(Optional<Frame>.Some(new Frame(fin, (rsv & 4) != 0, (rsv & 2) != 0,
+            return Result<Frame?>.Ok(Optional<Frame>.Some(new Frame(fin, (rsv & 4) != 0, (rsv & 2) != 0,
                 (rsv & 1) != 0, code, payload)));
         };
 
         /// @brief The role and buffered byte count.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "FrameDecoder(" + receiver.to_string() + ", " + buffered().to_string() + " bytes buffered)";
 
         /// @brief Drops the consumed prefix once it is at least half the buffer.
-        let compact = func {
+        const compact = func {
             if (offset == 0 || offset * 2 < buffer.length) {
                 return;
             }
-            last rest: uint8[list] = new;
+            last rest: List<uint8> = new;
             for (let i = offset; i < buffer.length; i++) {
                 rest.append(buffer[i]);
             }
@@ -361,9 +360,9 @@ export let Frame = module (
         };
 
         /// @brief Marks the decoder failed and returns the failure.
-        let fail = func(message: string, status: int) -> Result<Optional<Frame>> {
+        const fail = func(message: string, status: int) -> Result<Frame?> {
             failed = true;
-            return Result<Optional<Frame>>.Err(close_status.failure(status, message));
+            return Result<Frame?>.Err(close_status.failure(status, message));
         };
     );
 );

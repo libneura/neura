@@ -1,8 +1,8 @@
 error[E0571]: field 'm' has type 'Money', which a record cannot hold
- --> $DIR/field-immutable-class.nra:7:20
+ --> $DIR/field-immutable-class.nra:4:22
   |
-7 | let P = record (m: Money);
-  |                    ^^^^^ 'Money' is a class that is not a record, whose fields need not be immutable values
+4 | const P = record (m: Money);
+  |                      ^^^^^ 'Money' is a class that is not a record, whose fields need not be immutable values
   |
   = help: declare 'Money' as a record, so that a record can hold it
 

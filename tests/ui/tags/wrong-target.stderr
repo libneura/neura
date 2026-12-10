@@ -1,8 +1,8 @@
-error[E0901]: .Final does not apply to a field
+error[E0901]: .Inline does not apply to a field
  --> $DIR/wrong-target.nra:3:6
   |
-3 |     .Final
-  |      ^^^^^ .Final applies to classes and methods
+3 |     .Inline
+  |      ^^^^^^ .Inline applies to functions and methods
 4 |     export let sides: int32 = 0;
   |                ----- this is a field
 

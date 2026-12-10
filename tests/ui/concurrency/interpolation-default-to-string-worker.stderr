@@ -1,5 +1,5 @@
 error[E0601]: the worker of a parallel map must compute in isolation: it reaches 'to_string', which uses an object's identity
-  --> $DIR/interpolation-default-to-string-worker.nra:15:43
+  --> $DIR/interpolation-default-to-string-worker.nra:15:45
    |
 12 |     return $"item {item}".byte_length + n;
    |                    ---- calls 'to_string'

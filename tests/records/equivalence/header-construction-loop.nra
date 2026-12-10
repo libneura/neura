@@ -1,0 +1,40 @@
+// Construction with a header, repeated until the constructors are hot: a
+// class written in full that extends a header class, whose initializers run
+// after the base stores its components and runs its own, and a generic
+// header class.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Span = class (export start: int, export length: int) (
+    export let end: int = start + length;
+);
+
+let Labeled = class:Span (
+    export let middle: int = start + (end - start) / 2;
+    export let init = func(start: int, length: int) {
+        super.init(start, length);
+    };
+);
+
+const Pair = class<T> (export first: T, export second: T) (
+    export let swapped: (T, T) = (second, first);
+    export let kept: T = swapped[1];
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        let pairs = 0;
+        let names = 0;
+        for (let i = 0; i < 20000; i++) {
+            let labeled = new Labeled(i % 97, i % 13);
+            total += labeled.end + labeled.middle;
+            let pair = new Pair<int>(i, labeled.end);
+            pairs += pair.swapped[0] - pair.kept;
+            let words = new Pair<string>("a", i.to_string());
+            names += words.swapped[0].byte_length + words.kept.byte_length;
+        }
+        console.print_line(total.to_string() + " " + pairs.to_string() + " " + names.to_string());
+        return program.ExitCode.Ok;
+    };
+);

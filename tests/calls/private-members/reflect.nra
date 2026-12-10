@@ -22,7 +22,7 @@ let Exported = class : Base (
     export let helper = func() -> int => 3;
 );
 
-let list_methods = func(descriptor: types.TypeDescriptor) {
+const list_methods = func(descriptor: types.TypeDescriptor) {
     for (let method in descriptor.methods) {
         console.print_line("  " + method.name + (if (method.exported) " exported" else " private"));
     }

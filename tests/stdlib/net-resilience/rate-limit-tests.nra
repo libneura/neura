@@ -130,12 +130,12 @@ let RateLimitTests = module (
 
     let none = optional.Optional<int64>.None;
 
-    let some = func(value: int64) -> optional.Optional<int64> => optional.Optional<int64>.Some(value);
+    let some = func(value: int64) -> int64? => optional.Optional<int64>.Some(value);
 
-    let read = func(store: memory_stores.InMemoryRateStore, key: string) -> optional.Optional<int64> =>
-        test.assert_ok<optional.Optional<int64>>(store.get(key));
+    let read = func(store: memory_stores.InMemoryRateStore, key: string) -> int64? =>
+        test.assert_ok<int64?>(store.get(key));
 
-    let write = func(store: memory_stores.InMemoryRateStore, key: string, expected: optional.Optional<int64>,
+    let write = func(store: memory_stores.InMemoryRateStore, key: string, expected: int64?,
         value: int64, ttl_millis: int64) -> bool =>
             test.assert_ok<bool>(store.compare_and_set(key, expected, value, durations.of_millis(ttl_millis)));
 
@@ -252,9 +252,9 @@ let RateLimitTests = module (
             losses = count;
         };
 
-        export let get = func(key: string) -> result.Result<optional.Optional<int64>> => inner.get(key);
+        export let get = func(key: string) -> result.Result<int64?> => inner.get(key);
 
-        export let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64,
+        export let compare_and_set = func(key: string, expected: int64?, value: int64,
             ttl: durations.Duration) -> result.Result<bool> {
             attempts++;
             if (losses > 0) {
@@ -281,21 +281,21 @@ let RateLimitTests = module (
     };
 
     // A shared store whose every key holds `value`, and that accepts every write.
-    .[Final, NotThreadSafe]
-    let Hostile = class implements stores.RateStore (
+    .[NotThreadSafe]
+    const Hostile = class implements stores.RateStore (
         last value: int64;
 
-        export let init = func(held: int64) {
+        export const init = func(held: int64) {
             value = held;
         };
 
-        export let get = func(key: string) -> result.Result<optional.Optional<int64>> =>
-            result.Result<optional.Optional<int64>>.Ok(optional.Optional<int64>.Some(value));
+        export const get = func(key: string) -> result.Result<int64?> =>
+            result.Result<int64?>.Ok(optional.Optional<int64>.Some(value));
 
-        export let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64,
+        export const compare_and_set = func(key: string, expected: int64?, value: int64,
             ttl: durations.Duration) -> result.Result<bool> => result.Result<bool>.Ok(true);
 
-        export override let to_string = func -> string => "Hostile";
+        export override const to_string = func -> string => "Hostile";
     );
 
     // A stored arrival time no granted request can leave, up to the largest int64, neither traps nor asks for a

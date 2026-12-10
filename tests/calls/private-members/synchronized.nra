@@ -22,7 +22,7 @@ synchronized let Doubler = class : Counter (
 );
 
 .ThreadSafe
-let add_one = func(counter: Counter) -> int64 => counter.add();
+const add_one = func(counter: Counter) -> int64 => counter.add();
 
 let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

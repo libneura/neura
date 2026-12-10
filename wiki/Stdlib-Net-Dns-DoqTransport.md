@@ -22,21 +22,21 @@ The following public declarations are taken from the module source; each links t
   The DoQ port (RFC 9250 section 4.1.1, "Port Selection").
 - **DoqTransport** · [`export const Alpn = "doq"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L50)
   The ALPN token (RFC 9250 section 4.1).
-- **DoqTransport** · [`export let DoqTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L71)
-  A DoQ transport. Tagged `.Final`, `.NotThreadSafe`.
+- **DoqTransport** · [`export const DoqTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L71)
+  A DoQ transport. Tagged `.NotThreadSafe`.
 - **DoqTransport.DoqTransport** · [`export last server: SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L73)
   The server.
 - **DoqTransport.DoqTransport** · [`export last server_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L75)
   The TLS server name.
-- **DoqTransport.DoqTransport** · [`export let init = func(address: SocketAddr, name: string, ca_bundle: string = "")`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L81)
+- **DoqTransport.DoqTransport** · [`export const init = func(address: SocketAddr, name: string, ca_bundle: string = "")`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L81)
   A transport to `address`, verifying `name`, using system trust unless `ca_bundle` is supplied.
-- **DoqTransport.DoqTransport** · [`export let is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L88)
+- **DoqTransport.DoqTransport** · [`export const is_stream = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L88)
   A stream transport.
-- **DoqTransport.DoqTransport** · [`export let exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L91)
+- **DoqTransport.DoqTransport** · [`export const exchange = func(query: messages.Message) -> Result<messages.Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L91)
   One exchange on a new QUIC connection and stream.
-- **DoqTransport.DoqTransport** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L98)
+- **DoqTransport.DoqTransport** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L98)
   Text such as "DoqTransport(192.0.2.53:853)".
-- **DoqTransport** · [`export let stream_payload = func(query: messages.Message) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L253)
+- **DoqTransport** · [`export let stream_payload = func(query: messages.Message) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L253)
   What a DoQ client writes on its stream: the query with ID 0 (RFC 9250 section 4.2.1, "DNS Message IDs") behind its two-byte length (section 4.2). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

@@ -1,8 +1,8 @@
 error[E0410]: non-exhaustive match.is on a value of type class
-  --> $DIR/is-no-wildcard.nra:14:45
+  --> $DIR/is-no-wildcard.nra:14:47
    |
-14 | let classify = func(value: class) -> int => match.is (value) {
-   |                                             ^^^^^ a value may match no arm
+14 | const classify = func(value: class) -> int => match.is (value) {
+   |                                               ^^^^^ a value may match no arm
    |
    = note: type patterns never cover a class, an interface, 'class' or 'any', whatever its attributes
    = help: add a final '_' arm

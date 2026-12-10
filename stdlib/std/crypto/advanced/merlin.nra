@@ -14,9 +14,9 @@ export let Merlin = module (
 
     /// @brief A mutable transcript with an application domain label and independent STROBE state.
     /// @see [Std.Crypto.Advanced.Merlin](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Merlin)
-    .[Final, Since("0.3.0")]
-    export let Transcript = class (
-        let state: uint8[list] = words.zeros(200);
+    .[Since("0.3.0")]
+    export const Transcript = class (
+        let state: List<uint8> = words.zeros(200);
         let position = 0;
         let operation_start: uint8 = 0;
         last permutation: keccak.Permutation = new;
@@ -24,7 +24,7 @@ export let Merlin = module (
         /// @brief Starts a transcript and appends the application label under dom-sep.
         /// @see [Std.Crypto.Advanced.Merlin](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Merlin)
         .Since("0.3.0")
-        export let init = func(application: uint8[list]) {
+        export const init = func(application: List<uint8>) {
             crypto_policy.require(Algorithm.Merlin);
             last prefix: uint8[] = [1, 168, 1, 0, 1, 96];
             for (let i = 0; i < prefix.length; i++) {
@@ -40,7 +40,7 @@ export let Merlin = module (
             append_message(words.utf8("dom-sep"), application);
         };
 
-        let run_permutation = func {
+        const run_permutation = func {
             state[position] = state[position] ^ operation_start;
             state[position + 1] = state[position + 1] ^ 4;
             state[Rate + 1] = state[Rate + 1] ^ 128;
@@ -49,25 +49,25 @@ export let Merlin = module (
             operation_start = 0;
         };
 
-        let advance = func {
+        const advance = func {
             position++;
             if (position == Rate) {
                 run_permutation();
             }
         };
 
-        let absorb_byte = func(byte: uint8) {
+        const absorb_byte = func(byte: uint8) {
             state[position] = state[position] ^ byte;
             advance();
         };
 
-        let absorb = func(bytes: uint8[list]) {
+        const absorb = func(bytes: List<uint8>) {
             for (let byte in bytes) {
                 absorb_byte(byte);
             }
         };
 
-        let begin = func(flags: uint8) {
+        const begin = func(flags: uint8) {
             last previous = operation_start;
             operation_start = (position + 1) as uint8;
             absorb_byte(previous);
@@ -77,10 +77,10 @@ export let Merlin = module (
             }
         };
 
-        let metadata = func(label: uint8[list], length: int) {
+        const metadata = func(label: List<uint8>, length: int) {
             begin(MetaAd);
             absorb(label);
-            let size: uint8[list] = new;
+            let size: List<uint8> = new;
             words.append32_le(size, length as uint32);
             absorb(size);
         };
@@ -88,7 +88,7 @@ export let Merlin = module (
         /// @brief Appends a labeled byte string, framing its length as uint32 little-endian.
         /// @see [Std.Crypto.Advanced.Merlin](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Merlin)
         .Since("0.3.0")
-        export let append_message = func(label: uint8[list], message: uint8[list]) {
+        export const append_message = func(label: List<uint8>, message: List<uint8>) {
             metadata(label, message.length);
             begin(Ad);
             absorb(message);
@@ -97,8 +97,8 @@ export let Merlin = module (
         /// @brief Appends a labeled uint64 in little-endian order.
         /// @see [Std.Crypto.Advanced.Merlin](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Merlin)
         .Since("0.3.0")
-        export let append_u64 = func(label: uint8[list], value: uint64) {
-            let encoded: uint8[list] = new;
+        export const append_u64 = func(label: List<uint8>, value: uint64) {
+            let encoded: List<uint8> = new;
             words.append64_le(encoded, value);
             append_message(label, encoded);
         };
@@ -107,13 +107,13 @@ export let Merlin = module (
         /// A negative length traps.
         /// @see [Std.Crypto.Advanced.Merlin](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Merlin)
         .[NoDiscard, Since("0.3.0")]
-        export let challenge_bytes = func(label: uint8[list], length: int) -> uint8[list] {
+        export const challenge_bytes = func(label: List<uint8>, length: int) -> List<uint8> {
             if (length < 0) {
                 trap_with_message("invalid argument: negative Merlin challenge length");
             }
             metadata(label, length);
             begin(Prf);
-            let challenge: uint8[list] = new;
+            let challenge: List<uint8> = new;
             for (let i = 0; i < length; i++) {
                 challenge.append(state[position]);
                 state[position] = 0;
@@ -125,7 +125,7 @@ export let Merlin = module (
         /// @brief Creates an independent copy at the same transcript position.
         /// @see [Std.Crypto.Advanced.Merlin](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Merlin)
         .[NoDiscard, Since("0.3.0")]
-        export let fork = func -> Transcript {
+        export const fork = func -> Transcript {
             let copy: Transcript = new(new);
             copy.state = words.copy(state);
             copy.position = position;
@@ -136,6 +136,6 @@ export let Merlin = module (
         /// @brief Omits the transcript state.
         /// @see [Std.Crypto.Advanced.Merlin](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Merlin)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Merlin.Transcript(<redacted>)";
+        export override const to_string = func -> string => "Merlin.Transcript(<redacted>)";
     );
 );

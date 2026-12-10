@@ -10,8 +10,8 @@ import Std.Crypto.Pki.PathValidation as paths;
 export let TestVerifiers = module (
     /// @brief Accepts every signature.
     export let AcceptAll = class implements SignatureVerifier (
-        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
-            signature: uint8[list]) -> SignatureCheck => SignatureCheck.Valid;
+        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: List<uint8>,
+            signature: List<uint8>) -> SignatureCheck => SignatureCheck.Valid;
 
         export override let to_string = func -> string => "AcceptAll";
     );
@@ -20,19 +20,19 @@ export let TestVerifiers = module (
     /// the SHA-256 of (signer SPKI DER || signed bytes || signature), in hex, and the value whether the signature
     /// verifies. A triple not in the table is UnsupportedAlgorithm, so the table never makes a test pass by default.
     export let Table = class implements SignatureVerifier (
-        last keys: string[list] = new;
-        last values: string[list] = new;
+        last keys: List<string> = new;
+        last values: List<string> = new;
         export let lookups: int = 0;
 
-        export let init = func(table_keys: string[list], table_values: string[list]) {
+        export let init = func(table_keys: List<string>, table_values: List<string>) {
             for (let i = 0; i < table_keys.length; i++) {
                 keys.append(table_keys[i]);
                 values.append(table_values[i]);
             }
         };
 
-        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
-            signature: uint8[list]) -> SignatureCheck {
+        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: List<uint8>,
+            signature: List<uint8>) -> SignatureCheck {
             lookups++;
             let h = new sha2.Sha256();
             h.update(key.der_bytes);
@@ -60,8 +60,8 @@ export let TestVerifiers = module (
             inner = verifier;
         };
 
-        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
-            signature: uint8[list]) -> SignatureCheck {
+        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: List<uint8>,
+            signature: List<uint8>) -> SignatureCheck {
             calls++;
             units += paths.signature_cost(key);
             return inner.verify_signature(algorithm, key, signed, signature);
@@ -72,8 +72,8 @@ export let TestVerifiers = module (
 
     /// @brief Refuses every signature.
     export let RefuseAll = class implements SignatureVerifier (
-        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: uint8[list],
-            signature: uint8[list]) -> SignatureCheck => SignatureCheck.Invalid;
+        export let verify_signature = func(algorithm: AlgorithmIdentifier, key: SubjectPublicKeyInfo, signed: List<uint8>,
+            signature: List<uint8>) -> SignatureCheck => SignatureCheck.Invalid;
 
         export override let to_string = func -> string => "RefuseAll";
     );

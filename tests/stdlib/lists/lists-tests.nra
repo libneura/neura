@@ -4,11 +4,11 @@ import Std.Test as test;
 
 let ListsTests = module (
     export let test_copy_and_concat = func() -> void {
-        let source: int[list] = new([1, 2]);
+        let source: List<int> = new([1, 2]);
         let copy = lists.copy<int>(source);
         source.append(3);
         test.assert_equal_string("[1, 2]", copy.to_string());
-        let empty: int[list] = new;
+        let empty: List<int> = new;
         test.assert_equal_string("[]", lists.copy<int>(empty).to_string());
         let joined = lists.concat<int>(copy, source);
         test.assert_equal_string("[1, 2, 1, 2, 3]", joined.to_string());
@@ -20,14 +20,14 @@ let ListsTests = module (
 
     // reverse, swap, and fill write elements only.
     export let test_in_place_rewrites = func() -> void {
-        let items: int[list] = new([1, 2, 3, 4, 5]);
+        let items: List<int> = new([1, 2, 3, 4, 5]);
         let version = items.version;
         lists.reverse<int>(items);
         test.assert_equal_string("[5, 4, 3, 2, 1]", items.to_string());
-        let even: string[list] = new(["a", "b"]);
+        let even: List<string> = new(["a", "b"]);
         lists.reverse<string>(even);
         test.assert_equal_string("[b, a]", even.to_string());
-        let empty: int[list] = new;
+        let empty: List<int> = new;
         lists.reverse<int>(empty);
         lists.swap<int>(items, 0, 4);
         test.assert_equal_string("[1, 4, 3, 2, 5]", items.to_string());
@@ -39,7 +39,7 @@ let ListsTests = module (
     };
 
     export let test_insert_at = func() -> void {
-        let items: int[list] = new;
+        let items: List<int> = new;
         lists.insert_at<int>(items, 0, 2);
         lists.insert_at<int>(items, 0, 0);
         lists.insert_at<int>(items, 1, 1);
@@ -53,7 +53,7 @@ let ListsTests = module (
 
     // truncate and clear shorten the same list from its end.
     export let test_truncate_and_clear = func() -> void {
-        let items: int[list] = new([1, 2, 3, 4]);
+        let items: List<int> = new([1, 2, 3, 4]);
         let alias = items;
         let version = items.version;
         lists.truncate<int>(items, 4);

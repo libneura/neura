@@ -7,31 +7,31 @@ import * from Std.Core.Unit;
 .Since("0.1.0")
 export let Utf8Writer = module (
     /// @brief Adapts a byte sink to receive UTF-8 text.
-    .[Final, NotThreadSafe]
-    export let Utf8Writer = class (
+    .[NotThreadSafe]
+    export const Utf8Writer = class (
         /// @brief The destination that receives the outgoing bytes.
-        last sink: func(uint8[list]) -> Result<Unit>;
+        last sink: func(List<uint8>) -> Result<Unit>;
 
         /// @brief Stores the destination byte sink.
-        export let init = func(output: func(uint8[list]) -> Result<Unit>) {
+        export const init = func(output: func(List<uint8>) -> Result<Unit>) {
             sink = output;
         };
 
         /// @brief Writes the UTF-8 bytes of the text and returns the sink's result.
         .NoDiscard
-        export let write = func(text: string) -> Result<Unit> => sink(bytes.of_string(text));
+        export const write = func(text: string) -> Result<Unit> => sink(bytes.of_string(text));
 
         /// @brief Writes the text and one LF.
         .NoDiscard
-        export let write_line = func(text: string) -> Result<Unit> =>
+        export const write_line = func(text: string) -> Result<Unit> =>
             sink(bytes.of_string(text + "\n"));
 
         /// @brief Names the writer.
-        export override let to_string = func -> string => "Utf8Writer";
+        export override const to_string = func -> string => "Utf8Writer";
     );
 
     /// @brief Creates a UTF-8 writer over the supplied byte sink.
     .[Pure, ThreadSafe]
-    export let create = func(sink: func(uint8[list]) -> Result<Unit>) -> Utf8Writer =>
+    export let create = func(sink: func(List<uint8>) -> Result<Unit>) -> Utf8Writer =>
         new(sink);
 );

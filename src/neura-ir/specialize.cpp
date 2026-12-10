@@ -10,7 +10,6 @@
 #include "attributes.hpp"
 #include "type_of.hpp"
 #include "reflect.hpp"
-#include "class_hooks.hpp"
 #include "linker.hpp"
 
 #include "monitors.hpp"
@@ -74,7 +73,8 @@ struct Context {
 
 std::string type_text(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
-        return type_text(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? type_text(type.arguments.front()) + "[]"
+                                            : "List<" + type_text(type.arguments.front()) + ">";
     if (type.kind == TypeKind::Tuple) {
         std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + type_text(type.arguments[i]);
@@ -118,7 +118,8 @@ std::string key(const IrType& type) {
 
 std::string display(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return display(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? display(type.arguments.front()) + "[]"
+                                            : "List<" + display(type.arguments.front()) + ">";
     }
     // A tuple as the source spells it, `(A, B)` and `(A,)`: an instance's
     // name reaches typeof and reflection.
@@ -260,41 +261,18 @@ private:
     }
 
     bool in_template(SymbolId id) const {
-        bool hook = false;
         for (auto scope = id; scope != no_symbol && scope < original_symbols_;
              scope = program_.symbols[scope].owner) {
             const auto& item = program_.symbols[scope];
             if (!item.generics.empty() || item.kind == SymbolKind::TypeParameter) {
                 return true;
             }
-            hook = hook || has_attribute(item, AttributeId::HookOf);
             // Class static members are shared across all instances and
-            // Static interface requirements and hook functions specialize
-            // with their declaring type.
-            if (is_static_scope(item) && !hook && !requirement_signature(id, item)) return false;
+            // Static interface requirements specialize with their declaring
+            // type.
+            if (is_static_scope(item) && !requirement_signature(id, item)) return false;
         }
         return false;
-    }
-
-    // The hook function of `generic`'s class hook clause, cloned for
-    // `instance` with the instance as its class.
-    void clone_hooks(SymbolId generic, SymbolId instance, const Substitution& substitution, const Context& context) {
-        for (const auto kind : {HookKind::Get, HookKind::Set}) {
-            const auto function = declared_hook(program_.symbols[generic], kind);
-            if (function == no_symbol || function >= original_symbols_) continue;
-            const auto copy = clone_function(function, program_.symbols[function].owner, substitution,
-                                             program_.symbols[function].name, context);
-            set_attribute(symbol(copy), AttributeId::HookOf,
-                          attribute_list({attribute_symbol(instance),
-                                          attribute_unsigned(kind == HookKind::Set ? 1 : 0)}));
-            member_map_[instance][function] = copy;
-        }
-    }
-
-    bool generic_hook(SymbolId id) const {
-        if (id == no_symbol || id >= original_symbols_) return false;
-        const auto cls = hook_owner(program_.symbols[id]);
-        return cls != no_symbol && cls < original_symbols_ && !program_.symbols[cls].generics.empty();
     }
 
     std::size_t depth(const IrType& type) const {
@@ -393,19 +371,6 @@ private:
                 .with_code("E0418").label("in '" + bounded(name) + "'");
             label(error);
             if (pointer != PointerKind::Atomic) error.help("hold a value in a LockedPointer, or in a Pointer to a Cell");
-            throw error;
-        }
-        // A get or set clause of the target's class, or of a class
-        // assignable to it, runs with the instance on every read or store
-        // and can keep it, which no ownership check sees.
-        if (pointer == PointerKind::Unique && has_class_hooks(program_) && HookIndex(program_, true).carrying(target)) {
-            auto error = Diagnostic(where, "a UniquePointer cannot own an instance of a class with a get or set clause")
-                .with_code("E0466")
-                .label("'" + bounded(type_text(target)) + "' or a class assignable to it has a class hook");
-            label(error);
-            error.note("a get or set clause runs with the instance whenever it is read or stored, and can keep it, "
-                       "so the owner would not be the only reference to its target");
-            error.help("own an instance of a class without a get or set clause, or share it with a SharedPointer");
             throw error;
         }
         if (pointer == PointerKind::Atomic) {
@@ -578,7 +543,7 @@ private:
                     return;
                 }
             }
-            if (context.instance != no_symbol && (owned_by_generic_class(item) || generic_hook(item)))
+            if (context.instance != no_symbol && owned_by_generic_class(item))
                 item = member_of(item, context.instance);
         });
         return attributes;
@@ -742,7 +707,6 @@ private:
                 }
             }
         }
-        if (symbol(generic).kind == SymbolKind::Class) clone_hooks(generic, instance, substitution, inner);
         // Every eager member exists now, so links between members resolve.
         specialize_attributes(instance, inner);
         std::vector<SymbolId> copies;
@@ -823,6 +787,7 @@ private:
         inner.instance = instance_of_.contains(owner) ? owner : no_symbol;
         const auto function = clone_function(generic, owner, substitution, display_name, inner);
         record_instantiation(function, generic, context);
+        program_.function_instances.push_back({function, generic, arguments});
         instances_.emplace(name, function);
         return function;
     }
@@ -905,6 +870,22 @@ private:
                class_or_interface(program_.symbols[owner].kind) && !program_.symbols[owner].generics.empty();
     }
 
+    // Whether a specialized type names a managed pointer, as
+    // contains_pointer_type does before specialization: an instance of a
+    // generic class or enum, `Optional<T>` included, keeps its type
+    // arguments in its instance record, not in the type.
+    bool holds_pointer(const IrType& item) const {
+        if (contains_pointer_type(program_, item) || std::ranges::any_of(item.arguments, [&](const IrType& argument) {
+                return holds_pointer(argument);
+            }))
+            return true;
+        if (item.kind != TypeKind::Object && item.kind != TypeKind::Enum) return false;
+        return std::ranges::any_of(program_.instances, [&](const IrInstance& instance) {
+            return instance.instance == item.symbol && instance.generic != no_symbol &&
+                   std::ranges::any_of(instance.arguments, [&](const IrType& argument) { return holds_pointer(argument); });
+        });
+    }
+
     std::vector<IrNode> region(const std::vector<IrNode>& nodes, Context& context) {
         std::vector<IrNode> result;
         result.reserve(nodes.size());
@@ -946,7 +927,7 @@ private:
         const bool native_text_carrier = node.op == IrOp::ValueText && result.operands.size() == 1;
         if (node.text == native_argument_packing && (native_object_carrier || native_text_carrier)) {
             const auto& argument = (native_object_carrier ? result.body.front() : result.operands.front()).type;
-            if (contains_pointer_type(program_, argument)) {
+            if (holds_pointer(argument)) {
                 auto error = Diagnostic(node.span, "a managed pointer is not a native value in Std.DynamicForeign")
                     .with_code("E0403");
                 if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
@@ -1625,6 +1606,43 @@ private:
     std::vector<const IrNode*> loops_;
 };
 
+// The purity and isolation analyses defer a value's text, equality or hash
+// through a type parameter, as they defer a conformance call: before
+// specialization they see no member to run, and each specialization runs
+// its type's own member. Their verdicts after specialization, which the
+// .Pure and parallel worker checks and the optimizer use, rest on no such
+// node remaining outside a generic declaration.
+void require_concrete_value_members(const IrProgram& program) {
+    const auto valid = [&](SymbolId id) { return id < program.symbols.size(); };
+    const auto in_template = [&](SymbolId id) {
+        std::set<SymbolId> seen;
+        for (auto scope = id; valid(scope) && seen.insert(scope).second; scope = program.symbols[scope].owner) {
+            if (!program.symbols[scope].generics.empty()) return true;
+        }
+        return false;
+    };
+    const DispatchTargets dispatch(program);
+    const auto visit = [&](const auto& self, const std::vector<IrNode>& nodes) -> void {
+        for (const auto& node : nodes) {
+            if ((node.op == IrOp::ValueText || node.op == IrOp::ValueEquals || node.op == IrOp::ValueHash) &&
+                !node.operands.empty()) {
+                bool deferred = false;
+                (void)dispatch.value_members(node.operands.front().type, node.op, deferred);
+                if (deferred) {
+                    throw Diagnostic(node.span, "a value member of a type parameter remains after specialization")
+                        .with_code("E0899");
+                }
+            }
+            self(self, node.operands);
+            self(self, node.body);
+            self(self, node.alternative);
+        }
+    };
+    for (const auto& body : program.bodies) {
+        if (!in_template(body.owner)) visit(visit, body.instructions);
+    }
+}
+
 } // namespace
 
 void specialize(IrProgram& program, const SpecializationLimits& limits) {
@@ -1652,6 +1670,7 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // Concurrency.md section 5 need the concrete types that exist only now:
     // a generic function is checked at each specialization.
     insert_polls(program);
+    require_concrete_value_members(program);
     // #Pure on a generic function holds when each specialization is pure:
     // a call through a type parameter has its targets only now. The whole
     // program is checked, so a function whose callee is a specialization, or
@@ -1662,12 +1681,8 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // spawns; the guard operations are then part of what the isolation
     // checks see.
     lower_synchronized(program);
-    // Hooked programs get their implicit calls during hook elaboration, and
-    // are checked there.
-    if (!has_class_hooks(program)) {
-        check_task_safety(program);
-        check_ownership(program);
-    }
+    check_task_safety(program);
+    check_ownership(program);
     PointerConstruction(program).check();
 }
 

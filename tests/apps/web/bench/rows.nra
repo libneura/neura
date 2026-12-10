@@ -13,7 +13,7 @@ let row_view = html(key: string, count: int32, on_add: func(ui.ClickEvent) -> vo
     <span>{key}</span> <button type="button" data-key={key} on:click={on_add}>{count}</button>
 };
 
-let rows_view = html(indexes: frozen.FrozenList<int32>, keys: string[list], views: ui.View[list],
+let rows_view = html(indexes: frozen.FrozenList<int32>, keys: List<string>, views: List<ui.View>,
                      on_reverse: func(ui.ClickEvent) -> void) {
     <button type="button" id="reverse" on:click={on_reverse}>Reverse</button>
     <ul id="rows">
@@ -23,7 +23,7 @@ let rows_view = html(indexes: frozen.FrozenList<int32>, keys: string[list], view
     </ul>
 };
 
-let make_row = func(key: string) -> ui.Component {
+const make_row = func(key: string) -> ui.Component {
     last count = new ui.State<int32>(0);
     last add = new func(event: ui.ClickEvent) {
         count.update(func(value: int32) -> int32 => value + 1);
@@ -33,7 +33,7 @@ let make_row = func(key: string) -> ui.Component {
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last rows: ui.Component[list] = new;
+        last rows: List<ui.Component> = new;
         for (let i = 0; i < 1000; i++) {
             rows.append(make_row("r" + i.to_string()));
         }
@@ -42,9 +42,9 @@ let Main = module:program.Entry (
             reversed.update(func(value: bool) -> bool => !value);
         };
         last page = ui.component<bool>(reversed, new func(backwards: bool) -> ui.View {
-            last indexes: int32[list] = new;
-            last keys: string[list] = new;
-            last views: ui.View[list] = new;
+            last indexes: List<int32> = new;
+            last keys: List<string> = new;
+            last views: List<ui.View> = new;
             for (let i = 0; i < rows.length; i++) {
                 last at = if (backwards) rows.length - 1 - i else i;
                 indexes.append(i as int32);

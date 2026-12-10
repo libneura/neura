@@ -3,11 +3,11 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let say = func(text: string) -> void {
+const say = func(text: string) -> void {
     console.print_line(text);
 };
 
-let fail = func(divisor: int) -> void {
+const fail = func(divisor: int) -> void {
     console.print_line((10 / divisor).to_string());
 };
 

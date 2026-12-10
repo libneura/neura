@@ -89,24 +89,23 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 /// An account whose balance only its own methods change.
-.Final
-let Account = class (
+const Account = class (
     export last owner: string;
 
     /// The balance in cents: read-only outside the class.
     export let balance: int64 = 0;
         | get: balance;
 
-    export let init = func(name: string) {
+    export const init = func(name: string) {
         owner = name;
     };
 
-    export let deposit = func(amount: int64) {
+    export const deposit = func(amount: int64) {
         balance += amount;
     };
 
     .NoDiscard
-    export let withdraw = func(amount: int64) -> bool {
+    export const withdraw = func(amount: int64) -> bool {
         if (amount > balance) {
             return false;
         }
@@ -130,7 +129,7 @@ let App = module:program.Entry (
 Ada has 150, paid: true
 ```
 
-Every declaration ends with `;`. A [`last`](docs/lang/CoreLanguage.md#source-and-bindings) binding is assigned exactly once, `new` takes its class from the annotation ([target-typed `new`](docs/lang/ObjectLifecycle.md#target-typed-new)), and `account.balance` calls the field's getter ([accessors](docs/lang/Types.md#accessors)). [Tags](docs/lang/Tags.md) such as `#Final` and `#NoDiscard` tell the compiler how to treat a declaration, and it checks them: here, that no class extends `Account` and that no caller drops the result of `withdraw`. The [language overview](docs/lang/Overview.md) tours the rest, including [anonymous classes](docs/lang/Types.md#anonymous-classes), [monitors](docs/lang/Concurrency.md#81-monitors) shared by tasks, and [diagnostics](docs/lang/Tooling.md#diagnostics) that `neura explain` documents.
+Every declaration ends with `;`. A [`last`](docs/lang/CoreLanguage.md#source-and-bindings) binding is assigned exactly once, `new` takes its class from the annotation ([target-typed `new`](docs/lang/ObjectLifecycle.md#target-typed-new)), and `account.balance` calls the field's getter ([accessors](docs/lang/Types.md#accessors)). `const` closes a declaration: here, no class extends `Account`. [Tags](docs/lang/Tags.md) such as `#NoDiscard` tell the compiler how to treat a declaration, and it checks them: here, that no caller drops the result of `withdraw`. The [language overview](docs/lang/Overview.md) tours the rest, including [anonymous classes](docs/lang/Types.md#anonymous-classes), [monitors](docs/lang/Concurrency.md#81-monitors) shared by tasks, and [diagnostics](docs/lang/Tooling.md#diagnostics) that `neura explain` documents.
 
 ## Write Neura with an AI agent
 

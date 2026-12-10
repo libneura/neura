@@ -60,12 +60,12 @@ let EqualityHashTests = module (
 
     export let test_event_values_agree = func() -> void {
         let session = new Session();
-        let clicks: ui.ClickEvent[list] = new;
-        let moves: ui.PointerEvent[list] = new;
-        let inputs: ui.InputEvent[list] = new;
-        let keys_pressed: ui.KeyEvent[list] = new;
-        let scrolls: ui.ScrollEvent[list] = new;
-        let submits: ui.SubmitEvent[list] = new;
+        let clicks: List<ui.ClickEvent> = new;
+        let moves: List<ui.PointerEvent> = new;
+        let inputs: List<ui.InputEvent> = new;
+        let keys_pressed: List<ui.KeyEvent> = new;
+        let scrolls: List<ui.ScrollEvent> = new;
+        let submits: List<ui.SubmitEvent> = new;
         let click = new func(event: ui.ClickEvent) {
             clicks.append(event);
         };
@@ -148,7 +148,7 @@ let EqualityHashTests = module (
     // Every event class and field a browser delivers can be scripted, so each value reaches a handler.
     export let test_model_host_scripts_every_field = func() -> void {
         let session = new Session();
-        let seen: string[list] = new;
+        let seen: List<string> = new;
         let pointer = new func(event: ui.PointerEvent) {
             seen.append(event.to_string());
         };

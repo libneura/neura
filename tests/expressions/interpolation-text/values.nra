@@ -8,13 +8,13 @@ let Named = class (
     export override let to_string = func -> string => "named";
 );
 
-let Point = record (x: int, y: int);
+const Point = record (x: int, y: int);
 
-let Light = enum (Red, Green);
+const Light = enum (Red, Green);
 
 // A zero the compiler does not see, so that the special values below are
 // computed when the program runs.
-let zero = func() -> float64 => 0.0;
+const zero = func() -> float64 => 0.0;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -63,7 +63,7 @@ export let Main = module : program.Entry (
         last empty = "";
         last braces = "{x} }{";
         console.print_line($"string [{empty}] [{braces}] [{"é"}]");
-        last absent: Named = nil;
+        last absent: Named? = nil;
         last present = new Named();
         console.print_line($"class {absent} {present}");
         console.print_line($"values {new Point(1, -2)} {Light.Green} {(1, "a")}");

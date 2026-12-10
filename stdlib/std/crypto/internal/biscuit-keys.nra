@@ -14,7 +14,7 @@ import * from Std.Crypto.Algorithm;
 
 /// @brief Ed25519 and ECDSA P-256 key dispatch for the Biscuit wire format. Internal.
 export let BiscuitKeys = module (
-    export let SignatureAlgorithm = enum (Ed25519, P256);
+    export const SignatureAlgorithm = enum (Ed25519, P256);
 
     let unsupported = func<T>(message: string) -> Result<T> => Result<T>.Err(errors.custom("biscuit.unsupported", message));
     let invalid = func<T>(message: string) -> Result<T> => Result<T>.Err(errors.custom("biscuit.format", message));
@@ -33,16 +33,16 @@ export let BiscuitKeys = module (
         if (kind == SignatureAlgorithm.Ed25519) "ed25519" else "secp256r1";
 
     // Normalize only the revocation identifier. Signature transcripts use the original wire bytes.
-    export let stable_identifier = func(kind: SignatureAlgorithm, signature: uint8[list]) -> Result<uint8[list]> {
+    export let stable_identifier = func(kind: SignatureAlgorithm, signature: List<uint8>) -> Result<List<uint8>> {
         if (kind == SignatureAlgorithm.Ed25519) {
-            return Result<uint8[list]>.Ok(words.copy(signature));
+            return Result<List<uint8>>.Ok(words.copy(signature));
         }
         let raw = ecdsa.der_to_raw(ecdsa.Curve.P256, signature)?;
         last group = new weierstrass.Curve(weierstrass.CurveId.P256);
         last order = group.order;
         last magnitude = mp.from_bytes_be(words.slice(raw, 32, 64), order.n);
         if (mp.less(mp.shift_right(order.m, 1), magnitude) == 0) {
-            return Result<uint8[list]>.Ok(words.copy(signature));
+            return Result<List<uint8>>.Ok(words.copy(signature));
         }
         let reduced = mp.small(0, order.n);
         let _ = mp.sub_into(reduced, order.m, magnitude);
@@ -55,8 +55,8 @@ export let BiscuitKeys = module (
 
     export let PublicKey = class (
         export last algorithm: SignatureAlgorithm;
-        last ed_key: ed25519.Ed25519PublicKey;
-        last ec_key: ecdsa.EcPublicKey;
+        last ed_key: ed25519.Ed25519PublicKey?;
+        last ec_key: ecdsa.EcPublicKey?;
 
         export let init = func(ed: ed25519.Ed25519PublicKey) {
             algorithm = SignatureAlgorithm.Ed25519;
@@ -71,23 +71,23 @@ export let BiscuitKeys = module (
             ec_key = ec;
         };
 
-        export let to_bytes = func -> uint8[list] {
+        export let to_bytes = func -> List<uint8> {
             if (algorithm == SignatureAlgorithm.Ed25519) {
-                return ed_key.to_bytes();
+                return (ed_key as ed25519.Ed25519PublicKey).to_bytes();
             }
-            return ec_key.to_sec1(true);
+            return (ec_key as ecdsa.EcPublicKey).to_sec1(true);
         };
 
         export let signer_id = func -> string => name(algorithm) + "/" + hex.encode(to_bytes());
 
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool {
+        export let verify = func(message: List<uint8>, signature: List<uint8>) -> bool {
             if (!allowed(algorithm)) {
                 return false;
             }
             if (algorithm == SignatureAlgorithm.Ed25519) {
-                return new ed25519.Ed25519Verifier(ed_key).verify(message, signature);
+                return new ed25519.Ed25519Verifier(ed_key as ed25519.Ed25519PublicKey).verify(message, signature);
             }
-            return new ecdsa.EcdsaVerifier(ec_key).verify(message, signature);
+            return new ecdsa.EcdsaVerifier(ec_key as ecdsa.EcPublicKey).verify(message, signature);
         };
 
         export override let equals = func(other: class) -> bool {
@@ -103,8 +103,8 @@ export let BiscuitKeys = module (
 
     export let PrivateKey = class (
         export last algorithm: SignatureAlgorithm;
-        last ed_key: ed25519.Ed25519PrivateKey;
-        last ec_key: ecdsa.EcPrivateKey;
+        last ed_key: ed25519.Ed25519PrivateKey?;
+        last ec_key: ecdsa.EcPrivateKey?;
 
         export let init = func(ed: ed25519.Ed25519PrivateKey) {
             algorithm = SignatureAlgorithm.Ed25519;
@@ -121,37 +121,37 @@ export let BiscuitKeys = module (
 
         export let public_key = func -> PublicKey {
             if (algorithm == SignatureAlgorithm.Ed25519) {
-                return new PublicKey(ed_key.public_key());
+                return new PublicKey((ed_key as ed25519.Ed25519PrivateKey).public_key());
             }
-            return new PublicKey(ec_key.public_key());
+            return new PublicKey((ec_key as ecdsa.EcPrivateKey).public_key());
         };
 
-        export let bytes = func -> uint8[list] {
+        export let bytes = func -> List<uint8> {
             if (algorithm == SignatureAlgorithm.Ed25519) {
-                return words.copy(ed_key.expose());
+                return words.copy((ed_key as ed25519.Ed25519PrivateKey).expose());
             }
-            return words.copy(ec_key.expose());
+            return words.copy((ec_key as ecdsa.EcPrivateKey).expose());
         };
 
-        export let sign = func(message: uint8[list]) -> uint8[list] {
+        export let sign = func(message: List<uint8>) -> List<uint8> {
             if (algorithm == SignatureAlgorithm.Ed25519) {
-                return new ed25519.Ed25519Signer(ed_key).sign(message);
+                return new ed25519.Ed25519Signer(ed_key as ed25519.Ed25519PrivateKey).sign(message);
             }
-            return new ecdsa.EcdsaSigner(ec_key).sign(message);
+            return new ecdsa.EcdsaSigner(ec_key as ecdsa.EcPrivateKey).sign(message);
         };
 
         export let wipe = func {
             if (algorithm == SignatureAlgorithm.Ed25519) {
-                ed_key.wipe();
+                (ed_key as ed25519.Ed25519PrivateKey).wipe();
             } else {
-                ec_key.wipe();
+                (ec_key as ecdsa.EcPrivateKey).wipe();
             }
         };
 
         export override let to_string = func -> string => "Biscuit PrivateKey(<redacted>)";
     );
 
-    export let parse_public = func(kind: SignatureAlgorithm, bytes: uint8[list]) -> Result<PublicKey> {
+    export let parse_public = func(kind: SignatureAlgorithm, bytes: List<uint8>) -> Result<PublicKey> {
         if (!allowed(kind)) {
             return unsupported<PublicKey>("Biscuit key algorithm is denied by crypto policy");
         }
@@ -176,7 +176,7 @@ export let BiscuitKeys = module (
         return invalid<PublicKey>("unsupported Biscuit scope public key");
     };
 
-    export let parse_private = func(kind: SignatureAlgorithm, bytes: uint8[list]) -> Result<PrivateKey> {
+    export let parse_private = func(kind: SignatureAlgorithm, bytes: List<uint8>) -> Result<PrivateKey> {
         if (!allowed(kind)) {
             return unsupported<PrivateKey>("Biscuit key algorithm is denied by crypto policy");
         }

@@ -24,33 +24,33 @@ export let Oid = module (
     export const MaxArcs: int = 128;
 
     /// @brief An object identifier: an immutable value compared by its DER content octets.
-    .[Final, Since("0.3.0")]
-    export let Oid = class (
+    .[Since("0.3.0")]
+    export const Oid = class (
         /// @brief The DER content octets (no tag or length). Do not change the list.
-        export last content: uint8[list];
+        export last content: List<uint8>;
         /// @brief The dotted-decimal form, such as "1.2.840.10045.2.1".
         export last dotted: string;
 
         /// @brief Stores already-validated content and its dotted text; use `of`, `parse` or `from_content`.
-        export let init = func(content_bytes: uint8[list], text: string) {
+        export const init = func(content_bytes: List<uint8>, text: string) {
             content = content_bytes;
             dotted = text;
         };
 
         /// @brief Whether the dotted form equals the text.
-        export let matches = func(text: string) -> bool => dotted == text;
+        export const matches = func(text: string) -> bool => dotted == text;
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Oid) {
                 return false;
             }
             return dotted == that.dotted;
         };
 
-        export override let hash_code = func -> uint32 => dotted.hash_code();
+        export override const hash_code = func -> uint32 => dotted.hash_code();
 
         /// @brief The dotted-decimal form.
-        export override let to_string = func -> string => dotted;
+        export override const to_string = func -> string => dotted;
     );
 
     let fail = func(offset: int, message: string) -> Result<Oid> =>
@@ -61,7 +61,7 @@ export let Oid = module (
     /// minimal), a truncated last subidentifier, a subidentifier over `MaxArcLength` bytes, more than `MaxArcs`
     /// arcs, or content over `MaxContentLength` bytes is a `Parse` error.
     .[NoDiscard, Since("0.3.0")]
-    export let from_content = func(bytes: uint8[list], offset: int) -> Result<Oid> {
+    export let from_content = func(bytes: List<uint8>, offset: int) -> Result<Oid> {
         if (bytes.length == 0) {
             return fail(offset, "empty OBJECT IDENTIFIER");
         }
@@ -69,7 +69,7 @@ export let Oid = module (
             return fail(offset, "OBJECT IDENTIFIER too long");
         }
         last text = builders.create();
-        let digits: int[list] = new;
+        let digits: List<int> = new;
         let first = true;
         let group_start = true;
         let group_length = 0;
@@ -104,7 +104,7 @@ export let Oid = module (
             }
         }
         return unless (group_start) fail(offset + bytes.length - 1, "truncated OBJECT IDENTIFIER subidentifier");
-        let copy: uint8[list] = new;
+        let copy: List<uint8> = new;
         for (let b in bytes) {
             copy.append(b);
         }
@@ -115,8 +115,8 @@ export let Oid = module (
     /// 0 and 1, decimal arcs without leading zeros. Anything else is a `Parse` error at the offending offset.
     .[NoDiscard, Since("0.3.0")]
     export let parse = func(text: string) -> Result<Oid> {
-        let arcs: string[list] = new;
-        let starts: int[list] = new;
+        let arcs: List<string> = new;
+        let starts: List<int> = new;
         let start = 0;
         for (let i = 0; i <= text.byte_length; i++) {
             if (i == text.byte_length || text.byte_at(i) == 46) {
@@ -152,7 +152,7 @@ export let Oid = module (
             }
         }
         decimal_add_small(first_value, top * 40);
-        let content: uint8[list] = new;
+        let content: List<uint8> = new;
         append_base128(content, first_value);
         for (let i = 2; i < arcs.length; i++) {
             append_base128(content, decimal_of(arcs[i]));
@@ -180,7 +180,7 @@ export let Oid = module (
 
     // Decimal numbers as little-endian lists of digits 0..9, so that arcs of any size are exact.
 
-    let decimal_multiply_add = func(digits: int[list], factor: int, addend: int) {
+    let decimal_multiply_add = func(digits: List<int>, factor: int, addend: int) {
         let carry = addend;
         for (let i = 0; i < digits.length; i++) {
             last v = digits[i] * factor + carry;
@@ -193,9 +193,9 @@ export let Oid = module (
         }
     };
 
-    let decimal_add_small = func(digits: int[list], addend: int) => decimal_multiply_add(digits, 1, addend);
+    let decimal_add_small = func(digits: List<int>, addend: int) => decimal_multiply_add(digits, 1, addend);
 
-    let decimal_text = func(digits: int[list]) -> string {
+    let decimal_text = func(digits: List<int>) -> string {
         if (digits.length == 0) {
             return "0";
         }
@@ -207,7 +207,7 @@ export let Oid = module (
     };
 
     /// @brief The value when it has at most 9 digits, else a large sentinel.
-    let small_value = func(digits: int[list]) -> int {
+    let small_value = func(digits: List<int>) -> int {
         if (digits.length > 9) {
             return 1000000000;
         }
@@ -219,7 +219,7 @@ export let Oid = module (
     };
 
     /// @brief "X.Y" from the first subidentifier X * 40 + Y.
-    let first_arcs = func(digits: int[list]) -> string {
+    let first_arcs = func(digits: List<int>) -> string {
         last v = small_value(digits);
         if (v < 40) {
             return "0." + v.to_string();
@@ -228,7 +228,7 @@ export let Oid = module (
             return "1." + (v - 40).to_string();
         }
         // 2.(v - 80): subtract 80 in decimal.
-        let rest: int[list] = new;
+        let rest: List<int> = new;
         for (let d in digits) {
             rest.append(d);
         }
@@ -248,8 +248,8 @@ export let Oid = module (
         return "2." + decimal_text(rest);
     };
 
-    let decimal_of = func(text: string) -> int[list] {
-        let digits: int[list] = new;
+    let decimal_of = func(text: string) -> List<int> {
+        let digits: List<int> = new;
         for (let i = text.byte_length - 1; i >= 0; i--) {
             digits.append((text.byte_at(i) - 48) as int);
         }
@@ -260,8 +260,8 @@ export let Oid = module (
     };
 
     /// @brief Appends the base-128 encoding of a decimal number (destroys `digits`).
-    let append_base128 = func(out: uint8[list], digits: int[list]) {
-        let groups: int[list] = new;
+    let append_base128 = func(out: List<uint8>, digits: List<int>) {
+        let groups: List<int> = new;
         while (digits.length > 0) {
             // Divide by 128, most significant digit first.
             let remainder = 0;

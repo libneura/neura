@@ -6,7 +6,7 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let run = func -> int64 {
+const run = func -> int64 {
     let target = new Point();
     let total: int64 = 0;
     for (let i: int = 0; i < 2; i++) {

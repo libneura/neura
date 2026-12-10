@@ -8,16 +8,16 @@ error[E0294]: the tag '.Sealed' is retired; write the word 'sealed'
 help: write 'sealed' before the declaration
 
 error[E0294]: the tag '.Synchronized' is retired; write the word 'synchronized'
- --> $DIR/retired-modifier-tags.nra:7:10
+ --> $DIR/retired-modifier-tags.nra:7:17
   |
-7 | .[Final, Synchronized]
-  |          ^^^^^^^^^^^^ retired tag
+7 | .[Experimental, Synchronized]
+  |                 ^^^^^^^^^^^^ retired tag
   |
   = note: 'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'
 help: write 'synchronized' before the declaration
   |
-7 | .[Final, Synchronized]
-  |        --------------
+7 | .[Experimental, Synchronized]
+  |               --------------
 8 | export synchronized let Counter = class (
   |        +++++++++++++
 

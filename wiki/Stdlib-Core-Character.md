@@ -41,89 +41,89 @@ The following public declarations are taken from the module source; each links t
   The largest radix of digit and for_digit.
 - **Character** · [`export const UnicodeVersion: string = "17.0.0"`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L49)
   The version of the Unicode Character Database behind every property.
-- **Character** · [`export let GeneralCategory = enum ( UppercaseLetter, LowercaseLetter, TitlecaseLetter, ModifierLetter, OtherLetter, NonspacingMark, SpacingMark, EnclosingMark, DecimalNumber, LetterNumber, OtherNumber, ConnectorPunctuation, DashPunctuation, OpenPunctuation, ClosePunctuation, InitialPunctuation, FinalPunctuation, OtherPunctuation, MathSymbol, CurrencySymbol, ModifierSymbol, OtherSymbol, SpaceSeparator, LineSeparator, ParagraphSeparator, Control, Format, Surrogate, PrivateUse, Unassigned )`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L54)
+- **Character** · [`export const GeneralCategory = enum ( UppercaseLetter, LowercaseLetter, TitlecaseLetter, ModifierLetter, OtherLetter, NonspacingMark, SpacingMark, EnclosingMark, DecimalNumber, LetterNumber, OtherNumber, ConnectorPunctuation, DashPunctuation, OpenPunctuation, ClosePunctuation, InitialPunctuation, FinalPunctuation, OtherPunctuation, MathSymbol, CurrencySymbol, ModifierSymbol, OtherSymbol, SpaceSeparator, LineSeparator, ParagraphSeparator, Control, Format, Surrogate, PrivateUse, Unassigned )`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L54)
   The General_Category values in Unicode's order. Java's getType constants map one to one: OpenPunctuation is START_PUNCTUATION, ClosePunctuation END_PUNCTUATION, SpacingMark COMBINING_SPACING_MARK, DecimalNumber DECIMAL_DIGIT_NUMBER, and NonspacingMark NON_SPACING_MARK.
-- **Character** · [`export let BidiClass = enum ( LeftToRight, RightToLeft, ArabicLetter, EuropeanNumber, EuropeanSeparator, EuropeanTerminator, ArabicNumber, CommonSeparator, NonspacingMark, BoundaryNeutral, ParagraphSeparator, SegmentSeparator, WhiteSpace, OtherNeutral, LeftToRightEmbedding, LeftToRightOverride, RightToLeftEmbedding, RightToLeftOverride, PopDirectionalFormat, LeftToRightIsolate, RightToLeftIsolate, FirstStrongIsolate, PopDirectionalIsolate, Undefined )`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L64)
+- **Character** · [`export const BidiClass = enum ( LeftToRight, RightToLeft, ArabicLetter, EuropeanNumber, EuropeanSeparator, EuropeanTerminator, ArabicNumber, CommonSeparator, NonspacingMark, BoundaryNeutral, ParagraphSeparator, SegmentSeparator, WhiteSpace, OtherNeutral, LeftToRightEmbedding, LeftToRightOverride, RightToLeftEmbedding, RightToLeftOverride, PopDirectionalFormat, LeftToRightIsolate, RightToLeftIsolate, FirstStrongIsolate, PopDirectionalIsolate, Undefined )`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L64)
   The Bidi_Class values, in the order of Java's DIRECTIONALITY constants, and Undefined, which get_directionality returns for code points that are not defined.
-- **Character** · [`export let Character = class implements Comparable<Character>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L76)
-  One Unicode scalar value with value semantics: equal when the code points are equal, hashed as the code point (Java's hashCode is the char value), ordered by code point, and printed as the character itself. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
+- **Character** · [`export const Character = class implements Comparable<Character>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L76)
+  One Unicode scalar value with value semantics: equal when the code points are equal, hashed as the code point (Java's hashCode is the char value), ordered by code point, and printed as the character itself. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **Character.Character** · [`export last code_point: uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L78)
   The Unicode scalar value.
-- **Character.Character** · [`export let init = func(value: uint32)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L82)
+- **Character.Character** · [`export const init = func(value: uint32)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L82)
   The character of a Unicode scalar value. Traps with "invalid argument: not a Unicode scalar value" for a surrogate or a value above 0x10FFFF.
-- **Character.Character** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L89)
+- **Character.Character** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L89)
   The one-character string. Tagged `.Pure`.
-- **Character.Character** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L92)
+- **Character.Character** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L92)
   Tests whether another Character holds the same code point.
-- **Character.Character** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L101)
+- **Character.Character** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L101)
   The code point, as for a uint32 (Stdlib.md section 5.2). Tagged `.Pure`.
-- **Character.Character** · [`export let compare_to = func(other: Character) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L105)
+- **Character.Character** · [`export const compare_to = func(other: Character) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L105)
   Orders by code point. Tagged `.Pure`.
-- **Character.Character** · [`export let get_type = func -> GeneralCategory`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L109)
+- **Character.Character** · [`export const get_type = func -> GeneralCategory`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L109)
   The general category. Tagged `.Pure`.
-- **Character.Character** · [`export let get_directionality = func -> BidiClass`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L113)
+- **Character.Character** · [`export const get_directionality = func -> BidiClass`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L113)
   The directionality (Bidi_Class), Undefined for an unassigned character. Tagged `.Pure`.
-- **Character.Character** · [`export let is_upper = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L117)
+- **Character.Character** · [`export const is_upper = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L117)
   Tests the Uppercase property. Tagged `.Pure`.
-- **Character.Character** · [`export let is_lower = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L121)
+- **Character.Character** · [`export const is_lower = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L121)
   Tests the Lowercase property. Tagged `.Pure`.
-- **Character.Character** · [`export let is_title_case = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L125)
+- **Character.Character** · [`export const is_title_case = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L125)
   Tests for general category Lt. Tagged `.Pure`.
-- **Character.Character** · [`export let is_letter = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L129)
+- **Character.Character** · [`export const is_letter = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L129)
   Tests for a letter (general category L). Tagged `.Pure`.
-- **Character.Character** · [`export let is_digit = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L133)
+- **Character.Character** · [`export const is_digit = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L133)
   Tests for a decimal digit (general category Nd). Tagged `.Pure`.
-- **Character.Character** · [`export let is_letter_or_digit = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L137)
+- **Character.Character** · [`export const is_letter_or_digit = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L137)
   Tests for a letter or a decimal digit. Tagged `.Pure`.
-- **Character.Character** · [`export let is_alphabetic = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L141)
+- **Character.Character** · [`export const is_alphabetic = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L141)
   Tests the Alphabetic property. Tagged `.Pure`.
-- **Character.Character** · [`export let is_alpha = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L145)
+- **Character.Character** · [`export const is_alpha = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L145)
   Tests for a letter, as is_letter. Tagged `.Pure`.
-- **Character.Character** · [`export let is_numeric = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L149)
+- **Character.Character** · [`export const is_numeric = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L149)
   Tests for a Unicode numeric value. Tagged `.Pure`.
-- **Character.Character** · [`export let is_alpha_numeric = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L153)
+- **Character.Character** · [`export const is_alpha_numeric = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L153)
   Tests for a letter or a character with a numeric value. Tagged `.Pure`.
-- **Character.Character** · [`export let is_whitespace = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L158)
+- **Character.Character** · [`export const is_whitespace = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L158)
   Tests Java's white space set. Tagged `.Pure`.
-- **Character.Character** · [`export let is_space_char = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L162)
+- **Character.Character** · [`export const is_space_char = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L162)
   Tests for general category Zs, Zl, or Zp. Tagged `.Pure`.
-- **Character.Character** · [`export let is_space = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L166)
+- **Character.Character** · [`export const is_space = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L166)
   Tests the White_Space property. Tagged `.Pure`.
-- **Character.Character** · [`export let is_iso_control = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L170)
+- **Character.Character** · [`export const is_iso_control = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L170)
   Tests for an ISO control character. Tagged `.Pure`.
-- **Character.Character** · [`export let is_defined = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L174)
+- **Character.Character** · [`export const is_defined = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L174)
   Tests whether the character is assigned (its category is not Unassigned). Tagged `.Pure`.
-- **Character.Character** · [`export let is_ideographic = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L178)
+- **Character.Character** · [`export const is_ideographic = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L178)
   Tests the Ideographic property. Tagged `.Pure`.
-- **Character.Character** · [`export let is_mirrored = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L182)
+- **Character.Character** · [`export const is_mirrored = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L182)
   Tests the Bidi_Mirrored property. Tagged `.Pure`.
-- **Character.Character** · [`export let is_bmp = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L186)
+- **Character.Character** · [`export const is_bmp = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L186)
   Tests whether the character is in the Basic Multilingual Plane. Tagged `.Pure`.
-- **Character.Character** · [`export let is_supplementary = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L190)
+- **Character.Character** · [`export const is_supplementary = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L190)
   Tests whether the character is outside the Basic Multilingual Plane. Tagged `.Pure`.
-- **Character.Character** · [`export let to_upper = func -> Character`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L194)
+- **Character.Character** · [`export const to_upper = func -> Character`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L194)
   The simple uppercase mapping. Tagged `.Pure`.
-- **Character.Character** · [`export let to_lower = func -> Character`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L198)
+- **Character.Character** · [`export const to_lower = func -> Character`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L198)
   The simple lowercase mapping. Tagged `.Pure`.
-- **Character.Character** · [`export let to_title = func -> Character`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L202)
+- **Character.Character** · [`export const to_title = func -> Character`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L202)
   The simple titlecase mapping. Tagged `.Pure`.
-- **Character.Character** · [`export let to_upper_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L206)
+- **Character.Character** · [`export const to_upper_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L206)
   The full uppercase mapping, as String.to_upper_case gives it. Tagged `.Pure`.
-- **Character.Character** · [`export let to_lower_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L210)
+- **Character.Character** · [`export const to_lower_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L210)
   The full lowercase mapping, as String.to_lower_case gives it. Tagged `.Pure`.
-- **Character.Character** · [`export let digit = func(radix: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L214)
+- **Character.Character** · [`export const digit = func(radix: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L214)
   The digit value in the radix, or -1; see the module function digit. Tagged `.Pure`.
-- **Character.Character** · [`export let numeric_value = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L218)
+- **Character.Character** · [`export const numeric_value = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L218)
   The numeric value; see the module function numeric_value. Tagged `.Pure`.
-- **Character.Character** · [`export let char_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L222)
+- **Character.Character** · [`export const char_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L222)
   The number of UTF-16 code units, 1 or 2. Tagged `.Pure`.
-- **Character.Character** · [`export let utf8_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L226)
+- **Character.Character** · [`export const utf8_length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L226)
   The number of UTF-8 bytes, 1 through 4. Tagged `.Pure`.
 - **Character** · [`export let of = func(code_point: uint32) -> Character`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L359)
   The Character of a Unicode scalar value. Traps with "invalid argument: not a Unicode scalar value" for a surrogate or a value above 0x10FFFF. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let try_of = func(code_point: uint32) -> Optional<Character>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L363)
+- **Character** · [`export let try_of = func(code_point: uint32) -> Character?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L363)
   The Character of a Unicode scalar value, or None for a surrogate or a value above 0x10FFFF. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let from_text = func(text: string) -> Optional<Character>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L368)
+- **Character** · [`export let from_text = func(text: string) -> Character?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L368)
   The Character of a string that holds exactly one scalar value, or None. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let to_string = func(code_point: uint32) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L381)
   The one-character string of a scalar value (Java's toString(int)). Traps as `of` does. Tagged `.Pure`, `.ThreadSafe`.
@@ -213,15 +213,15 @@ The following public declarations are taken from the module source; each links t
   The lowercase ASCII digit for a value from 0 through radix - 1 (Java's forDigit). Unlike Java, which returns U+0000, a radix outside 2 through 36 traps as in digit and a value outside the radix traps with "invalid argument: digit out of range", as Scalars.from_digit does. Tagged `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let numeric_value = func(code_point: uint32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L602)
   Java's getNumericValue over the Unicode Numeric_Value property: 10 through 35 for A through Z and a through z in ASCII or fullwidth form; the value when it is an integer from 0 through 2^31 - 1, such as 50 for U+216C ROMAN NUMERAL FIFTY; -2 for a fraction, a negative value, or a larger value; and -1 when there is none. The CJK ideographs with Unihan numeric values have them, such as 5 for U+4E94. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let numeric_value_text = func(code_point: uint32) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L607)
+- **Character** · [`export let numeric_value_text = func(code_point: uint32) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L607)
   The exact Unicode Numeric_Value as text, an integer or a fraction such as "1/2" or "-1/2", or None when there is none. Latin letters have none. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let get_name = func(code_point: uint32) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L626)
+- **Character** · [`export let get_name = func(code_point: uint32) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L626)
   Java's getName: the name of a code point, or None when it is unassigned or above 0x10FFFF. A code point listed by name in UnicodeData.txt has its Unicode Name, such as `LATIN SMALL LETTER A`, `GRINNING FACE`, or `CJK COMPATIBILITY IDEOGRAPH-F900`. A control has Java's name for it, its Unicode 1.0 name such as `NULL` and `LINE FEED (LF)`, with `BEL` for U+0007 and the aliases `PADDING CHARACTER`, `HIGH OCTET PRESET`, and `SINGLE GRAPHIC CHARACTER INTRODUCER` for U+0080, U+0081, and U+0099. Every other assigned code point, the CJK unified ideographs, Hangul syllables, Tangut ideographs, surrogates, private use, and U+0084, has Java's block form: the block name in capitals with spaces for its spaces, hyphens, and underscores, a space, and the code point in uppercase hex without leading zeros, such as `CJK UNIFIED IDEOGRAPHS 4E00`, `HANGUL SYLLABLES AC00`, and `LATIN 1 SUPPLEMENT 84`. unicode_name gives the Unicode Name instead. Unlike Java, which throws, a value above 0x10FFFF gives None. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let unicode_name = func(code_point: uint32) -> Optional<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L640)
+- **Character** · [`export let unicode_name = func(code_point: uint32) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L640)
   The Unicode Name property (Python's unicodedata.name), or None when the code point has none: controls, surrogates, private use, noncharacters, unassigned code points, and values above 0x10FFFF. The names of Hangul syllables and of the patterned ranges are generated: `HANGUL SYLLABLE GAG`, `CJK UNIFIED IDEOGRAPH-4E00`, `TANGUT IDEOGRAPH-17000`, `KHITAN SMALL SCRIPT CHARACTER-18B00`, `NUSHU CHARACTER-1B170`, `EGYPTIAN HIEROGLYPH-13460`, and `CJK COMPATIBILITY IDEOGRAPH-F900`. Tagged `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let code_point_of = func(name: string) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L654)
   Java's codePointOf: the code point with a name that get_name or unicode_name returns, compared after removing leading and trailing characters up to U+0020 and uppercasing with the root rules, so `" latin small letter a "` gives U+0061. Name aliases other than Java's control names, the loose matching of UAX #44, and named sequences are not accepted. Traps with "invalid argument: not a Unicode character name" for any other text; try_code_point_of returns None instead. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let try_code_point_of = func(name: string) -> Optional<uint32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L664)
+- **Character** · [`export let try_code_point_of = func(name: string) -> uint32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L664)
   code_point_of, with None for a text that is not a name. Tagged `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let is_valid_code_point = func(code_point: uint32) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L673)
   Tests whether a value is at most 0x10FFFF (Java's isValidCodePoint). Tagged `.Pure`, `.ThreadSafe`.
@@ -247,21 +247,21 @@ The following public declarations are taken from the module source; each links t
   The low surrogate of a supplementary code point (Java's lowSurrogate). Traps as high_surrogate. Tagged `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let char_count = func(code_point: uint32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L733)
   The number of UTF-16 code units of a code point: 2 from U+10000, otherwise 1. Like Java's charCount it does not validate the value. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let to_chars = func(code_point: uint32) -> uint16[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L739)
+- **Character** · [`export let to_chars = func(code_point: uint32) -> List<uint16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L739)
   The UTF-16 code units of a code point, one for a BMP code point (a surrogate code point gives itself) and a surrogate pair from U+10000 (Java's toChars). A value above 0x10FFFF traps with "invalid argument: not a Unicode code point". Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let utf8_length = func(code_point: uint32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L755)
   The number of UTF-8 bytes of a scalar value, 1 through 4. Traps as `of` does. Tagged `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let utf16_length = func(code_point: uint32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L762)
   The number of UTF-16 code units of a scalar value, 1 or 2. Traps as `of` does. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let to_utf8 = func(code_point: uint32) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L769)
+- **Character** · [`export let to_utf8 = func(code_point: uint32) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L769)
   The UTF-8 bytes of a scalar value. Traps as `of` does. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let code_point_at = func(units: uint16[list], index: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L775)
+- **Character** · [`export let code_point_at = func(units: List<uint16>, index: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L775)
   The code point at a UTF-16 index: a surrogate pair's code point when a high surrogate there is followed by a low surrogate, otherwise the unit itself (Java's codePointAt). An index outside the list traps as a list read does. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let code_point_before = func(units: uint16[list], index: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L789)
+- **Character** · [`export let code_point_before = func(units: List<uint16>, index: int) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L789)
   The code point that ends before a UTF-16 index (Java's codePointBefore): a surrogate pair's code point when the units at index - 2 and index - 1 form one, otherwise the unit at index - 1. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let code_point_count = func(units: uint16[list], start: int, end: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L804)
+- **Character** · [`export let code_point_count = func(units: List<uint16>, start: int, end: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L804)
   The number of code points in units start through end - 1, a surrogate pair counting once and an unpaired surrogate counting as one code point (Java's codePointCount). Traps with "invalid argument: range outside the list" unless 0 <= start <= end <= the length. Tagged `.Pure`, `.ThreadSafe`.
-- **Character** · [`export let offset_by_code_points = func(units: uint16[list], index: int, offset: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L826)
+- **Character** · [`export let offset_by_code_points = func(units: List<uint16>, index: int, offset: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L826)
   The UTF-16 index `offset` code points away from `index`, forward for a positive offset and backward for a negative one (Java's offsetByCodePoints). Traps with "invalid argument: offset outside the list" when the move leaves the list. Tagged `.Pure`, `.ThreadSafe`.
 - **Character** · [`export let reverse_bytes = func(unit: uint16) -> uint16`](https://github.com/libneura/neura/blob/main/stdlib/std/core/character.nra#L851)
   The unit with its two bytes swapped (Java's reverseBytes(char)). Tagged `.Pure`, `.ThreadSafe`.
@@ -304,8 +304,8 @@ The following sections are taken from the [standard library specification](Stdli
 | `is_valid_code_point`, `is_scalar_value`, `is_bmp`, `is_supplementary` | At most 0x10FFFF; and not a surrogate; below 0x10000; 0x10000 through 0x10FFFF. | `isValidCodePoint`, `isBmpCodePoint`, `isSupplementaryCodePoint` |
 | `is_surrogate`, `is_high_surrogate`, `is_low_surrogate`, `is_surrogate_pair(high, low)` | Range tests on a `uint32` unit. A `uint16` unit, such as a `String.char_at` result, takes `as uint32`: `uint16` overloads would make every call with a literal, such as `is_surrogate(55296)`, ambiguous, since a literal fits both alternatives only as a contextual match ([overloads](CoreLanguage#function-overloads)). | The methods of the same names |
 | `to_code_point(high, low)`, `high_surrogate(cp)`, `low_surrogate(cp)` | Surrogate pair conversion. A pair that is not one, or a code point that is not supplementary, traps. | `toCodePoint`, `highSurrogate`, `lowSurrogate`, which do not validate |
-| `char_count(cp)`, `to_chars(cp) → uint16[list]` | The UTF-16 units: one below 0x10000, where a surrogate code point gives itself, and a pair above. `char_count` does not validate; `to_chars` traps above 0x10FFFF. | `charCount`, `toChars` |
-| `code_point_at(units, i)`, `code_point_before(units, i)`, `code_point_count(units, start, end)`, `offset_by_code_points(units, i, n)` | The `uint16[list]` forms. An unpaired surrogate counts as one code point. A range or a move outside the list traps. | The `char[]` forms |
+| `char_count(cp)`, `to_chars(cp) → List<uint16>` | The UTF-16 units: one below 0x10000, where a surrogate code point gives itself, and a pair above. `char_count` does not validate; `to_chars` traps above 0x10FFFF. | `charCount`, `toChars` |
+| `code_point_at(units, i)`, `code_point_before(units, i)`, `code_point_count(units, start, end)`, `offset_by_code_points(units, i, n)` | The `List<uint16>` forms. An unpaired surrogate counts as one code point. A range or a move outside the list traps. | The `char[]` forms |
 | `utf8_length(cp)`, `utf16_length(cp)`, `to_utf8(cp)` | Byte and unit counts and the UTF-8 bytes of a scalar value. | |
 | `to_string(cp)`, `hash(cp)`, `compare(a, b) → Ordering`, `reverse_bytes(unit: uint16)` | The one-character string (traps unless a scalar value), the code point, numeric order, and the unit with its bytes swapped. | `toString(int)`, `hashCode(char)`, `compare`, `reverseBytes` |
 | `get_name(cp) → Optional<string>` | Java's name: the Unicode Name of a code point that UnicodeData.txt lists by name (`LATIN SMALL LETTER A`, `CJK COMPATIBILITY IDEOGRAPH-F900`); for a control, its Unicode 1.0 name (`NULL`, `LINE FEED (LF)`), except `BEL` for U+0007 and the aliases `PADDING CHARACTER`, `HIGH OCTET PRESET`, and `SINGLE GRAPHIC CHARACTER INTRODUCER` for U+0080, U+0081, and U+0099; for every other assigned code point, the block form: the block's name in capitals with its spaces, hyphens, and underscores as spaces, a space, and the code point in uppercase hex without leading zeros (`CJK UNIFIED IDEOGRAPHS 4E00`, `HANGUL SYLLABLES AC00`, `TANGUT 17000`, `HIGH SURROGATES D800`, `PRIVATE USE AREA E000`, `LATIN 1 SUPPLEMENT 84`). `None` for an unassigned code point or noncharacter and above 0x10FFFF. | `getName`; Java throws above 0x10FFFF |

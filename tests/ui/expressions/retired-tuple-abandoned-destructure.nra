@@ -1,5 +1,5 @@
 // The same for a destructuring declaration (E0288).
-let f = func() -> int32 {
+const f = func() -> int32 {
     let (a, b) = [1, undefined_name];
     return a;
 };

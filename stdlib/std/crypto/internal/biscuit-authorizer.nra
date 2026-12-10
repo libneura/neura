@@ -158,7 +158,7 @@ export let BiscuitAuthorizer = module (
 
         let string_term = func -> Result<expr.Term> {
             last start = offset;
-            let encoded: uint8[list] = new([34]);
+            let encoded: List<uint8> = new([34]);
             offset++;
             while (offset < source.byte_length) {
                 if (offset - start > 6 * expr.MaxTextBytes) {
@@ -192,7 +192,7 @@ export let BiscuitAuthorizer = module (
             return invalid<expr.Term>(start, "unclosed Datalog string");
         };
 
-        let decode_string = func(encoded: uint8[list], start: int) -> Result<expr.Term> {
+        let decode_string = func(encoded: List<uint8>, start: int) -> Result<expr.Term> {
             let (valid, source_text) = string.from_utf8(encoded);
             if (valid) {
                 match (json.parse(source_text)) {
@@ -310,7 +310,7 @@ export let BiscuitAuthorizer = module (
         };
 
         let array_term = func(depth: int) -> Result<expr.Term> {
-            let items: expr.Term[list] = new;
+            let items: List<expr.Term> = new;
             if (!accept("]")) {
                 items.append(term(depth, false)?);
                 while (accept(",")) {
@@ -325,8 +325,8 @@ export let BiscuitAuthorizer = module (
         };
 
         let map_term = func(first_key: expr.Term, depth: int) -> Result<expr.Term> {
-            let values: expr.Term[list] = new;
-            let keys: expr.Term[list] = new;
+            let values: List<expr.Term> = new;
+            let keys: List<expr.Term> = new;
             let key = first_key;
             while (true) {
                 if (key.kind != expr.Kind.Integer && key.kind != expr.Kind.Text) {
@@ -353,7 +353,7 @@ export let BiscuitAuthorizer = module (
         };
 
         let set_term = func(first: expr.Term, depth: int) -> Result<expr.Term> {
-            let items: expr.Term[list] = new;
+            let items: List<expr.Term> = new;
             last set = new expr.Term(expr.Kind.Set, items, new);
             let member = first;
             let count = 0;
@@ -439,7 +439,7 @@ export let BiscuitAuthorizer = module (
         export let predicate = func -> Result<datalog.Predicate> {
             last identifier = name(false)?;
             expect("(")?;
-            let terms: expr.Term[list] = new;
+            let terms: List<expr.Term> = new;
             terms.append(term(0, true)?);
             while (accept(",")) {
                 if (terms.length == datalog.MaxTerms) {
@@ -471,7 +471,7 @@ export let BiscuitAuthorizer = module (
             return Result<datalog.Scope>.Ok(datalog.Scope.External(key.signer_id()));
         };
 
-        export let scope_list = func(out: datalog.Scope[list]) -> Result<Unit> {
+        export let scope_list = func(out: List<datalog.Scope>) -> Result<Unit> {
             out.append(parse_scope()?);
             while (accept(",")) {
                 if (out.length == datalog.MaxItems) {
@@ -535,7 +535,7 @@ export let BiscuitAuthorizer = module (
             return -1;
         };
 
-        let add_operation = func(out: expr.Operation[list], operation: expr.Operation) -> Result<Unit> {
+        let add_operation = func(out: List<expr.Operation>, operation: expr.Operation) -> Result<Unit> {
             if (out.length >= expr.MaxOps) {
                 return invalid<Unit>(offset, "too many opcodes in a Datalog expression");
             }
@@ -543,7 +543,7 @@ export let BiscuitAuthorizer = module (
             return Result<Unit>.Ok(Unit.Value);
         };
 
-        let append_operations = func(out, operations: expr.Operation[list]) -> Result<Unit> {
+        let append_operations = func(out, operations: List<expr.Operation>) -> Result<Unit> {
             if (out.length + operations.length > expr.MaxOps) {
                 return invalid<Unit>(offset, "too many opcodes in a Datalog expression");
             }
@@ -553,12 +553,12 @@ export let BiscuitAuthorizer = module (
             return Result<Unit>.Ok(Unit.Value);
         };
 
-        let methods = func(receiver: expr.Operation[list], depth: int) -> Result<expr.Operation[list]> {
+        let methods = func(receiver: List<expr.Operation>, depth: int) -> Result<List<expr.Operation>> {
             let out = receiver;
             let count = 0;
             while (accept(".")) {
                 if (count >= expr.MaxOps) {
-                    return invalid<expr.Operation[list]>(offset, "too many chained Datalog methods");
+                    return invalid<List<expr.Operation>>(offset, "too many chained Datalog methods");
                 }
                 count++;
                 last method = name(false)?;
@@ -566,7 +566,7 @@ export let BiscuitAuthorizer = module (
                 if (strings.starts_with(method, "extern::")) {
                     last identifier = method.slice(8, method.byte_length);
                     if (!externals.valid_name(identifier)) {
-                        return invalid<expr.Operation[list]>(offset, "invalid Biscuit external function name");
+                        return invalid<List<expr.Operation>>(offset, "invalid Biscuit external function name");
                     }
                     if (accept(")")) {
                         add_operation(out, new expr.Operation(expr.OperationKind.Unary, 4, identifier))?;
@@ -586,7 +586,7 @@ export let BiscuitAuthorizer = module (
 
                 last code = method_code(method);
                 if (code < 0) {
-                    return invalid<expr.Operation[list]>(offset, "unsupported Datalog method " + method);
+                    return invalid<List<expr.Operation>>(offset, "unsupported Datalog method " + method);
                 }
                 if (code == 25 || code == 26) {
                     expect("$")?;
@@ -604,17 +604,17 @@ export let BiscuitAuthorizer = module (
                 expect(")")?;
                 add_operation(out, new expr.Operation(expr.OperationKind.Binary, code))?;
             }
-            return Result<expr.Operation[list]>.Ok(out);
+            return Result<List<expr.Operation>>.Ok(out);
         };
 
-        let leading_expression = func(depth: int) -> Result<expr.Operation[list]> {
+        let leading_expression = func(depth: int) -> Result<List<expr.Operation>> {
             if (depth >= expr.MaxDepth) {
-                return invalid<expr.Operation[list]>(offset, "Datalog expression nesting exceeds the limit");
+                return invalid<List<expr.Operation>>(offset, "Datalog expression nesting exceeds the limit");
             }
             if (accept("!")) {
                 last inner = leading_expression(depth + 1)?;
                 add_operation(inner, new expr.Operation(expr.OperationKind.Unary, 0))?;
-                return Result<expr.Operation[list]>.Ok(inner);
+                return Result<List<expr.Operation>>.Ok(inner);
             }
             if (accept("(")) {
                 last inner = expression(1, depth + 1)?;
@@ -622,13 +622,13 @@ export let BiscuitAuthorizer = module (
                 add_operation(inner, new expr.Operation(expr.OperationKind.Unary, 1))?;
                 return methods(inner, depth);
             }
-            let initial: expr.Operation[list] = new([new expr.Operation(term(0, true)?)]);
+            let initial: List<expr.Operation> = new([new expr.Operation(term(0, true)?)]);
             return methods(initial, depth);
         };
 
-        let expression = func(minimum, depth: int) -> Result<expr.Operation[list]> {
+        let expression = func(minimum, depth: int) -> Result<List<expr.Operation>> {
             if (depth >= expr.MaxDepth) {
-                return invalid<expr.Operation[list]>(offset, "Datalog expression nesting exceeds the limit");
+                return invalid<List<expr.Operation>>(offset, "Datalog expression nesting exceeds the limit");
             }
             last out = leading_expression(depth)?;
             let compared = false;
@@ -639,7 +639,7 @@ export let BiscuitAuthorizer = module (
                 }
                 if (power == 3) {
                     if (compared) {
-                        return invalid<expr.Operation[list]>(offset, "parenthesize chained Datalog comparisons");
+                        return invalid<List<expr.Operation>>(offset, "parenthesize chained Datalog comparisons");
                     }
                     compared = true;
                 }
@@ -652,11 +652,11 @@ export let BiscuitAuthorizer = module (
                 }
                 add_operation(out, new expr.Operation(expr.OperationKind.Binary, code))?;
             }
-            return Result<expr.Operation[list]>.Ok(out);
+            return Result<List<expr.Operation>>.Ok(out);
         };
 
         export let query = func -> Result<datalog.Query> {
-            let body: datalog.Predicate[list] = new;
+            let body: List<datalog.Predicate> = new;
             let result: datalog.Query = new(body);
             let count = 0;
             while (true) {
@@ -682,16 +682,16 @@ export let BiscuitAuthorizer = module (
             return Result<datalog.Query>.Ok(result);
         };
 
-        export let alternatives = func -> Result<datalog.Query[list]> {
-            let queries: datalog.Query[list] = new;
+        export let alternatives = func -> Result<List<datalog.Query>> {
+            let queries: List<datalog.Query> = new;
             queries.append(query()?);
             while (keyword("or")) {
                 if (queries.length == datalog.MaxItems) {
-                    return invalid<datalog.Query[list]>(offset, "too many alternatives in a Datalog query");
+                    return invalid<List<datalog.Query>>(offset, "too many alternatives in a Datalog query");
                 }
                 queries.append(query()?);
             }
-            return Result<datalog.Query[list]>.Ok(queries);
+            return Result<List<datalog.Query>>.Ok(queries);
         };
 
         export let statement = func(authorizer: datalog.Authorizer) -> Result<Unit> {

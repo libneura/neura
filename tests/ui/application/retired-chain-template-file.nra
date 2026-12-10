@@ -1,5 +1,5 @@
 // A comparison chain in a standalone template file is E0292, reported in
 // the template's coordinates with its fix: the `@if` head is a whole
 // condition and the hole a whole value, so the fix adds no parentheses.
-let shown = func(value: bool) -> string => value.to_string();
+const shown = func(value: bool) -> string => value.to_string();
 let view = html(count: int32) from "./view.html";

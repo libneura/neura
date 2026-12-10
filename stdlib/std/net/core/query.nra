@@ -24,28 +24,28 @@ export let Query = module (
     /// Form: application/x-www-form-urlencoded, where `+` is a space and only ALPHA, DIGIT, `*-._` stay
     /// unencoded.
     .Since("0.3.0")
-    export let QueryMode = enum (Rfc3986, Form);
+    export const QueryMode = enum (Rfc3986, Form);
 
     /// @brief One decoded key and its optional value.
-    .[Final, Immutable, Since("0.3.0")]
-    export let QueryPair = class (
+    .[Immutable, Since("0.3.0")]
+    export const QueryPair = class (
         /// @brief The decoded key.
         export last key: string;
         /// @brief The decoded value, or None for a flag written without `=`.
-        export last value: optional.Optional<string>;
+        export last value: string?;
 
         /// @brief A pair from a decoded key and an optional decoded value.
-        export let init = func(pair_key: string, pair_value: optional.Optional<string>) {
+        export const init = func(pair_key: string, pair_value: string?) {
             key = pair_key;
             value = pair_value;
         };
 
         /// @brief The value, or the empty text for a flag.
         .Pure
-        export let value_or_empty = func -> string => optional.value_or<string>(value, "");
+        export const value_or_empty = func -> string => optional.value_or<string>(value, "");
 
         /// @brief Pairs are equal when keys are equal and both values are absent or equal.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is pair: QueryPair) {
                 return false;
             }
@@ -54,33 +54,33 @@ export let Query = module (
 
         /// @brief Combines the key and value hashes.
         .Pure
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, key.hash_code()), optional.hash<string>(value));
 
         /// @brief The pair encoded in the Rfc3986 mode.
         .Pure
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             encode_pair(this_key: key, this_value: value, mode: QueryMode.Rfc3986);
     );
 
     /// @brief An ordered, mutable list of query pairs.
-    .[Final, Since("0.3.0"), NotThreadSafe]
-    export let QueryString = class (
+    .[Since("0.3.0"), NotThreadSafe]
+    export const QueryString = class (
         /// @brief The pairs in order.
-        let entries: QueryPair[list] = new;
+        let entries: List<QueryPair> = new;
 
         /// @brief An empty query.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief The number of pairs.
-        export let size = func -> int => entries.length;
+        export const size = func -> int => entries.length;
 
         /// @brief The pair at an index from 0; an index out of range traps.
-        export let pair_at = func(index: int) -> QueryPair => entries[index];
+        export const pair_at = func(index: int) -> QueryPair => entries[index];
 
         /// @brief The first value for the key: Some("") for a flag, None when the key is missing.
-        export let get = func(key: string) -> optional.Optional<string> {
+        export const get = func(key: string) -> string? {
             for (let pair in entries) {
                 if (pair.key == key) {
                     return optional.Optional<string>.Some(pair.value_or_empty());
@@ -90,8 +90,8 @@ export let Query = module (
         };
 
         /// @brief Every value for the key in order, flags as empty text.
-        export let get_all = func(key: string) -> string[list] {
-            last values: string[list] = new;
+        export const get_all = func(key: string) -> List<string> {
+            last values: List<string> = new;
             for (let pair in entries) {
                 if (pair.key == key) {
                     values.append(pair.value_or_empty());
@@ -101,7 +101,7 @@ export let Query = module (
         };
 
         /// @brief Tests whether any pair has the key.
-        export let contains = func(key: string) -> bool {
+        export const contains = func(key: string) -> bool {
             for (let pair in entries) {
                 if (pair.key == key) {
                     return true;
@@ -111,18 +111,18 @@ export let Query = module (
         };
 
         /// @brief Appends a pair with a value (`key=value`).
-        export let add = func(key: string, value: string) {
+        export const add = func(key: string, value: string) {
             entries.append(new QueryPair(key, optional.Optional<string>.Some(value)));
         };
 
         /// @brief Appends a flag without a value (`key`).
-        export let add_flag = func(key: string) {
+        export const add_flag = func(key: string) {
             entries.append(new QueryPair(key, optional.Optional<string>.None));
         };
 
         /// @brief Removes every pair with the key and returns how many were removed.
-        export let remove_all = func(key: string) -> int {
-            last kept: QueryPair[list] = new;
+        export const remove_all = func(key: string) -> int {
+            last kept: List<QueryPair> = new;
             for (let pair in entries) {
                 if (pair.key != key) {
                     kept.append(pair);
@@ -134,8 +134,8 @@ export let Query = module (
         };
 
         /// @brief Replaces the pairs with the key by one pair at the place of the first, or appends it.
-        export let set = func(key: string, value: string) {
-            last replaced: QueryPair[list] = new;
+        export const set = func(key: string, value: string) {
+            last replaced: List<QueryPair> = new;
             let placed = false;
             for (let pair in entries) {
                 if (pair.key != key) {
@@ -152,7 +152,7 @@ export let Query = module (
         };
 
         /// @brief Makes the entries equal to the given pairs.
-        let replace_entries = func(pairs: QueryPair[list]) {
+        const replace_entries = func(pairs: List<QueryPair>) {
             while (entries.length > 0) {
                 entries.remove_at(entries.length - 1);
             }
@@ -162,7 +162,7 @@ export let Query = module (
         };
 
         /// @brief The raw query text (without `?`): pairs joined by `&`, keys and values encoded for the mode.
-        export let encode = func(mode: QueryMode) -> string {
+        export const encode = func(mode: QueryMode) -> string {
             let text = "";
             for (let i = 0; i < entries.length; i++) {
                 if (i > 0) {
@@ -175,7 +175,7 @@ export let Query = module (
         };
 
         /// @brief The nested-key tree of the pairs (see the module comment).
-        export let tree = func -> QueryNode {
+        export const tree = func -> QueryNode {
             last root = new QueryNode("");
             for (let pair in entries) {
                 last path = key_path(pair.key);
@@ -189,7 +189,7 @@ export let Query = module (
         };
 
         /// @brief Two queries are equal when their pairs are equal in order.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is query: QueryString) {
                 return false;
             }
@@ -203,7 +203,7 @@ export let Query = module (
         };
 
         /// @brief Combines the pair hashes in order.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let pair in entries) {
                 hash = hashing.combine(hash, pair.hash_code());
@@ -212,27 +212,27 @@ export let Query = module (
         };
 
         /// @brief The query encoded in the Rfc3986 mode.
-        export override let to_string = func -> string => encode(QueryMode.Rfc3986);
+        export override const to_string = func -> string => encode(QueryMode.Rfc3986);
     );
 
     /// @brief One node of the nested-key tree: the values assigned at its path and its children in first-seen
     /// order.
-    .[Final, Since("0.3.0"), NotThreadSafe]
-    export let QueryNode = class (
+    .[Since("0.3.0"), NotThreadSafe]
+    export const QueryNode = class (
         /// @brief The node's segment name; the root's is empty.
         export last name: string;
         /// @brief The values assigned at exactly this path, in order (a flag adds the empty text).
-        export last values: string[list] = new;
+        export last values: List<string> = new;
         /// @brief The child nodes in first-seen order.
-        export last children: QueryNode[list] = new;
+        export last children: List<QueryNode> = new;
 
         /// @brief A node with no values or children.
-        export let init = func(node_name: string) {
+        export const init = func(node_name: string) {
             name = node_name;
         };
 
         /// @brief The child with the name, if any.
-        export let child = func(child_name: string) -> optional.Optional<QueryNode> {
+        export const child = func(child_name: string) -> QueryNode? {
             for (let c in children) {
                 if (c.name == child_name) {
                     return optional.Optional<QueryNode>.Some(c);
@@ -242,14 +242,14 @@ export let Query = module (
         };
 
         /// @brief The first value at this path, if any.
-        export let value = func -> optional.Optional<string> {
+        export const value = func -> string? {
             return if (values.length == 0) optional.Optional<string>.None
                 else optional.Optional<string>.Some(values[0]);
         };
 
         /// @brief The names of the children in order.
-        export let child_names = func -> string[list] {
-            last names: string[list] = new;
+        export const child_names = func -> List<string> {
+            last names: List<string> = new;
             for (let c in children) {
                 names.append(c.name);
             }
@@ -258,7 +258,7 @@ export let Query = module (
 
         /// @brief The existing child with the name, or a new one appended; the empty name appends a child named
         /// by its index.
-        export let child_for = func(segment: string) -> QueryNode {
+        export const child_for = func(segment: string) -> QueryNode {
             if (segment.byte_length == 0) {
                 last appended = new QueryNode(children.length.to_string());
                 children.append(appended);
@@ -275,7 +275,7 @@ export let Query = module (
         };
 
         /// @brief The node as `name{values}[children]`, for diagnostics.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let text = name + "{";
             for (let i = 0; i < values.length; i++) {
                 if (i > 0) {
@@ -330,8 +330,8 @@ export let Query = module (
     /// @brief The path segments of a key under the bracket convention; a key that does not fit it is one
     /// segment.
     .[Pure, ThreadSafe]
-    export let key_path = func(key: string) -> string[list] {
-        last path: string[list] = new;
+    export let key_path = func(key: string) -> List<string> {
+        last path: List<string> = new;
         last length = key.byte_length;
         let open = -1;
         for (let i = 0; i < length; i++) {
@@ -347,7 +347,7 @@ export let Query = module (
         let i = open;
         while (i < length) {
             if (key.byte_at(i) != 91) {
-                last whole: string[list] = new;
+                last whole: List<string> = new;
                 whole.append(key);
                 return whole;
             }
@@ -356,7 +356,7 @@ export let Query = module (
                 close++;
             }
             if (close >= length || key.byte_at(close) != 93) {
-                last whole: string[list] = new;
+                last whole: List<string> = new;
                 whole.append(key);
                 return whole;
             }
@@ -386,7 +386,7 @@ export let Query = module (
     };
 
     /// @brief One pair's raw text in the mode.
-    let encode_pair = func(this_key: string, this_value: optional.Optional<string>, mode: QueryMode) -> string {
+    let encode_pair = func(this_key: string, this_value: string?, mode: QueryMode) -> string {
         last set = if (mode == QueryMode.Form) percent.EncodeSet.Form else percent.EncodeSet.QueryComponent;
         last key_text = percent.encode(this_key, set);
         return match (this_value) {

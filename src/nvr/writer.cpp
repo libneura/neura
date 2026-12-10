@@ -396,6 +396,15 @@ bool selects_a_request(const Image& image, const Exit& exit) {
     return false;
 }
 
+bool uses_class_hooks(const Image& image) {
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if (exit.kind == ExitKind::State && (is_hook_operation(exit.operation) || extended_reference_state(exit)))
+                    return true;
+    return false;
+}
+
 std::uint16_t required_minor_version(const Image& image) {
     for (const auto& function : image.functions)
         for (const auto& block : function.blocks)
@@ -520,7 +529,13 @@ std::vector<std::uint8_t> encode(const Image& image) {
     if (image.minor_version > minor_version) {
         throw std::invalid_argument("the image records an unsupported minor version");
     }
+    // The declared version, raised to the lowest one whose features the
+    // image uses: an assembled or loaded image keeps the version it declares.
+    // The compiler declares 1.16 for an image that needs 1.15.
     const auto minor = std::max(image.minor_version, required_minor_version(image));
+    if (minor >= no_hooks_minor_version && uses_class_hooks(image))
+        throw std::invalid_argument("class hook operations exist only in images before NVR 1." +
+                                    std::to_string(no_hooks_minor_version));
     // A scheduler exit or a poll needs the table; the loader accepts it only
     // together with the table.
     if (!image.transferable_layouts && (concurrent_image(image) || !image.transferable_cell_layouts.empty())) {

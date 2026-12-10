@@ -1,0 +1,50 @@
+error[E0900]: unknown tag .Inlin
+ --> $DIR/closed-after-other-error.nra:6:6
+  |
+6 |     .Inlin
+  |      ^^^^^ not a registered tag
+  |
+  = note: `neura tags` lists every tag
+help: there is a tag with a similar name: .Inline
+  |
+6 |     .Inline
+  |      ~~~~~~
+
+error[E0582]: a function at file level must be declared 'const'
+ --> $DIR/closed-after-other-error.nra:4:1
+  |
+4 | let f = func -> int => 1;
+  | ^^^ 'let' would leave it open
+  |
+  = note: a function at file level is never overridden
+help: declare it 'const'
+  |
+4 | const f = func -> int => 1;
+  | ~~~~~
+
+error[E0583]: an interface must be declared 'let'
+ --> $DIR/closed-after-other-error.nra:9:1
+  |
+9 | const I = interface (
+  | ^^^^^ 'const' would close the interface
+  |
+  = note: an interface is open: classes implement it and interfaces extend it
+help: declare the interface 'let'
+  |
+9 | let I = interface (
+  | ~~~
+
+error[E0582]: a function at file level must be declared 'const'
+  --> $DIR/closed-after-other-error.nra:12:1
+   |
+12 | let g = func -> int => f();
+   | ^^^ 'let' would leave it open
+   |
+   = note: a function at file level is never overridden
+help: declare it 'const'
+   |
+12 | const g = func -> int => f();
+   | ~~~~~
+
+Some errors have detailed explanations: E0582, E0583, E0900.
+For more information about an error, try `neura explain E0582`.

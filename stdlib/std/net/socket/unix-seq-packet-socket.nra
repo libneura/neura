@@ -30,16 +30,16 @@ export let UnixSeqPacketSocket = module (
     export const MaxRecord: int = 65536;
 
     /// @brief One connected Unix-domain sequenced-packet socket.
-    .[Final, NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
-    export let UnixSeqPacketSocket = class implements SeqPacketSocket<UnixAddr> (
+    .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
+    export const UnixSeqPacketSocket = class implements SeqPacketSocket<UnixAddr> (
         /// @brief The host's socket ID.
         last id: int64;
         /// @brief The address text used in error messages.
         last label: string;
         /// @brief The peer, when known.
-        last peer: Optional<UnixAddr>;
+        last peer: UnixAddr?;
         /// @brief The local address, when known.
-        last known_local: Optional<UnixAddr>;
+        last known_local: UnixAddr?;
         /// @brief Tracks whether the socket may still use the host ID.
         let open_now: bool = true;
         /// @brief The read timeout in nanoseconds; zero waits without limit.
@@ -51,7 +51,7 @@ export let UnixSeqPacketSocket = module (
 
         /// @brief Use `connect` or `UnixSeqPacketListener.accept`; the ID comes from the library.
         .Internal
-        export let init = func(opened: int64, text: string, dialed: Optional<UnixAddr>, local: Optional<UnixAddr>) {
+        export const init = func(opened: int64, text: string, dialed: UnixAddr?, local: UnixAddr?) {
             id = opened;
             label = text;
             peer = dialed;
@@ -60,20 +60,20 @@ export let UnixSeqPacketSocket = module (
 
         /// @brief The next record, at most `MaxRecord` bytes, or `None` at the end of the connection.
         .NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> => receive_record(MaxRecord);
+        export const receive = func -> Result<List<uint8>?> => receive_record(MaxRecord);
 
         /// @brief The next record, cut at `max` bytes when longer (then `truncated` is true), or `None` at the end
         /// of the connection. Fails with TimedOut when no record arrives within the read timeout, and with
         /// Cancelled when the task's scope is cancelled first. A maximum below 1 traps with "invalid argument: max".
         .NoDiscard
-        export let receive_record = func(max: int) -> Result<Optional<uint8[list]>> {
+        export const receive_record = func(max: int) -> Result<List<uint8>?> {
             if (max < 1) {
                 trap_with_message("invalid argument: max");
             }
-            return unless (open_now) Result<Optional<uint8[list]>>.Err(bytes.closed("socket", label));
+            return unless (open_now) Result<List<uint8>?>.Err(bytes.closed("socket", label));
             return match (host.seqpacket_receive(id, max, timeout_nanos)) {
                 host.RecordOutcome.Ok(received) => record_of(received),
-                host.RecordOutcome.Error(code) => Result<Optional<uint8[list]>>.Err(
+                host.RecordOutcome.Error(code) => Result<List<uint8>?>.Err(
                     host_error.io(code, "record receive failed", label)),
             };
         };
@@ -81,7 +81,7 @@ export let UnixSeqPacketSocket = module (
         /// @brief Sends `data` as one record. Fails with InvalidInput for an empty record, which a peer could not
         /// tell from the end of the connection.
         .NoDiscard
-        export let send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: List<uint8>) -> Result<Unit> {
             return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
             if (data.length == 0) {
                 return Result<Unit>.Err(bytes.io(errors.IoErrorKind.InvalidInput,
@@ -95,19 +95,19 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief The longest a receive waits; zero waits without limit.
-        export let read_timeout = func -> Duration => of_nanos(timeout_nanos);
+        export const read_timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export let set_read_timeout = func(timeout: Duration) {
+        export const set_read_timeout = func(timeout: Duration) {
             timeout_nanos = support.timeout_nanos(timeout);
         };
 
         /// @brief The dialed peer; for an accepted socket, the path its peer bound, or `None` for an unnamed peer.
-        export let peer_address = func -> Optional<UnixAddr> => peer;
+        export const peer_address = func -> UnixAddr? => peer;
 
         /// @brief The listener's address for an accepted socket; otherwise the host's report of the bound address.
         .NoDiscard
-        export let local_address = func -> Result<UnixAddr> {
+        export const local_address = func -> Result<UnixAddr> {
             return unless (open_now) Result<UnixAddr>.Err(bytes.closed("socket", label));
             return match (known_local) {
                 Optional.Some(address) => Result<UnixAddr>.Ok(address),
@@ -120,7 +120,7 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief Releases the connection. Closing again returns Ok.
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
@@ -130,17 +130,17 @@ export let UnixSeqPacketSocket = module (
         };
 
         /// @brief Text such as "UnixSeqPacketSocket(to @bus)" or "UnixSeqPacketSocket(accepted on @bus)".
-        export override let to_string = func -> string => match (peer) {
+        export override const to_string = func -> string => match (peer) {
             Optional.Some(address) => "UnixSeqPacketSocket(to " + address.to_string() + ")",
             Optional.None => "UnixSeqPacketSocket(accepted on " + label + ")",
         };
 
         /// @brief A received record: `None` for an empty, whole one (the end), and `truncated` recorded.
-        let record_of = func(received: (uint8[list], bool)) -> Result<Optional<uint8[list]>> {
+        const record_of = func(received: (List<uint8>, bool)) -> Result<List<uint8>?> {
             let (data, cut) = received;
             truncated = cut;
-            return if (data.length == 0 && !cut) Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(data));
+            return if (data.length == 0 && !cut) Result<List<uint8>?>.Ok(Optional<List<uint8>>.None)
+                else Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(data));
         };
     );
 

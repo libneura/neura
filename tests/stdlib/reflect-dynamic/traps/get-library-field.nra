@@ -9,7 +9,7 @@ import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let modulus: uint8[list] = new([197 as uint8]);
+        let modulus: List<uint8> = new([197 as uint8]);
         for (let i = 1; i < 256; i++) {
             modulus.append(255 as uint8);
         }

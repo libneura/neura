@@ -17,31 +17,31 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Random** · [`export let Random = class implements RandomSource`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L23)
-  A deterministic xoshiro256** generator with an optional cached normal sample. Tagged `.Final`, `.NotThreadSafe`.
-- **Random.Random** · [`export let init = func(seal: Seal, a: uint64, b: uint64, c: uint64, d: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L38)
+- **Random** · [`export const Random = class implements RandomSource`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L23)
+  A deterministic xoshiro256** generator with an optional cached normal sample. Tagged `.NotThreadSafe`.
+- **Random.Random** · [`export const init = func(seal: Seal, a: uint64, b: uint64, c: uint64, d: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L38)
   Initializes the four state words supplied by the seeding factory.
-- **Random.Random** · [`export let next_uint64 = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L46)
+- **Random.Random** · [`export const next_uint64 = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L46)
   One step: rotate_left(s1 * 5, 7) * 9, then the state transition.
-- **Random.Random** · [`export let next_uint32 = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L59)
+- **Random.Random** · [`export const next_uint32 = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L59)
   The high 32 bits of one step.
-- **Random.Random** · [`export let next_bool = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L62)
+- **Random.Random** · [`export const next_bool = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L62)
   The top bit of one step.
-- **Random.Random** · [`export let next_int_below = func(bound: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L68)
+- **Random.Random** · [`export const next_int_below = func(bound: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L68)
   Uniform in 0 up to but excluding `bound`: next_uint32 masked to the smallest all-ones mask covering bound - 1, drawn until below bound. A bound below 1 traps with "invalid argument: bound must be positive".
-- **Random.Random** · [`export let next_int_between = func(low: int, high: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L77)
+- **Random.Random** · [`export const next_int_between = func(low: int, high: int) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L77)
   Uniform from `low` up to but excluding `high`, with the span in int64. Traps with "invalid argument: low must be below high" unless low < high.
-- **Random.Random** · [`export let next_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L86)
+- **Random.Random** · [`export const next_float64 = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L86)
   The top 53 bits of one step times 2^-53: uniform in 0 up to but excluding 1.
-- **Random.Random** · [`export let next_gaussian = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L92)
+- **Random.Random** · [`export const next_gaussian = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L92)
   A standard normal value by Marsaglia's polar method: u and v are next_float64() * 2 - 1, drawn in pairs until s = u^2 + v^2 is below 1 and not 0; then m = sqrt(-2 log(s) / s) with Std.Math, u * m is returned and v * m is kept for the next call.
-- **Random.Random** · [`export let fill_bytes = func(count: int) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L115)
+- **Random.Random** · [`export const fill_bytes = func(count: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L115)
   A new list of `count` bytes. Each step supplies 8 bytes, least significant first; a final partial group uses the low bytes. A negative count traps with "invalid argument: negative count".
-- **Random.Random** · [`export let shuffle = func<T>(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L133)
+- **Random.Random** · [`export const shuffle = func<T>(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L133)
   Fisher-Yates: for i from the last index down to 1, swaps i with next_int_below(i + 1).
-- **Random.Random** · [`export let choose = func<T>(items: T[list]) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L145)
+- **Random.Random** · [`export const choose = func<T>(items: List<T>) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L145)
   An element chosen with next_int_below. An empty list traps with "no such element".
-- **Random.Random** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L169)
+- **Random.Random** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L169)
   Names the generator; the state is never shown.
 - **Random** · [`export let seeded = func(seed: uint64) -> Random`](https://github.com/libneura/neura/blob/main/stdlib/std/random/random.nra#L174)
   The four words are successive outputs of SplitMix64 started at the seed. Tagged `.Pure`, `.ThreadSafe`.
@@ -64,8 +64,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -113,8 +113,8 @@ Signed wrapping operations convert to the unsigned pattern, operate, and convert
 | `next_float64() → float64` | The top 53 bits of one step, converted to `float64` (exact) and multiplied by 2^-53: uniform in 0 up to but excluding 1. |
 | `next_gaussian() → float64` | Marsaglia's polar method. Each accepted pair yields two values; the second is kept in the generator and returned by the next call. |
 | `fill_bytes(count: int)` | A new built-in `uint8` list. Each step supplies 8 bytes, least significant first; a final partial group uses the low bytes. |
-| `shuffle<T>(items: T[list])` | Fisher–Yates: for `i` from the last index down to 1, swap `i` with `next_int_below(i + 1)`. Generic, with no callback. |
-| `choose<T>(items: T[list]) → T` | Traps with `no such element` for an empty list. |
+| `shuffle<T>(items: List<T>)` | Fisher–Yates: for `i` from the last index down to 1, swap `i` with `next_int_below(i + 1)`. Generic, with no callback. |
+| `choose<T>(items: List<T>) → T` | Traps with `no such element` for an empty list. |
 
 The same seed gives the same sequence of results from every member, on every runtime, in every library version with the same major number. `Random` is not suitable for secrets; use `Std.Crypto.Random` ([section 21.3](Stdlib-Design#213-stdcryptorandom)).
 

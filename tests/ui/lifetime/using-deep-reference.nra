@@ -6,25 +6,25 @@ import Std.Io.Closeable as closeable;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
-let E1 = enum (Empty, Next(E2));
-let E2 = enum (Empty, Next(E3));
-let E3 = enum (Empty, Next(E4));
-let E4 = enum (Empty, Next(E5));
-let E5 = enum (Empty, Next(E6));
-let E6 = enum (Empty, Next(E7));
-let E7 = enum (Empty, Next(E8));
-let E8 = enum (Empty, Next(&int));
+const E1 = enum (Empty, Next(E2));
+const E2 = enum (Empty, Next(E3));
+const E3 = enum (Empty, Next(E4));
+const E4 = enum (Empty, Next(E5));
+const E5 = enum (Empty, Next(E6));
+const E6 = enum (Empty, Next(E7));
+const E7 = enum (Empty, Next(E8));
+const E8 = enum (Empty, Next(&int));
 
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-let read = func<T>(make: func() -> T) -> Result<T> {
+const read = func<T>(make: func() -> T) -> Result<T> {
     using (const source = new Resource()) {
         return Result<T>.Ok(make());
     }
 };
 
-let use = func {
+const use = func {
     let chain = read<E1>(func() -> E1 => E1.Empty);
 };

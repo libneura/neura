@@ -4,18 +4,18 @@
 .Since("0.1.0")
 export let Cell = module (
     /// @brief A mutable slot shared by holders of the same Cell reference.
-    .[Final, Since("0.1.0")]
-    export let Cell = class<T> (
+    .[Since("0.1.0")]
+    export const Cell = class<T> (
         /// @brief The value currently stored in the shared slot.
         export let value: T;
 
         /// @brief Initializes the slot with the supplied value.
-        export let init = func(initial: T) {
+        export const init = func(initial: T) {
             value = initial;
         };
 
         /// @brief Names the cell and shows its current value.
-        export override let to_string = func -> string => "Cell(" + value.to_string() + ")";
+        export override const to_string = func -> string => "Cell(" + value.to_string() + ")";
     );
 
     /// @brief Creates a new, independent cell containing the value.

@@ -14,13 +14,12 @@ let Geometry = module (
         let area = func() -> int32;
     );
 
-    .Final
-    export let Square = class implements Shape (
+    export const Square = class implements Shape (
         .Unit("px")
         export let side: int32 = 2;
 
         .[Hot, Inline(always: true)]
-        export let area = func() -> int32 {
+        export const area = func() -> int32 {
             return side * side;
         };
     );
@@ -35,14 +34,14 @@ let Geometry = module (
         return 0;
     };
 
-    export let Direction = enum (
+    export const Direction = enum (
         .Likely North,
         .Unlikely South,
         .Removed("0.3.0") East,
     );
 
     .[Todo("cache the result"), Fixme("overflows for large sides"), Cold, NoInline]
-    export let total = func(shapes: Shape[list]) -> int32 {
+    export let total = func(shapes: List<Shape>) -> int32 {
         .Todo("use a fold")
         let sum: int32 = 0;
         for (let shape: Shape in shapes) {
@@ -52,7 +51,7 @@ let Geometry = module (
     };
 
     .[PreviewFeature("bulk"), Experimental("bulk"), Removed(version: "1.0.0", reason: "folded into total")]
-    export let bulk_total = func(shapes: Shape[list]) -> int32 {
+    export let bulk_total = func(shapes: List<Shape>) -> int32 {
         return total(shapes);
     };
 );

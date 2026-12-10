@@ -11,6 +11,6 @@ let Tag = class (
 );
 
 .Pure
-let describe = func(tags: Tag[list]) -> string {
+const describe = func(tags: List<Tag>) -> string {
     return tags.to_string();
 };

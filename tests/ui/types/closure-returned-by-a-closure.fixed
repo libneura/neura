@@ -2,11 +2,11 @@
 // that a callee calls and keeps the result of escapes its frame.
 let saved: func() -> int64 = new func() -> int64 => 0;
 
-let stash = func(make: func() -> func() -> int64) {
+const stash = func(make: func() -> func() -> int64) {
     saved = make();
 };
 
-let run = func() -> int64 {
+const run = func() -> int64 {
     let local: int64 = 5;
     let inner = new func() -> int64 => local;
     let outer = func() -> func() -> int64 => inner;

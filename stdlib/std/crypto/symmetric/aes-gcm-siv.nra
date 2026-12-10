@@ -18,38 +18,44 @@ import Std.Crypto.Internal.Words as words;
 /// @see [Std.Crypto.Symmetric.AesGcmSiv](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Symmetric-AesGcmSiv)
 .Since("0.3.0")
 export let AesGcmSiv = module (
+    /// @brief Checks the key length and the crypto policy; the algorithm the key length selects.
+    let algorithm_for = func(key: List<uint8>) -> Algorithm {
+        aead.check_key(key.length == 16 || key.length == 32, "AES-GCM-SIV", "16 or 32");
+        let chosen = Algorithm.Aes256GcmSiv;
+        if (key.length == 16) {
+            chosen = Algorithm.Aes128GcmSiv;
+        }
+        crypto_policy.require(chosen);
+        return chosen;
+    };
+
     /// @brief AEAD_AES_128_GCM_SIV or AEAD_AES_256_GCM_SIV, chosen by the key length (16 or 32 bytes).
-    .[Final, Since("0.3.0")]
-    export let AesGcmSiv = class implements AeadCipher<SymmetricKey<AesGcmSiv>, uint8[list], uint8[list]> (
+    .[Since("0.3.0")]
+    export const AesGcmSiv = class implements AeadCipher<SymmetricKey<AesGcmSiv>, List<uint8>, List<uint8>> (
         let key_generator: aes.Cipher;
         let key_length: int = 32;
         let alg: Algorithm = Algorithm.Aes256GcmSiv;
 
         /// @brief Keys the cipher with a 16- or 32-byte key (typed, or raw bytes); another length traps.
-        export let init = func(key: SymmetricKey<AesGcmSiv>) {
-            setup(key.expose());
-        } or func(key: uint8[list]) {
-            setup(key);
-        };
-
-        let setup = func(key: uint8[list]) {
-            aead.check_key(key.length == 16 || key.length == 32, "AES-GCM-SIV", "16 or 32");
-            if (key.length == 16) {
-                alg = Algorithm.Aes128GcmSiv;
-            }
-            crypto_policy.require(alg);
+        export const init = func(key: SymmetricKey<AesGcmSiv>) {
+            last bytes = key.expose();
+            alg = algorithm_for(bytes);
+            key_length = bytes.length;
+            key_generator = new(bytes);
+        } or func(key: List<uint8>) {
+            alg = algorithm_for(key);
             key_length = key.length;
             key_generator = new(key);
         };
 
         /// @brief `Aes128GcmSiv` or `Aes256GcmSiv`.
-        export let algorithm = func -> Algorithm => alg;
+        export const algorithm = func -> Algorithm => alg;
         /// @brief 12.
-        export let nonce_length = func -> int => 12;
+        export const nonce_length = func -> int => 12;
         /// @brief 16.
-        export let tag_length = func -> int => 16;
+        export const tag_length = func -> int => 16;
 
-        export let seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] {
+        export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8> {
             aead.check_nonce(nonce, 12, "AES-GCM-SIV");
             last keys = derive(nonce);
             last encryption = new aes.Cipher(keys[1]);
@@ -59,8 +65,8 @@ export let AesGcmSiv = module (
             return out;
         };
 
-        export let open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-            -> Result<uint8[list]> {
+        export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
+            -> Result<List<uint8>> {
             aead.check_nonce(nonce, 12, "AES-GCM-SIV");
             if (sealed_bytes.length < 16) {
                 return aead.failure();
@@ -73,17 +79,17 @@ export let AesGcmSiv = module (
                 words.wipe(plaintext);
                 return aead.failure();
             }
-            return Result<uint8[list]>.Ok(plaintext);
+            return Result<List<uint8>>.Ok(plaintext);
         };
 
         /// @brief The message-authentication key and the message-encryption key for the nonce: the first 8
         /// bytes of E(K, le32(i) || nonce) for i = 0, 1, ...
-        let derive = func(nonce: uint8[list]) -> uint8[list][list] {
-            let auth: uint8[list] = new;
-            let enc: uint8[list] = new;
+        const derive = func(nonce: List<uint8>) -> List<List<uint8>> {
+            let auth: List<uint8> = new;
+            let enc: List<uint8> = new;
             last blocks = if (key_length == 16) 4 else 6;
             for (let i in 0 .. blocks) {
-                let input: uint8[list] = new;
+                let input: List<uint8> = new;
                 words.append32_le(input, i as uint32);
                 words.append_all(input, nonce);
                 last out = key_generator.encrypt(input, 0);
@@ -98,12 +104,12 @@ export let AesGcmSiv = module (
             return new([auth, enc]);
         };
 
-        let tag_of = func(auth: uint8[list], encryption: aes.Cipher, nonce: uint8[list], plaintext: uint8[list],
-            data: uint8[list]) -> uint8[list] {
+        const tag_of = func(auth: List<uint8>, encryption: aes.Cipher, nonce: List<uint8>, plaintext: List<uint8>,
+            data: List<uint8>) -> List<uint8> {
             let polyval = new gf128.Hasher(auth, true);
             polyval.update_padded(data);
             polyval.update_padded(plaintext);
-            let lengths: uint8[list] = new;
+            let lengths: List<uint8> = new;
             words.append64_le(lengths, (data.length as uint64) * 8);
             words.append64_le(lengths, (plaintext.length as uint64) * 8);
             polyval.block(lengths, 0);
@@ -117,10 +123,10 @@ export let AesGcmSiv = module (
 
         /// @brief CTR from the tag with its top bit set; the first four bytes are a little-endian counter
         /// modulo 2^32.
-        let ctr = func(encryption: aes.Cipher, tag: uint8[list], bytes: uint8[list]) -> uint8[list] {
+        const ctr = func(encryption: aes.Cipher, tag: List<uint8>, bytes: List<uint8>) -> List<uint8> {
             let counter = words.copy(tag);
             counter[15] = counter[15] | 128;
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             for (let start = 0; start < bytes.length; start += 16) {
                 last stream = encryption.encrypt(counter, 0);
                 for (let i = 0; i < 16 && start + i < bytes.length; i++) {
@@ -135,6 +141,6 @@ export let AesGcmSiv = module (
             return out;
         };
 
-        export override let to_string = func -> string => "AesGcmSiv(<redacted>)";
+        export override const to_string = func -> string => "AesGcmSiv(<redacted>)";
     );
 );

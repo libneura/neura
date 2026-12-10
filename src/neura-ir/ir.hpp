@@ -143,6 +143,11 @@ struct IrSymbol {
 // Class-owned namespace for class-level storage and receiver-free functions.
 inline constexpr const char* static_scope_name = "$static";
 
+// The text lowering gave an omitted nil default while a class parameter
+// could default to nil; IR written then may still carry it, and a nil
+// default is no default now (Lowering::has_default).
+inline constexpr std::string_view default_argument_nil = "$default_nil";
+
 inline bool is_static_scope(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Module && symbol.name == static_scope_name;
 }
@@ -187,12 +192,9 @@ enum class IrOp {
     // for the operation its text names; the scheduler defines each
     // operation's arguments and result.
     TaskScope, Spawn, SchedulerCall,
-    // Class hooks (docs/design/Hooks030.md). Present only after
-    // elaborate_class_hooks and never written to .nir. HookRead is one read
-    // event on its operand's value; HookAdmit is one admission of its
-    // operand to a destination of the node's type, whose previous value is
-    // what its parent writes over, or the field `symbol` names.
-    HookRead, HookAdmit,
+    // 64 and 65 are retired and never reused: they were the class hook
+    // events HookRead and HookAdmit, which no .nir file holds. The reader
+    // refuses both tags (nir_format.cpp).
     // NeuraIR 1.12 (docs/design/Matching030.md, any.hpp). AnyPack has one
     // operand of a type an `any` can hold and yields an `any`. AnyTag
     // yields the uint32 tag of its `any` operand. AnyUnpack yields the
@@ -200,7 +202,7 @@ enum class IrOp {
     // a constant local inside the region that a Branch or SelectValue
     // selects when that local's AnyTag equals the tag of the node's type; a
     // reference is unpacked as the root class.
-    AnyPack, AnyTag, AnyUnpack,
+    AnyPack = 66, AnyTag, AnyUnpack,
     // NeuraIR nir_records_minor (docs/design/Records030.md, Static interface
     // requirements). A call of a static requirement through a type: its
     // symbol is the bodyless static function of an interface, its one type
@@ -400,6 +402,26 @@ struct IrInstance {
     std::vector<IrType> arguments;
 };
 
+struct IrWrittenType {
+    Span span;
+    std::string type;
+    std::string parameter{};
+};
+
+// A place a derived JSON codec decodes a record from a value that may be
+// `null`, which decodes to nil today: a record field (`slot` is -1), the
+// payload `slot` of an enum variant, or element `slot` of a tuple (`place`
+// is the derivation); one row of kind "codec" marks the derivation's place. `optional` marks an `Optional<R>` field, whose
+// present `null` decodes to `Some(nil)`. Editor information for the
+// nullability migrator; not part of a .nir file.
+struct IrJsonNull {
+    Span place;
+    long slot = -1;
+    bool optional = false;
+    std::string kind;
+    Span derive;
+};
+
 struct IrProgram {
     std::vector<IrSymbol> symbols;
     std::vector<IrBody> bodies;
@@ -417,9 +439,6 @@ struct IrProgram {
     // information from lowering, for navigation and rename; not part of a
     // .nir file, and later stages leave it as lowering wrote it.
     std::vector<std::pair<Span, SymbolId>> name_uses{};
-    // Set by elaborate_class_hooks on a program whose events it derived; not
-    // part of a .nir file.
-    bool hooks_elaborated = false;
     std::vector<DerivedCodec> derived_codecs{};
     // Stylesheets and assets of the program's stylesheet forms and templates,
     // each once, and the stylesheets index.html links, in cascade order. Not
@@ -462,6 +481,17 @@ struct IrProgram {
     // a library-internal argument out of its universe. Not part of a .nir
     // file.
     std::vector<IrInstance> instances{};
+    // Each specialized instance of a generic function, with the generic
+    // function and its type arguments. Set by specialization for the
+    // nil graph (nil_table.hpp); not part of a .nir file.
+    std::vector<IrInstance> function_instances{};
+    // Each type written in source that lowering resolved: its span, its
+    // canonical spelling (canonical_type in nil_table.hpp), and, for a type
+    // argument, the canonical spelling of the type parameter it binds.
+    // Editor information for the nullability migrator; not part of a .nir
+    // file.
+    std::vector<IrWrittenType> written_types{};
+    std::vector<IrJsonNull> json_nulls{};
 };
 
 // The source loader can supply this trusted library file and retry lowering.

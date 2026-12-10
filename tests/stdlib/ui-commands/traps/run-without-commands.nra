@@ -12,7 +12,7 @@ let status_view = html(text: string) {
     <output>{text}</output>
 };
 
-let double = func(value: int32) -> result.Result<int32> => result.Result<int32>.Ok(value * 2);
+const double = func(value: int32) -> result.Result<int32> => result.Result<int32>.Ok(value * 2);
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -4,10 +4,10 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let make = func() -> UniquePointer<Point>? => nil;
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
+const make = func() -> UniquePointer<Point>? => nil;
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-let run = func() -> int64 {
+const run = func() -> int64 {
     const value = make();
     if (value != nil) {
         return take(value.move());

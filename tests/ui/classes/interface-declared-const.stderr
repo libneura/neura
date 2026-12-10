@@ -1,0 +1,13 @@
+error[E0583]: an interface must be declared 'let'
+ --> $DIR/interface-declared-const.nra:3:1
+  |
+3 | const Named = interface (
+  | ^^^^^ 'const' would close the interface
+  |
+  = note: an interface is open: classes implement it and interfaces extend it
+help: declare the interface 'let'
+  |
+3 | let Named = interface (
+  | ~~~
+
+For more information about this error, try `neura explain E0583`.

@@ -1,0 +1,21 @@
+// E0403: a class-bound type parameter instantiated with a managed pointer is
+// refused in the variadic arguments that follow a fixed parameter too.
+import * from Std.Core.Pointer;
+import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
+
+const native = func -> methods.MethodHandle {
+    return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
+};
+
+import Std.DynamicForeign.Arena as arenas;
+
+const invoke_generic = func<T: class>(value: T) {
+    native().invoke_with(arenas.global(), value);
+};
+
+const reject = func(ptr: Pointer<int>) {
+    invoke_generic<Pointer<int>>(ptr);
+};

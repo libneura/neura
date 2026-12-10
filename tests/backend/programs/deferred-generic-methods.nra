@@ -20,9 +20,9 @@ let DeferredGenericMethods = module:program.Entry (
             let item: (int, T) = (1, value);
             return new Box<(int, T)>(item);
         };
-        export let nest = func() -> Box<T[list]> {
-            let items: T[list] = new([value, value]);
-            return new Box<T[list]>(items);
+        export let nest = func() -> Box<List<T>> {
+            let items: List<T> = new([value, value]);
+            return new Box<List<T>>(items);
         };
         export let name = func() -> string {
             return "box " + value.to_string();

@@ -45,7 +45,7 @@ The standard library is Neura source installed with the tool and compiled with e
 
 Everything else stays a method, notably `size()` and `is_empty()` of every collection (an accessor cannot implement an interface member) and `LocalTime.hour()`, `minute()`, `second()`, `nano()`, which are computed.
 
-**Results you must use.** I/O results, resource handles (`File`, `TcpStream`, `TcpListener`), `Result`- and `Optional`-returning queries, value classes such as `Duration` and `BigInteger`, and most value-returning functions are `#NoDiscard`: a statement that drops one warns `W0003`. Use the value, or write `let _ = file.write(bytes);`. [stdlib-api.md](stdlib-api.md) shows the tag before each signature. The value and resource classes are `#Final`: extend them by composition, not inheritance.
+**Results you must use.** I/O results, resource handles (`File`, `TcpStream`, `TcpListener`), `Result`- and `Optional`-returning queries, value classes such as `Duration` and `BigInteger`, and most value-returning functions are `#NoDiscard`: a statement that drops one warns `W0003`. Use the value, or write `let _ = file.write(bytes);`. [stdlib-api.md](stdlib-api.md) shows the tag before each signature. The value and resource classes are `const`: extend them by composition, not inheritance.
 
 **Kernels.** `Std.Digest`, `Std.Math.Math`, the searches, splits, trims, replacements, and case maps of `Std.Text.Strings` (and the `string` members built on them), integer radix text, `Std.Encoding.Utf8.validate`, `Base64`, `Hex`, and `Sorting.sort_ascending` run on built-in C kernels: the same results and traps as the Neura code they replaced, far fewer steps, no capability needed, and callable from tasks. For a list of `int32`, `uint32`, `int64`, `uint64`, or `float64`, prefer `sorting.sort_ascending(values)` to `sorting.sort<T>(values, comparator)`.
 
@@ -100,7 +100,7 @@ import Std.Core.StringBuilder as builders;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let csv = " alpha,beta,gamma ";
-        let parts = csv.trim().split(",");                 // string[list]
+        let parts = csv.trim().split(",");                 // List<string>
         console.print_line(strings.join(parts, " | "));
         console.print_line(parts[1].to_upper_case());
         console.print_line(csv.contains("beta").to_string());
@@ -150,7 +150,7 @@ import Std.Core.Error as error;
 import Std.Core.Optional as optional;
 import Std.Core.Result as result;
 
-let parse_port = func(text: string) -> result.Result<int> {
+const parse_port = func(text: string) -> result.Result<int> {
     match (int32.parse(text)) {
         result.Result.Ok(value) => {
             if (value < 1 || value > 65535) {
@@ -164,7 +164,7 @@ let parse_port = func(text: string) -> result.Result<int> {
     }
 };
 
-let find_user = func(id: int) -> optional.Optional<string> {
+const find_user = func(id: int) -> string? {
     return if (id == 1) optional.Optional<string>.Some("ada") else optional.Optional<string>.None;
 };
 
@@ -211,8 +211,8 @@ ada true
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Collections.ArrayList as array_lists;
-import Std.Collections.HashMap as maps;
-import Std.Collections.HashSet as sets;
+import Std.Collections.Map as maps;
+import Std.Collections.Set as sets;
 import Std.Collections.TreeMap as tree_maps;
 import Std.Collections.Sorting as sorting;
 import Std.Collections.Lists as lists;
@@ -223,7 +223,7 @@ import Std.Text.Strings as strings;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         // Built-in list plus helpers
-        let numbers: int[list] = new([5, 3, 9, 1]);
+        let numbers: List<int> = new([5, 3, 9, 1]);
         sorting.sort_ascending(numbers);                          // in place, on a kernel
         lists.insert_at<int>(numbers, 0, 0);
         console.println("{} {} {}", numbers[0], numbers[1], numbers.length);
@@ -235,7 +235,7 @@ let App = module:program.Entry (
         names.sort(strings.compare);                              // a function value as comparator
         console.print_line(names.to_string());
 
-        // HashMap
+        // Map
         let ages = maps.create<string, int>();
         ages.set("ada", 36);
         ages.set("lin", 29);
@@ -255,7 +255,7 @@ let App = module:program.Entry (
             console.println("{}={}", entry[0], entry[1]);
         }
 
-        // HashSet
+        // Set
         let seen = sets.create<int>();
         seen.add(3);
         seen.add(3);
@@ -315,7 +315,7 @@ import Std.Fs.Path as path;
 import Std.Core.Result as result;
 import Std.Core.Unit as unit;
 
-let copy_upper = func(source: string, target: string) -> result.Result<unit.Unit> {
+const copy_upper = func(source: string, target: string) -> result.Result<unit.Unit> {
     match (fs.read_text(path.of(source))) {
         result.Result.Ok(text) => {
             return fs.write_text(path.of(target), text.to_upper_case());
@@ -326,7 +326,7 @@ let copy_upper = func(source: string, target: string) -> result.Result<unit.Unit
     }
 };
 
-let list_dir = func(directory: string) {
+const list_dir = func(directory: string) {
     match (fs.list(path.of(directory))) {
         result.Result.Ok(entries) => {
             for (let entry in entries) {
@@ -339,9 +339,9 @@ let list_dir = func(directory: string) {
     }
 };
 
-let first_bytes = func(location: string) -> result.Result<uint8[list]> {
-    return files.with_open<uint8[list]>(path.of(location), files.OpenMode.Read,
-        func(file: files.File) -> result.Result<uint8[list]> => file.read(16));   // closed for you
+const first_bytes = func(location: string) -> result.Result<List<uint8>> {
+    return files.with_open<List<uint8>>(path.of(location), files.OpenMode.Read,
+        func(file: files.File) -> result.Result<List<uint8>> => file.read(16));   // closed for you
 };
 ```
 
@@ -384,7 +384,7 @@ let App = module:program.Entry (
                 return program.ExitCode.Failure;
             },
         }
-        let members: (string, json.JsonValue)[list] = new;
+        let members: List<(string, json.JsonValue)> = new;
         members.append(("ok", json.JsonValue.Boolean(true)));
         members.append(("count", json.number_of_int64(3)));
         console.print_line(json.write(json.JsonValue.Object(members)));
@@ -398,7 +398,7 @@ name: "Ada"
 {"ok":true,"count":3}
 ```
 
-`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(JsonValue[list]) | Object((string, JsonValue)[list])`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
+`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(List<JsonValue>) | Object(List<(string, JsonValue)>)`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
 
 ## Time
 
@@ -412,7 +412,7 @@ import Std.Core.Result as result;
 let timeout = durations.of_seconds(30).plus(durations.of_millis(500));
 let millis = timeout.to_millis();
 
-let wait_a_bit = func {
+const wait_a_bit = func {
     let clock = system_clocks.create();
     let started = clock.monotonic();          // Result<Duration>
     let _ = clock.sleep(durations.of_millis(10));
@@ -423,7 +423,7 @@ let wait_a_bit = func {
 };
 ```
 
-`Duration` (nanosecond precision) and `Instant` are `#Final`, `#NoDiscard` value classes with arithmetic methods; their stored components are fields (`instant.epoch_seconds`, `date.year`, `offset.total_seconds`); `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset` (fixed offsets only, no time zones), and `DayOfWeek` cover calendars. `Clock` is an interface implemented by `SystemClock` and `FixedClock`; take a `Clock` parameter to make code testable. Reading the clock needs the clock capability.
+`Duration` (nanosecond precision) and `Instant` are `const`, `#NoDiscard` value classes with arithmetic methods; their stored components are fields (`instant.epoch_seconds`, `date.year`, `offset.total_seconds`); `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset` (fixed offsets only, no time zones), and `DayOfWeek` cover calendars. `Clock` is an interface implemented by `SystemClock` and `FixedClock`; take a `Clock` parameter to make code testable. Reading the clock needs the clock capability.
 
 ## Randomness
 
@@ -439,7 +439,7 @@ let App = module:program.Entry (
         let first = rng.next_int_below(100);
         let again = randoms.seeded(42).next_int_below(100);
         console.println("{}", first == again);
-        let deck: int[list] = new([1, 2, 3, 4]);
+        let deck: List<int> = new([1, 2, 3, 4]);
         rng.shuffle<int>(deck);
         console.println("{}", deck.length);
         return program.ExitCode.Ok;
@@ -462,7 +462,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Log.Logger as loggers;
 
-let home = func -> string {
+const home = func -> string {
     return match (program.Environment.get("HOME")) {
         program.Environment.Lookup.Found(value) => value,
         program.Environment.Lookup.Missing => "",
@@ -472,7 +472,7 @@ let home = func -> string {
 
 let log = loggers.create("app", func(line: string) { console.error_line(line); }, loggers.LogLevel.Info);
 
-let stop = func {
+const stop = func {
     log.level = loggers.LogLevel.Debug;               // a field: no set_level
     log.info("stopping");
     program.Process.exit(program.ExitCode.Failure);   // or Process.exit(3)
@@ -516,7 +516,7 @@ Assertions: `assert`, `assert_with`, `fail`, `assert_equal_int32`, `assert_equal
 | --- | --- |
 | `Std.Core` | `Optional`, `Result`, `Error`, `Unit`, `Cell`, `Ordering`, `Comparable`, `Comparators`, `Hash`, `IntRange`, `Version`, `String`, `StringBuilder`, `Variadic`, `Failure`, `Bool`, `Int8`..`Int64`, `UInt8`..`UInt64`, `Float16`, `BFloat16`, `Float32`, `Float64` |
 | `Std.Text` | `Strings`, `Scalars`, `Regex`, `Charsets` |
-| `Std.Collections` | Interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; classes `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `HashMap`, `HashSet`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`; helpers `Sorting`, `Lists`, `Sets`, `Maps` |
+| `Std.Collections` | Interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; classes `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `Map`, `Set`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`; helpers `Sorting`, `Lists`, `Sets`, `Maps` |
 | `Std.Math` | `Math`, `BigInteger`, `BigDecimal` |
 | `Std.Time` | `Duration`, `Instant`, `Clock`, `SystemClock`, `FixedClock`, `Stopwatch`, `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset`, `DayOfWeek` |
 | `Std.Concurrent` | `Task`, `Scope`, `Channel`, `Cancellation`, `Timer`, `Tasks`, `WorkerGroup`, `Parallel`, `AtomicInt64`, `Semaphore`, `Guarded` |

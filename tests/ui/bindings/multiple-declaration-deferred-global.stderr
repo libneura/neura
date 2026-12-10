@@ -1,0 +1,9 @@
+error[E0447]: a deferred 'last' binding must be a local or an instance field
+ --> $DIR/multiple-declaration-deferred-global.nra:2:6
+  |
+2 | last a, b: int;
+  |      ^ 'a' is declared without a value
+  |
+  = help: give the names their values where they are declared, or declare them inside a function body
+
+For more information about this error, try `neura explain E0447`.

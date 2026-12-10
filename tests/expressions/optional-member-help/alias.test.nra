@@ -4,9 +4,9 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let take = func(p: Unique<Point>) -> int64 => 1;
+const take = func(p: Unique<Point>) -> int64 => 1;
 
-let run = func(owner: Unique<Point>?) -> int64 {
+const run = func(owner: Unique<Point>?) -> int64 {
     if (owner != nil) {
         return take(owner.move());
     }

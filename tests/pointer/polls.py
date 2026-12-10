@@ -44,7 +44,7 @@ let Config = class (
     };
 );
 
-let use = func(owner: SharedPointer<Config>, slot: AtomicPointer<Config>, counter: LockedPointer<int>) -> int {
+const use = func(owner: SharedPointer<Config>, slot: AtomicPointer<Config>, counter: LockedPointer<int>) -> int {
     last copy = owner.clone();
     last cache: SoftPointer<Config> = new(copy);
     last spare: SoftPointer<Config> = new(copy);
@@ -78,7 +78,7 @@ let use = func(owner: SharedPointer<Config>, slot: AtomicPointer<Config>, counte
     return if (weak.is_alive() && replaced && kept) level + counter.read() else 0;
 };
 
-let run = func() -> int {
+const run = func() -> int {
     let root: SharedPointer<Config> = new(new Config(3));
     let slot: AtomicPointer<Config> = new(root);
     let counter: LockedPointer<int> = new(0);

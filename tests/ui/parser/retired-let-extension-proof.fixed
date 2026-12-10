@@ -1,5 +1,5 @@
 // The retired 'let.extension' and 'let.proof' (E0273).
-export extension let shout = func(text: string) -> string => text + "!";
+export extension const shout = func(text: string) -> string => text + "!";
 
 let Base = module (
     .Pure

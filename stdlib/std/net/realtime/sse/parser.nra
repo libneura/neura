@@ -34,8 +34,8 @@ export let Parser = module (
     export const LimitErrorCode: string = "sse.limit";
 
     /// @brief An incremental event-stream parser holding the WHATWG data, event type and last event ID buffers.
-    .[Final, NotThreadSafe]
-    export let EventStreamParser = class (
+    .[NotThreadSafe]
+    export const EventStreamParser = class (
         /// @brief The longest line accepted, in bytes.
         export last max_line_bytes: int;
         /// @brief The largest data of one event accepted, in bytes.
@@ -45,19 +45,19 @@ export let Parser = module (
             | get: last_event_id;
 
         /// @brief The reconnection time in milliseconds that the latest valid `retry` field set, if any.
-        export let reconnection_time: Optional<int64> = Optional<int64>.None;
+        export let reconnection_time: int64? = Optional<int64>.None;
             | get: reconnection_time;
 
         /// @brief The bytes of the current, unfinished line.
-        let line: uint8[list] = new;
+        let line: List<uint8> = new;
         /// @brief Whether an LF that follows immediately is the second half of a CRLF.
         let after_cr: bool = false;
         /// @brief Whether the byte-order-mark check at the start of the stream is done.
         let bom_checked: bool = false;
         /// @brief The first bytes held while checking for a byte order mark.
-        let head: uint8[list] = new;
+        let head: List<uint8> = new;
         /// @brief The values of the `data` lines of the current block.
-        let data_lines: string[list] = new;
+        let data_lines: List<string> = new;
         /// @brief The total size of the data buffer of the current block, in bytes.
         let data_size: int = 0;
         /// @brief The event type buffer.
@@ -65,15 +65,15 @@ export let Parser = module (
         /// @brief The last event ID buffer.
         let id_buffer: string;
         /// @brief The reconnection time a `retry` field of the current block set.
-        let block_retry: Optional<int64> = Optional<int64>.None;
+        let block_retry: int64? = Optional<int64>.None;
         /// @brief Events dispatched during the current `feed`.
-        let ready: SseEvent[list] = new;
+        let ready: List<SseEvent> = new;
         /// @brief The first limit failure of the current `feed`, if any.
         let failure: string = "";
 
         /// @brief A parser with the limits whose ID buffer starts as `initial_id` (empty for a new source).
         /// A limit below 1 traps with "invalid argument: limit below 1".
-        export let init = func(initial_id: string, line_limit: int, event_limit: int) {
+        export const init = func(initial_id: string, line_limit: int, event_limit: int) {
             if (line_limit < 1 || event_limit < 1) {
                 trap_with_message("invalid argument: limit below 1");
             }
@@ -84,13 +84,13 @@ export let Parser = module (
         };
 
         /// @brief `EventStreamParser(max line N bytes, max event M bytes)`; the buffered text is not shown.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "EventStreamParser(max line " + max_line_bytes.to_string() + " bytes, max event "
             + max_event_bytes.to_string() + " bytes)";
 
         /// @brief Parses the chunk and returns the events it completes, in order, or a `sse.limit` error.
         .NoDiscard
-        export let feed = func(chunk: uint8[list]) -> Result<SseEvent[list]> {
+        export const feed = func(chunk: List<uint8>) -> Result<List<SseEvent>> {
             ready = new;
             for (let b in chunk) {
                 if (bom_checked) {
@@ -102,17 +102,17 @@ export let Parser = module (
                     last message = failure;
                     failure = "";
                     line = new;
-                    return Result<SseEvent[list]>.Err(errors.custom(LimitErrorCode, message));
+                    return Result<List<SseEvent>>.Err(errors.custom(LimitErrorCode, message));
                 }
             }
             last events = ready;
             ready = new;
-            return Result<SseEvent[list]>.Ok(events);
+            return Result<List<SseEvent>>.Ok(events);
         };
 
         /// @brief Ends the stream: the unfinished line and the undispatched block are discarded, and the parser
         /// is ready for a new stream with the same last event ID.
-        export let finish = func {
+        export const finish = func {
             line = new;
             after_cr = false;
             bom_checked = false;
@@ -126,7 +126,7 @@ export let Parser = module (
 
         /// @brief Holds the first bytes until they are known to be, or not to be, a UTF-8 byte order mark
         /// (0xEF 0xBB 0xBF).
-        let check_bom = func(b: uint8) {
+        const check_bom = func(b: uint8) {
             head.append(b);
             last n = head.length;
             last expected: uint8 = if (n == 1) 239 else (if (n == 2) 187 else 191);
@@ -146,7 +146,7 @@ export let Parser = module (
         };
 
         /// @brief Adds one byte of the stream after the byte order mark.
-        let take = func(b: uint8) {
+        const take = func(b: uint8) {
             if (b == 10) {
                 if (after_cr) {
                     after_cr = false;
@@ -171,7 +171,7 @@ export let Parser = module (
         };
 
         /// @brief Processes the finished line.
-        let end_line = func {
+        const end_line = func {
             if (line.length == 0) {
                 dispatch();
                 return;
@@ -194,7 +194,7 @@ export let Parser = module (
         };
 
         /// @brief Processes one field; names compare exactly.
-        let field = func(name: string, value: string) {
+        const field = func(name: string, value: string) {
             if (name == "data") {
                 data_size = data_size + value.byte_length + 1;
                 if (data_size > max_event_bytes) {
@@ -222,7 +222,7 @@ export let Parser = module (
         };
 
         /// @brief Dispatches the current block (WHATWG HTML section 9.2.6, "dispatch the event").
-        let dispatch = func {
+        const dispatch = func {
             last_event_id = id_buffer;
             if (data_lines.length == 0) {
                 type_buffer = "";
@@ -261,7 +261,7 @@ export let Parser = module (
     /// @brief The value of a `retry` field: one or more ASCII digits read in base ten, saturating at
     /// `MaxRetryMillis`; `None` for anything else, including the empty value.
     .[NoDiscard, Pure]
-    export let parse_retry = func(value: string) -> Optional<int64> {
+    export let parse_retry = func(value: string) -> int64? {
         last length = value.byte_length;
         if (length == 0) {
             return Optional<int64>.None;

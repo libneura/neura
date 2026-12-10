@@ -38,14 +38,14 @@ let Plain = class (
     export let n: int = 1;
 );
 
-let Light = enum (Red, Green);
+const Light = enum (Red, Green);
 
-let note = func(text: string) -> string {
+const note = func(text: string) -> string {
     console.print_line("evaluate " + text);
     return text;
 };
 
-let maybe_size = func(n: int) -> Size? {
+const maybe_size = func(n: int) -> Size? {
     if (n % 2 == 0) {
         return nil;
     }
@@ -53,9 +53,9 @@ let maybe_size = func(n: int) -> Size? {
 };
 
 .Pure
-let describe = func(size: Size, maybe: Size?, count: int?) -> string => $"pure {size} {maybe} {count}";
+const describe = func(size: Size, maybe: Size?, count: int?) -> string => $"pure {size} {maybe} {count}";
 
-let label = func(n: int) -> string {
+const label = func(n: int) -> string {
     last size = new Size(n);
     last maybe = maybe_size(n);
     last count: int? = if (n > 1) n else nil;

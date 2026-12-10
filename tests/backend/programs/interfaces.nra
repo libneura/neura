@@ -96,7 +96,7 @@ let Interfaces = module:program.Entry (
         if (total == 4 && read() == 1) {
             let named: Named = values as Named;
             let umbrella: class = named;
-            let absent: Named = nil;
+            let absent: Named? = nil;
             if (umbrella is Titled && !(absent is Titled)) {
                 console.print_line(named.title());
             }

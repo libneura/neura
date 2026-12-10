@@ -20,20 +20,20 @@ import Std.DynamicForeign.Internal.Scope as scopes;
 .Since("0.1.0")
 export let MethodHandle = module (
     /// @brief A native function address bound to a descriptor.
-    .[Final, NotThreadSafe]
-    export let MethodHandle = class (
+    .[NotThreadSafe]
+    export const MethodHandle = class (
         /// @brief The function's address and the scope of the library that holds it.
-        last target: MemorySegment;
+        last target: MemorySegment?;
         /// @brief The C signature.
         last signature: FunctionDescriptor;
         /// @brief The index of the first variadic argument, or -1 for a function with fixed arguments.
         last first_variadic: int;
         /// @brief The encoded signature for the provider.
-        last encoded: uint8[list];
+        last encoded: List<uint8>;
 
         /// @brief Use Linker.downcall_handle.
-        export let init = func(symbol: MemorySegment, descriptor: FunctionDescriptor, variadic_index: int) {
-            if (symbol.is_null()) {
+        export const init = func(symbol: MemorySegment?, descriptor: FunctionDescriptor, variadic_index: int) {
+            if (symbol == nil) {
                 trap_with_message("invalid argument: null function address");
             }
             target = symbol;
@@ -44,33 +44,33 @@ export let MethodHandle = module (
 
         /// @brief The C signature.
         .Pure
-        export let descriptor = func -> FunctionDescriptor => signature;
+        export const descriptor = func -> FunctionDescriptor => signature;
 
         /// @brief The function's address.
         .Pure
-        export let address = func -> MemorySegment => target;
+        export const address = func -> MemorySegment => target as MemorySegment;
 
         /// @brief Calls the function. Integers, floats, and booleans convert to the declared layouts when they
         /// fit; a string passes a NUL-terminated copy that lives for the call; a MemorySegment passes its address,
         /// or its bytes for a struct; nil passes a null pointer.
-        export let invoke = func(args: ...) -> ForeignValue => invoke_arguments(global(), listed(args));
+        export const invoke = func(args: ...) -> ForeignValue => invoke_arguments(global(), listed(args));
 
         /// @brief invoke, copying a struct result into `allocator`.
-        export let invoke_with = func(allocator: Arena, args: ...) -> ForeignValue =>
+        export const invoke_with = func(allocator: Arena, args: ...) -> ForeignValue =>
             invoke_arguments(allocator, listed(args));
 
         /// @brief Calls a variadic C function whose named parameters `fixed` describes with `args`: the named
         /// arguments, then the variadic ones. Each variadic argument takes the layout C's default argument
         /// promotions give it: an int when an integer fits one and a long long (or unsigned long long) otherwise,
         /// a double for a float, an int for a bool, and an address for a string, a MemorySegment, or nil.
-        export static let call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: Argument[list])
+        export static const call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: List<Argument>)
             -> ForeignValue {
             last layouts = fixed.argument_layouts();
             last named = layouts.length;
             if (args.length < named) {
                 trap_with_message("invalid argument: expected at least " + named.to_string() + " arguments");
             }
-            last promoted: Argument[list] = new;
+            last promoted: List<Argument> = new;
             for (let i = 0; i < args.length; i++) {
                 if (i < named) {
                     promoted.append(args[i]);
@@ -108,14 +108,14 @@ export let MethodHandle = module (
         };
 
         /// @brief Converts packed arguments and calls the function.
-        let invoke_arguments = func(allocator: Arena, args: Argument[list]) -> ForeignValue {
+        const invoke_arguments = func(allocator: Arena, args: List<Argument>) -> ForeignValue {
             last layouts = signature.argument_layouts();
             if (args.length != layouts.length) {
                 trap_with_message("invalid argument: expected " + layouts.length.to_string() + " arguments, got " +
                     args.length.to_string());
             }
-            let temporary: Arena = nil;
-            last values: ForeignValue[list] = new;
+            let temporary: Arena? = nil;
+            last values: List<ForeignValue> = new;
             for (let i = 0; i < args.length; i++) {
                 match (args[i]) {
                     Argument.Text(text) => {
@@ -125,7 +125,7 @@ export let MethodHandle = module (
                         if (temporary == nil) {
                             temporary = of_confined();
                         }
-                        values.append(ForeignValue.Address(temporary.allocate_utf8(text)));
+                        values.append(ForeignValue.Address((temporary as Arena).allocate_utf8(text)));
                     },
                     _ => {
                         values.append(codec.convert(args[i], layouts[i]));
@@ -140,22 +140,22 @@ export let MethodHandle = module (
         };
 
         /// @brief Calls the function with values already tagged by carrier; each must match its layout exactly.
-        export let invoke_values = func(values: ForeignValue[list]) -> ForeignValue =>
+        export const invoke_values = func(values: List<ForeignValue>) -> ForeignValue =>
             invoke_values_with(global(), values);
 
         /// @brief invoke_values, copying a struct result into `allocator`.
-        export let invoke_values_with = func(allocator: Arena, values: ForeignValue[list]) -> ForeignValue {
-            target.scope().check_alive();
+        export const invoke_values_with = func(allocator: Arena, values: List<ForeignValue>) -> ForeignValue {
+            (target as MemorySegment).scope().check_alive();
             last layouts = signature.argument_layouts();
             if (values.length != layouts.length) {
                 trap_with_message("invalid argument: expected " + layouts.length.to_string() + " arguments, got " +
                     values.length.to_string());
             }
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             for (let i = 0; i < values.length; i++) {
                 codec.encode_value(bytes, values[i], layouts[i]);
             }
-            last result = native.call(target.address(), encoded, bytes);
+            last result = native.call((target as MemorySegment).address(), encoded, bytes);
             return match (signature.return_layout()) {
                 Optional.Some(layout) => codec.decode_value(result, 0, layout, allocator),
                 Optional.None => ForeignValue.Void,
@@ -163,13 +163,13 @@ export let MethodHandle = module (
         };
 
         /// @brief Names the handle with its signature and target.
-        export override let to_string = func -> string =>
-            "MethodHandle(" + signature.to_string() + " at " + target.to_string() + ")";
+        export override const to_string = func -> string =>
+            "MethodHandle(" + signature.to_string() + " at " + (target as MemorySegment).to_string() + ")";
     );
 
     /// @brief The arguments of an array as a list.
-    let listed = func(args: Argument[]) -> Argument[list] {
-        last list: Argument[list] = new;
+    let listed = func(args: Argument[]) -> List<Argument> {
+        last list: List<Argument> = new;
         for (let arg in args) {
             list.append(arg);
         }

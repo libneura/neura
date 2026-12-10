@@ -5,8 +5,8 @@ import Std.Test as test;
 
 // Punycode (RFC 3492): the section 7.1 sample strings, overflow and malformed input.
 let PunycodeTests = module (
-    let points = func(values: int[]) -> uint32[list] {
-        last list: uint32[list] = new;
+    let points = func(values: int[]) -> List<uint32> {
+        last list: List<uint32> = new;
         for (let v in values) {
             list.append(v as uint32);
         }
@@ -23,7 +23,7 @@ let PunycodeTests = module (
         } else {
             test.assert_equal_string(strings.to_ascii_lower(expected), encoded);
         }
-        last decoded = test.assert_ok<uint32[list]>(punycode.decode(expected));
+        last decoded = test.assert_ok<List<uint32>>(punycode.decode(expected));
         test.assert_equal<int>(cps.length, decoded.length);
         for (let i = 0; i < cps.length; i++) {
             test.assert_equal<uint32>(cps[i], decoded[i]);
@@ -100,20 +100,20 @@ let PunycodeTests = module (
 
     export let test_malformed_input = func {
         // A digit sequence cut short (python3 -I: b"b".decode("punycode") also fails as incomplete).
-        last truncated = test.assert_err<uint32[list]>(punycode.decode("b"));
+        last truncated = test.assert_err<List<uint32>>(punycode.decode("b"));
         test.assert(parse_kind(truncated) == errors.ParseErrorKind.UnexpectedEnd);
         // Not a base-36 digit.
-        last bad_digit = test.assert_err<uint32[list]>(punycode.decode("ab!c"));
+        last bad_digit = test.assert_err<List<uint32>>(punycode.decode("ab!c"));
         test.assert(parse_kind(bad_digit) == errors.ParseErrorKind.InvalidCharacter);
         test.assert_equal<int>(2, parse_offset(bad_digit));
         // Non-basic code point before the delimiter.
-        last non_basic = test.assert_err<uint32[list]>(punycode.decode("ü-tda"));
+        last non_basic = test.assert_err<List<uint32>>(punycode.decode("ü-tda"));
         test.assert(parse_kind(non_basic) == errors.ParseErrorKind.InvalidCharacter);
         // RFC 3492 section 6.2 consumes the last delimiter only after basic code points, so a leading "-" is
         // read as a digit and rejected (Python's codec consumes it instead and decodes "-abc").
-        test.assert_err<uint32[list]>(punycode.decode("-abc"));
+        test.assert_err<List<uint32>>(punycode.decode("-abc"));
         // "a" decodes to U+0080, a lone digit with value 0: valid by the RFC algorithm (python3 -I agrees).
-        last single = test.assert_ok<uint32[list]>(punycode.decode("a"));
+        last single = test.assert_ok<List<uint32>>(punycode.decode("a"));
         test.assert_equal<int>(1, single.length);
         test.assert_equal<uint32>(128, single[0]);
     };
@@ -121,20 +121,20 @@ let PunycodeTests = module (
     export let test_overflow_is_reported = func {
         // Digit "9" (35) never ends an integer, so eight of them push the weight past maxint (RFC 3492
         // section 6.4); Python's unbounded codec reports the same input as incomplete.
-        last overflow = test.assert_err<uint32[list]>(punycode.decode("99999999"));
+        last overflow = test.assert_err<List<uint32>>(punycode.decode("99999999"));
         test.assert(parse_kind(overflow) == errors.ParseErrorKind.OutOfRange);
         // python3 -I -c "print(b'9999k'.decode('punycode'))" fails with "Invalid character U+19e8dd": the value
         // is above U+10FFFF. b'9999a' decodes to U+737B5.
-        last above = test.assert_err<uint32[list]>(punycode.decode("9999k"));
+        last above = test.assert_err<List<uint32>>(punycode.decode("9999k"));
         test.assert(parse_kind(above) == errors.ParseErrorKind.OutOfRange);
-        last below = test.assert_ok<uint32[list]>(punycode.decode("9999a"));
+        last below = test.assert_ok<List<uint32>>(punycode.decode("9999a"));
         test.assert_equal<int>(1, below.length);
         test.assert_equal<uint32>(473013, below[0]);
         // Twenty "z" digits end early in a value and then run out of input (Python: incomplete).
-        test.assert_err<uint32[list]>(punycode.decode("zzzzzzzzzzzzzzzzzzzz"));
+        test.assert_err<List<uint32>>(punycode.decode("zzzzzzzzzzzzzzzzzzzz"));
         // Encoder overflow (this library's bound, RFC 3492 section 6.4; Python's codec is unbounded): 2000 basic
         // code points and U+10FFFF need a first delta of (0x10FFFF - 0x80) * 2001, above 2^31 - 1.
-        last many: uint32[list] = new;
+        last many: List<uint32> = new;
         for (let i = 0; i < 2000; i++) {
             many.append(97);
         }
@@ -149,7 +149,7 @@ let PunycodeTests = module (
     export let test_round_trip_mixed = func {
         last cps = points([65, 1114111, 66, 128, 67, 65535]);
         last encoded = test.assert_ok<string>(punycode.encode(cps));
-        last back = test.assert_ok<uint32[list]>(punycode.decode(encoded));
+        last back = test.assert_ok<List<uint32>>(punycode.decode(encoded));
         test.assert_equal<int>(6, back.length);
         for (let i = 0; i < 6; i++) {
             test.assert_equal<uint32>(cps[i], back[i]);

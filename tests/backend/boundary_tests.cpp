@@ -572,9 +572,9 @@ export let Boundary = module (
         export let take_back = func(t: Tagged) -> int32 => t.n;
     );
 
-    export let global_core: hidden.Core[list] = new;
-    export let maybe = func -> Optional<Secret> => Optional<Secret>.None;
-    export let many = func -> Tagged[list] => new;
+    export let global_core: List<hidden.Core> = new;
+    export let maybe = func -> Secret? => nil;
+    export let many = func -> List<Tagged> => new;
     export let maker = func -> func() -> Secret => new func() -> Secret => new Secret();
     export let probe = func -> Probe => new Probed();
     export let take = func(core: hidden.Core) -> int32 => core.n;
@@ -587,15 +587,15 @@ export let Boundary = module (
     export let tagged_member = func -> Secret => new Secret();
 
     export let Holder = class (
-        export static let shared: Secret[list] = new;
+        export static let shared: List<Secret> = new;
         export last on_secret: func(Secret) -> void;
-        export let held: Optional<Tagged> = Optional<Tagged>.None;
+        export let held: Tagged? = nil;
             | get: held;
         export let init = func(callback: func(Secret) -> void) {
             on_secret = callback;
         };
     );
-    export let Choice = enum (
+    export const Choice = enum (
         Held(Secret),
         Empty,
     );
@@ -700,15 +700,15 @@ void check_plumbing(const std::vector<std::string>& found, std::vector<std::stri
 constexpr const char* fixture_plumbing = R"nra(import Std.Core.Optional as optional;
 
 export let Plumbing = module (
-    let IdOutcome = enum (Ok(int64), Error(uint32));
+    const IdOutcome = enum (Ok(int64), Error(uint32));
     export let listen = func(host: string, port: int) -> IdOutcome host("neura.net.listen", 1);
     .Hidden
     export let shown = func -> int => 1;
     .[Hidden, Internal]
     export let tagged = func(socket: int64) -> int64 => socket;
 
-    export let Event = enum (Accepted(int64), Closed);
-    export let Rec = record (handle: int64, label: string);
+    export const Event = enum (Accepted(int64), Closed);
+    export const Rec = record (handle: int64, label: string);
 
     export let plain = func(handle: int64) -> int => 0;
     export let defaulted = func(handle: int64 = 3) -> int => 0;
@@ -718,17 +718,17 @@ export let Plumbing = module (
     export let by_flow = func(stream: int64) -> int => 0;
     export let by_loan = func(lease: int64) -> int => 0;
     export let by_number = func(descriptor: int32) -> int => 0;
-    export let plural = func(handles: int64[list]) -> int => 0;
+    export let plural = func(handles: List<int64>) -> int => 0;
     export let variadic = func(ids: ...int64) -> int => 0;
     export let camel = func(socketId: int64) -> int => 0;
     export let narrow = func(handle: int32) -> int => 0;
     export let word = func(handle: int) -> int => 0;
     export let short = func(handle: uint16) -> int => 0;
-    export let maybe = func(handle: optional.Optional<int64>) -> int => 0;
-    export let listed = func(handle: int64[list]) -> int => 0;
+    export let maybe = func(handle: int64?) -> int => 0;
+    export let listed = func(handle: List<int64>) -> int => 0;
     export let array = func(handle: int64[]) -> int => 0;
-    export let fd_result = func -> optional.Optional<int64> => optional.Optional<int64>.None;
-    export let out_bytes = func(request: uint8[list]) -> int => 0;
+    export let fd_result = func -> int64? => nil;
+    export let out_bytes = func(request: List<uint8>) -> int => 0;
     export let out_root = func(root: uint64) -> int => 0;
     export let stream_pair = func -> (int64, string) => (0, "");
     export let callback: func(int64) -> int = func(handle: int64) -> int => 0;
@@ -736,22 +736,22 @@ export let Plumbing = module (
     export let out_tuple = func(pair: (int64, string)) -> int => 0;
     export let out_result = func -> int64 => 0;
     export let out_result_tuple = func -> (int64, string) => (0, "");
-    export let out_result_optional = func -> optional.Optional<int64> => optional.Optional<int64>.None;
+    export let out_result_optional = func -> int64? => nil;
     export let out_global: int64 = 0;
     export const OutConstantStream: int64 = 3;
     export last out_last_handle: int64 = 4;
 
     export let Holder = class (
         export last handle: uint32;
-        export last handles: int64[list];
+        export last handles: List<int64>;
         export last out_number: int64;
         export let init = func(opened: int64) {
             handle = 0;
             handles = new;
             out_number = opened;
         };
-        export static let make = func(sock: int64) -> Holder => new Holder(sock);
-        export static let make_sock = func(fd_number: int64) -> Holder => new Holder(fd_number);
+        export static const make = func(sock: int64) -> Holder => new Holder(sock);
+        export static const make_sock = func(fd_number: int64) -> Holder => new Holder(fd_number);
         export let socket_id = func -> uint64 => 0;
         export let ask = func(service: string) -> int => 0;
         let unexported = func(id: int64) -> int64 => id;
@@ -772,7 +772,7 @@ export let Plumbing = module (
         let text = func -> string => host_handle().to_string();
         export let out_label = func -> string => label;
     );
-    export let Tagged = record (.Internal secret: int, shown: int);
+    export const Tagged = record (.Internal secret: int, shown: int);
 );
 )nra";
 

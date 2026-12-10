@@ -20,7 +20,7 @@ export let MultiplexedTransport = module (
         /// @brief Sends one frame on the stream.
         let send_on = func(stream: StreamId, frame: Frame) -> Result<Unit>;
         /// @brief The next frame of the stream, or `None` once the peer has finished the stream.
-        let receive_on = func(stream: StreamId) -> Result<Optional<Frame>>;
+        let receive_on = func(stream: StreamId) -> Result<Frame?>;
         /// @brief Finishes the local side of the stream.
         let finish_stream = func(stream: StreamId) -> Result<Unit>;
     );

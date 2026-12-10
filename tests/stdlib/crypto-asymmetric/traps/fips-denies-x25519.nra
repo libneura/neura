@@ -7,7 +7,7 @@ import Std.Crypto.Asymmetric.X25519 as x25519;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         crypto_policy.set_policy(crypto_policy.Policy.Fips140_3);
-        let key: uint8[list] = new;
+        let key: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             key.append(i as uint8);
         }

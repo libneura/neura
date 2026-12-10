@@ -1,6 +1,5 @@
 #pragma once
 
-#include "class_hooks.hpp"
 #include "dispatch.hpp"
 #include "ir.hpp"
 #include "purity.hpp"
@@ -118,7 +117,6 @@ private:
     bool kept_by_closure(SymbolId cls) const;
     bool returns_capture(const IrNode& literal) const;
     void capture(const IrNode& literal, SymbolId cls) const;
-    void overwritten(const IrNode& admit);
     void escape(Escape kind, const Span& at, const std::string& callee = {}) const;
     void statements(const std::vector<IrNode>& region);
     void statement(const IrNode& node);
@@ -132,8 +130,6 @@ private:
     DispatchTargets dispatch_;
     Report report_to_;
     EscapePolicy policy_;
-    // The clauses of a hooked program's events, built at the first event.
-    std::optional<HookIndex> hooks_;
     Captured captured_;
     // Each closure layout's `$invoke`.
     std::map<SymbolId, SymbolId> invokes_;

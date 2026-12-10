@@ -15,7 +15,7 @@ let SseFuzzTests = module (
         + "data: tail";
 
     // Feeds every piece, going on after a failure; true when no piece failed.
-    let read = func(bytes: uint8[list], line_limit: int, event_limit: int) -> bool {
+    let read = func(bytes: List<uint8>, line_limit: int, event_limit: int) -> bool {
         last events = new parser.EventStreamParser("", line_limit, event_limit);
         last random = new mutator.Random(bytes.length as int64);
         let clean = true;
@@ -28,15 +28,15 @@ let SseFuzzTests = module (
         return clean;
     };
 
-    let roomy = func(bytes: uint8[list]) -> bool => read(bytes, 4096, 65536);
+    let roomy = func(bytes: List<uint8>) -> bool => read(bytes, 4096, 65536);
 
-    let tight = func(bytes: uint8[list]) -> bool => read(bytes, 24, 16);
+    let tight = func(bytes: List<uint8>) -> bool => read(bytes, 24, 16);
 
     // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
     // runs alone under its own step budget (tests/fuzz/README.md).
-    export let campaigns = func -> mutator.Campaign[list] => new([
-        new mutator.Campaign("streams", new func -> uint8[list] => strings.to_bytes(Stream), 1, 2000, 41, roomy, 99),
-        new mutator.Campaign("streams-past-their-limits", new func -> uint8[list] => strings.to_bytes(Stream),
+    export let campaigns = func -> List<mutator.Campaign> => new([
+        new mutator.Campaign("streams", new func -> List<uint8> => strings.to_bytes(Stream), 1, 2000, 41, roomy, 99),
+        new mutator.Campaign("streams-past-their-limits", new func -> List<uint8> => strings.to_bytes(Stream),
             2, 1000, 42, tight, 90)
     ]);
 

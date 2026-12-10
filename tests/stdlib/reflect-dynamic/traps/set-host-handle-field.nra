@@ -16,7 +16,7 @@ export let Main = module:program.Entry (
                 match (udp.bind(address)) {
                     result.Result.Ok(socket) => {
                         last value = variants.of(socket);
-                        console.print_line("exported: " + value.descriptor().field("id").exported.to_string());
+                        console.print_line("exported: " + (value.descriptor().field("id")?.exported ?? true).to_string());
                         value.set_field(0, variants.of(1 as int64));
                     },
                     result.Result.Err(_) => {

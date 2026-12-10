@@ -540,7 +540,7 @@ jobs:
           tool=stage/bin/neura
           if [ "$RUNNER_OS" = Windows ]; then tool="$tool.exe"; fi
           mkdir identity
-          for source in examples/hello-world/hello-world.nra examples/types/class-hooks.nra examples/concurrency/monitor.nra; do
+          for source in examples/hello-world/hello-world.nra examples/concurrency/monitor.nra; do
             "$tool" build --no-source-map "$source" -o "identity/$(basename "$source" .nra).nvr"
           done
           # --tag, because without it the Windows sha256sum marks each name

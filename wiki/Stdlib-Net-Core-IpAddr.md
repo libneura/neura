@@ -18,13 +18,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **IpAddr** · [`export let IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr))`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L26)
+- **IpAddr** · [`export const IpAddr = enum (V4(v4.Ipv4Addr), V6(v6.Ipv6Addr))`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L26)
   An IPv4 or an IPv6 address. Since 0.3.0.
 - **IpAddr** · [`export let parse = func(text: string) -> Result<IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L31)
   Parses an IPv6 address (with optional zone) when the text contains `:`, otherwise a strict dotted-decimal IPv4 address; the error is that of the parser chosen. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **IpAddr** · [`export let to_string = func(ip: IpAddr) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L48)
   The address's canonical text (dotted decimal, or RFC 5952 with any zone). Tagged `.Pure`, `.ThreadSafe`.
-- **IpAddr** · [`export let octets = func(ip: IpAddr) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L55)
+- **IpAddr** · [`export let octets = func(ip: IpAddr) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L55)
   The address bytes in network order: 4 for IPv4, 16 for IPv6 (the zone is not included). Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **IpAddr** · [`export let family = func(ip: IpAddr) -> AddressFamily`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ip-addr.nra#L62)
   `AddressFamily.Ipv4` or `AddressFamily.Ipv6`. Tagged `.Pure`, `.ThreadSafe`.

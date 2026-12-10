@@ -86,7 +86,7 @@ let UuidTests = module (
         test.assert(low.compare_to(high_last) == ordering.Ordering.Less);
         test.assert(high_last.compare_to(high_first) == ordering.Ordering.Less);
         test.assert(low.compare_to(parsed("00000000-0000-0000-0000-000000000001")) == ordering.Ordering.Equal);
-        test.assert(!low.equals(high_first) && !low.equals(nil));
+        test.assert(!low.equals(high_first));
         let r = randoms.seeded(8);
         let previous = uuids.random(r);
         for (let i = 0; i < 50; i = i + 1) {

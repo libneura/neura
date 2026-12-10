@@ -4,8 +4,8 @@ error[E0462]: 'point' is lent to this with_read callback and cannot be returned
 12 |     return owner.with_read<Point>(func(point: Point) -> Point {
    |            ----- this owner lends its target to the callback until it returns
 13 |         let alias = point;
-14 |         return alias.next;
-   |                ^^^^^^^^^^
+14 |         return alias.next as Point;
+   |                ^^^^^^^^^^^^^^^^^^^
    |
    = note: the owner holds the only reference to its target; a reference kept after the callback could reach the target while the owner moves it or lends it again
    = help: keep a number, a string or a deeply immutable value read from it instead, or move the owner to keep the target

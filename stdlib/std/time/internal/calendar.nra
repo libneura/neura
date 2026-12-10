@@ -169,7 +169,7 @@ export let Calendar = module (
     ///
     /// The first failure is kept and later reads do nothing, so a parser reads straight through and checks ok()
     /// at the end. Offsets are byte offsets (Stdlib.md section 6.3).
-    export let Scanner = class (
+    export const Scanner = class (
         /// @brief The UTF-8 text being parsed.
         last source: string;
         /// @brief The byte offset of the next input byte.
@@ -184,7 +184,7 @@ export let Calendar = module (
         let failure_message: string = "";
 
         /// @brief Initializes the scanner at the start of the supplied text.
-        export let init = func(text: string) {
+        export const init = func(text: string) {
             source = text;
             if (text.byte_length == 0) {
                 fail(error.ParseErrorKind.Empty, 0, "empty input");
@@ -193,31 +193,31 @@ export let Calendar = module (
 
         /// @brief Reports whether scanning has yet to record a failure.
         .Pure
-        export let ok = func -> bool => !failed;
+        export const ok = func -> bool => !failed;
 
         /// @brief Returns the scanner's next byte offset.
         .Pure
-        export let position = func -> int => cursor;
+        export const position = func -> int => cursor;
 
         /// @brief Tests whether the scanner is at the end of the text.
         .Pure
-        export let at_end = func -> bool => cursor >= source.byte_length;
+        export const at_end = func -> bool => cursor >= source.byte_length;
 
         /// @brief The byte at the cursor, or -1 at the end or after a failure.
         .Pure
-        export let peek = func -> int {
+        export const peek = func -> int {
             return if (failed || cursor >= source.byte_length) -1 else source.byte_at(cursor) as int;
         };
 
         /// @brief Tests whether the next byte is an ASCII decimal digit.
         .Pure
-        export let peek_digit = func -> bool {
+        export const peek_digit = func -> bool {
             last b = peek();
             return b >= 48 && b <= 57;
         };
 
         /// @brief Keeps the first failure only.
-        export let fail = func(kind: error.ParseErrorKind, offset: int, message: string) {
+        export const fail = func(kind: error.ParseErrorKind, offset: int, message: string) {
             if (!failed) {
                 failed = true;
                 failure_kind = kind;
@@ -228,7 +228,7 @@ export let Calendar = module (
 
         /// @brief The byte at the cursor does not fit: UnexpectedEnd at the text's length at the end, otherwise
         /// InvalidCharacter at the cursor.
-        export let unexpected = func(expected: string) {
+        export const unexpected = func(expected: string) {
             if (cursor >= source.byte_length) {
                 fail(error.ParseErrorKind.UnexpectedEnd, source.byte_length, "unexpected end of input, expected " + expected);
             } else {
@@ -237,12 +237,12 @@ export let Calendar = module (
         };
 
         /// @brief Records an out-of-range component at its first byte.
-        export let out_of_range = func(offset: int, message: string) {
+        export const out_of_range = func(offset: int, message: string) {
             fail(error.ParseErrorKind.OutOfRange, offset, message);
         };
 
         /// @brief Consumes the byte when it is `b`.
-        export let accept = func(b: int) -> bool {
+        export const accept = func(b: int) -> bool {
             if (peek() == b) {
                 cursor++;
                 return true;
@@ -251,14 +251,14 @@ export let Calendar = module (
         };
 
         /// @brief Consumes an expected byte or records the first mismatch.
-        export let expect = func(b: int, expected: string) {
+        export const expect = func(b: int, expected: string) {
             if (!accept(b)) {
                 unexpected(expected);
             }
         };
 
         /// @brief Exactly `count` decimal digits.
-        export let fixed_digits = func(count: int) -> int64 {
+        export const fixed_digits = func(count: int) -> int64 {
             let value: int64 = 0;
             for (let i in 0 .. count) {
                 if (!peek_digit()) {
@@ -273,7 +273,7 @@ export let Calendar = module (
 
         /// @brief One or more digits as [value, digit count]. A value of 10^18 or more stops growing (it stays
         /// at least 10^18), so callers can report OutOfRange without overflow.
-        export let digits = func -> (uint64, int) {
+        export const digits = func -> (uint64, int) {
             let value: uint64 = 0;
             let count = 0;
             while (peek_digit()) {
@@ -290,7 +290,7 @@ export let Calendar = module (
         };
 
         /// @brief After a point: one through nine digits, scaled to nanoseconds.
-        export let fraction = func -> int {
+        export const fraction = func -> int {
             let value = 0;
             let count = 0;
             while (count < 9 && peek_digit()) {
@@ -310,7 +310,7 @@ export let Calendar = module (
         };
 
         /// @brief Any byte left over is an InvalidCharacter.
-        export let finish = func {
+        export const finish = func {
             if (!failed && cursor < source.byte_length) {
                 fail(error.ParseErrorKind.InvalidCharacter, cursor, "unexpected character");
             }
@@ -318,12 +318,12 @@ export let Calendar = module (
 
         /// @brief Builds a parse error from the recorded failure.
         .Pure
-        export let failure = func -> error.Error {
+        export const failure = func -> error.Error {
             return error.Error.Parse { kind: failure_kind, offset: failure_offset, message: failure_message };
         };
 
         /// @brief Names the scanner and its cursor.
-        export override let to_string = func -> string => "Scanner(at " + cursor.to_string() + ")";
+        export override const to_string = func -> string => "Scanner(at " + cursor.to_string() + ")";
     );
 
     /// @brief A year: exactly four digits, or a sign and at least four digits; -999999 through 999999.

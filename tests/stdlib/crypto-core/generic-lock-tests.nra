@@ -12,12 +12,12 @@ let Pair = class (
     };
 );
 
-let encode = func(value: Pair) -> uint8[list] => new([value.first, value.second]);
-let decode = func(bytes: uint8[list]) -> Pair => new Pair(bytes[0], bytes[1]);
+const encode = func(value: Pair) -> List<uint8> => new([value.first, value.second]);
+const decode = func(bytes: List<uint8>) -> Pair => new Pair(bytes[0], bytes[1]);
 
 let GenericLockTests = module (
     export let test_codec_representation_and_wipe = func {
-        last erased: int[list] = new([0]);
+        last erased: List<int> = new([0]);
         let original = new Pair(19, 23);
         let wrapped = new Secret<Pair>(original, new func(value: Pair) {
             test.assert_equal_int32(19, value.first as int);

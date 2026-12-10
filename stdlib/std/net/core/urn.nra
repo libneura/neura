@@ -17,12 +17,12 @@ import Std.Text.Strings as strings;
 .Since("0.3.0")
 export let Urn = module (
     /// @brief Restricts construction to parse.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief A parsed URN. Equality is URN-equivalence: the lowercased NID and the NSS with uppercase
     /// percent-encoding hex digits are compared, and the r-, q- and f-components are ignored.
-    .[Final, Immutable, ThreadSafe, Since("0.3.0")]
-    export let Urn = class (
+    .[Immutable, ThreadSafe, Since("0.3.0")]
+    export const Urn = class (
         /// @brief The text as parsed.
         last text: string;
         /// @brief The scheme as written (`urn` in any case).
@@ -32,16 +32,16 @@ export let Urn = module (
         /// @brief The namespace-specific string as written (percent-encoded).
         export last nss: string;
         /// @brief The r-component after `?+`, as written.
-        export last r_component: optional.Optional<string>;
+        export last r_component: string?;
         /// @brief The q-component after `?=`, as written.
-        export last q_component: optional.Optional<string>;
+        export last q_component: string?;
         /// @brief The f-component after `#`, as written.
-        export last f_component: optional.Optional<string>;
+        export last f_component: string?;
 
         /// @brief Builds a URN from parsed parts; only this module can name the seal.
-        export let init = func(seal: Seal, source: string, scheme_text: string, nid_text: string,
-            nss_text: string, r: optional.Optional<string>, q: optional.Optional<string>,
-            f: optional.Optional<string>) {
+        export const init = func(seal: Seal, source: string, scheme_text: string, nid_text: string,
+            nss_text: string, r: string?, q: string?,
+            f: string?) {
             text = source;
             scheme = scheme_text;
             nid = nid_text;
@@ -54,19 +54,19 @@ export let Urn = module (
         /// @brief `urn:` + the lowercased NID + `:` + the NSS with percent-encoding hex in uppercase: the text
         /// URN-equivalence compares (RFC 8141 section 3.1). Percent-encoded bytes are not decoded.
         .Pure
-        export let equivalence_key = func -> string =>
+        export const equivalence_key = func -> string =>
             "urn:" + strings.to_ascii_lower(nid) + ":" + uppercase_triplets(nss);
 
         /// @brief The assigned name `urn:<NID>:<NSS>` as written, without the optional components.
         .Pure
-        export let assigned_name = func -> string => scheme + ":" + nid + ":" + nss;
+        export const assigned_name = func -> string => scheme + ":" + nid + ":" + nss;
 
         /// @brief The NSS with percent-encoding decoded. Errors as in PercentEncoding.decode.
         .NoDiscard
-        export let decoded_nss = func -> Result<string> => percent.decode(nss);
+        export const decoded_nss = func -> Result<string> => percent.decode(nss);
 
         /// @brief URN-equivalence (RFC 8141 section 3).
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Urn) {
                 return false;
             }
@@ -75,11 +75,11 @@ export let Urn = module (
 
         /// @brief The hash of the equivalence key, consistent with equals.
         .Pure
-        export override let hash_code = func -> uint32 => hashing.combine(17, equivalence_key().hash_code());
+        export override const hash_code = func -> uint32 => hashing.combine(17, equivalence_key().hash_code());
 
         /// @brief The text as parsed.
         .Pure
-        export override let to_string = func -> string => text;
+        export override const to_string = func -> string => text;
     );
 
     /// @brief Parses a URN.

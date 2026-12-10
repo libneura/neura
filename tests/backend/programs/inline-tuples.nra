@@ -8,7 +8,7 @@ import Std.Program as program;
 import Std.Core.Optional as optional;
 import Std.Core.Variadic as variadic;
 
-let Kind = enum (Pair((int, string)), Wide { left: (int, (bool, string)), right: int }, Plain(int), Nothing);
+const Kind = enum (Pair((int, string)), Wide { left: (int, (bool, string)), right: int }, Plain(int), Nothing);
 
 let Shape = interface (
     let bounds = func() -> (int, int);
@@ -49,7 +49,7 @@ let Cell = class (
 );
 
 // A tuple in a typed variadic parameter is an element of the packed array; in an untyped one it becomes its text.
-let total_of = func(first: int, rest: ...(int, string)) -> int {
+const total_of = func(first: int, rest: ...(int, string)) -> int {
     let total = first;
     for (let row: (int, string) in rest) {
         total += row[0] + row[1].byte_length;
@@ -57,7 +57,7 @@ let total_of = func(first: int, rest: ...(int, string)) -> int {
     return total;
 };
 
-let packed = func(items: ...) -> string {
+const packed = func(items: ...) -> string {
     let text = "";
     for (let argument in items) {
         text = text + match (argument) { variadic.Argument.Text(value) => value, _ => "other" } + "|";
@@ -94,7 +94,7 @@ let Main = module:program.Entry (
         Kind.Nothing => "nothing",
     };
 
-    let first_or = func(items: optional.Optional<(int, string)>, fallback: (int, string)) -> (int, string) => match (items) {
+    let first_or = func(items: (int, string)?, fallback: (int, string)) -> (int, string) => match (items) {
         optional.Optional.Some(value) => value,
         optional.Optional.None => fallback,
     };
@@ -160,7 +160,7 @@ let Main = module:program.Entry (
 
         // Arrays and lists of tuples: elements are stored inline.
         let points: (int, string)[] = [(1, "a"), (2, "b"), (3, "c")];
-        let listed: (int, string)[list] = new([(1, "a"), (2, "b"), (3, "c")]);
+        let listed: List<(int, string)> = new([(1, "a"), (2, "b"), (3, "c")]);
         listed.append((4, "d"));
         listed[0] = (10, "z");
         listed.remove_at(1);
@@ -171,7 +171,7 @@ let Main = module:program.Entry (
         console.print_line(line + listed.length.to_string() + " " + points.length.to_string());
         points[2] = (30, "cc");
         console.print_line(points[2][1] + points[0][0].to_string());
-        let rows: (int, (int, int))[list] = new;
+        let rows: List<(int, (int, int))> = new;
         rows.append((1, (2, 3)));
         rows.append((4, (5, 6)));
         console.print_line(rows[1][1][1].to_string() + rows[0][1][0].to_string());

@@ -4,9 +4,9 @@
 // an expression statement and the first `if` of a chain of them. A name
 // already visible, or an earlier temporary of the block, gives the next
 // name.
-let next = func() -> int => 2;
+const next = func() -> int => 2;
 
-let declared = func() -> bool {
+const declared = func() -> bool {
     let chain_subject = 0;
     let first = next() == 1 or 2;
     if (next() != 3 and 4) {

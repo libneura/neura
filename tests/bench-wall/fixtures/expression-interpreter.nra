@@ -10,7 +10,7 @@
 // held-out/csharp/ExpressionInterpreter.cs print the same line.
 import Std.Core.StringBuilder as builders;
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Core.Int32 as int32s;
 import Std.Program as program;
 import Std.Core.Result as result;
@@ -40,18 +40,12 @@ export let ExpressionInterpreter = module:program.Entry (
         };
     );
 
-    let TokenKind = enum (
+    const TokenKind = enum (
         Number, Name, Plus, Minus, Star, Slash, Percent, Less, Greater, EqualEqual, Assign, LeftParen,
         RightParen, Comma, Semicolon, End
     );
 
-    let Token = class (
-        export last kind: TokenKind;
-        export last text: string;
-        export last value: int64;
-
-        export let init = func(kind: TokenKind, text: string, value: int64) => set;
-    );
+    let Token = class (export kind: TokenKind, export text: string, export value: int64);
 
     let Environment = class (
         export last variables = hash_map.create<string, int64>();
@@ -74,7 +68,10 @@ export let ExpressionInterpreter = module:program.Entry (
     let NumberNode = class:Node (
         export last value: int64;
 
-        export let init = func(value: int64) => set;
+        export let init = func(value: int64) {
+            super.init();
+            instance.value = value;
+        };
 
         export override let evaluate = func(env: Environment) -> int64 => value;
 
@@ -88,7 +85,10 @@ export let ExpressionInterpreter = module:program.Entry (
     let VariableNode = class:Node (
         export last name: string;
 
-        export let init = func(name: string) => set;
+        export let init = func(name: string) {
+            super.init();
+            instance.name = name;
+        };
 
         export override let evaluate = func(env: Environment) -> int64 => env.read(name);
 
@@ -102,7 +102,10 @@ export let ExpressionInterpreter = module:program.Entry (
     let NegateNode = class:Node (
         export last operand: Node;
 
-        export let init = func(operand: Node) => set;
+        export let init = func(operand: Node) {
+            super.init();
+            instance.operand = operand;
+        };
 
         export override let evaluate = func(env: Environment) -> int64 =>
             (Modulus - operand.evaluate(env)) % Modulus;
@@ -121,7 +124,12 @@ export let ExpressionInterpreter = module:program.Entry (
         export last left: Node;
         export last right: Node;
 
-        export let init = func(operator: string, left: Node, right: Node) => set;
+        export let init = func(operator: string, left: Node, right: Node) {
+            super.init();
+            instance.operator = operator;
+            instance.left = left;
+            instance.right = right;
+        };
 
         export override let render = func(out: builders.StringBuilder) {
             out.append("(");
@@ -234,9 +242,13 @@ export let ExpressionInterpreter = module:program.Entry (
 
     let CallNode = class:Node (
         export last name: string;
-        export last arguments: Node[list];
+        export last arguments: List<Node>;
 
-        export let init = func(name: string, arguments: Node[list]) => set;
+        export let init = func(name: string, arguments: List<Node>) {
+            super.init();
+            instance.name = name;
+            instance.arguments = arguments;
+        };
 
         export override let render = func(out: builders.StringBuilder) {
             out.append(name);
@@ -260,7 +272,7 @@ export let ExpressionInterpreter = module:program.Entry (
     );
 
     let MinNode = class:CallNode (
-        export let init = func(arguments: Node[list]) {
+        export let init = func(arguments: List<Node>) {
             super.init("min", arguments);
         };
 
@@ -272,7 +284,7 @@ export let ExpressionInterpreter = module:program.Entry (
     );
 
     let MaxNode = class:CallNode (
-        export let init = func(arguments: Node[list]) {
+        export let init = func(arguments: List<Node>) {
             super.init("max", arguments);
         };
 
@@ -284,7 +296,7 @@ export let ExpressionInterpreter = module:program.Entry (
     );
 
     let IfNode = class:CallNode (
-        export let init = func(arguments: Node[list]) {
+        export let init = func(arguments: List<Node>) {
             super.init("if", arguments);
         };
 
@@ -297,7 +309,7 @@ export let ExpressionInterpreter = module:program.Entry (
     );
 
     let SquareNode = class:CallNode (
-        export let init = func(arguments: Node[list]) {
+        export let init = func(arguments: List<Node>) {
             super.init("square", arguments);
         };
 
@@ -307,12 +319,7 @@ export let ExpressionInterpreter = module:program.Entry (
         };
     );
 
-    let Statement = class (
-        export last target: string;
-        export last expression: Node;
-
-        export let init = func(target: string, expression: Node) => set;
-    );
+    let Statement = class (export target: string, export expression: Node);
 
     let binary = func(kind: TokenKind, left: Node, right: Node) -> Node {
         if (kind == TokenKind.Plus) {
@@ -346,8 +353,8 @@ export let ExpressionInterpreter = module:program.Entry (
 
     let is_letter = func(c: uint8) -> bool => (c >= b'a' && c <= b'z') || c == b'_';
 
-    let tokenize = func(source: string) -> Token[list] {
-        last tokens: Token[list] = new;
+    let tokenize = func(source: string) -> List<Token> {
+        last tokens: List<Token> = new;
         let at = 0;
         while (at < source.byte_length) {
             last c = source.byte_at(at);
@@ -411,10 +418,10 @@ export let ExpressionInterpreter = module:program.Entry (
     };
 
     let Parser = class (
-        last tokens: Token[list];
+        last tokens: List<Token>;
         let position: int = 0;
 
-        export let init = func(source: Token[list]) {
+        export let init = func(source: List<Token>) {
             tokens = source;
         };
 
@@ -433,8 +440,8 @@ export let ExpressionInterpreter = module:program.Entry (
             return advance();
         };
 
-        export let script = func() -> Statement[list] {
-            last statements: Statement[list] = new;
+        export let script = func() -> List<Statement> {
+            last statements: List<Statement> = new;
             while (peek() != TokenKind.End) {
                 last target = expect(TokenKind.Name).text;
                 expect(TokenKind.Assign);
@@ -498,7 +505,7 @@ export let ExpressionInterpreter = module:program.Entry (
                 return new VariableNode(token.text);
             }
             advance();
-            last arguments: Node[list] = new;
+            last arguments: List<Node> = new;
             arguments.append(comparison());
             while (peek() == TokenKind.Comma) {
                 advance();
@@ -577,7 +584,7 @@ export let ExpressionInterpreter = module:program.Entry (
         return out.to_string();
     };
 
-    let parse = func(source: string) -> Statement[list] {
+    let parse = func(source: string) -> List<Statement> {
         last parser = new Parser(tokenize(source));
         return parser.script();
     };

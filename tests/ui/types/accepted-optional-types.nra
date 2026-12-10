@@ -15,14 +15,14 @@ let layered: Box?? = opt.Optional<Box?>.Some(opt.Optional<Box>.None);
 let deeper: Box???? = opt.Optional<Box???>.None;
 let optional_items: string?[] = [opt.Optional<string>.Some("x"), opt.Optional<string>.None];
 let optional_array: string[]? = opt.Optional<string[]>.None;
-let optional_list: string?[list]? = opt.Optional<string?[list]>.None;
+let optional_list: List<string?>? = opt.Optional<List<string?>>.None;
 let pair: (int?, string?)? = opt.Optional<(int?, string?)>.None;
 
 // Parameters, results, function types and type arguments.
-let first = func(box: Box?, pair: (int, string)?) -> Box? => box;
-let wrap = func<T>(value: T?) -> T?? => opt.Optional<T?>.Some(value);
+const first = func(box: Box?, pair: (int, string)?) -> Box? => box;
+const wrap = func<T>(value: T?) -> T?? => opt.Optional<T?>.Some(value);
 let callback: func(int?) -> string?? = func(value: int?) -> string?? => opt.Optional<string?>.None;
-let none = func() -> Box? {
+const none = func() -> Box? {
     return opt.Optional<Box>.None;
 };
 
@@ -33,4 +33,4 @@ let nested: opt.Optional<opt.Optional<Box>> = layered;
 let wrapped: Box?? = wrap<Box>(spelled);
 
 // After `as`, a `??` that an expression follows is coalescing.
-let fallback = func(box: Box?, other: Box) -> Box => box as Box? ?? other;
+const fallback = func(box: Box?, other: Box) -> Box => box as Box? ?? other;

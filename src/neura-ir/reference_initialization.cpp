@@ -72,6 +72,12 @@ public:
     void initializers(const Declaration& cls) {
         if (fields_.empty()) return;
         Flow flow{std::vector<Binding>(fields_.size(), Binding::Unbound)};
+        // A header's constructor binds its components before the body's
+        // field initializers run, so an initializer may read them.
+        for (const auto& member : cls.members) {
+            if (!member.component) continue;
+            if (const auto index = field_index(member.name)) flow.fields[*index] = Binding::Bound;
+        }
         for (const auto& member : cls.members) {
             if (member.kind != Declaration::Kind::Binding || member.static_member || !member.initializer)
                 continue;

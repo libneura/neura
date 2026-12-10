@@ -47,15 +47,15 @@ let RegexTests = module (
         check_error(pattern, error.ParseErrorKind.OutOfRange, offset, message);
     };
 
-    let texts = func(matches: regex.RegexMatch[list]) -> string[list] {
-        let values: string[list] = new;
+    let texts = func(matches: List<regex.RegexMatch>) -> List<string> {
+        let values: List<string> = new;
         for (let m in matches) {
             values.append(m.text());
         }
         return values;
     };
 
-    let require_match = func(m: regex.RegexMatch = nil) -> regex.RegexMatch {
+    let require_match = func(m: regex.RegexMatch? = nil) -> regex.RegexMatch {
         if (m == nil) {
             trap_with_message("expected the regex to match");
         }
@@ -290,7 +290,7 @@ let RegexTests = module (
         test.assert_equal_int32(0, words.find_all("").length);
         test.assert_equal_int32(0, words.find_all(" ,.").length);
         // After an empty match the search resumes one scalar later.
-        let starts: int[list] = new;
+        let starts: List<int> = new;
         for (let m in compiled("").find_all("aé🙂")) {
             starts.append(m.start);
         }

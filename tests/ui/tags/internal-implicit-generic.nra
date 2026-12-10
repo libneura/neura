@@ -4,6 +4,6 @@
 import Acme.Shapes as shapes;
 
 let Box = class<T>:shapes.Origin (
-    export let held: T[list];
+    export let held: List<T>;
 );
 let box = new Box<int32>();

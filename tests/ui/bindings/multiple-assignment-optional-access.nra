@@ -1,0 +1,8 @@
+// An optional access is not a place (E0233).
+let Point = class (
+    export let x: int = 0;
+);
+
+let f = func(p: Point, q: Point) {
+    p.x, q?.x = 1, 2;
+};

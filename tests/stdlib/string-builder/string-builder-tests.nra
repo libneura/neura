@@ -55,7 +55,7 @@ let StringBuilderTests = module (
         test.assert_equal_string("Aé🙂", b.to_string());
     };
 
-    let utf8 = func(bytes: uint8[list]) -> string {
+    let utf8 = func(bytes: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(bytes);
         test.assert(valid);
         return text;
@@ -129,9 +129,9 @@ let StringBuilderTests = module (
         b.clear();
         b.append_value<Point>(new Point());
         test.assert_equal_string("Point(3)", b.to_string());
-        let names: string[list] = new(["a", "b"]);
+        let names: List<string> = new(["a", "b"]);
         b.clear();
-        b.append_value<string[list]>(names);
+        b.append_value<List<string>>(names);
         test.assert_equal_string("[a, b]", b.to_string());
     };
 
@@ -192,7 +192,6 @@ let StringBuilderTests = module (
         test.assert(b === a);
         test.assert_equal<uint32>(a.hash_code(), b.hash_code());
         test.assert_equal_string("samé", a.to_string());
-        test.assert(!a.equals(nil));
         b.clear();
         test.assert(!(a === b));
     };

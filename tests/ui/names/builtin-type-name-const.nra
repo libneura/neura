@@ -1,0 +1,5 @@
+// A `const` class, record or interface named `List` is refused as a `let`
+// one is (E0589): the name means the built-in list wherever a type is read.
+// `Map` and `Set` are library classes, not built-in names, so a program may
+// declare its own (tests/ui/lists/list-type-accepted.nra).
+const List = record (x: int);

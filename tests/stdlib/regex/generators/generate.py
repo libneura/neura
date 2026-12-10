@@ -42,8 +42,8 @@ export let RegexCheck = module (
         }
     };
 
-    export let spans = func(r: regex.Regex, m: regex.RegexMatch) -> int[list] {
-        let values: int[list] = new;
+    export let spans = func(r: regex.Regex, m: regex.RegexMatch) -> List<int> {
+        let values: List<int> = new;
         let g = 0;
         while (g <= r.group_count()) {
             let start = m.group_start(g);
@@ -63,9 +63,9 @@ export let RegexCheck = module (
         return values;
     };
 
-    export let check = func(pattern: string, flags: int, input: string, full: bool, expected: int[list]) -> void {
+    export let check = func(pattern: string, flags: int, input: string, full: bool, expected: List<int>) -> void {
         let r = compile_flags(pattern, flags);
-        let actual: int[list] = new;
+        let actual: List<int> = new;
         let all = r.find_all(input);
         for (let m in all) {
             for (let value in spans(r, m)) {

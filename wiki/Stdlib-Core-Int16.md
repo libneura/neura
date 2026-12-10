@@ -39,15 +39,15 @@ The following public declarations are taken from the module source; each links t
   Square-and-multiply with checked multiplication (an overflow traps with reason 1). The factor is squared only while exponent bits remain, so each intermediate divides the result. A negative exponent traps; pow(0, 0) is 1. Tagged `.Pure`, `.ThreadSafe`.
 - **Int16** · [`export let gcd = func(a: int16, b: int16) -> int16`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L92)
   Euclid's algorithm in the negative range, where every magnitude fits. gcd(0, 0) is 0. Traps (reason 1) when the result, 2^(Bits - 1), does not fit. Tagged `.Pure`, `.ThreadSafe`.
-- **Int16** · [`export let checked_add = func(a: int16, b: int16) -> Optional<int16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L111)
+- **Int16** · [`export let checked_add = func(a: int16, b: int16) -> int16?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L111)
   None where the operator would trap. Each test runs before the operation, so nothing overflows. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Int16** · [`export let checked_sub = func(a: int16, b: int16) -> Optional<int16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L120)
+- **Int16** · [`export let checked_sub = func(a: int16, b: int16) -> int16?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L120)
   Returns the difference in Some, or None when it falls outside the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Int16** · [`export let checked_mul = func(a: int16, b: int16) -> Optional<int16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L129)
+- **Int16** · [`export let checked_mul = func(a: int16, b: int16) -> int16?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L129)
   Returns the product in Some, or None when it falls outside the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Int16** · [`export let checked_div = func(a: int16, b: int16) -> Optional<int16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L135)
+- **Int16** · [`export let checked_div = func(a: int16, b: int16) -> int16?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L135)
   None for a zero divisor and for Min / -1. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Int16** · [`export let checked_rem = func(a: int16, b: int16) -> Optional<int16>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L144)
+- **Int16** · [`export let checked_rem = func(a: int16, b: int16) -> int16?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L144)
   None for a zero divisor. Min % -1 is 0, as for the operator. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Int16** · [`export let wrapping_add = func(a: int16, b: int16) -> int16`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int16.nra#L151)
   The result modulo 2^Bits: the operation runs on the unsigned pattern and converts back (section 7.2). Tagged `.Pure`, `.ThreadSafe`.

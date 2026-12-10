@@ -14,7 +14,7 @@ synchronized let Budget = class (
     };
 );
 
-let spend = func(budget: Budget, amount: int8) -> int8 => budget.spend(amount);
+const spend = func(budget: Budget, amount: int8) -> int8 => budget.spend(amount);
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

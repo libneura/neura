@@ -83,7 +83,7 @@ The trusted file `stdlib/std/reflect/internal/intrinsics.nra` declares the modul
 | `ordinal` | a value | `int32` | the constant ordinal of a value type; for a reference a `ClassIs` chain over the universe classes, most-derived first, nil 0; for an `any` its tag, and for tag 0 the class chain, a box giving its content's ordinal | implemented, proposed |
 | `ordinal_of` | type argument | `int32` | a constant | implemented, proposed |
 | `table` | none | `string[list]` | a list of the descriptor constants, indexed by ordinal | implemented, proposed |
-| `pack` | a value | `any` | `AnyPack`, or a box allocated and filled | implemented, proposed |
+| `pack` | a value | `any?` | an `any?` as itself, absent when it is, with no box and no place in the universe; any other value present: `AnyPack`, or a box allocated and filled | implemented, proposed |
 | `unpack` | type argument, `any?` | the type | a tag test and `AnyUnpack`, or a box test and its field read; otherwise a trap | implemented, proposed |
 | `get`, `set` | `any?`, ordinal, member index (, value) | `any?` / `void` | a chain over the ordinal, then over the member: field read (or getter call) and pack; check, unpack and store (or setter call) | implemented, proposed |
 | `length`, `element`, `variant` | `any?`, ordinal (, index) | `int32` / `any?` / `int32` | `Length`, `Index`, `Project`, `EnumTag`, `EnumProject` on the unboxed value | implemented, proposed |
@@ -118,7 +118,7 @@ M name result-ordinal flags          (flags: v invocable, f final, s static; the
 ## Edge cases
 
 1. A record, a class with a base, an enum with positional and named payloads, a tuple, an array, a list, `Optional<T>`, a function value, a generic instance such as `Box<int32>` and an interface each have a descriptor of the right kind, names and members.
-2. `of_value` of a `Circle` held as `Shape` describes `Circle`; of an absent or a present `Shape?` it is the descriptor of `Shape?`, kind `Enum`, and `is_nil` tells them apart.
+2. `of_value` of a `Circle` held as `Shape` describes `Circle`; of an absent or a present `Shape?` it is the descriptor of `Shape?`, kind `Enum`, and `is_nil` tells them apart. Of an absent `any?` it is the nil descriptor (ordinal 0, name `nil`, kind `Nil`), and of a present one the descriptor of the value the `any` holds. Neither depends on the `Std.Reflect` modules a program imports.
 3. A class the program never allocates is in the universe only when reached; `of<T>()` reaches it.
 4. Field order is declaration order, base fields first.
 5. A field with a getter is read through the getter: its body runs once per read.

@@ -1,0 +1,23 @@
+// Std.Reflect.Type.TypeDescriptor.of_value of an any? (docs/design/Reflect030.md): an absent any? is described
+// by the nil descriptor and a present one by the value it holds. The file imports no other Std.Reflect module,
+// so what it reflects does not depend on the library aliases a program links.
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Type.TypeKind as kinds;
+import Std.Test as test;
+
+let AbsentAnyTests = module (
+    export let test_an_absent_any_is_described_by_the_nil_descriptor = func() -> void {
+        last none: any? = nil;
+        last described = types.of_value(none);
+        test.assert_equal_int32(0, described.ordinal);
+        test.assert_equal_string("nil", described.name);
+        test.assert(described.kind == kinds.TypeKind.Nil);
+    };
+
+    export let test_a_present_any_is_described_by_its_value = func() -> void {
+        last some: any? = 7 as any;
+        last described = types.of_value(some);
+        test.assert_equal_string("int32", described.name);
+        test.assert(described.kind == kinds.TypeKind.Integer);
+    };
+);

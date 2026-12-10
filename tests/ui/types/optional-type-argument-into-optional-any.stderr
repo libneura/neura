@@ -7,6 +7,7 @@ error[E0492]: a value of type int32?? cannot be held in any?
 6 | let layered = pack<int?>(x);
   |               ------------- instantiated here
   |
+  = note: instantiated as 'pack<int32?>'
   = note: an any is never absent: a T? packs into any? only when T is not itself optional, and here T is int32?
   = help: instantiate the function with the payload type, or remove a layer with '??' first
 

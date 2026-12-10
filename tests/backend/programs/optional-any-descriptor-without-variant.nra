@@ -1,0 +1,18 @@
+// Std.Reflect describes an absent any? by the nil descriptor (ordinal 0) and a present one by the
+// value it holds. The program does not import Std.Reflect.Dynamic.Variant; with that import, unused,
+// it prints the same (optional-any-descriptor-with-variant.nra).
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last none: any? = nil;
+        last some: any? = 7 as any;
+        last absent = types.of_value(none);
+        last present = types.of_value(some);
+        console.print_line(absent.ordinal.to_string() + " " + absent.name);
+        console.print_line(present.name);
+        return program.ExitCode.Ok;
+    };
+);

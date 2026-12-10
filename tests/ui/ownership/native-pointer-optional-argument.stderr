@@ -6,5 +6,7 @@ error[E0403]: a managed pointer is not a native value in Std.DynamicForeign
 ...
 18 |     invoke_generic<Pointer<int>?>(ptr);
    |     ---------------------------------- instantiated here
+   |
+   = note: instantiated as 'invoke_generic<Pointer<int32>?>'
 
 For more information about this error, try `neura explain E0403`.

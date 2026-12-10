@@ -98,7 +98,7 @@ struct BorrowCall {
 
 class Checker {
 public:
-    explicit Checker(const IrProgram& program) : program_(program) {}
+    Checker(const IrProgram& program, const InstantiationOrigins* origins) : program_(program), origins_(origins) {}
 
     void check() {
         placement();
@@ -109,7 +109,13 @@ public:
             if (!mentions_owner(body.instructions)) continue;
             State state;
             loops_.clear();
-            statements(body.instructions, state);
+            try {
+                statements(body.instructions, state);
+            } catch (Diagnostic& error) {
+                // In a generic's instance: at the program's call too.
+                if (origins_) origins_->label(error, program_, body.owner);
+                throw;
+            }
         }
         lent_targets();
     }
@@ -861,6 +867,7 @@ private:
     };
 
     const IrProgram& program_;
+    const InstantiationOrigins* origins_ = nullptr;
     std::vector<LoopFrame> loops_;
     // Every with_read and with_mut call outside the pointer implementation.
     std::vector<BorrowCall> borrows_;
@@ -872,6 +879,6 @@ private:
 
 } // namespace
 
-void check_ownership(const IrProgram& program) { Checker(program).check(); }
+void check_ownership(const IrProgram& program, const InstantiationOrigins* origins) { Checker(program, origins).check(); }
 
 } // namespace neura

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "instantiation_origin.hpp"
 #include "ir.hpp"
 
 namespace neura {
@@ -30,6 +31,6 @@ namespace neura {
 //
 // The trusted pointer implementation is not checked. Throws E0460-E0464,
 // E0466 or E0467.
-void check_ownership(const IrProgram& program);
+void check_ownership(const IrProgram& program, const InstantiationOrigins* origins = nullptr);
 
 } // namespace neura

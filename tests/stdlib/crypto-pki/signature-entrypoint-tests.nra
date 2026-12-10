@@ -23,7 +23,7 @@ import * from Std.Core.Result;
 
 // Exercise the default verifier through PKI's certificate, CSR, OCSP and RFC 6962 entry points.
 let SignatureEntrypointTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let certificate_named = func(rows: string[], name: string) -> certificate.Certificate {
         for (let i = 0; i < rows.length; i += 2) {
@@ -35,7 +35,7 @@ let SignatureEntrypointTests = module (
         trap_with_message("missing certificate vector");
     };
 
-    let csr_der = func(name: string) -> uint8[list] {
+    let csr_der = func(name: string) -> List<uint8> {
         last rows = csr_vectors.csrs;
         for (let i = 0; i < rows.length; i += 3) {
             if (rows[i] == name && rows[i + 1] == "der") {
@@ -163,7 +163,7 @@ let SignatureEntrypointTests = module (
             transparency.verify_sct(altered[1], entry, leaf, no_issuer, log))));
 
         // The source fixture keeps apostrophes for quotes and angle brackets for braces.
-        let json: uint8[list] = new;
+        let json: List<uint8> = new;
         for (let byte in utf8.encode(ct_vectors.sth[0])) {
             json.append(if (byte == 39) 34 else (if (byte == 60) 123 else (if (byte == 62) 125 else byte)));
         }

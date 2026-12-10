@@ -303,7 +303,7 @@ let View = class (
 # NeuraIR 1.1 operations; a for loop's step is a latch.
 set(loops "${TEST_DIR}/loops.nra")
 file(WRITE "${loops}" [=[
-const count = func(values: int32[list], limit: int) -> int {
+const count = func(values: List<int32>, limit: int) -> int {
     let total: int = 0;
     for (let i: int = 0; i < limit; i = i + 1) {
         total = total + i % 3;
@@ -1164,7 +1164,7 @@ file(WRITE "${TEST_DIR}/tag-pure-fresh.nra" [=[
 import Std.Collections.Sorting as sorting;
 
 let Box = class (
-    export let items: int64[list] = new;
+    export let items: List<int64> = new;
 );
 
 const fill = func(box: Box, value: int64) {
@@ -1173,7 +1173,7 @@ const fill = func(box: Box, value: int64) {
 
 .Pure
 const smallest = func(a: int64, b: int64) -> int64 {
-    let items: int64[list] = new([a, b]);
+    let items: List<int64> = new([a, b]);
     sorting.sort_ascending(items);
     return items[0];
 };

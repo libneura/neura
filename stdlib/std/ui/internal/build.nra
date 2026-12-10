@@ -67,14 +67,14 @@ export let Build = module (
     };
 
     /// @brief The slot values of `view` in the order their holes were evaluated (document order).
-    export let slots_in_order = func(view: ui.View) -> storage.Slot[list] {
-        last reversed: storage.Slot[list] = new();
+    export let slots_in_order = func(view: ui.View) -> List<storage.Slot> {
+        last reversed: List<storage.Slot> = new();
         let slot = view.last_slot;
         while (slot != nil) {
             reversed.append(slot);
             slot = slot.next;
         }
-        last result: storage.Slot[list] = new();
+        last result: List<storage.Slot> = new();
         let i = reversed.length - 1;
         while (i >= 0) {
             result.append(reversed[i]);
@@ -84,14 +84,14 @@ export let Build = module (
     };
 
     /// @brief The items of an `@for` in iteration order.
-    export let items_in_order = func(items: Items) -> Item[list] {
-        last reversed: Item[list] = new();
+    export let items_in_order = func(items: Items) -> List<Item> {
+        last reversed: List<Item> = new();
         let item = items.last_item;
         while (item != nil) {
             reversed.append(item);
             item = item.next;
         }
-        last result: Item[list] = new();
+        last result: List<Item> = new();
         let i = reversed.length - 1;
         while (i >= 0) {
             result.append(reversed[i]);

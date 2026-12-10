@@ -40,13 +40,13 @@ export let RoutePlanner = module:program.Entry (
     );
 
     let Intersection = class (export id: int) (
-        export last roads: Road[list] = new;
+        export last roads: List<Road> = new;
 
     );
 
     let RoadNetwork = class (
-        export last intersections: Intersection[list] = new;
-        export last all_roads: Road[list] = new;
+        export last intersections: List<Intersection> = new;
+        export last all_roads: List<Road> = new;
 
         export let init = func(random: Random) {
             for (let i = 0; i < Width * Height; i++) {
@@ -86,8 +86,8 @@ export let RoutePlanner = module:program.Entry (
 
     // A binary min-heap of (distance, intersection) pairs in two parallel lists.
     let MinHeap = class (
-        last keys: int64[list] = new;
-        last values: int[list] = new;
+        last keys: List<int64> = new;
+        last values: List<int> = new;
 
         export let is_empty = func() -> bool => keys.length == 0;
 
@@ -148,13 +148,13 @@ export let RoutePlanner = module:program.Entry (
         };
     );
 
-    let Route = class (export minutes: int64, export path: int[list], export settled: int);
+    let Route = class (export minutes: int64, export path: List<int>, export settled: int);
 
     let Planner = class (
         last network: RoadNetwork;
-        last distance: int64[list];
-        last previous: int[list];
-        last stamp: int[list];
+        last distance: List<int64>;
+        last previous: List<int>;
+        last stamp: List<int>;
         last heap: MinHeap = new;
         let query: int = 0;
 
@@ -199,7 +199,7 @@ export let RoutePlanner = module:program.Entry (
                     }
                 }
             }
-            last path: int[list] = new;
+            last path: List<int> = new;
             last total = distance_of(target);
             if (total != Unreached) {
                 let at = target;

@@ -189,7 +189,7 @@ let handlers: (func(int) -> int)[] = [add_two, func(x: int) -> int => x - 1];
 ```neura
 import Std.Io.Console as console;
 
-const walk = func(limit: int32, names: string[list]) -> int32 {
+const walk = func(limit: int32, names: List<string>) -> int32 {
     let total: int32 = 0;
     let current: int32 = 0;
 
@@ -337,7 +337,7 @@ The comparison chain `x == 0 or 1 or 2` is retired (E0292); `neura check --fix` 
 <!-- example: check -->
 ```neura
 let numbers = {0 .. 5};                 // int[]: 0, 1, 2, 3, 4
-let evens: int[list] = new(0 .. 8 : 2);      // list: 0, 2, 4, 6
+let evens: List<int> = new(0 .. 8 : 2);      // list: 0, 2, 4, 6
 let descending = 5 .. 0 : -2;           // 5, 3, 1
 let wide: int64[] = 0 .. 3;             // the expected type picks the element type
 const total = func -> int {
@@ -356,8 +356,8 @@ const total = func -> int {
 <!-- example: check -->
 ```neura
 let names: string[] = ["Ada", "Lin"];          // array: fixed length
-let queue: string[list] = new(["first", "second"]); // list: grows and shrinks
-let empty: string[list] = new;                  // empty literal needs a type
+let queue: List<string> = new(["first", "second"]); // list: grows and shrinks
+let empty: List<string> = new;                  // empty literal needs a type
 let rows: string[][] = [["a", "b"], ["c"]];    // jagged
 
 const edit = func {
@@ -691,7 +691,7 @@ let Shape = interface (
     let area = func -> float64;
 );
 
-const largest = func<T: Shape>(items: T[list]) -> float64 {   // bound
+const largest = func<T: Shape>(items: List<T>) -> float64 {   // bound
     let best = 0.0;
     for (let item in items) {
         if (item.area() > best) {

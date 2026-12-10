@@ -124,7 +124,7 @@ let SpiffeTests = module (
 
     export let test_x509_svid_rejects_invalid_identity_material = func {
         last clock = fixed.of(instant.of_epoch_seconds(1735689600, 0));
-        last copy = test.assert_ok<uint8[list]>(pem.decode(vectors.Leaf, "CERTIFICATE"));
+        last copy = test.assert_ok<List<uint8>>(pem.decode(vectors.Leaf, "CERTIFICATE"));
         copy[copy.length - 1] ^= 1;
         last forged = test.assert_err<spiffe.SpiffeId>(spiffe.verify_x509_svid(pem.encode("CERTIFICATE", copy),
             vectors.Root, "example.test", clock));

@@ -16,7 +16,7 @@ let Greeter = interface (
 );
 
 let Store = interface (
-    export let put = func(point: Point, tags: string[list]) -> int64?;
+    export let put = func(point: Point, tags: List<string>) -> int64?;
 );
 
 let Fancy = interface : Greeter (
@@ -36,7 +36,7 @@ let Real = class implements Greeter (
 );
 
 let Recorder = class implements proxies.InvocationHandler (
-    export let log: string[list] = new;
+    export let log: List<string> = new;
     export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant {
         log.append(context.to_string());
         if (context.method.name == "greet") {
@@ -47,7 +47,7 @@ let Recorder = class implements proxies.InvocationHandler (
         }
         if (context.method.name == "put") {
             last point = context.arguments[0].get<Point>();
-            last tags = context.arguments[1].get<string[list]>();
+            last tags = context.arguments[1].get<List<string>>();
             return variants.of(Optional<int64>.Some((point.x + tags.length) as int64));
         }
         if (context.method.name == "shout") {
@@ -79,7 +79,7 @@ let ProxyTests = module (
 
     export let test_arguments_and_results_any_cannot_hold = func() -> void {
         last store = proxies.create<Store>(new Recorder());
-        last tags: string[list] = new;
+        last tags: List<string> = new;
         tags.append("a");
         test.assert(test.assert_some(store.put(new Point(4, 0), tags)) == 5);
     };

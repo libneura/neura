@@ -12,15 +12,15 @@ export let RouteTree = module (
     .[NotThreadSafe]
     export const Node = class (
         /// @brief The segment texts of the literal children.
-        last literal_keys: string[list] = new;
+        last literal_keys: List<string> = new;
         /// @brief The literal children, parallel to `literal_keys`.
-        last literal_children: Node[list] = new;
+        last literal_children: List<Node> = new;
         /// @brief Zero or one parameter child.
-        last parameter_child: Node[list] = new;
+        last parameter_child: List<Node> = new;
         /// @brief The methods of the routes ending here.
-        last methods: string[list] = new;
+        last methods: List<string> = new;
         /// @brief The route indices, parallel to `methods`.
-        last routes: int[list] = new;
+        last routes: List<int> = new;
 
         /// @brief An empty node.
         export const init = func {
@@ -71,7 +71,7 @@ export let RouteTree = module (
 
         /// @brief The route index of the deepest match for `method` from segment `depth`, appending the
         /// parameter values on the way; -1 when nothing matches (the values list is then as on entry).
-        export const find = func(segments: string[list], depth: int, method: string, values: string[list]) -> int {
+        export const find = func(segments: List<string>, depth: int, method: string, values: List<string>) -> int {
             if (depth == segments.length) {
                 return route_for(method);
             }
@@ -98,7 +98,7 @@ export let RouteTree = module (
 
         /// @brief Appends to `found` every method of every route whose pattern matches the segments from
         /// `depth`, without duplicates.
-        export const collect_methods = func(segments: string[list], depth: int, found: string[list]) {
+        export const collect_methods = func(segments: List<string>, depth: int, found: List<string>) {
             if (depth == segments.length) {
                 for (let m in methods) {
                     let present = false;
@@ -142,7 +142,7 @@ export let RouteTree = module (
 
     /// @brief Inserts a route along `pattern_segments`, where a segment `{}` stands for a parameter; returns
     /// the index of an existing route with the same method and shape, or -1.
-    export let insert = func(root: Node, pattern_segments: string[list], method: string, route: int) -> int {
+    export let insert = func(root: Node, pattern_segments: List<string>, method: string, route: int) -> int {
         let node = root;
         for (let segment in pattern_segments) {
             if (segment == "{}") {

@@ -112,7 +112,7 @@ export let Logger = module (
         if (first < 0) {
             return text;
         }
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         for (let i = 0; i < first; i++) {
             out.append(text.byte_at(i));
         }
@@ -167,7 +167,7 @@ export let Logger = module (
     };
 
     /// @brief Appends the uppercase hexadecimal digit of `digit` (0 to 15).
-    let append_hex_digit = func(out: uint8[list], digit: int) {
+    let append_hex_digit = func(out: List<uint8>, digit: int) {
         out.append((if (digit < 10) 48 + digit else 55 + digit) as uint8);
     };
 

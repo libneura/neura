@@ -15,7 +15,7 @@ export let Main = module:program.Entry (
         console.print_line(if (registry.find_name("Channel.Seal") == nil) "no Channel.Seal" else "Channel.Seal");
         let (out, incoming, closer) = channels.open<uint32>(2);
         out.send(5 as uint32);
-        last parts: variants.Variant[list] = new([variants.of(incoming.select_handle())]);
+        last parts: List<variants.Variant> = new([variants.of(incoming.select_handle())]);
         last described = types.of<channels.Receiver<uint32>>();
         last forged = variants.construct(described, 0, parts).get<channels.Receiver<uint32>>();
         console.print_line(forged.try_receive().to_string());

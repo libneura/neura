@@ -12,10 +12,10 @@ import BigIntegerVectors as vectors;
 let BigIntegerReferenceTests = module (
     // Reads numbers and integers from a flat vector list.
     let Reader = class (
-        let data: uint32[list] = new;
+        let data: List<uint32> = new;
         let position: int = 0;
 
-        export let init = func(cases: uint32[list]) -> void {
+        export let init = func(cases: List<uint32>) -> void {
             data = cases;
         };
 
@@ -43,7 +43,7 @@ let BigIntegerReferenceTests = module (
         export let next = func() -> big.BigInteger {
             let code = next_int();
             let count = next_int();
-            let limbs: uint32[list] = new;
+            let limbs: List<uint32> = new;
             for (let i = 0; i < count; i = i + 1) {
                 limbs.append(data[position + i]);
             }

@@ -45,7 +45,7 @@ export let JsonBridge = module (
     /// @brief The value as a JSON tree. A NaN or infinite float and a reference cycle trap.
     .Since("0.3.0")
     export let to_json = func(value: model.Variant) -> JsonValue {
-        last open: model.Variant[list] = new;
+        last open: List<model.Variant> = new;
         return encode_value(value, open);
     };
 
@@ -81,7 +81,7 @@ export let JsonBridge = module (
         return model.construct(0, 0, new).get<T>();
     };
 
-    let encode_value = func(value: model.Variant, open: model.Variant[list]) -> JsonValue {
+    let encode_value = func(value: model.Variant, open: List<model.Variant>) -> JsonValue {
         if (value.is_nil()) {
             return JsonValue.Null;
         }
@@ -107,7 +107,7 @@ export let JsonBridge = module (
         }
         if (type.kind == kinds.TypeKind.List || type.kind == kinds.TypeKind.Array ||
             type.kind == kinds.TypeKind.Tuple) {
-            last items: JsonValue[list] = new;
+            last items: List<JsonValue> = new;
             for (let i in 0 .. value.length()) {
                 items.append(encode_value(value.element(i), open));
             }
@@ -118,10 +118,10 @@ export let JsonBridge = module (
             if (optional_type(type)) {
                 return if (chosen.name == "Some") encode_value(value.element(0), open) else JsonValue.Null;
             }
-            last members: (string, JsonValue)[list] = new;
+            last members: List<(string, JsonValue)> = new;
             members.append(("variant", JsonValue.Text(attributes.variant_serial_name(chosen))));
             if (chosen.payloads.length > 0) {
-                last payload: JsonValue[list] = new;
+                last payload: List<JsonValue> = new;
                 for (let i in 0 .. chosen.payloads.length) {
                     payload.append(encode_value(value.element(i), open));
                 }
@@ -136,7 +136,7 @@ export let JsonBridge = module (
                 }
             }
             open.append(value);
-            last members: (string, JsonValue)[list] = new;
+            last members: List<(string, JsonValue)> = new;
             for (let field in type.fields) {
                 if (!attributes.written(field)) {
                     continue;
@@ -181,7 +181,7 @@ export let JsonBridge = module (
                 return Result<model.Variant>.Ok(model.construct(type.ordinal, 0, new));
             }
             last inner = type.variants[1].payloads[0];
-            last arguments: model.Variant[list] = new;
+            last arguments: List<model.Variant> = new;
             match (decode_value(value, path, declared(inner.type_ordinal))) {
                 Result.Ok(item) => {
                     arguments.append(item);
@@ -286,8 +286,8 @@ export let JsonBridge = module (
         else failure("reflect.json.type", path, "a number is not a " + type.name);
     };
 
-    let decode_all = func(items: JsonValue[list], types: int[list], path: string) -> Result<model.Variant[list]> {
-        last values: model.Variant[list] = new;
+    let decode_all = func(items: List<JsonValue>, types: List<int>, path: string) -> Result<List<model.Variant>> {
+        last values: List<model.Variant> = new;
         for (let i in 0 .. items.length) {
             last element_type = if (types.length == 1) types[0] else types[i];
             match (decode_value(items[i], path + "[" + i.to_string() + "]", declared(element_type))) {
@@ -295,14 +295,14 @@ export let JsonBridge = module (
                     values.append(item);
                 },
                 Result.Err(problem) => {
-                    return Result<model.Variant[list]>.Err(problem);
+                    return Result<List<model.Variant>>.Err(problem);
                 },
             }
         }
-        return Result<model.Variant[list]>.Ok(values);
+        return Result<List<model.Variant>>.Ok(values);
     };
 
-    let decode_array = func(items: JsonValue[list], type: model.TypeDescriptor, path: string) -> Result<model.Variant> {
+    let decode_array = func(items: List<JsonValue>, type: model.TypeDescriptor, path: string) -> Result<model.Variant> {
         if (type.kind != kinds.TypeKind.List && type.kind != kinds.TypeKind.Tuple) {
             return failure("reflect.json.type", path, "an array is not a " + type.name);
         }
@@ -315,7 +315,7 @@ export let JsonBridge = module (
         };
     };
 
-    let decode_enum = func(members: (string, JsonValue)[list], type: model.TypeDescriptor, path: string)
+    let decode_enum = func(members: List<(string, JsonValue)>, type: model.TypeDescriptor, path: string)
         -> Result<model.Variant> {
         last name = text_of(json.member(members, "variant"));
         let chosen: model.VariantInfo? = nil;
@@ -332,7 +332,7 @@ export let JsonBridge = module (
             return failure("reflect.json.variant", path, "variant " + name + " takes " +
                 chosen.payloads.length.to_string() + " payloads");
         }
-        last types: int[list] = new;
+        last types: List<int> = new;
         for (let item in chosen.payloads) {
             types.append(item.type_ordinal);
         }
@@ -356,8 +356,8 @@ export let JsonBridge = module (
         }
     };
 
-    let items_of = func(member: JsonValue?) -> JsonValue[list] {
-        last none: JsonValue[list] = new;
+    let items_of = func(member: JsonValue?) -> List<JsonValue> {
+        last none: List<JsonValue> = new;
         match (member) {
             Optional.Some(value) => {
                 return match (value) {
@@ -380,10 +380,10 @@ export let JsonBridge = module (
         else !attributes.type_sensitive(model.descriptor_of(field.type_ordinal));
     };
 
-    let wire_member = func(members: (string, JsonValue)[list], field: model.FieldInfo) -> JsonValue? =>
+    let wire_member = func(members: List<(string, JsonValue)>, field: model.FieldInfo) -> JsonValue? =>
         json.member(members, attributes.serial_name(field));
 
-    let decode_object = func(members: (string, JsonValue)[list], type: model.TypeDescriptor, path: string)
+    let decode_object = func(members: List<(string, JsonValue)>, type: model.TypeDescriptor, path: string)
         -> Result<model.Variant> {
         if (type.kind != kinds.TypeKind.Class && type.kind != kinds.TypeKind.Record) {
             return failure("reflect.json.type", path, "an object is not a " + type.name);
@@ -393,7 +393,7 @@ export let JsonBridge = module (
             if (!constructor.exported || constructor.parameters.length == 0 || !names_fields(constructor.parameters, type)) {
                 continue;
             }
-            last values: model.Variant[list] = new;
+            last values: List<model.Variant> = new;
             for (let parameter in constructor.parameters) {
                 last field = type.field(parameter.name);
                 if (!field) {
@@ -457,7 +457,7 @@ export let JsonBridge = module (
         return failure("reflect.json.type", path, type.name + " has no constructor that decoding can call");
     };
 
-    let names_fields = func(parameters: model.ParamInfo[list], type: model.TypeDescriptor) -> bool {
+    let names_fields = func(parameters: List<model.ParamInfo>, type: model.TypeDescriptor) -> bool {
         for (let parameter in parameters) {
             last field = type.field(parameter.name);
             if (field == nil || field.type_ordinal != parameter.type_ordinal) {

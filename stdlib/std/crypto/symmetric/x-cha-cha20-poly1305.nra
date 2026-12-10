@@ -20,17 +20,17 @@ import Std.Crypto.Internal.Words as words;
 export let XChaCha20Poly1305 = module (
     /// @brief The AEAD under a 32-byte key.
     .[Since("0.3.0")]
-    export const XChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<XChaCha20Poly1305>, uint8[list], uint8[list]> (
-        let key_bytes: uint8[list] = new;
+    export const XChaCha20Poly1305 = class implements AeadCipher<SymmetricKey<XChaCha20Poly1305>, List<uint8>, List<uint8>> (
+        let key_bytes: List<uint8> = new;
 
         /// @brief Keys the cipher with a 32-byte key (typed, or raw bytes); another length traps.
         export const init = func(key: SymmetricKey<XChaCha20Poly1305>) {
             setup(key.expose());
-        } or func(key: uint8[list]) {
+        } or func(key: List<uint8>) {
             setup(key);
         };
 
-        const setup = func(key: uint8[list]) {
+        const setup = func(key: List<uint8>) {
             aead.check_key(key.length == 32, "XChaCha20-Poly1305", "32");
             crypto_policy.require(Algorithm.XChaCha20Poly1305);
             key_bytes = words.copy(key);
@@ -43,7 +43,7 @@ export let XChaCha20Poly1305 = module (
         /// @brief 16.
         export const tag_length = func -> int => 16;
 
-        export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] {
+        export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8> {
             aead.check_nonce(nonce, 24, "XChaCha20-Poly1305");
             let subkey = chacha.hchacha20(key_bytes, words.slice(nonce, 0, 16));
             last out = chacha20_poly1305.seal_with(subkey, chacha20.short_nonce(nonce), plaintext, associated_data);
@@ -51,8 +51,8 @@ export let XChaCha20Poly1305 = module (
             return out;
         };
 
-        export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-            -> Result<uint8[list]> {
+        export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
+            -> Result<List<uint8>> {
             aead.check_nonce(nonce, 24, "XChaCha20-Poly1305");
             let subkey = chacha.hchacha20(key_bytes, words.slice(nonce, 0, 16));
             last out = chacha20_poly1305.open_with(subkey, chacha20.short_nonce(nonce), sealed_bytes, associated_data);

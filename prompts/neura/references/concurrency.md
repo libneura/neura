@@ -345,7 +345,7 @@ let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let squares = parallel.map<int, int>([1, 2, 3, 4], square, parallel.limits(100000, 100000));
         console.println("{} {}", squares[3], squares.length);
-        let calls: (func() -> int)[list] = new([one, two]);
+        let calls: List<(func() -> int)> = new([one, two]);
         let results = tasks.all<int>(calls);                   // results in call order
         console.println("{}", results[0] + results[1]);
         return program.ExitCode.Ok;

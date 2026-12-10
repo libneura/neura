@@ -20,7 +20,7 @@ let HostsTests = module (
         + "fe80::1%eth0 router.local\n"
         + "192.0.2.11 web.example\n");
 
-    let texts = func(found: ips.IpAddr[list]) -> string {
+    let texts = func(found: List<ips.IpAddr>) -> string {
         let out = "";
         for (let ip in found) {
             out += (if (out == "") "" else ",") + ips.to_string(ip);

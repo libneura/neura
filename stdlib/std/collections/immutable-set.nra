@@ -17,7 +17,7 @@ export let ImmutableSet = module (
         last elements: hash_set.Set<T>;
 
         /// @brief Copies the supplied elements into a private hash set, dropping later duplicates.
-        export const init = func(seal: Seal, values: T[list]) {
+        export const init = func(seal: Seal, values: List<T>) {
             elements = hash_set.create<T>();
             elements.add_all(values);
         };
@@ -32,7 +32,7 @@ export let ImmutableSet = module (
         export const contains = func(value: T) -> bool => elements.contains(value);
 
         /// @brief A new built-in list in iteration order.
-        export const to_list = func -> T[list] => elements.to_list();
+        export const to_list = func -> List<T> => elements.to_list();
 
         /// @brief Returns an iterator in first-occurrence order.
         export const iterator = func -> Iterator<T> => elements.iterator();
@@ -70,5 +70,5 @@ export let ImmutableSet = module (
     );
 
     /// @brief Creates a set from a shallow copy of `items`, dropping later duplicates.
-    export let of = func<T>(items: T[list]) -> ImmutableSet<T> => new(Seal.Token, items);
+    export let of = func<T>(items: List<T>) -> ImmutableSet<T> => new(Seal.Token, items);
 );

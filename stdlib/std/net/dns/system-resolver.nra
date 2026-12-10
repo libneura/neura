@@ -18,27 +18,27 @@ export let SystemResolver = module (
     export const Ipv6Only: int = 6;
 
     /// @brief Numeric address texts, or an unsigned host error code (as `Std.Net.Internal.Sockets.AddressesOutcome`).
-    const AddressesOutcome = enum (Ok(string[list]), Error(uint32));
+    const AddressesOutcome = enum (Ok(List<string>), Error(uint32));
 
     /// @brief The addresses of `host` from the system resolver: `family` 0 (any), 4 or 6. Err (Io NotFound) when
     /// the name does not exist; other host errors as Stdlib.md section 4.5 maps them. A family other than 0, 4 or
     /// 6 traps with "invalid argument: family". Addresses the host returns that do not parse are skipped.
     .NoDiscard
-    export let resolve = func(host: string, family: int) -> Result<ips.IpAddr[list]> {
+    export let resolve = func(host: string, family: int) -> Result<List<ips.IpAddr>> {
         if (family != AnyFamily && family != Ipv4Only && family != Ipv6Only) {
             trap_with_message("invalid argument: family");
         }
         return match (host_resolve(host, family)) {
-            AddressesOutcome.Ok(texts) => Result<ips.IpAddr[list]>.Ok(parse_all(texts)),
-            AddressesOutcome.Error(code) => Result<ips.IpAddr[list]>.Err(host_error.io(code, "system resolve failed",
+            AddressesOutcome.Ok(texts) => Result<List<ips.IpAddr>>.Ok(parse_all(texts)),
+            AddressesOutcome.Error(code) => Result<List<ips.IpAddr>>.Err(host_error.io(code, "system resolve failed",
                 host)),
         };
     };
 
     /// @brief The addresses among host texts, skipping any that do not parse.
     .NoDiscard
-    export let parse_all = func(texts: string[list]) -> ips.IpAddr[list] {
-        last out: ips.IpAddr[list] = new;
+    export let parse_all = func(texts: List<string>) -> List<ips.IpAddr> {
+        last out: List<ips.IpAddr> = new;
         for (let text in texts) {
             match (ips.parse(text)) {
                 Result.Ok(ip) => {

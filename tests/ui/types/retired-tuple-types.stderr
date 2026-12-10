@@ -56,16 +56,16 @@ help: write parentheses
    |           ~             ~
 
 error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
-  --> $DIR/retired-tuple-types.nra:14:11
+  --> $DIR/retired-tuple-types.nra:14:16
    |
-14 | let more: [int32,
-   |           ^^^^^^^... a tuple is written in parentheses
+14 | let more: List<[int32,
+   |                ^^^^^^^... a tuple is written in parentheses
    |
 help: write parentheses
    |
-14 | let more: (int32,
-   |           ~
-15 |            string)[list] = new;
+14 | let more: List<(int32,
+   |                ~
+15 |            string)> = new;
    |                  ~
 
 error[E0276]: a tuple type in square brackets is retired; write '(A, B)'

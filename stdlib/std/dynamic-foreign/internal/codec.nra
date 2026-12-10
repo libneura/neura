@@ -15,7 +15,7 @@ export let Codec = module (
     /// @brief The provider's signature for `descriptor`: version 1, the fixed-argument count (65535 when not
     /// variadic), the argument count, the result type, and each argument type.
     .Pure
-    export let signature = func(descriptor: FunctionDescriptor, variadic_index: int) -> uint8[list] {
+    export let signature = func(descriptor: FunctionDescriptor, variadic_index: int) -> List<uint8> {
         last layouts = descriptor.argument_layouts();
         if (variadic_index >= 0) {
             if (variadic_index > layouts.length) {
@@ -25,7 +25,7 @@ export let Codec = module (
                 check_promoted(layouts[i]);
             }
         }
-        last encoded: uint8[list] = new;
+        last encoded: List<uint8> = new;
         encoded.append(1);
         put_u16(encoded, if (variadic_index < 0) 65535 else variadic_index);
         put_u16(encoded, layouts.length);
@@ -49,7 +49,7 @@ export let Codec = module (
         if (layout.shape() == Shape.Struct) layout.byte_size() else carrier_size(layout.carrier());
 
     /// @brief Appends a little-endian uint16.
-    let put_u16 = func(bytes: uint8[list], value: int) {
+    let put_u16 = func(bytes: List<uint8>, value: int) {
         bytes.append((value & 255) as uint8);
         bytes.append(((value >> 8) & 255) as uint8);
     };
@@ -84,14 +84,14 @@ export let Codec = module (
 
     /// @brief Appends the provider's type description of `layout`. A struct passed by value must have C's
     /// natural layout; unions and arrays cannot be passed by value.
-    let encode_type = func(bytes: uint8[list], layout: MemoryLayout, top: bool) {
+    let encode_type = func(bytes: List<uint8>, layout: MemoryLayout, top: bool) {
         match (layout.shape()) {
             Shape.Value => {
                 bytes.append(tag_of(layout.carrier()));
             },
             Shape.Struct => {
                 check_natural(layout);
-                last fields: MemoryLayout[list] = new;
+                last fields: List<MemoryLayout> = new;
                 for (let member in layout.member_layouts()) {
                     flatten(fields, member);
                 }
@@ -117,7 +117,7 @@ export let Codec = module (
     };
 
     /// @brief The members of a struct as passed by value: padding dropped and array elements repeated.
-    let flatten = func(fields: MemoryLayout[list], member: MemoryLayout) {
+    let flatten = func(fields: List<MemoryLayout>, member: MemoryLayout) {
         match (member.shape()) {
             Shape.Padding => {},
             Shape.Sequence => {
@@ -240,7 +240,7 @@ export let Codec = module (
     };
 
     /// @brief Appends the bytes of `value`, which must have the carrier or struct size of `layout`.
-    export let encode_value = func(bytes: uint8[list], value: ForeignValue, layout: MemoryLayout) {
+    export let encode_value = func(bytes: List<uint8>, value: ForeignValue, layout: MemoryLayout) {
         if (layout.shape() == Shape.Struct) {
             match (value) {
                 ForeignValue.Struct(segment) => {
@@ -342,11 +342,11 @@ export let Codec = module (
     };
 
     /// @brief The value the bytes at `offset` hold for `layout`; a struct is copied into `allocator`.
-    export let decode_value = func(bytes: uint8[list], offset: int, layout: MemoryLayout, allocator: Arena)
+    export let decode_value = func(bytes: List<uint8>, offset: int, layout: MemoryLayout, allocator: Arena)
         -> ForeignValue {
         if (layout.shape() == Shape.Struct) {
             last segment = allocator.allocate(layout);
-            last part: uint8[list] = new;
+            last part: List<uint8> = new;
             for (let i = 0; i < (layout.byte_size() as int); i++) {
                 part.append(bytes[offset + i]);
             }

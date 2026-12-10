@@ -49,15 +49,15 @@ export let Parser = module (
             | get: reconnection_time;
 
         /// @brief The bytes of the current, unfinished line.
-        let line: uint8[list] = new;
+        let line: List<uint8> = new;
         /// @brief Whether an LF that follows immediately is the second half of a CRLF.
         let after_cr: bool = false;
         /// @brief Whether the byte-order-mark check at the start of the stream is done.
         let bom_checked: bool = false;
         /// @brief The first bytes held while checking for a byte order mark.
-        let head: uint8[list] = new;
+        let head: List<uint8> = new;
         /// @brief The values of the `data` lines of the current block.
-        let data_lines: string[list] = new;
+        let data_lines: List<string> = new;
         /// @brief The total size of the data buffer of the current block, in bytes.
         let data_size: int = 0;
         /// @brief The event type buffer.
@@ -67,7 +67,7 @@ export let Parser = module (
         /// @brief The reconnection time a `retry` field of the current block set.
         let block_retry: int64? = Optional<int64>.None;
         /// @brief Events dispatched during the current `feed`.
-        let ready: SseEvent[list] = new;
+        let ready: List<SseEvent> = new;
         /// @brief The first limit failure of the current `feed`, if any.
         let failure: string = "";
 
@@ -90,7 +90,7 @@ export let Parser = module (
 
         /// @brief Parses the chunk and returns the events it completes, in order, or a `sse.limit` error.
         .NoDiscard
-        export const feed = func(chunk: uint8[list]) -> Result<SseEvent[list]> {
+        export const feed = func(chunk: List<uint8>) -> Result<List<SseEvent>> {
             ready = new;
             for (let b in chunk) {
                 if (bom_checked) {
@@ -102,12 +102,12 @@ export let Parser = module (
                     last message = failure;
                     failure = "";
                     line = new;
-                    return Result<SseEvent[list]>.Err(errors.custom(LimitErrorCode, message));
+                    return Result<List<SseEvent>>.Err(errors.custom(LimitErrorCode, message));
                 }
             }
             last events = ready;
             ready = new;
-            return Result<SseEvent[list]>.Ok(events);
+            return Result<List<SseEvent>>.Ok(events);
         };
 
         /// @brief Ends the stream: the unfinished line and the undispatched block are discarded, and the parser

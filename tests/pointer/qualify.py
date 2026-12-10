@@ -164,7 +164,7 @@ const make = func -> ListPointer<int64> {
         let middle = make();
         let smallest = middle.sub(1, 2);
         console.println("{} {} {}", middle.len(), smallest.value_at(0), middle.is_empty());
-        let list: int64[list] = new([1, 2, 3]);
+        let list: List<int64> = new([1, 2, 3]);
         let view: ListPointer<int64> = new(list, 0, 3);
         let sub = view.sub(1, 3);
         list[1] = 22;
@@ -285,7 +285,7 @@ const nil_text = func(kind: string) -> string {
         source = program('''
         let original: int[] = [1, 2, 3, 4];
         let view: ListPointer<int> = new(original, 1, 4);
-        let items: int[list] = new([1, 2, 3, 4]);
+        let items: List<int> = new([1, 2, 3, 4]);
         let listed: ListPointer<int> = new(items, 1, 4);
         let inner = view.sub(1, 3);
         let index = 0;
@@ -330,7 +330,7 @@ const invoke_erased = func<T>(value: T) {
         let ptr: Pointer<int64> = new(cell.of<int64>(19));
         let erased: class = ptr;
         let held: any = ptr;
-        let values: any[list] = new([held]);
+        let values: List<any> = new([held]);
         console.println("{} {}", typeof(values[0]).name, types.of_value(erased).fields.length);
         if (args.length != 0) {
             if (args[0] == "class") {
@@ -428,7 +428,7 @@ let Mutable = class (
 
     def test_declared_kinds_accept_their_targets(self):
         self.accept(self.KINDS_HEADER + """
-const use = func(a: UniquePointer<Mutable>, b: SharedPointer<int[]>, c: WeakPointer<Mutable>, d: SoftPointer<int[list]>,
+const use = func(a: UniquePointer<Mutable>, b: SharedPointer<int[]>, c: WeakPointer<Mutable>, d: SoftPointer<List<int>>,
                e: AtomicPointer<Fixed>, f: LockedPointer<int>, g: LockedPointer<Mutable>) {};
 """)
         for name, code, message, declaration in (
@@ -1578,7 +1578,7 @@ let Box = class (
 
     def test_empty_views_and_stale_access(self):
         self.build(program('''
-        let list: int64[list] = new([1, 2, 3]);
+        let list: List<int64> = new([1, 2, 3]);
         let empty: ListPointer<int64> = new(list, 3, 3);
         let whole: ListPointer<int64> = new(list, 0, 3);
         let none = whole.sub(1, 1);

@@ -34,7 +34,7 @@ export let Main = module : program.Entry (
         let last_name = "";
         for (let i = 0; i < 3000; i += 1) {
             let item = make(i);
-            let garbage = new int[list]([i, i, i, i, i, i, i, i]);
+            let garbage = new List<int>([i, i, i, i, i, i, i, i]);
             total += sum(item) + garbage.length - 8;
             match (item) {
                 Tagged.Pair(Leaf.Owned(owner, _), _) if i > 2990 => {

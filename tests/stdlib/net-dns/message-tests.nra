@@ -56,7 +56,7 @@ let MessageTests = module (
 
     let name_of = func(text: string) -> names.DnsName => test.assert_ok<names.DnsName>(names.parse(text));
 
-    let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
+    let bytes_of = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
 
     let resource_record_of = func(owner: string, rtype: int, ttl: int64, data: messages.RecordData) -> messages.ResourceRecord =>
         new messages.ResourceRecord(name_of(owner), rtype, messages.ClassIn, ttl, data);
@@ -76,7 +76,7 @@ let MessageTests = module (
             messages.RecordData.Ptr(name_of("host.example.com"))));
         message.answers.append(resource_record_of("example.com", messages.TypeMx, 3600,
             messages.RecordData.Mx { preference: 10, exchange: name_of("mail.example.com") }));
-        last texts: string[list] = new;
+        last texts: List<string> = new;
         texts.append("v=spf1 -all");
         texts.append("second");
         message.answers.append(resource_record_of("example.com", messages.TypeTxt, 3600, messages.txt_of(texts)));
@@ -93,7 +93,7 @@ let MessageTests = module (
             refresh: 7200, retry: 900, expire: 1209600, minimum: 300 }));
         message.additionals.append(resource_record_of("ns1.example.com", messages.TypeA, 7200,
             messages.RecordData.A(ipv4.of(192, 0, 2, 53))));
-        last options: messages.EdnsOption[list] = new;
+        last options: List<messages.EdnsOption> = new;
         options.append(new messages.EdnsOption(10, bytes_of("01020304")));
         message.edns = optional.Optional<messages.Edns>.Some(new messages.Edns(1232, 0, 0, true, options));
         return message;
@@ -101,7 +101,7 @@ let MessageTests = module (
 
     export let test_query_encode = func {
         last query = messages.query(4660, name_of("www.example.com"), messages.TypeA);
-        test.assert_equal_string(QueryHex, hex.encode(test.assert_ok<uint8[list]>(messages.encode(query))));
+        test.assert_equal_string(QueryHex, hex.encode(test.assert_ok<List<uint8>>(messages.encode(query))));
         last decoded = test.assert_ok<messages.Message>(messages.decode(bytes_of(QueryHex)));
         test.assert_equal<int>(4660, decoded.header.id);
         test.assert(decoded.header.recursion_desired);
@@ -110,7 +110,7 @@ let MessageTests = module (
     };
 
     export let test_response_encode_matches_python = func {
-        last encoded = test.assert_ok<uint8[list]>(messages.encode(expected_response()));
+        last encoded = test.assert_ok<List<uint8>>(messages.encode(expected_response()));
         test.assert_equal<int>(395, encoded.length);
         test.assert_equal_string(ResponseHex, hex.encode(encoded));
     };
@@ -150,12 +150,12 @@ let MessageTests = module (
         test.assert_equal<int>(2, texts.length);
         test.assert_equal_string("second", texts[1]);
         // Re-encoding the decoded message gives the same bytes.
-        test.assert_equal_string(ResponseHex, hex.encode(test.assert_ok<uint8[list]>(messages.encode(decoded))));
+        test.assert_equal_string(ResponseHex, hex.encode(test.assert_ok<List<uint8>>(messages.encode(decoded))));
     };
 
     export let test_every_prefix_is_an_error_not_a_trap = func {
         last whole = bytes_of(ResponseHex);
-        last prefix: uint8[list] = new;
+        last prefix: List<uint8> = new;
         for (let i = 0; i < whole.length; i++) {
             test.assert_err<messages.Message>(messages.decode(prefix));
             prefix.append(whole[i]);
@@ -196,7 +196,7 @@ let MessageTests = module (
         message.edns = optional.Optional<messages.Edns>.Some(new messages.Edns(4096, 1, 0, false, new));
         // BADVERS is 16: extended RCODE 1, header RCODE 0 (RFC 6891 section 6.1.3).
         test.assert_equal<int>(16, message.rcode());
-        last round = test.assert_ok<messages.Message>(messages.decode(test.assert_ok<uint8[list]>(
+        last round = test.assert_ok<messages.Message>(messages.decode(test.assert_ok<List<uint8>>(
             messages.encode(message))));
         test.assert_equal<int>(16, round.rcode());
         test.assert_equal<int>(4096, test.assert_some<messages.Edns>(round.edns).udp_payload_size);
@@ -226,7 +226,7 @@ let MessageTests = module (
         test.assert_equal<int64>(2147483647, kept.answers[0].ttl);
         last message = new messages.Message();
         message.edns = optional.Optional<messages.Edns>.Some(new messages.Edns(4096, 200, 0, true, new));
-        last round = test.assert_ok<messages.Message>(messages.decode(test.assert_ok<uint8[list]>(
+        last round = test.assert_ok<messages.Message>(messages.decode(test.assert_ok<List<uint8>>(
             messages.encode(message))));
         last edns = test.assert_some<messages.Edns>(round.edns);
         test.assert_equal<int>(200, edns.extended_rcode);

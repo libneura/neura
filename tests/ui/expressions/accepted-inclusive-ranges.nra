@@ -3,7 +3,7 @@
 let Limit = class ( export let stop: int = 0; );
 const digits = func() -> int[] => 0 ..= 9;
 const braced = func() -> int[] => {0 ..= 5};
-const listed = func() -> int[list] => new(0 ..= 5);
+const listed = func() -> List<int> => new(0 ..= 5);
 const stepped = func(n: int) -> int[] => n ..= 0 : -2;
 const coalesced = func(limit: Limit) -> int[] => 0 ..= (limit as Limit?)?.stop ?? 3;
 const tight = func() -> int[] => 0..=3;

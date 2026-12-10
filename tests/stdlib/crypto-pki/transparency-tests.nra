@@ -15,11 +15,11 @@ import * from Std.Core.Result;
 // RFC 6962 against real SCTs of the letsencrypt.org certificate (recorded 2026-11-17) and a generated RSA log
 // (support/ct-vectors.nra, scripts/crypto-vectors/gen-pki-ct.py).
 let TransparencyTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let verifier = func -> verifiers.Table {
-        let keys: string[list] = new;
-        let values: string[list] = new;
+        let keys: List<string> = new;
+        let values: List<string> = new;
         for (let i = 0; i < vectors.signatures.length; i += 2) {
             keys.append(vectors.signatures[i]);
             values.append(vectors.signatures[i + 1]);
@@ -119,7 +119,7 @@ let TransparencyTests = module (
         test.assert_equal_string("ct.version", code_of(test.assert_err(transparency.parse_list(v2))));
     };
 
-    let replace = func(target: uint8[list], source: uint8[list]) {
+    let replace = func(target: List<uint8>, source: List<uint8>) {
         while (target.length > 0) {
             target.remove_at(target.length - 1);
         }
@@ -180,7 +180,7 @@ let TransparencyTests = module (
             transparency.EntryType.PrecertEntry, final, Optional<certificate.Certificate>.Some(ca)))));
         last rows = vectors.proofs;
         for (let i = 0; i < rows.length; i += 6) {
-            let proof: uint8[list][list] = new;
+            let proof: List<List<uint8>> = new;
             last text = rows[i + 4];
             let start = 0;
             for (let k = 0; k <= text.byte_length; k++) {
@@ -220,7 +220,7 @@ let TransparencyTests = module (
     export let test_signed_tree_head = func {
         // The vector keeps ' for each double quote and < > for the braces.
         last cell = vectors.sth[0];
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         for (let b in utf8.encode(cell)) {
             bytes.append(if (b == 39) 34 else (if (b == 60) 123 else (if (b == 62) 125 else b)));
         }

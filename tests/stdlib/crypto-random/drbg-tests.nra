@@ -7,7 +7,7 @@ import DrbgVectors as vectors;
 // ChaCha20Drbg against an independent Python reference of its construction (no standard vectors exist;
 // support/drbg-vectors.nra, scripts/crypto-vectors/gen-drbg.py).
 let DrbgTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_reference_sequences = func {
         last rows = vectors.steps;
@@ -32,7 +32,7 @@ let DrbgTests = module (
     };
 
     export let test_same_seed_same_output = func {
-        let seed: uint8[list] = new;
+        let seed: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             seed.append(i as uint8);
         }
@@ -45,12 +45,12 @@ let DrbgTests = module (
     };
 
     export let test_next_below = func {
-        let seed: uint8[list] = new;
+        let seed: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             seed.append(7);
         }
         let generator = new drbg.ChaCha20Drbg(seed);
-        let seen: bool[list] = new([false, false, false, false, false, false]);
+        let seen: List<bool> = new([false, false, false, false, false, false]);
         for (let i = 0; i < 200; i++) {
             last v = generator.next_below(6);
             test.assert(v >= 0 && v < 6);

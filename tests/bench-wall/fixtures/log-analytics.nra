@@ -103,7 +103,7 @@ export let LogAnalytics = module:program.Entry (
     let two_digits = func(value: int) -> string => if (value < 10) "0" + value.to_string() else value.to_string();
 
     let generate_batch = func(random: Random, first, count: int) -> string {
-        last lines: string[list] = new;
+        last lines: List<string> = new;
         for (let i = first; i < first + count; i++) {
             last seconds = i % 86400;
             last line = builders.create();

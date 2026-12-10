@@ -160,7 +160,7 @@ let Main = module:program.Entry (
 
         // Arrays and lists of tuples: elements are stored inline.
         let points: (int, string)[] = [(1, "a"), (2, "b"), (3, "c")];
-        let listed: (int, string)[list] = new([(1, "a"), (2, "b"), (3, "c")]);
+        let listed: List<(int, string)> = new([(1, "a"), (2, "b"), (3, "c")]);
         listed.append((4, "d"));
         listed[0] = (10, "z");
         listed.remove_at(1);
@@ -171,7 +171,7 @@ let Main = module:program.Entry (
         console.print_line(line + listed.length.to_string() + " " + points.length.to_string());
         points[2] = (30, "cc");
         console.print_line(points[2][1] + points[0][0].to_string());
-        let rows: (int, (int, int))[list] = new;
+        let rows: List<(int, (int, int))> = new;
         rows.append((1, (2, 3)));
         rows.append((4, (5, 6)));
         console.print_line(rows[1][1][1].to_string() + rows[0][1][0].to_string());

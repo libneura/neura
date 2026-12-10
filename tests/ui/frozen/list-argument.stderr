@@ -1,7 +1,7 @@
 error[E0580]: type List<int32> is not deeply immutable
  --> $DIR/list-argument.nra:4:25
   |
-4 | let rows = frozen.empty<int32[list]>();
+4 | let rows = frozen.empty<List<int32>>();
   |                         ^^^^^^^^^^^ given for 'T', which must be deeply immutable
   |
   = note: List<int32> is a list, which can change after it is created

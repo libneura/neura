@@ -6,4 +6,17 @@ error[E0417]: List takes one type argument, its element type
   |
   = help: write 'List<T>', such as 'List<int>'
 
-For more information about this error, try `neura explain E0417`.
+error[E0582]: a function at file level must be declared 'const'
+ --> $DIR/list-type-arguments.nra:2:1
+  |
+2 | let pairs = func(items: List<int, string>) -> int => 0;
+  | ^^^ 'let' would leave it open
+  |
+  = note: a function at file level is never overridden
+help: declare it 'const'
+  |
+2 | const pairs = func(items: List<int, string>) -> int => 0;
+  | ~~~~~
+
+Some errors have detailed explanations: E0417, E0582.
+For more information about an error, try `neura explain E0417`.

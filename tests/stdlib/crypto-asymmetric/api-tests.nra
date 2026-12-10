@@ -17,18 +17,18 @@ import RsaVectors as vectors;
 // The conversion, parsing and digest entry points that the PKI and token packages use (round trips and
 // rejections; the known answers are in the other files).
 let ApiTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
-    let seed = func(first: int, count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let seed = func(first: int, count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(((first + 5 * i) % 256) as uint8);
         }
         return out;
     };
 
-    let zeros = func(count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let zeros = func(count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(0);
         }
@@ -36,7 +36,7 @@ let ApiTests = module (
     };
 
     export let test_ec_encodings_and_digests = func {
-        last curves: ecdsa.Curve[list] = new([ecdsa.Curve.P256, ecdsa.Curve.Secp256k1]);
+        last curves: List<ecdsa.Curve> = new([ecdsa.Curve.P256, ecdsa.Curve.Secp256k1]);
         for (let curve in curves) {
             last key = test.assert_ok(ecdsa.parse_private_key(curve, seed(7, 32)));
             last public_key = key.public_key();

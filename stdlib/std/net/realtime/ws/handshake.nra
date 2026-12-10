@@ -69,12 +69,12 @@ export let Handshake = module (
         /// @brief The base64 nonce sent as Sec-WebSocket-Key.
         export last key: string;
         /// @brief The subprotocols offered, most preferred first.
-        export last protocols: string[list];
+        export last protocols: List<string>;
         /// @brief The Sec-WebSocket-Extensions offer, or the empty string for none.
         export last extensions: string;
 
         /// @brief Stores the fields; use `client_request` to make one with a fresh key.
-        export const init = func(host_value: string, target: string, nonce: string, offered: string[list],
+        export const init = func(host_value: string, target: string, nonce: string, offered: List<string>,
             extension_offer: string) {
             host = host_value;
             path = target;
@@ -85,8 +85,8 @@ export let Handshake = module (
 
         /// @brief The request headers in the order they are written.
         .NoDiscard
-        export const headers = func -> Header[list] {
-            last list: Header[list] = new;
+        export const headers = func -> List<Header> {
+            last list: List<Header> = new;
             list.append(new Header("Host", host));
             list.append(new Header("Upgrade", "websocket"));
             list.append(new Header("Connection", "Upgrade"));
@@ -145,17 +145,17 @@ export let Handshake = module (
         /// @brief The Origin header value, or the empty string when absent.
         export last origin: string;
         /// @brief The offered subprotocols in the client's order.
-        export last protocols: string[list];
+        export last protocols: List<string>;
         /// @brief The Sec-WebSocket-Extensions offer, or the empty string.
         export last extensions: string;
         /// @brief Every header field of the request, in order (cookies and credentials included); empty when the
         /// offer was made with the six-value form.
         .Since("0.3.1")
-        export last headers: Header[list];
+        export last headers: List<Header>;
 
         /// @brief Stores the fields; `validate_client_request` makes one.
         export const init = func(target: string, host_value: string, nonce: string, origin_value: string,
-            offered: string[list], extension_offer: string) {
+            offered: List<string>, extension_offer: string) {
             path = target;
             host = host_value;
             key = nonce;
@@ -165,8 +165,8 @@ export let Handshake = module (
             headers = new;
         }
         /// @brief Stores the fields and the request's header fields.
-        or func(target: string, host_value: string, nonce: string, origin_value: string, offered: string[list],
-            extension_offer: string, fields: Header[list]) {
+        or func(target: string, host_value: string, nonce: string, origin_value: string, offered: List<string>,
+            extension_offer: string, fields: List<Header>) {
             path = target;
             host = host_value;
             key = nonce;
@@ -179,8 +179,8 @@ export let Handshake = module (
         /// @brief The response headers that accept this offer with the chosen subprotocol and extension
         /// response (each `None` or empty to choose none), status 101.
         .NoDiscard
-        export const accept_headers = func(protocol: string?, extension_response: string) -> Header[list] {
-            last list: Header[list] = new;
+        export const accept_headers = func(protocol: string?, extension_response: string) -> List<Header> {
+            last list: List<Header> = new;
             list.append(new Header("Upgrade", "websocket"));
             list.append(new Header("Connection", "Upgrade"));
             list.append(new Header("Sec-WebSocket-Accept", accept_key(key)));
@@ -246,10 +246,10 @@ export let Handshake = module (
         /// @brief The HTTP version, such as `HTTP/1.1`.
         export last version: string;
         /// @brief The header fields in order.
-        export last headers: Header[list];
+        export last headers: List<Header>;
 
         /// @brief Stores the fields.
-        export const init = func(verb: string, request_target: string, http_version: string, fields: Header[list]) {
+        export const init = func(verb: string, request_target: string, http_version: string, fields: List<Header>) {
             method = verb;
             target = request_target;
             version = http_version;
@@ -267,10 +267,10 @@ export let Handshake = module (
         /// @brief The reason phrase, possibly empty.
         export last reason: string;
         /// @brief The header fields in order.
-        export last headers: Header[list];
+        export last headers: List<Header>;
 
         /// @brief Stores the fields.
-        export const init = func(code: int, phrase: string, fields: Header[list]) {
+        export const init = func(code: int, phrase: string, fields: List<Header>) {
             status = code;
             reason = phrase;
             headers = fields;
@@ -285,7 +285,7 @@ export let Handshake = module (
     /// Exposed for the handshake and for tests of it. SHA-1 is not collision resistant; do not use it for new
     /// integrity or signature purposes.
     .[NoDiscard, Pure]
-    export let sha1 = func(bytes: uint8[list]) -> uint8[list] => sha1_digest.of(bytes);
+    export let sha1 = func(bytes: List<uint8>) -> List<uint8> => sha1_digest.of(bytes);
 
     /// @brief The Sec-WebSocket-Accept value for a key: base64(SHA-1(key + Guid)) (RFC 6455 section 4.2.2).
     .[NoDiscard, Pure]
@@ -309,13 +309,13 @@ export let Handshake = module (
     /// @brief A client request for `path` on `host` with a key from `random`, offering the protocols and the
     /// extension offer (empty for none).
     .NoDiscard
-    export let client_request = func(host: string, path: string, random: RandomSource, protocols: string[list],
+    export let client_request = func(host: string, path: string, random: RandomSource, protocols: List<string>,
         extensions: string) -> ClientRequest => new ClientRequest(host, path, generate_key(random), protocols,
         extensions);
 
     /// @brief The comma-joined value of every header named `name` (ASCII case ignored), or `None` when absent.
     .NoDiscard
-    export let header_value = func(headers: Header[list], name: string) -> string? {
+    export let header_value = func(headers: List<Header>, name: string) -> string? {
         let found = false;
         let joined = "";
         for (let header in headers) {
@@ -329,8 +329,8 @@ export let Handshake = module (
 
     /// @brief The trimmed, non-empty elements of a comma-separated header value.
     .[NoDiscard, Pure]
-    export let split_list = func(value: string) -> string[list] {
-        last items: string[list] = new;
+    export let split_list = func(value: string) -> List<string> {
+        last items: List<string> = new;
         for (let piece in strings.split(value, ",")) {
             last item = strings.trim(piece);
             if (item.byte_length > 0) {
@@ -399,8 +399,8 @@ export let Handshake = module (
 
     /// @brief The headers of a 426 response to a request with an unsupported version (RFC 6455 section 4.4).
     .NoDiscard
-    export let version_mismatch_headers = func -> Header[list] {
-        last list: Header[list] = new;
+    export let version_mismatch_headers = func -> List<Header> {
+        last list: List<Header> = new;
         list.append(new Header("Sec-WebSocket-Version", Version));
         return list;
     };
@@ -408,7 +408,7 @@ export let Handshake = module (
     /// @brief The first of the client's protocols that the server supports, in the client's order of
     /// preference, or `None`.
     .NoDiscard
-    export let choose_protocol = func(offered: string[list], supported: string[list]) -> string? {
+    export let choose_protocol = func(offered: List<string>, supported: List<string>) -> string? {
         for (let name in offered) {
             for (let mine in supported) {
                 if (name == mine) {
@@ -469,8 +469,8 @@ export let Handshake = module (
 
     /// @brief The extension names of a Sec-WebSocket-Extensions value, in order (parameters dropped).
     .[NoDiscard, Pure]
-    export let extension_names = func(value: string) -> string[list] {
-        last names: string[list] = new;
+    export let extension_names = func(value: string) -> List<string> {
+        last names: List<string> = new;
         for (let element in split_list(value)) {
             last semicolon = strings.index_of(element, ";");
             last name = if (semicolon < 0) element else strings.trim(element.slice(0, semicolon));
@@ -484,7 +484,7 @@ export let Handshake = module (
     /// control byte (CR, LF and NUL among them; HTAB is allowed) traps with "invalid argument: header value", as
     /// `Std.Net.Http.Headers` does, so no value can end a line or start another.
     .[NoDiscard, Pure]
-    export let request_text = func(method: string, target: string, headers: Header[list]) -> string {
+    export let request_text = func(method: string, target: string, headers: List<Header>) -> string {
         if (!extension_syntax.is_token(method) || !is_visible(target)) {
             trap_with_message("invalid argument: header value");
         }
@@ -496,7 +496,7 @@ export let Handshake = module (
     /// 100 through 999, a reason with a control byte, or a header `request_text` refuses traps with "invalid
     /// argument: header value".
     .[NoDiscard, Pure]
-    export let response_text = func(status: int, reason: string, headers: Header[list]) -> string {
+    export let response_text = func(status: int, reason: string, headers: List<Header>) -> string {
         if (status < 100 || status > 999 || !is_field_value(reason)) {
             trap_with_message("invalid argument: header value");
         }
@@ -505,7 +505,7 @@ export let Handshake = module (
     };
 
     /// @brief The header lines and the empty line; trapping as `request_text` says.
-    let header_lines = func(headers: Header[list]) -> string {
+    let header_lines = func(headers: List<Header>) -> string {
         let text = "";
         for (let header in headers) {
             if (!extension_syntax.is_token(header.name) || !is_field_value(header.value)) {
@@ -537,7 +537,7 @@ export let Handshake = module (
 
     /// @brief The byte offset just past the first CRLF CRLF in `bytes` (the end of an HTTP head), or -1.
     .[NoDiscard, Pure]
-    export let head_end = func(bytes: uint8[list]) -> int {
+    export let head_end = func(bytes: List<uint8>) -> int {
         for (let i = 3; i < bytes.length; i++) {
             if (bytes[i] == 10 && bytes[i - 1] == 13 && bytes[i - 2] == 10 && bytes[i - 3] == 13) {
                 return i + 1;
@@ -558,7 +558,7 @@ export let Handshake = module (
         if (parts.length != 3 || parts[0].byte_length == 0 || parts[1].byte_length == 0) {
             return fail<RequestHead>("malformed request line: " + lines[0]);
         }
-        last headers: Header[list] = new;
+        last headers: List<Header> = new;
         for (let i = 1; i < lines.length; i++) {
             match (parse_header_line(lines[i])) {
                 Result.Ok(header) => {
@@ -592,7 +592,7 @@ export let Handshake = module (
             status = status * 10 + ((digit - 48) as int);
         }
         last reason = if (parts.length == 3) parts[2] else "";
-        last headers: Header[list] = new;
+        last headers: List<Header> = new;
         for (let i = 1; i < lines.length; i++) {
             match (parse_header_line(lines[i])) {
                 Result.Ok(header) => {
@@ -607,8 +607,8 @@ export let Handshake = module (
     };
 
     /// @brief The non-empty lines of a head split at CRLF (a bare LF is accepted too).
-    let head_lines = func(text: string) -> string[list] {
-        last lines: string[list] = new;
+    let head_lines = func(text: string) -> List<string> {
+        last lines: List<string> = new;
         for (let line in strings.lines(text)) {
             if (line.byte_length > 0) {
                 lines.append(line);

@@ -44,7 +44,7 @@ export let Handoff = module (
     /// @brief The protocol IDs as one string: each ID's byte length in decimal, a colon, then the ID, so that an
     /// `#Immutable` handle can carry the list.
     .Pure
-    export let pack = func(names: string[list]) -> string {
+    export let pack = func(names: List<string>) -> string {
         let out = "";
         for (let name in names) {
             out += name.byte_length.to_string() + ":" + name;
@@ -54,8 +54,8 @@ export let Handoff = module (
 
     /// @brief The protocol IDs of `pack`'s text.
     .NoDiscard
-    export let unpack = func(text: string) -> string[list] {
-        last names: string[list] = new;
+    export let unpack = func(text: string) -> List<string> {
+        last names: List<string> = new;
         let at = 0;
         while (at < text.byte_length) {
             let length = 0;

@@ -52,23 +52,23 @@ export let UnixStream = module (
 
         /// @brief Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps.
         .NoDiscard
-        export const read = func(max: int) -> Result<uint8[list]> => stream.read(max);
+        export const read = func(max: int) -> Result<List<uint8>> => stream.read(max);
 
         /// @brief Writes every byte.
         .NoDiscard
-        export const write = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
+        export const write = func(data: List<uint8>) -> Result<Unit> => stream.write(data);
 
         /// @brief The next bytes the peer sent (at most `ReceiveChunk`), or `None` at the end of its data.
         .NoDiscard
-        export const receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<List<uint8>?> {
             last chunk = stream.read(ReceiveChunk)?;
-            return if (chunk.length == 0) Result<uint8[list]?>.Ok(Optional<uint8[list]>.None)
-                else Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunk));
+            return if (chunk.length == 0) Result<List<uint8>?>.Ok(Optional<List<uint8>>.None)
+                else Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(chunk));
         };
 
         /// @brief Sends every byte; the `Std.Net.Transport` form of `write`.
         .NoDiscard
-        export const send = func(data: uint8[list]) -> Result<Unit> => stream.write(data);
+        export const send = func(data: List<uint8>) -> Result<Unit> => stream.write(data);
 
         /// @brief The longest a read waits; zero waits without limit.
         export const read_timeout = func -> Duration => stream.read_timeout;

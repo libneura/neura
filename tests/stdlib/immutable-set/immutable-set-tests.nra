@@ -42,7 +42,7 @@ let ImmutableSetTests = module (
     // The set copies its contents: later changes to the source list or to
     // a returned list do not reach it.
     export let test_copies_at_construction = func() -> void {
-        let source: int[list] = new([1, 2]);
+        let source: List<int> = new([1, 2]);
         let set = immutable_set.of<int>(source);
         source.append(3);
         source[0] = 9;
@@ -90,8 +90,8 @@ let ImmutableSetTests = module (
         let generator = random.seeded(61);
         let round = 0;
         while (round < 50) {
-            let source: int[list] = new;
-            let model: int[list] = new;
+            let source: List<int> = new;
+            let model: List<int> = new;
             let length = generator.next_int_below(60);
             while (source.length < length) {
                 let value = generator.next_int_below(80);

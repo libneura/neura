@@ -22,7 +22,7 @@ const Token = enum (
     Flag(bool),
     Word(string),
     Words(string, string, int),
-    Bytes(uint8[list]),
+    Bytes(List<uint8>),
     At(Point),
     Maybe(int?),
     Range { span: (int, int), label: string },
@@ -161,7 +161,7 @@ let Main = module:program.Entry (
 
         // A NaN payload keeps its bits through a slot, a list element and a field.
         let nan = float64.from_bits(9221120237041090561);
-        let reals: Token[list] = new([Token.Real(nan), Token.Real(-0.0)]);
+        let reals: List<Token> = new([Token.Real(nan), Token.Real(-0.0)]);
         console.print_line(describe(reals[0]) + " " + describe(reals[1]));
 
         // Fields: a whole enum, and an enum inside a tuple field.
@@ -199,7 +199,7 @@ let Main = module:program.Entry (
         // Arrays and lists of enums: each element's words are stored inline.
         let tokens: Token[] = [make(1), make(5), make(9)];
         tokens[1] = Token.Flag(false);
-        let listed: Token[list] = new([make(0), make(2), make(8)]);
+        let listed: List<Token> = new([make(0), make(2), make(8)]);
         listed.append(make(10));
         listed[0] = Token.Word("zero");
         listed.remove_at(1);
@@ -211,7 +211,7 @@ let Main = module:program.Entry (
         for (let token: Token in tokens) {
             console.print_line(describe(token));
         }
-        let pairs: (int, Token)[list] = new([(1, make(3)), (2, make(6))]);
+        let pairs: List<(int, Token)> = new([(1, make(3)), (2, make(6))]);
         pairs.append((3, Token.Maybe(optional.Optional<int>.None)));
         console.print_line(describe(pairs[2][1]) + " " + describe(pairs[1][1]) + " " + pairs[0][0].to_string());
         let nested: Token[][] = [[make(1)], [make(4), make(5)]];
@@ -236,7 +236,7 @@ let Main = module:program.Entry (
             result.Result.Ok(value) => "ok " + value.to_string(),
             result.Result.Err(e) => error.message(e),
         });
-        let errors: result.Result<int>[list] = new([seven, wrong, parse("seven")]);
+        let errors: List<result.Result<int>> = new([seven, wrong, parse("seven")]);
         let oks = 0;
         for (let item: result.Result<int> in errors) {
             oks += match (item) { result.Result.Ok(_) => 1, result.Result.Err(_) => 0 };

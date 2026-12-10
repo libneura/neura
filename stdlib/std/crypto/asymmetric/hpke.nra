@@ -155,38 +155,38 @@ export let Hpke = module (
         Kem.DhKemX448HkdfSha512 => "DHKEM(X448, HKDF-SHA512)",
     };
 
-    let i2osp2 = func(value: int) -> uint8[list] => new([((value >> 8) & 255) as uint8, (value & 255) as uint8]);
+    let i2osp2 = func(value: int) -> List<uint8> => new([((value >> 8) & 255) as uint8, (value & 255) as uint8]);
 
-    let concat = func(parts: uint8[list][list]) -> uint8[list] {
-        let out: uint8[list] = new;
+    let concat = func(parts: List<List<uint8>>) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let part in parts) {
             words.append_all(out, part);
         }
         return out;
     };
 
-    let extract = func(kdf: Kdf, salt: uint8[list], ikm: uint8[list]) -> uint8[list] => match (kdf) {
+    let extract = func(kdf: Kdf, salt: List<uint8>, ikm: List<uint8>) -> List<uint8> => match (kdf) {
         Kdf.HkdfSha256 => hkdf.extract<sha2.Sha256>(salt, ikm),
         Kdf.HkdfSha384 => hkdf.extract<sha2.Sha384>(salt, ikm),
         Kdf.HkdfSha512 => hkdf.extract<sha2.Sha512>(salt, ikm),
     };
 
-    let expand = func(kdf: Kdf, prk: uint8[list], info: uint8[list], length: int) -> uint8[list] => match (kdf) {
+    let expand = func(kdf: Kdf, prk: List<uint8>, info: List<uint8>, length: int) -> List<uint8> => match (kdf) {
         Kdf.HkdfSha256 => hkdf.expand<sha2.Sha256>(prk, info, length),
         Kdf.HkdfSha384 => hkdf.expand<sha2.Sha384>(prk, info, length),
         Kdf.HkdfSha512 => hkdf.expand<sha2.Sha512>(prk, info, length),
     };
 
     /// @brief LabeledExtract of RFC 9180, section 4.
-    let labeled_extract = func(kdf: Kdf, suite_id: uint8[list], salt: uint8[list], label: string, ikm: uint8[list])
-        -> uint8[list] => extract(kdf, salt, concat(new([words.utf8("HPKE-v1"), suite_id, words.utf8(label), ikm])));
+    let labeled_extract = func(kdf: Kdf, suite_id: List<uint8>, salt: List<uint8>, label: string, ikm: List<uint8>)
+        -> List<uint8> => extract(kdf, salt, concat(new([words.utf8("HPKE-v1"), suite_id, words.utf8(label), ikm])));
 
     /// @brief LabeledExpand of RFC 9180, section 4.
-    let labeled_expand = func(kdf: Kdf, suite_id: uint8[list], prk: uint8[list], label: string, info: uint8[list],
-        length: int) -> uint8[list] =>
+    let labeled_expand = func(kdf: Kdf, suite_id: List<uint8>, prk: List<uint8>, label: string, info: List<uint8>,
+        length: int) -> List<uint8> =>
             expand(kdf, prk, concat(new([i2osp2(length), words.utf8("HPKE-v1"), suite_id, words.utf8(label), info])), length);
 
-    let kem_suite = func(kem: Kem) -> uint8[list] => concat(new([words.utf8("KEM"), i2osp2(kem_id(kem))]));
+    let kem_suite = func(kem: Kem) -> List<uint8> => concat(new([words.utf8("KEM"), i2osp2(kem_id(kem))]));
 
     let invalid = func<T>(code: string, text: string) -> Result<T> => Result<T>.Err(error.custom(code, text));
 
@@ -196,11 +196,11 @@ export let Hpke = module (
     export const HpkePublicKey = class (
         /// @brief The KEM.
         export last kem: Kem;
-        last encoded: uint8[list];
+        last encoded: List<uint8>;
 
         /// @brief Checks and copies the encoding; a wrong length or a P-curve encoding that is not an
         /// uncompressed point of the curve traps (use `parse_public_key` for outside input).
-        export const init = func(key_kem: Kem, bytes: uint8[list]) {
+        export const init = func(key_kem: Kem, bytes: List<uint8>) {
             crypto_policy.require(Algorithm.Hpke);
             crypto_policy.require(kem_algorithm(key_kem));
             if (!public_key_ok(key_kem, bytes)) {
@@ -212,7 +212,7 @@ export let Hpke = module (
 
         /// @brief A copy of the encoding.
         .NoDiscard
-        export const to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> List<uint8> => words.copy(encoded);
 
         export override const equals = func(other: class) -> bool {
             if (other !is key: HpkePublicKey) {
@@ -232,7 +232,7 @@ export let Hpke = module (
         export override const to_string = func -> string => "HpkePublicKey(" + name(kem) + ")";
     );
 
-    let public_key_ok = func(kem: Kem, bytes: uint8[list]) -> bool {
+    let public_key_ok = func(kem: Kem, bytes: List<uint8>) -> bool {
         if (bytes.length != public_key_length(kem)) {
             return false;
         }
@@ -255,11 +255,11 @@ export let Hpke = module (
         /// @brief The KEM.
         export last kem: Kem;
         last material: SecretBytes;
-        last public_encoded: uint8[list];
+        last public_encoded: List<uint8>;
 
         /// @brief The key of its Nsk bytes (for a P-curve, a scalar from 1 to n - 1). Another length or scalar
         /// traps (use `parse_private_key` for outside input).
-        export const init = func(key_kem: Kem, bytes: uint8[list]) {
+        export const init = func(key_kem: Kem, bytes: List<uint8>) {
             crypto_policy.require(Algorithm.Hpke);
             crypto_policy.require(kem_algorithm(key_kem));
             last public_bytes = public_of(key_kem, bytes);
@@ -271,11 +271,11 @@ export let Hpke = module (
             public_encoded = public_bytes;
         };
 
-        export const expose = func -> uint8[list] => material.expose();
+        export const expose = func -> List<uint8> => material.expose();
         export const wipe = func => material.wipe();
         export const is_wiped = func -> bool => material.is_wiped();
         export const lock = func => material.lock();
-        export const public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
+        export const public_key_bytes = func -> List<uint8> => words.copy(public_encoded);
 
         /// @brief The matching public key.
         .NoDiscard
@@ -286,7 +286,7 @@ export let Hpke = module (
     );
 
     /// @brief The public key of private key bytes, or an empty list when they are not a private key.
-    let public_of = func(kem: Kem, bytes: uint8[list]) -> uint8[list] {
+    let public_of = func(kem: Kem, bytes: List<uint8>) -> List<uint8> {
         if (bytes.length != private_key_length(kem)) {
             return new;
         }
@@ -309,7 +309,7 @@ export let Hpke = module (
 
     /// @brief DH(skX, pkY) of RFC 9180, section 4.1: the X25519 or X448 result, or the x-coordinate of the
     /// product. An all-zero X25519 or X448 result, or a public key that is not a point, is an empty list.
-    let diffie_hellman = func(kem: Kem, private_bytes: uint8[list], public_bytes: uint8[list]) -> uint8[list] {
+    let diffie_hellman = func(kem: Kem, private_bytes: List<uint8>, public_bytes: List<uint8>) -> List<uint8> {
         if (is_montgomery(kem)) {
             last shared = if (kem == Kem.DhKemX25519HkdfSha256) montgomery.x25519(private_bytes, public_bytes)
                 else montgomery.x448(private_bytes, public_bytes);
@@ -338,7 +338,7 @@ export let Hpke = module (
     /// recommended). A P-curve derivation that finds no scalar in 256 candidates, which has negligible
     /// probability, traps.
     .[NoDiscard, Since("0.3.0")]
-    export let derive_key_pair = func(kem: Kem, ikm: uint8[list]) -> HpkePrivateKey {
+    export let derive_key_pair = func(kem: Kem, ikm: List<uint8>) -> HpkePrivateKey {
         last kdf = kem_kdf(kem);
         last suite_id = kem_suite(kem);
         last dkp_prk = labeled_extract(kdf, suite_id, new, "dkp_prk", ikm);
@@ -387,7 +387,7 @@ export let Hpke = module (
     /// @brief A public key from outside the program. A wrong length or a P-curve encoding that is not an
     /// uncompressed point of the curve is `Custom` code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_public_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePublicKey> {
+    export let parse_public_key = func(kem: Kem, bytes: List<uint8>) -> Result<HpkePublicKey> {
         if (!public_key_ok(kem, bytes)) {
             return invalid<HpkePublicKey>("crypto.invalid_key", "not a " + name(kem) + " public key");
         }
@@ -397,7 +397,7 @@ export let Hpke = module (
     /// @brief A private key from outside the program. A wrong length or a P-curve scalar outside 1 to n - 1 is
     /// `Custom` code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_private_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePrivateKey> {
+    export let parse_private_key = func(kem: Kem, bytes: List<uint8>) -> Result<HpkePrivateKey> {
         if (public_of(kem, bytes).length == 0) {
             return invalid<HpkePrivateKey>("crypto.invalid_key", "not a " + name(kem) + " private key");
         }
@@ -407,7 +407,7 @@ export let Hpke = module (
     /// @brief A DHKEM of RFC 9180, section 4.1, as a `KeyEncapsulation`: the ciphertext is `enc`, the
     /// serialized ephemeral public key, and the shared secret has Nsecret bytes.
     .[Since("0.3.0")]
-    export const DhKem = class implements KeyEncapsulation<HpkePublicKey, HpkePrivateKey, SecretBytes, uint8[list]> (
+    export const DhKem = class implements KeyEncapsulation<HpkePublicKey, HpkePrivateKey, SecretBytes, List<uint8>> (
         /// @brief The KEM.
         export last kem: Kem;
         /// @brief Makes each ephemeral key; every constructor sets it, so no path leaves it unset.
@@ -440,43 +440,43 @@ export let Hpke = module (
         /// is `Custom` code `crypto.key_agreement`. Keys of another KEM trap.
         .NoDiscard
         export const encapsulate_with = func(public_key: HpkePublicKey, ephemeral: HpkePrivateKey)
-            -> Result<Encapsulation<SecretBytes, uint8[list]>> {
+            -> Result<Encapsulation<SecretBytes, List<uint8>>> {
             check_kem(public_key.kem, ephemeral.kem);
             last dh = diffie_hellman(kem, ephemeral.expose(), public_key.to_bytes());
             if (dh.length == 0) {
-                return invalid<Encapsulation<SecretBytes, uint8[list]>>("crypto.key_agreement", "HPKE Diffie-Hellman failed");
+                return invalid<Encapsulation<SecretBytes, List<uint8>>>("crypto.key_agreement", "HPKE Diffie-Hellman failed");
             }
             last enc = ephemeral.public_key_bytes();
             last secret = extract_and_expand(dh, concat(new([enc, public_key.to_bytes()])));
-            return Result<Encapsulation<SecretBytes, uint8[list]>>.Ok(new Encapsulation<SecretBytes, uint8[list]>(secret, enc));
+            return Result<Encapsulation<SecretBytes, List<uint8>>>.Ok(new Encapsulation<SecretBytes, List<uint8>>(secret, enc));
         };
 
         /// @brief AuthEncap(pkR, skS) with the given ephemeral key.
         .NoDiscard
         export const auth_encapsulate_with = func(public_key: HpkePublicKey, sender: HpkePrivateKey,
-            ephemeral: HpkePrivateKey) -> Result<Encapsulation<SecretBytes, uint8[list]>> {
+            ephemeral: HpkePrivateKey) -> Result<Encapsulation<SecretBytes, List<uint8>>> {
             check_kem(public_key.kem, ephemeral.kem);
             check_kem(sender.kem, kem);
             last first = diffie_hellman(kem, ephemeral.expose(), public_key.to_bytes());
             last second = diffie_hellman(kem, sender.expose(), public_key.to_bytes());
             if (first.length == 0 || second.length == 0) {
-                return invalid<Encapsulation<SecretBytes, uint8[list]>>("crypto.key_agreement", "HPKE Diffie-Hellman failed");
+                return invalid<Encapsulation<SecretBytes, List<uint8>>>("crypto.key_agreement", "HPKE Diffie-Hellman failed");
             }
             last enc = ephemeral.public_key_bytes();
             last secret = extract_and_expand(concat(new([first, second])),
                 concat(new([enc, public_key.to_bytes(), sender.public_key_bytes()])));
-            return Result<Encapsulation<SecretBytes, uint8[list]>>.Ok(new Encapsulation<SecretBytes, uint8[list]>(secret, enc));
+            return Result<Encapsulation<SecretBytes, List<uint8>>>.Ok(new Encapsulation<SecretBytes, List<uint8>>(secret, enc));
         };
 
         /// @brief Encap(pkR) with a fresh ephemeral key. Fails on an entropy failure or a bad X25519/X448 key.
         .NoDiscard
-        export const try_encapsulate = func(public_key: HpkePublicKey) -> Result<Encapsulation<SecretBytes, uint8[list]>> {
+        export const try_encapsulate = func(public_key: HpkePublicKey) -> Result<Encapsulation<SecretBytes, List<uint8>>> {
             match (ephemeral_key()) {
                 Result.Ok(ephemeral) => {
                     return encapsulate_with(public_key, ephemeral);
                 },
                 Result.Err(e) => {
-                    return Result<Encapsulation<SecretBytes, uint8[list]>>.Err(e);
+                    return Result<Encapsulation<SecretBytes, List<uint8>>>.Err(e);
                 },
             }
         };
@@ -484,20 +484,20 @@ export let Hpke = module (
         /// @brief AuthEncap(pkR, skS) with a fresh ephemeral key.
         .NoDiscard
         export const try_auth_encapsulate = func(public_key: HpkePublicKey, sender: HpkePrivateKey)
-            -> Result<Encapsulation<SecretBytes, uint8[list]>> {
+            -> Result<Encapsulation<SecretBytes, List<uint8>>> {
             match (ephemeral_key()) {
                 Result.Ok(ephemeral) => {
                     return auth_encapsulate_with(public_key, sender, ephemeral);
                 },
                 Result.Err(e) => {
-                    return Result<Encapsulation<SecretBytes, uint8[list]>>.Err(e);
+                    return Result<Encapsulation<SecretBytes, List<uint8>>>.Err(e);
                 },
             }
         };
 
         /// @brief Encap(pkR) with a fresh ephemeral key. Traps with `unavailable: ...` when `try_encapsulate`
         /// fails (an entropy failure, or an X25519/X448 key that gives an all-zero secret).
-        export const encapsulate = func(public_key: HpkePublicKey) -> Encapsulation<SecretBytes, uint8[list]> {
+        export const encapsulate = func(public_key: HpkePublicKey) -> Encapsulation<SecretBytes, List<uint8>> {
             match (try_encapsulate(public_key)) {
                 Result.Ok(result) => {
                     return result;
@@ -510,7 +510,7 @@ export let Hpke = module (
 
         /// @brief Decap(enc, skR). A malformed `enc` or a failed Diffie-Hellman is `Custom` code
         /// `crypto.invalid_ciphertext`.
-        export const decapsulate = func(private_key: HpkePrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes> {
+        export const decapsulate = func(private_key: HpkePrivateKey, ciphertext: List<uint8>) -> Result<SecretBytes> {
             check_kem(private_key.kem, kem);
             if (!public_key_ok(kem, ciphertext)) {
                 return invalid<SecretBytes>("crypto.invalid_ciphertext", "malformed HPKE enc");
@@ -524,7 +524,7 @@ export let Hpke = module (
 
         /// @brief AuthDecap(enc, skR, pkS).
         .NoDiscard
-        export const auth_decapsulate = func(private_key: HpkePrivateKey, ciphertext: uint8[list], sender: HpkePublicKey)
+        export const auth_decapsulate = func(private_key: HpkePrivateKey, ciphertext: List<uint8>, sender: HpkePublicKey)
             -> Result<SecretBytes> {
             check_kem(private_key.kem, kem);
             check_kem(sender.kem, kem);
@@ -547,7 +547,7 @@ export let Hpke = module (
         };
 
         /// @brief ExtractAndExpand of RFC 9180, section 4.1.
-        const extract_and_expand = func(dh: uint8[list], kem_context: uint8[list]) -> SecretBytes {
+        const extract_and_expand = func(dh: List<uint8>, kem_context: List<uint8>) -> SecretBytes {
             last kdf = kem_kdf(kem);
             last suite_id = kem_suite(kem);
             last eae_prk = labeled_extract(kdf, suite_id, new, "eae_prk", dh);
@@ -560,15 +560,15 @@ export let Hpke = module (
     /// @brief The keys of a context: the AEAD key, the base nonce and the exporter secret (RFC 9180, section
     /// 5.1).
     const Schedule = class (
-        export last suite_id: uint8[list];
+        export last suite_id: List<uint8>;
         export last kdf: Kdf;
         export last aead: Aead;
-        export last key: uint8[list];
-        export last base_nonce: uint8[list];
-        export last exporter_secret: uint8[list];
+        export last key: List<uint8>;
+        export last base_nonce: List<uint8>;
+        export last exporter_secret: List<uint8>;
 
-        export const init = func(suite: uint8[list], schedule_kdf: Kdf, schedule_aead: Aead, aead_key: uint8[list],
-            nonce: uint8[list], exporter: uint8[list]) {
+        export const init = func(suite: List<uint8>, schedule_kdf: Kdf, schedule_aead: Aead, aead_key: List<uint8>,
+            nonce: List<uint8>, exporter: List<uint8>) {
             suite_id = suite;
             kdf = schedule_kdf;
             aead = schedule_aead;
@@ -578,7 +578,7 @@ export let Hpke = module (
         };
 
         /// @brief Seal or open with sequence number `sequence`.
-        export const nonce = func(sequence: int64) -> uint8[list] {
+        export const nonce = func(sequence: int64) -> List<uint8> {
             let out = words.copy(base_nonce);
             for (let i in 0 .. 8) {
                 out[11 - i] = out[11 - i] ^ (((sequence >> (8 * i)) & 255) as uint8);
@@ -586,7 +586,7 @@ export let Hpke = module (
             return out;
         };
 
-        export const seal = func(sequence: int64, aad: uint8[list], plaintext: uint8[list]) -> uint8[list] {
+        export const seal = func(sequence: int64, aad: List<uint8>, plaintext: List<uint8>) -> List<uint8> {
             if (aead == Aead.ExportOnly) {
                 trap_with_message("invalid state: an export-only HPKE context cannot seal");
             }
@@ -596,7 +596,7 @@ export let Hpke = module (
             return new aes_gcm.AesGcm(key).seal(nonce(sequence), plaintext, aad);
         };
 
-        export const open = func(sequence: int64, aad: uint8[list], ciphertext: uint8[list]) -> Result<uint8[list]> {
+        export const open = func(sequence: int64, aad: List<uint8>, ciphertext: List<uint8>) -> Result<List<uint8>> {
             if (aead == Aead.ExportOnly) {
                 trap_with_message("invalid state: an export-only HPKE context cannot open");
             }
@@ -607,7 +607,7 @@ export let Hpke = module (
         };
 
         /// @brief Export of RFC 9180, section 5.3; a length above 255 Nh traps.
-        export const export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list] =>
+        export const export_secret = func(exporter_context: List<uint8>, length: int) -> List<uint8> =>
             labeled_expand(kdf, suite_id, exporter_secret, "sec", exporter_context, length);
 
         export override const to_string = func -> string => "Hpke.Schedule(<redacted>)";
@@ -617,20 +617,20 @@ export let Hpke = module (
     .[Since("0.3.0")]
     export const SenderContext = class (
         /// @brief The encapsulated key to send with the messages.
-        export last enc: uint8[list];
+        export last enc: List<uint8>;
         last schedule: Schedule;
         /// @brief The number of messages sealed so far.
         export let sequence: int64 = 0;
             | get: sequence;
 
-        export const init = func(encapsulated: uint8[list], keys: Schedule) {
+        export const init = func(encapsulated: List<uint8>, keys: Schedule) {
             enc = encapsulated;
             schedule = keys;
         };
 
         /// @brief The ciphertext of the next message. An export-only context traps.
         .NoDiscard
-        export const seal = func(aad: uint8[list], plaintext: uint8[list]) -> uint8[list] {
+        export const seal = func(aad: List<uint8>, plaintext: List<uint8>) -> List<uint8> {
             last out = schedule.seal(sequence, aad, plaintext);
             sequence = sequence + 1;
             return out;
@@ -638,7 +638,7 @@ export let Hpke = module (
 
         /// @brief `length` bytes of exported secret for the context string (at most 255 Nh bytes).
         .NoDiscard
-        export const export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list] =>
+        export const export_secret = func(exporter_context: List<uint8>, length: int) -> List<uint8> =>
             schedule.export_secret(exporter_context, length);
 
         export override const to_string = func -> string => "Hpke.SenderContext(<redacted>)";
@@ -659,7 +659,7 @@ export let Hpke = module (
         /// @brief The plaintext of the next message, or `Custom` code `crypto.authentication`; a failure does not
         /// advance the sequence number. An export-only context traps.
         .NoDiscard
-        export const open = func(aad: uint8[list], ciphertext: uint8[list]) -> Result<uint8[list]> {
+        export const open = func(aad: List<uint8>, ciphertext: List<uint8>) -> Result<List<uint8>> {
             last outcome = schedule.open(sequence, aad, ciphertext);
             match (outcome) {
                 Result.Ok(_) => {
@@ -673,7 +673,7 @@ export let Hpke = module (
 
         /// @brief `length` bytes of exported secret for the context string (at most 255 Nh bytes).
         .NoDiscard
-        export const export_secret = func(exporter_context: uint8[list], length: int) -> uint8[list] =>
+        export const export_secret = func(exporter_context: List<uint8>, length: int) -> List<uint8> =>
             schedule.export_secret(exporter_context, length);
 
         export override const to_string = func -> string => "Hpke.ReceiverContext(<redacted>)";
@@ -682,10 +682,10 @@ export let Hpke = module (
     /// @brief The output of the single-shot `seal`: `enc` and the ciphertext.
     .[Since("0.3.0")]
     export const SealedMessage = class (
-        export last enc: uint8[list];
-        export last ciphertext: uint8[list];
+        export last enc: List<uint8>;
+        export last ciphertext: List<uint8>;
 
-        export const init = func(encapsulated: uint8[list], sealed_bytes: uint8[list]) {
+        export const init = func(encapsulated: List<uint8>, sealed_bytes: List<uint8>) {
             enc = encapsulated;
             ciphertext = sealed_bytes;
         };
@@ -762,13 +762,13 @@ export let Hpke = module (
         export const key_encapsulation = func -> DhKem => dhkem;
 
         /// @brief "HPKE" || kem_id || kdf_id || aead_id.
-        const suite_id = func -> uint8[list] =>
+        const suite_id = func -> List<uint8> =>
             concat(new([words.utf8("HPKE"), i2osp2(kem_id(kem)), i2osp2(kdf_id(kdf)), i2osp2(aead_id(aead))]));
 
         /// @brief KeySchedule of RFC 9180, section 5.1. PSK inputs that do not fit the mode trap
         /// (VerifyPSKInputs).
-        const schedule = func(mode: Mode, shared_secret: uint8[list], info: uint8[list], psk: uint8[list],
-            psk_id: uint8[list]) -> Schedule {
+        const schedule = func(mode: Mode, shared_secret: List<uint8>, info: List<uint8>, psk: List<uint8>,
+            psk_id: List<uint8>) -> Schedule {
             last with_psk = mode == Mode.Psk || mode == Mode.AuthPsk;
             if ((psk.length == 0) != (psk_id.length == 0)) {
                 trap_with_message("invalid argument: HPKE psk and psk_id must both be given or both be empty");
@@ -797,8 +797,8 @@ export let Hpke = module (
         /// @brief SetupS of any mode with the given ephemeral key: `psk` and `psk_id` are empty in the base and
         /// auth modes, and `sender` holds the sender's key in the auth modes (and is empty otherwise).
         .NoDiscard
-        export const setup_sender_with = func(mode: Mode, public_key: HpkePublicKey, info: uint8[list], psk: uint8[list],
-            psk_id: uint8[list], sender: HpkePrivateKey[list], ephemeral: HpkePrivateKey) -> Result<SenderContext> {
+        export const setup_sender_with = func(mode: Mode, public_key: HpkePublicKey, info: List<uint8>, psk: List<uint8>,
+            psk_id: List<uint8>, sender: List<HpkePrivateKey>, ephemeral: HpkePrivateKey) -> Result<SenderContext> {
             last auth = mode == Mode.Auth || mode == Mode.AuthPsk;
             if (auth != (sender.length == 1)) {
                 trap_with_message("invalid argument: an HPKE sender key is needed exactly in the auth modes");
@@ -818,8 +818,8 @@ export let Hpke = module (
 
         /// @brief SetupS of any mode with a fresh ephemeral key (see `setup_sender_with`).
         .NoDiscard
-        export const setup_sender = func(mode: Mode, public_key: HpkePublicKey, info: uint8[list], psk: uint8[list],
-            psk_id: uint8[list], sender: HpkePrivateKey[list]) -> Result<SenderContext> {
+        export const setup_sender = func(mode: Mode, public_key: HpkePublicKey, info: List<uint8>, psk: List<uint8>,
+            psk_id: List<uint8>, sender: List<HpkePrivateKey>) -> Result<SenderContext> {
             match (dhkem.ephemeral_key()) {
                 Result.Ok(ephemeral) => {
                     return setup_sender_with(mode, public_key, info, psk, psk_id, sender, ephemeral);
@@ -832,30 +832,30 @@ export let Hpke = module (
 
         /// @brief SetupBaseS.
         .NoDiscard
-        export const setup_base_sender = func(public_key: HpkePublicKey, info: uint8[list]) -> Result<SenderContext> =>
+        export const setup_base_sender = func(public_key: HpkePublicKey, info: List<uint8>) -> Result<SenderContext> =>
             setup_sender(Mode.Base, public_key, info, new, new, new);
 
         /// @brief SetupPSKS.
         .NoDiscard
-        export const setup_psk_sender = func(public_key: HpkePublicKey, info: uint8[list], psk: uint8[list],
-            psk_id: uint8[list]) -> Result<SenderContext> => setup_sender(Mode.Psk, public_key, info, psk, psk_id, new);
+        export const setup_psk_sender = func(public_key: HpkePublicKey, info: List<uint8>, psk: List<uint8>,
+            psk_id: List<uint8>) -> Result<SenderContext> => setup_sender(Mode.Psk, public_key, info, psk, psk_id, new);
 
         /// @brief SetupAuthS.
         .NoDiscard
-        export const setup_auth_sender = func(public_key: HpkePublicKey, info: uint8[list], sender: HpkePrivateKey)
+        export const setup_auth_sender = func(public_key: HpkePublicKey, info: List<uint8>, sender: HpkePrivateKey)
             -> Result<SenderContext> => setup_sender(Mode.Auth, public_key, info, new, new, new([sender]));
 
         /// @brief SetupAuthPSKS.
         .NoDiscard
-        export const setup_auth_psk_sender = func(public_key: HpkePublicKey, info: uint8[list], psk: uint8[list],
-            psk_id: uint8[list], sender: HpkePrivateKey) -> Result<SenderContext> =>
+        export const setup_auth_psk_sender = func(public_key: HpkePublicKey, info: List<uint8>, psk: List<uint8>,
+            psk_id: List<uint8>, sender: HpkePrivateKey) -> Result<SenderContext> =>
                 setup_sender(Mode.AuthPsk, public_key, info, psk, psk_id, new([sender]));
 
         /// @brief SetupR of any mode: `sender` holds the sender's public key in the auth modes (and is empty
         /// otherwise). A malformed `enc` or a failed Diffie-Hellman is `Custom` code `crypto.invalid_ciphertext`.
         .NoDiscard
-        export const setup_receiver = func(mode: Mode, enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list],
-            psk: uint8[list], psk_id: uint8[list], sender: HpkePublicKey[list]) -> Result<ReceiverContext> {
+        export const setup_receiver = func(mode: Mode, enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>,
+            psk: List<uint8>, psk_id: List<uint8>, sender: List<HpkePublicKey>) -> Result<ReceiverContext> {
             last auth = mode == Mode.Auth || mode == Mode.AuthPsk;
             if (auth != (sender.length == 1)) {
                 trap_with_message("invalid argument: an HPKE sender key is needed exactly in the auth modes");
@@ -873,30 +873,30 @@ export let Hpke = module (
 
         /// @brief SetupBaseR.
         .NoDiscard
-        export const setup_base_receiver = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list])
+        export const setup_base_receiver = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>)
             -> Result<ReceiverContext> => setup_receiver(Mode.Base, enc, private_key, info, new, new, new);
 
         /// @brief SetupPSKR.
         .NoDiscard
-        export const setup_psk_receiver = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list],
-            psk: uint8[list], psk_id: uint8[list]) -> Result<ReceiverContext> =>
+        export const setup_psk_receiver = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>,
+            psk: List<uint8>, psk_id: List<uint8>) -> Result<ReceiverContext> =>
                 setup_receiver(Mode.Psk, enc, private_key, info, psk, psk_id, new);
 
         /// @brief SetupAuthR.
         .NoDiscard
-        export const setup_auth_receiver = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list],
+        export const setup_auth_receiver = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>,
             sender: HpkePublicKey) -> Result<ReceiverContext> =>
                 setup_receiver(Mode.Auth, enc, private_key, info, new, new, new([sender]));
 
         /// @brief SetupAuthPSKR.
         .NoDiscard
-        export const setup_auth_psk_receiver = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list],
-            psk: uint8[list], psk_id: uint8[list], sender: HpkePublicKey) -> Result<ReceiverContext> =>
+        export const setup_auth_psk_receiver = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>,
+            psk: List<uint8>, psk_id: List<uint8>, sender: HpkePublicKey) -> Result<ReceiverContext> =>
                 setup_receiver(Mode.AuthPsk, enc, private_key, info, psk, psk_id, new([sender]));
 
         /// @brief Single-shot base-mode encryption (RFC 9180, section 6.1).
         .NoDiscard
-        export const seal = func(public_key: HpkePublicKey, info: uint8[list], aad: uint8[list], plaintext: uint8[list])
+        export const seal = func(public_key: HpkePublicKey, info: List<uint8>, aad: List<uint8>, plaintext: List<uint8>)
             -> Result<SealedMessage> {
             match (setup_base_sender(public_key, info)) {
                 Result.Ok(context) => {
@@ -910,14 +910,14 @@ export let Hpke = module (
 
         /// @brief Single-shot base-mode decryption (RFC 9180, section 6.1).
         .NoDiscard
-        export const open = func(enc: uint8[list], private_key: HpkePrivateKey, info: uint8[list], aad: uint8[list],
-            ciphertext: uint8[list]) -> Result<uint8[list]> {
+        export const open = func(enc: List<uint8>, private_key: HpkePrivateKey, info: List<uint8>, aad: List<uint8>,
+            ciphertext: List<uint8>) -> Result<List<uint8>> {
             match (setup_base_receiver(enc, private_key, info)) {
                 Result.Ok(context) => {
                     return context.open(aad, ciphertext);
                 },
                 Result.Err(e) => {
-                    return Result<uint8[list]>.Err(e);
+                    return Result<List<uint8>>.Err(e);
                 },
             }
         };

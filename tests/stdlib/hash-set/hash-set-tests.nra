@@ -22,7 +22,7 @@ let HashSetTests = module (
         };
     );
 
-    let of = func(items: int[list]) -> hash_set.Set<int> {
+    let of = func(items: List<int>) -> hash_set.Set<int> {
         let set = hash_set.create<int>();
         set.add_all(items);
         return set;

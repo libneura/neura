@@ -178,8 +178,8 @@ export let UnicodeBlock = module (
 
     /// @brief Every variant in declaration order.
     .[Pure, ThreadSafe]
-    export let all = func() -> UnicodeBlock[list] {
-        last result: UnicodeBlock[list] = new;
+    export let all = func() -> List<UnicodeBlock> {
+        last result: List<UnicodeBlock> = new;
         for (let index in 0 .. 347) {
             result.append(variant(index));
         }

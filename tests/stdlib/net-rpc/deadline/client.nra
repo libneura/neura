@@ -69,7 +69,7 @@ let Outcome = class (
 const failed = func(problem: errors.Error, received: int, written: int) -> Outcome
     => new Outcome(code_of(problem), received, written, text_of(problem));
 
-const filled = func(size: int) -> uint8[list] => strings.to_bytes(strings.repeat("x", size));
+const filled = func(size: int) -> List<uint8> => strings.to_bytes(strings.repeat("x", size));
 
 const now_millis = func -> int64 => match (system_clock.create().monotonic()) {
     result.Result.Ok(reading) => reading.to_millis(),
@@ -94,7 +94,7 @@ const channel_to = func(address: string, ca: string) -> result.Result<grpc.GrpcC
 
 const is_flood = func(name: string) -> bool => name == "tcp-send" || name == "tls-send";
 
-const run_case = func(name: string, channel: grpc.GrpcChannel, budget: duration.Duration, payload: uint8[list])
+const run_case = func(name: string, channel: grpc.GrpcChannel, budget: duration.Duration, payload: List<uint8>)
     -> Outcome {
     last within = optional.Optional<duration.Duration>.Some(budget);
     if (name == "prompt" || name == "unary-stall") {
@@ -115,7 +115,7 @@ const run_case = func(name: string, channel: grpc.GrpcChannel, budget: duration.
 
 // Sends what the case sends (send: one message; tcp-send and tls-send: up to FLOOD messages, until one fails),
 // ends the requests and reads the responses.
-const finish = func(name: string, call: grpc.ClientCall, payload: uint8[list]) -> Outcome {
+const finish = func(name: string, call: grpc.ClientCall, payload: List<uint8>) -> Outcome {
     let sent = 0;
     last count = if (is_flood(name)) FLOOD else if (name == "send") 1 else 0;
     while (sent < count) {

@@ -18,7 +18,7 @@ let Shapes = module (
     export extension const secret = func(box: Box) -> string => "extension";
     // The string companion's concat is called instead (edge case 61).
     export extension const concat = func(text: string, other: string) -> string => "extension";
-    export extension const count = func<T>(items: T[list]) -> int => items.length;
+    export extension const count = func<T>(items: List<T>) -> int => items.length;
     // An enum, a tuple and a bool value take extension functions too.
     export const Light = enum (Red, Green);
     export extension const next = func(light: Light) -> Light => if (light == Light.Red) Light.Green else Light.Red;

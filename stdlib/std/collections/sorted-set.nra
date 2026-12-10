@@ -14,9 +14,9 @@ export let SortedSet = module (
         let last = func -> T;
         /// @brief Returns a new list in ascending order from `from` inclusive to `to` exclusive.
         /// Returns an empty list when `to` is at or below `from`.
-        let range = func(from: T, to: T) -> T[list];
+        let range = func(from: T, to: T) -> List<T>;
         /// @brief Copies the elements into a new list in descending order.
-        let descending = func -> T[list];
+        let descending = func -> List<T>;
         /// @brief Returns the greatest element at most `value` as `Some`, or `None` when absent.
         .NoDiscard
         let floor = func(value: T) -> T?;

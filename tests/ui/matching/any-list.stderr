@@ -1,7 +1,7 @@
 error[E0492]: a value of type List<int32> cannot be held in any
  --> $DIR/any-list.nra:4:14
   |
-4 | let v: any = new int[list]([1, 2]);
+4 | let v: any = new List<int>([1, 2]);
   |              ^^^^^^^^^^^^^^^^^^^^^ this has type List<int32>
   |
   = note: an any holds a bool, a sized integer, a float, a string, or a class or interface reference

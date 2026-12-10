@@ -7,7 +7,7 @@ import Std.Test as test;
 import PasetoVectors as vectors;
 
 let PasetoPublicTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_official_public_known_answers = func {
         last rows = vectors.public_tokens;

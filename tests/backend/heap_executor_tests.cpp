@@ -479,10 +479,10 @@ const echo = func(text: string) -> string => text + "!";
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let bytes: uint8[list] = new([1, 2, 3]);
+        let bytes: List<uint8> = new([1, 2, 3]);
         let flags: bool[] = [true, false];
-        let reals: float64[list] = new([1.5]);
-        let numbers: int[list] = new([1, 2, 3]);
+        let reals: List<float64> = new([1.5]);
+        let numbers: List<int> = new([1, 2, 3]);
         let words: string[] = ["a", "b"];
         let digest = sha256s.of(bytes);
         let doubled = parallel.map<int, int>([1, 2, 3], twice, parallel.limits(100000, 100000));

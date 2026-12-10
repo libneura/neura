@@ -14,14 +14,14 @@ import Std.DynamicForeign.MemorySegment as segments;
 
 // A 24-byte struct travels by reference in the Win64 ABI.
 export let Main = module:program.Entry (
-    let weigh = func(arguments: values.ForeignValue[list]) -> values.ForeignValue {
+    let weigh = func(arguments: List<values.ForeignValue>) -> values.ForeignValue {
         let input = values.as_segment(arguments[0]);
         let tag = (input as segments.MemorySegment).get_int8(0) as float64;
         let count = (input as segments.MemorySegment).get_int16(16) as float64;
         return values.ForeignValue.Float64((input as segments.MemorySegment).get_float64(8) * count + tag);
     };
 
-    let grow = func(arguments: values.ForeignValue[list]) -> values.ForeignValue {
+    let grow = func(arguments: List<values.ForeignValue>) -> values.ForeignValue {
         let input = values.as_segment(arguments[0]);
         let output = arenas.global().allocate(size: 24, alignment: 8);
         output.set_int8(0, ((input as segments.MemorySegment).get_int8(0) + 1) as int8);

@@ -331,7 +331,7 @@ let TraceContextTests = module (
         result.Result<string>.Ok(optional.value_or<string>(request.metadata.get("traceparent"), "-"));
 
     export let test_filter_over_rpc_metadata = func {
-        last empty_message: uint8[list] = new;
+        last empty_message: List<uint8> = new;
         last request = calls.unary_request(test.assert_ok<calls.MethodPath>(calls.parse_path("/pkg.Greeter/Hello")),
             empty_message, new meta.Metadata(), optional.Optional<durations.Duration>.None);
         last filter = propagation.of<calls.RpcRequest, string>(rpc_get, rpc_with, random.seeded(9), true);

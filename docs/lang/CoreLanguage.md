@@ -434,15 +434,15 @@ A lambda may leave all of its parameters untyped, `func(a, b) => a + b`, where a
 
 <!-- example: check -->
 ```neura
-const transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
-    let result: U[list] = new;
+const transform = func<T, U>(items: List<T>, convert: func(T) -> U) -> List<U> {
+    let result: List<U> = new;
     for (let item: T in items) {
         result.append(convert(item));
     }
     return result;
 };
 
-let words: string[list] = new(["a", "bc"]);
+let words: List<string> = new(["a", "bc"]);
 let lengths = transform(words, func(word) => word.byte_length);   // List<int32>
 let add: func(int, int) -> int = func(a, b) => a + b;
 ```
@@ -553,7 +553,7 @@ Neura supports pre-test, post-test, infinite, three-part, and for-each loops. Th
 ```neura
 import Std.Io.Console as console;
 
-const sum_to = func(limit: int32, names: string[list]) -> int32 {
+const sum_to = func(limit: int32, names: List<string>) -> int32 {
     let total: int32 = 0;
     let current: int32 = 0;
 

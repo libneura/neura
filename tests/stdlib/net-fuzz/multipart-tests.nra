@@ -19,7 +19,7 @@ let MultipartFuzzTests = module (
 
     const ContentType: string = "multipart/form-data; charset=utf-8; boundary=\"AaB03x\"; other=\"a\\\"b\"";
 
-    let whole = func(bytes: uint8[list]) -> bool {
+    let whole = func(bytes: List<uint8>) -> bool {
         match (multipart.parse_all(bytes, Boundary, new multipart.MultipartLimits())) {
             results.Result.Ok(parts) => {
                 for (let part in parts) {
@@ -35,7 +35,7 @@ let MultipartFuzzTests = module (
         }
     };
 
-    let pieced = func(bytes: uint8[list]) -> bool {
+    let pieced = func(bytes: List<uint8>) -> bool {
         last parser = new multipart.MultipartParser(Boundary);
         last random = new mutator.Random(bytes.length as int64);
         for (let piece in mutator.pieces(bytes, random)) {
@@ -46,7 +46,7 @@ let MultipartFuzzTests = module (
         return results.is_ok(parser.finish());
     };
 
-    let content_type = func(bytes: uint8[list]) -> bool {
+    let content_type = func(bytes: List<uint8>) -> bool {
         last text = strings.from_bytes_lossy(bytes);
         last boundary = results.is_ok(multipart.boundary_of(text));
         return results.is_ok(multipart.parameter(text, "other")) && boundary;
@@ -54,11 +54,11 @@ let MultipartFuzzTests = module (
 
     // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
     // runs alone under its own step budget (tests/fuzz/README.md).
-    export let campaigns = func -> mutator.Campaign[list] => new([
-        new mutator.Campaign("bodies", new func -> uint8[list] => strings.to_bytes(Body), 1, 1500, 61, whole, 108),
-        new mutator.Campaign("pieced-bodies", new func -> uint8[list] => strings.to_bytes(Body), 2, 1000, 62, pieced,
+    export let campaigns = func -> List<mutator.Campaign> => new([
+        new mutator.Campaign("bodies", new func -> List<uint8> => strings.to_bytes(Body), 1, 1500, 61, whole, 108),
+        new mutator.Campaign("pieced-bodies", new func -> List<uint8> => strings.to_bytes(Body), 2, 1000, 62, pieced,
             249),
-        new mutator.Campaign("content-types", new func -> uint8[list] => strings.to_bytes(ContentType), 1, 1500, 63,
+        new mutator.Campaign("content-types", new func -> List<uint8> => strings.to_bytes(ContentType), 1, 1500, 63,
             content_type, 78)
     ]);
 

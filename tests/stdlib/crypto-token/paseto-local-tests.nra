@@ -6,7 +6,7 @@ import Std.Test as test;
 import PasetoVectors as vectors;
 
 let PasetoLocalTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let cipher = func(key_hex: string) -> paseto.Local =>
         new paseto.Local(new secret_key.SecretKey<paseto.Local>(bytes(key_hex)));

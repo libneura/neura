@@ -26,8 +26,8 @@ export let Uuid = module (
 
         /// @brief The 16 bytes in order, as a new list.
         .Pure
-        export const to_bytes = func -> uint8[list] {
-            last bytes: uint8[list] = new;
+        export const to_bytes = func -> List<uint8> {
+            last bytes: List<uint8> = new;
             append_word(bytes, high);
             append_word(bytes, low);
             return bytes;
@@ -147,7 +147,7 @@ export let Uuid = module (
     };
 
     /// @brief Eight bytes from `start`, big-endian.
-    let word_at = func(bytes: uint8[list], start: int) -> uint64 {
+    let word_at = func(bytes: List<uint8>, start: int) -> uint64 {
         let word: uint64 = 0;
         for (let i = start; i < start + 8; i++) {
             word = (word << 8) | (bytes[i] as uint64);
@@ -156,7 +156,7 @@ export let Uuid = module (
     };
 
     /// @brief Appends eight bytes from the word in big-endian order.
-    let append_word = func(bytes: uint8[list], word: uint64) {
+    let append_word = func(bytes: List<uint8>, word: uint64) {
         let shift = 56;
         while (shift >= 0) {
             bytes.append(((word >> shift) & 255) as uint8);

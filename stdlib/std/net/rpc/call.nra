@@ -77,13 +77,13 @@ export let Call = module (
         /// @brief Custom metadata.
         export last metadata: meta.Metadata;
         /// @brief The request messages (one for a unary or server-streaming call).
-        export last messages: uint8[list][list];
+        export last messages: List<List<uint8>>;
         /// @brief The time the client allows, sent as `grpc-timeout`.
         export last timeout: Duration?;
 
         /// @brief A request with every part given.
         export const init = func(method_path: MethodPath, request_metadata: meta.Metadata,
-            request_messages: uint8[list][list], budget: Duration?) {
+            request_messages: List<List<uint8>>, budget: Duration?) {
             path = method_path;
             metadata = request_metadata;
             messages = request_messages;
@@ -106,9 +106,9 @@ export let Call = module (
 
     /// @brief A unary request with one message.
     .NoDiscard
-    export let unary_request = func(method_path: MethodPath, message: uint8[list], request_metadata: meta.Metadata,
+    export let unary_request = func(method_path: MethodPath, message: List<uint8>, request_metadata: meta.Metadata,
         budget: Duration?) -> RpcRequest {
-        last messages: uint8[list][list] = new;
+        last messages: List<List<uint8>> = new;
         messages.append(message);
         return new RpcRequest(method_path, request_metadata, messages, budget);
     };
@@ -118,14 +118,14 @@ export let Call = module (
         /// @brief Custom metadata from the response headers.
         export last headers: meta.Metadata;
         /// @brief The response messages.
-        export last messages: uint8[list][list];
+        export last messages: List<List<uint8>>;
         /// @brief The final statuses.
         export last status: statuses.RpcStatus;
         /// @brief Custom trailing metadata (without the `grpc-status`, `grpc-message`, details entries).
         export last trailers: meta.Metadata;
 
         /// @brief A response with every part given.
-        export const init = func(header_metadata: meta.Metadata, response_messages: uint8[list][list],
+        export const init = func(header_metadata: meta.Metadata, response_messages: List<List<uint8>>,
             final_status: statuses.RpcStatus, trailer_metadata: meta.Metadata) {
             headers = header_metadata;
             messages = response_messages;
@@ -140,8 +140,8 @@ export let Call = module (
 
     /// @brief An OK response with one message and no metadata.
     .NoDiscard
-    export let unary_response = func(message: uint8[list]) -> RpcResponse {
-        last messages: uint8[list][list] = new;
+    export let unary_response = func(message: List<uint8>) -> RpcResponse {
+        last messages: List<List<uint8>> = new;
         messages.append(message);
         return new RpcResponse(meta.empty(), messages, statuses.ok(), meta.empty());
     };
@@ -154,12 +154,12 @@ export let Call = module (
     /// @brief An HTTP request as gRPC sends it: header pairs in order and the whole body.
     export const WireRequest = class (
         /// @brief Header pairs, pseudo-headers first.
-        export last headers: (string, string)[list];
+        export last headers: List<(string, string)>;
         /// @brief The length-prefixed body.
-        export last body: uint8[list];
+        export last body: List<uint8>;
 
         /// @brief A request with both parts.
-        export const init = func(header_pairs: (string, string)[list], data: uint8[list]) {
+        export const init = func(header_pairs: List<(string, string)>, data: List<uint8>) {
             headers = header_pairs;
             body = data;
         };
@@ -178,15 +178,15 @@ export let Call = module (
         /// @brief The HTTP statuses.
         export last http_status: int;
         /// @brief Header pairs (without `:status`).
-        export last headers: (string, string)[list];
+        export last headers: List<(string, string)>;
         /// @brief The length-prefixed body.
-        export last body: uint8[list];
+        export last body: List<uint8>;
         /// @brief Trailer pairs (empty for Trailers-Only).
-        export last trailers: (string, string)[list];
+        export last trailers: List<(string, string)>;
 
         /// @brief A response with every part.
-        export const init = func(code: int, header_pairs: (string, string)[list], data: uint8[list],
-            trailer_pairs: (string, string)[list]) {
+        export const init = func(code: int, header_pairs: List<(string, string)>, data: List<uint8>,
+            trailer_pairs: List<(string, string)>) {
             http_status = code;
             headers = header_pairs;
             body = data;
@@ -227,7 +227,7 @@ export let Call = module (
 
     let encode_request_with = func(request: RpcRequest, authority: string, scheme: string, subtype: string,
         compression: framing.Compression) -> WireRequest {
-        last headers: (string, string)[list] = new;
+        last headers: List<(string, string)> = new;
         headers.append((":method", "POST"));
         headers.append((":scheme", scheme));
         headers.append((":path", request.path.to_string()));
@@ -249,7 +249,7 @@ export let Call = module (
     };
 
     /// @brief Adds `grpc-encoding` (unless identity) and `grpc-accept-encoding`.
-    let append_encoding_headers = func(headers: (string, string)[list], compression: framing.Compression) {
+    let append_encoding_headers = func(headers: List<(string, string)>, compression: framing.Compression) {
         if (!is_identity(compression)) {
             headers.append(("grpc-encoding", framing.compression_name(compression)));
         }
@@ -257,8 +257,8 @@ export let Call = module (
     };
 
     /// @brief The length-prefixed messages, each compressed with `compression` and flagged so unless identity.
-    let frame_all = func(messages: uint8[list][list], compression: framing.Compression) -> uint8[list] {
-        last body: uint8[list] = new;
+    let frame_all = func(messages: List<List<uint8>>, compression: framing.Compression) -> List<uint8> {
+        last body: List<uint8> = new;
         for (let message in messages) {
             match (framing.compress(compression, message)) {
                 Result.Ok(packed) => {
@@ -359,7 +359,7 @@ export let Call = module (
 
     let encode_response_with = func(response: RpcResponse, subtype: string, compression: framing.Compression)
         -> WireResponse {
-        last headers: (string, string)[list] = new;
+        last headers: List<(string, string)> = new;
         headers.append(("content-type", GrpcContentType + "+" + subtype));
         last status_pairs = statuses.to_trailers(response.status).entries();
         if (response.messages.length == 0 && !response.status.is_ok()) {
@@ -377,7 +377,7 @@ export let Call = module (
             headers.append(pair);
         }
         last body = frame_all(response.messages, compression);
-        last trailers: (string, string)[list] = new;
+        last trailers: List<(string, string)> = new;
         for (let pair in status_pairs) {
             trailers.append(pair);
         }
@@ -426,7 +426,7 @@ export let Call = module (
             }
         }
         last final_status = statuses.from_trailers(trailer_metadata, wire.http_status);
-        last messages: uint8[list][list] = new;
+        last messages: List<List<uint8>> = new;
         if (!trailers_only) {
             last compression: framing.Compression;
             match (encoding_of(wire.header("grpc-encoding"))) {
@@ -457,16 +457,16 @@ export let Call = module (
 
     /// @brief The messages of `frames`, decompressed: each to at most `max_message_size` bytes, and all of them to
     /// at most `max_total`, so that a body of many small compressed frames cannot inflate past it.
-    let messages_of = func(frames: framing.Frame[list], compression: framing.Compression, max_message_size: int,
-        max_total: int) -> Result<uint8[list][list]> {
-        last messages: uint8[list][list] = new;
+    let messages_of = func(frames: List<framing.Frame>, compression: framing.Compression, max_message_size: int,
+        max_total: int) -> Result<List<List<uint8>>> {
+        last messages: List<List<uint8>> = new;
         let left = max_total;
         for (let frame in frames) {
             last allowed = if (left < max_message_size) left else max_message_size;
             match (framing.message_of(frame, compression, allowed)) {
                 Result.Ok(message) => {
                     if (message.length > left) {
-                        return Result<uint8[list][list]>.Err(total_exceeded(max_total));
+                        return Result<List<List<uint8>>>.Err(total_exceeded(max_total));
                     }
                     left -= message.length;
                     messages.append(message);
@@ -474,13 +474,13 @@ export let Call = module (
                 Result.Err(problem) => {
                     if (allowed < max_message_size
                         && statuses.of_error(problem).code == statuses.Code.ResourceExhausted) {
-                        return Result<uint8[list][list]>.Err(total_exceeded(max_total));
+                        return Result<List<List<uint8>>>.Err(total_exceeded(max_total));
                     }
-                    return Result<uint8[list][list]>.Err(problem);
+                    return Result<List<List<uint8>>>.Err(problem);
                 },
             }
         }
-        return Result<uint8[list][list]>.Ok(messages);
+        return Result<List<List<uint8>>>.Ok(messages);
     };
 
     /// @brief The RESOURCE_EXHAUSTED of messages past the whole-body limit.
@@ -495,8 +495,8 @@ export let Call = module (
     /// @brief Custom metadata of header pairs: pseudo-headers, the call-definition headers and reserved `grpc-`
     /// names removed.
     .NoDiscard
-    export let custom_metadata = func(pairs: (string, string)[list]) -> meta.Metadata {
-        last kept: (string, string)[list] = new;
+    export let custom_metadata = func(pairs: List<(string, string)>) -> meta.Metadata {
+        last kept: List<(string, string)> = new;
         for (let pair in pairs) {
             last lower = strings.to_ascii_lower(pair[0]);
             if (!strings.starts_with(lower, "grpc-") && lower != "content-type" && lower != "te"
@@ -508,7 +508,7 @@ export let Call = module (
     };
 
     /// @brief The first value of a header, case-insensitive.
-    let find = func(pairs: (string, string)[list], name: string) -> string? {
+    let find = func(pairs: List<(string, string)>, name: string) -> string? {
         for (let pair in pairs) {
             if (strings.equals_ignore_ascii_case(pair[0], name)) {
                 return Optional<string>.Some(pair[1]);

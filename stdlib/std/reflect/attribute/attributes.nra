@@ -18,19 +18,19 @@ export let Attributes = module (
 
     /// @brief The tags of a type.
     .Since("0.3.0")
-    export let of_type = func(type: model.TypeDescriptor) -> Attribute[list] => type.attributes;
+    export let of_type = func(type: model.TypeDescriptor) -> List<Attribute> => type.attributes;
 
     /// @brief The tags of a field.
     .Since("0.3.0")
-    export let of_field = func(field: model.FieldInfo) -> Attribute[list] => field.attributes;
+    export let of_field = func(field: model.FieldInfo) -> List<Attribute> => field.attributes;
 
     /// @brief The first attribute named `tag` among `items`, or nil.
     .Since("0.3.0")
-    export let find = func(items: Attribute[list], tag: string) -> Attribute? => model.find_attribute(items, tag);
+    export let find = func(items: List<Attribute>, tag: string) -> Attribute? => model.find_attribute(items, tag);
 
     /// @brief Whether `items` has an attribute named `tag`.
     .Since("0.3.0")
-    export let has = func(items: Attribute[list], tag: string) -> bool => model.find_attribute(items, tag) != nil;
+    export let has = func(items: List<Attribute>, tag: string) -> bool => model.find_attribute(items, tag) != nil;
 
     /// @brief The wire name of a field: its `#SerialName` argument, or its declared name.
     .Since("0.3.0")
@@ -72,7 +72,7 @@ export let Attributes = module (
     .Since("0.3.0")
     export let written = func(field: model.FieldInfo) -> bool => field.exported && field.dynamic && !skipped(field);
 
-    let named = func(items: Attribute[list], fallback: string) -> string {
+    let named = func(items: List<Attribute>, fallback: string) -> string {
         last tag = model.find_attribute(items, "SerialName");
         if (tag == nil) {
             return fallback;

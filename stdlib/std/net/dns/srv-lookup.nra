@@ -80,18 +80,18 @@ export let SrvLookup = module (
         /// @brief The ordered targets of `_service._proto.domain`; empty when the service is not available (no
         /// records, a name error, or the single target ".").
         .NoDiscard
-        export const lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]> {
+        export const lookup = func(service: string, proto: string, domain: string) -> Result<List<SrvTarget>> {
             last answer = resolver.lookup(service_name(service, proto, domain), messages.TypeSrv)?;
             last found = targets_from(answer.records);
-            return if (found.length == 1 && found[0].target.is_root()) Result<SrvTarget[list]>.Ok(new)
-                else Result<SrvTarget[list]>.Ok(order_targets(found, random));
+            return if (found.length == 1 && found[0].target.is_root()) Result<List<SrvTarget>>.Ok(new)
+                else Result<List<SrvTarget>>.Ok(order_targets(found, random));
         };
 
         /// @brief The socket addresses of every target, in target order, each target's addresses in resolver
         /// order. Targets that do not resolve are skipped; Err (Io NotFound) when none resolves.
         .NoDiscard
-        export const socket_addresses = func(service: string, proto: string, domain: string) -> Result<SocketAddr[list]> {
-            last out: SocketAddr[list] = new;
+        export const socket_addresses = func(service: string, proto: string, domain: string) -> Result<List<SocketAddr>> {
+            last out: List<SocketAddr> = new;
             for (let target in lookup(service, proto, domain)?) {
                 match (resolver.resolve(target.target.to_string())) {
                     Result.Ok(addresses) => {
@@ -104,10 +104,10 @@ export let SrvLookup = module (
                 }
             }
             if (out.length == 0) {
-                return Result<SocketAddr[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.NotFound,
+                return Result<List<SocketAddr>>.Err(errors.Error.Io { kind: errors.IoErrorKind.NotFound,
                     message: "dns: no SRV target resolved", path: service_name(service, proto, domain) });
             }
-            return Result<SocketAddr[list]>.Ok(out);
+            return Result<List<SocketAddr>>.Ok(out);
         };
 
         /// @brief Text "SrvLookup".
@@ -125,8 +125,8 @@ export let SrvLookup = module (
 
     /// @brief The SRV targets among records.
     .NoDiscard
-    export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list] {
-        last out: SrvTarget[list] = new;
+    export let targets_from = func(records: List<messages.ResourceRecord>) -> List<SrvTarget> {
+        last out: List<SrvTarget> = new;
         for (let resource_record in records) {
             match (resource_record.data) {
                 messages.RecordData.Srv { priority, weight, port, target } => {
@@ -144,13 +144,13 @@ export let SrvLookup = module (
     /// reaches a value drawn from 0 through the remaining weights' sum. The sums are 64-bit and each pick takes
     /// logarithmic time, so an answer of many records costs O(n log n).
     .NoDiscard
-    export let order_targets = func(targets: SrvTarget[list], source: RandomSource) -> SrvTarget[list] {
-        last sorted: SrvTarget[list] = new;
+    export let order_targets = func(targets: List<SrvTarget>, source: RandomSource) -> List<SrvTarget> {
+        last sorted: List<SrvTarget> = new;
         for (let target in targets) {
             sorted.append(target);
         }
         sorting.sort<SrvTarget>(sorted, by_priority);
-        last out: SrvTarget[list] = new;
+        last out: List<SrvTarget> = new;
         let start = 0;
         while (start < sorted.length) {
             let end = start + 1;
@@ -177,13 +177,13 @@ export let SrvLookup = module (
     };
 
     /// @brief Appends `group[start, end)` to `out` in weighted random order, over a Fenwick tree of the weights.
-    let pick_weighted = func(group: SrvTarget[list], start: int, end: int, source: RandomSource, out: SrvTarget[list]) {
+    let pick_weighted = func(group: List<SrvTarget>, start: int, end: int, source: RandomSource, out: List<SrvTarget>) {
         last count = end - start;
-        last tree: int64[list] = new;
+        last tree: List<int64> = new;
         for (let i = 0; i <= count; i++) {
             tree.append(0);
         }
-        last taken: bool[list] = new;
+        last taken: List<bool> = new;
         let total: int64 = 0;
         for (let i = 0; i < count; i++) {
             taken.append(false);
@@ -228,7 +228,7 @@ export let SrvLookup = module (
     };
 
     /// @brief Adds `delta` at 1-based position `at` of a Fenwick tree.
-    let add_at = func(tree: int64[list], at: int, delta: int64) {
+    let add_at = func(tree: List<int64>, at: int, delta: int64) {
         let i = at;
         while (i < tree.length) {
             tree[i] += delta;

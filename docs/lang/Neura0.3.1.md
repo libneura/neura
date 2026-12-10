@@ -1270,7 +1270,7 @@ let Point = class (
 let Node = class (
     export let value: int64 = 0;
     export let parent: WeakPointer<Node>? = nil;
-    export let children: SharedPointer<Node>[list] = new;
+    export let children: List<SharedPointer<Node>> = new;
 
     export let init = func(initial: int64) {
         value = initial;

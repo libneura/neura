@@ -112,11 +112,11 @@ export let Random = module (
         ///
         /// Each step supplies 8 bytes, least significant first; a final partial group uses the low bytes. A
         /// negative count traps with "invalid argument: negative count".
-        export const fill_bytes = func(count: int) -> uint8[list] {
+        export const fill_bytes = func(count: int) -> List<uint8> {
             if (count < 0) {
                 trap_with_message("invalid argument: negative count");
             }
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             while (bytes.length < count) {
                 let word = next_uint64();
                 let k = 0;
@@ -130,7 +130,7 @@ export let Random = module (
         };
 
         /// @brief Fisher-Yates: for i from the last index down to 1, swaps i with next_int_below(i + 1).
-        export const shuffle = func<T>(items: T[list]) {
+        export const shuffle = func<T>(items: List<T>) {
             let i = items.length - 1;
             while (i >= 1) {
                 last j = next_int_below(i + 1);
@@ -142,7 +142,7 @@ export let Random = module (
         };
 
         /// @brief An element chosen with next_int_below. An empty list traps with "no such element".
-        export const choose = func<T>(items: T[list]) -> T {
+        export const choose = func<T>(items: List<T>) -> T {
             if (items.length == 0) {
                 trap_with_message("no such element");
             }
@@ -185,7 +185,7 @@ export let Random = module (
     };
 
     /// @brief Carries the provider's entropy bytes or error code.
-    const FillOutcome = enum (Ok(uint8[list]), Error(uint32));
+    const FillOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief Requests the specified byte count from the entropy provider.
     let fill_entropy = func(count: int) -> FillOutcome host("neura.entropy.fill", 1);
 
@@ -201,7 +201,7 @@ export let Random = module (
     };
 
     /// @brief Interprets 32 entropy bytes as the four state words.
-    let seeded_from = func(bytes: uint8[list]) -> Result<Random> {
+    let seeded_from = func(bytes: List<uint8>) -> Result<Random> {
         if (bytes.length != 32) {
             return Result<Random>.Err(invalid_entropy("entropy source returned " + bytes.length.to_string()
                 + " bytes"));
@@ -221,7 +221,7 @@ export let Random = module (
         path: "" };
 
     /// @brief Eight bytes from `start` as a little-endian uint64.
-    let little_endian = func(bytes: uint8[list], start: int) -> uint64 {
+    let little_endian = func(bytes: List<uint8>, start: int) -> uint64 {
         let word: uint64 = 0;
         let i = start + 7;
         while (i >= start) {

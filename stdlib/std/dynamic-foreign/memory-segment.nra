@@ -150,7 +150,7 @@ export let MemorySegment = module (
 
         /// @brief Writes the UTF-8 bytes of `text` and a NUL at `offset`. Traps if `text` contains a NUL.
         export const set_utf8 = func(offset: int64, text: string) {
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             for (let i = 0; i < text.byte_length; i++) {
                 last b = text.byte_at(i);
                 if (b == 0) {
@@ -163,13 +163,13 @@ export let MemorySegment = module (
         };
 
         /// @brief A copy of all the bytes.
-        export const to_bytes = func -> uint8[list] {
+        export const to_bytes = func -> List<uint8> {
             check(0, length);
             return native.read(base, length);
         };
 
         /// @brief Copies `bytes` into the segment at `offset`.
-        export const copy_from_bytes = func(offset: int64, bytes: uint8[list]) {
+        export const copy_from_bytes = func(offset: int64, bytes: List<uint8>) {
             check(offset, bytes.length as int64);
             native.write(base + offset, bytes);
         };
@@ -181,7 +181,7 @@ export let MemorySegment = module (
 
         /// @brief Sets every byte to `value`.
         export const fill = func(value: uint8) {
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             for (let i: int64 = 0; i < length; i++) {
                 bytes.append(value);
             }
@@ -224,7 +224,7 @@ export let MemorySegment = module (
         /// @brief Writes the low `size` bytes of `bits` at `offset`.
         const store = func(offset: int64, bits: uint64, size: int) {
             check(offset, size as int64);
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             native.put(bytes, bits, size);
             native.write(base + offset, bytes);
         };

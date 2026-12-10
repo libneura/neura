@@ -12,14 +12,14 @@ export let RoundRobin = module (
     .[NotThreadSafe]
     export const RoundRobin = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
         /// @brief The endpoints, copied at construction.
-        last endpoints: Endpoint[list] = new;
+        last endpoints: List<Endpoint> = new;
         /// @brief Pending requests per endpoint.
-        last waiting: int[list] = new;
+        last waiting: List<int> = new;
         /// @brief The position of the next pick.
         let cursor: int = 0;
 
         /// @brief A balancer over a copy of `targets`; the first pick is the first endpoint.
-        export const init = func(targets: Endpoint[list]) {
+        export const init = func(targets: List<Endpoint>) {
             for (let i = 0; i < targets.length; i++) {
                 endpoints.append(targets[i]);
                 waiting.append(0);
@@ -59,6 +59,6 @@ export let RoundRobin = module (
 
     /// @brief A round-robin balancer over a copy of `endpoints`.
     .NoDiscard
-    export let of = func<Endpoint>(endpoints: Endpoint[list]) -> RoundRobin<Endpoint> =>
+    export let of = func<Endpoint>(endpoints: List<Endpoint>) -> RoundRobin<Endpoint> =>
         new RoundRobin<Endpoint>(endpoints);
 );

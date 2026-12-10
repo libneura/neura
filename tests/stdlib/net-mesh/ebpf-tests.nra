@@ -9,8 +9,8 @@ import * from Std.Core.Unit;
 // loopback driver (tests/stdlib/net-socket/loopback/optional.py, feature ebpf) runs the granted paths.
 // The bytecode below is an arbitrary byte pattern of whole instructions: validation checks shape, not meaning.
 let EbpfTests = module (
-    let code = func(instructions: int) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let code = func(instructions: int) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < instructions * 8; i++) {
             bytes.append((i % 256) as uint8);
         }
@@ -79,7 +79,7 @@ let EbpfTests = module (
         expect_invalid(test.assert_err<Unit>(ebpf.attach_cgroup(msg, "/sys/fs/cgroup")), "cannot attach as SockOps");
         expect_invalid(test.assert_err<Unit>(ebpf.attach_cgroup(ops, "sys/fs/cgroup")), "absolute");
         expect_invalid(test.assert_err<Unit>(ebpf.attach_netns(ops, "/proc/self/ns/net")), "cannot attach as SkLookup");
-        last key: uint8[list] = new;
+        last key: List<uint8> = new;
         key.append(1);
         expect_invalid(test.assert_err<Unit>(ebpf.map_update(map, key, 3)), "key is 1 bytes");
         test.assert_equal_string("LoadedProgram(7, SockOps)", ops.to_string());
@@ -99,7 +99,7 @@ let EbpfTests = module (
 
     // Without --allow-ebpf every host operation is refused, after validation.
     export let test_host_operations_need_the_ebpf_group = func {
-        last pass: uint8[list] = new([183, 0, 0, 0, 1, 0, 0, 0, 149, 0, 0, 0, 0, 0, 0, 0]);
+        last pass: List<uint8> = new([183, 0, 0, 0, 1, 0, 0, 0, 149, 0, 0, 0, 0, 0, 0, 0]);
         expect_denied(test.assert_err<ebpf.LoadedProgram>(
             ebpf.load(new ebpf.EbpfProgram("pass", ebpf.AttachPoint.SkMsg, "GPL", pass))));
         expect_denied(test.assert_err<ebpf.LoadedMap>(

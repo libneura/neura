@@ -64,8 +64,8 @@ export let Client = module (
         /// @brief The request header lines: `Accept: text/event-stream`, `Cache-Control: no-store`, and
         /// `Last-Event-ID` when the cursor is not empty.
         .NoDiscard
-        export const header_lines = func -> string[list] {
-            last lines: string[list] = new;
+        export const header_lines = func -> List<string> {
+            last lines: List<string> = new;
             lines.append("Accept: " + EventStreamType);
             lines.append("Cache-Control: no-store");
             if (last_event_id.byte_length > 0) {
@@ -100,10 +100,10 @@ export let Client = module (
         /// @brief The Content-Type header value.
         export last content_type: string;
         /// @brief Reads the next chunk of the body.
-        export last body: func() -> Result<uint8[list]?>;
+        export last body: func() -> Result<List<uint8>?>;
 
         /// @brief Stores the fields.
-        export const init = func(code: int, media_type: string, reader: func() -> Result<uint8[list]?>) {
+        export const init = func(code: int, media_type: string, reader: func() -> Result<List<uint8>?>) {
             status = code;
             content_type = media_type;
             body = reader;
@@ -155,7 +155,7 @@ export let Client = module (
         /// @brief Waits between attempts.
         last clock: Clock;
         /// @brief Reads the open response's body.
-        let body: func() -> Result<uint8[list]?> = no_body;
+        let body: func() -> Result<List<uint8>?> = no_body;
         /// @brief Whether a response body is open.
         let has_body: bool = false;
         /// @brief Whether the next attempt waits first (every attempt but the first).
@@ -165,7 +165,7 @@ export let Client = module (
         /// @brief Whether the open stream gave an event yet.
         let gave_event: bool = false;
         /// @brief Events parsed but not yet returned, from `queue_index` on.
-        let queue: SseEvent[list] = new;
+        let queue: List<SseEvent> = new;
         /// @brief The next event of the queue to return.
         let queue_index: int = 0;
 
@@ -412,5 +412,5 @@ export let Client = module (
     };
 
     /// @brief The body of no response: always at its end.
-    let no_body = func -> Result<uint8[list]?> => Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
+    let no_body = func -> Result<List<uint8>?> => Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
 );

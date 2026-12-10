@@ -11,7 +11,7 @@ import Std.Crypto.Pqc.XWing as x_wing;
 let HybridKemTests = module (
     const Columns = 10;
 
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let code = func(e: error.Error) -> string => match (e) {
         error.Error.Custom(detail) => detail.code(),
@@ -48,7 +48,7 @@ let HybridKemTests = module (
             test.assert_equal_string(rows[i + 3], hex.encode(sealed_.ciphertext));
             test.assert_equal_string(rows[i + 6], hex.encode(sealed_.shared_secret.expose()));
             let contract: KeyEncapsulation<tls.X25519MlKem768PublicKey, tls.X25519MlKem768PrivateKey,
-                SecretBytes, uint8[list]> = kem;
+                SecretBytes, List<uint8>> = kem;
             last opened = test.assert_ok(contract.decapsulate(key, decode(rows[i + 3])));
             test.assert_equal_string(rows[i + 6], hex.encode(opened.expose()));
         }

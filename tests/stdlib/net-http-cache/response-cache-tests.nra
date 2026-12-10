@@ -25,7 +25,7 @@ let ResponseCacheTests = module (
     let none = func -> headers.Headers => new headers.Headers();
 
     let response = func(code: int, map: headers.Headers) -> cache.StoredResponse =>
-        new cache.StoredResponse(code, map, new uint8[list](), at(-2), at(0));
+        new cache.StoredResponse(code, map, new List<uint8>(), at(-2), at(0));
 
     let controlled = func(directives: string) -> cache.StoredResponse => response(200,
         fields("Cache-Control", directives));

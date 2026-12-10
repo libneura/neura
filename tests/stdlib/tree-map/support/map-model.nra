@@ -16,8 +16,8 @@ export let MapModel = module (
                              trim: func() -> void, sorted: bool, seed: uint64, operations: int, small_domain: int,
                              large_domain: int) -> void {
         let generator = random.seeded(seed);
-        let ids: int[list] = new;
-        let values: int[list] = new;
+        let ids: List<int> = new;
+        let values: List<int> = new;
         let plus = func(a: int, b: int) -> int {
             return a + b;
         };
@@ -99,8 +99,8 @@ export let MapModel = module (
                     return v % divisor == 0;
                 });
                 test.assert_equal_int32(ids.length, calls.value);
-                let kept_ids: int[list] = new;
-                let kept_values: int[list] = new;
+                let kept_ids: List<int> = new;
+                let kept_values: List<int> = new;
                 let i = 0;
                 while (i < ids.length) {
                     if (values[i] % divisor != 0) {
@@ -181,7 +181,7 @@ export let MapModel = module (
         return optional.Optional<int>.Some(c + 1);
     };
 
-    let compare = func<K>(map: mutable_map.MutableMap<K, int>, ids: int[list], values: int[list], key_of: func(int) -> K) -> void {
+    let compare = func<K>(map: mutable_map.MutableMap<K, int>, ids: List<int>, values: List<int>, key_of: func(int) -> K) -> void {
         test.assert_equal_int32(ids.length, map.size());
         test.assert_equal_bool(ids.length == 0, map.is_empty());
         let items = map.iterator();
@@ -196,7 +196,7 @@ export let MapModel = module (
         test.assert_equal_int32(ids.length, i);
     };
 
-    let expect_previous = func(actual: int?, values: int[list], at: int) -> void {
+    let expect_previous = func(actual: int?, values: List<int>, at: int) -> void {
         if (at >= 0) {
             test.assert_equal_int32(values[at], test.assert_some<int>(actual));
         } else {
@@ -204,7 +204,7 @@ export let MapModel = module (
         }
     };
 
-    let position = func(items: int[list], item: int) -> int {
+    let position = func(items: List<int>, item: int) -> int {
         let i = 0;
         while (i < items.length) {
             if (items[i] == item) {
@@ -217,7 +217,7 @@ export let MapModel = module (
 
     // Overwrites in place, or adds the key at the end (or at its ascending
     // place for a sorted model).
-    let store = func(ids: int[list], values: int[list], id: int, value: int, at: int, sorted: bool) -> void {
+    let store = func(ids: List<int>, values: List<int>, id: int, value: int, at: int, sorted: bool) -> void {
         if (at >= 0) {
             values[at] = value;
             return;
@@ -236,14 +236,14 @@ export let MapModel = module (
         }
     };
 
-    let drop = func(ids: int[list], values: int[list], at: int) -> void {
+    let drop = func(ids: List<int>, values: List<int>, at: int) -> void {
         if (at >= 0) {
             ids.remove_at(at);
             values.remove_at(at);
         }
     };
 
-    let replace = func(target: int[list], source: int[list]) -> void {
+    let replace = func(target: List<int>, source: List<int>) -> void {
         while (target.length > 0) {
             target.remove_at(target.length - 1);
         }

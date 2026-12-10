@@ -6,7 +6,7 @@ import Std.Core.Result as result;
 
 export let Binary = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last block: uint8[list] = new;
+        last block: List<uint8> = new;
         let i = 0;
         while (i < 65536) {
             block.append((i % 256) as uint8);

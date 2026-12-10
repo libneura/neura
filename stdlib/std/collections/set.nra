@@ -18,7 +18,7 @@ export let Set = module (
         /// @brief Never replaced, so iterators can read its modification count.
         last core: hash_core.HashCore;
         /// @brief The owner elements indexed by dense entry number, including entries pending compaction.
-        let elements: T[list] = new;
+        let elements: List<T> = new;
         /// @brief The hash function for lookup and collection hashing.
         last hash_of: func(T) -> uint32;
         /// @brief The equality function used with the probe as its first argument.
@@ -61,7 +61,7 @@ export let Set = module (
         };
 
         /// @brief Adds each element in order.
-        export let add_all = func(items: T[list]) {
+        export let add_all = func(items: List<T>) {
             last count = items.length;
             let i = 0;
             while (i < count) {
@@ -81,8 +81,8 @@ export let Set = module (
         };
 
         /// @brief A new built-in list in insertion order.
-        export let to_list = func -> T[list] {
-            last result: T[list] = new;
+        export let to_list = func -> List<T> {
+            last result: List<T> = new;
             last live = core.live;
             last length = live.length;
             let entry = 0;
@@ -259,7 +259,7 @@ export let Set = module (
         /// @brief Collects matching entry numbers, releases them from highest to lowest, and compacts once if needed.
         let remove_matching = func(test: func(T) -> bool, remove_when: bool) -> int {
             last expected = core.modifications;
-            last chosen: int[list] = new;
+            last chosen: List<int> = new;
             last length = core.live.length;
             let entry = 0;
             while (entry < length) {
@@ -354,14 +354,14 @@ export let Set = module (
         /// @brief The live table metadata, including its modification count.
         last core: hash_core.HashCore;
         /// @brief The element storage captured when the iterator was created.
-        last source: T[list];
+        last source: List<T>;
         /// @brief The source version recorded when the iterator was created.
         last expected: uint64;
         /// @brief The dense entry position from which the next live entry search starts.
         let position: int = 0;
 
         /// @brief Captures the current entry storage and table version.
-        export let init = func(table: hash_core.HashCore, values: T[list]) {
+        export let init = func(table: hash_core.HashCore, values: List<T>) {
             core = table;
             source = values;
             expected = table.modifications;
@@ -429,8 +429,8 @@ export let Set = module (
     let spread = func(hash: uint32) -> uint32 => hash ^ (hash >> 16);
 
     /// @brief Copies entries from `old` at the indices in `order`.
-    let reordered = func<T>(old: T[list], order: int[list]) -> T[list] {
-        last result: T[list] = new;
+    let reordered = func<T>(old: List<T>, order: List<int>) -> List<T> {
+        last result: List<T> = new;
         last count = order.length;
         let i = 0;
         while (i < count) {

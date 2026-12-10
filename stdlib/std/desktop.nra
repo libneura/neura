@@ -63,11 +63,11 @@ export let Desktop = module (
     /// the host and the child compare the SHA-256 of exactly that text.
     export const Registry = class (
         /// @brief The identifiers in ascending byte order.
-        export last operations: string[list];
+        export last operations: List<string>;
 
         /// @brief A registry of `ids`, which must be valid, distinct, and in ascending byte order. Traps with
         /// "invalid argument: registry operation" otherwise.
-        export const init = func(ids: string[list]) {
+        export const init = func(ids: List<string>) {
             for (let i in 0 .. ids.length) {
                 if (!valid_operation(ids[i])) {
                     trap_with_message("invalid argument: registry operation " + ids[i]);
@@ -102,7 +102,7 @@ export let Desktop = module (
         };
 
         /// @brief The 32-byte SHA-256 of the canonical text.
-        export const digest = func -> uint8[list] => sha256.of(strings.to_bytes(json()));
+        export const digest = func -> List<uint8> => sha256.of(strings.to_bytes(json()));
 
         export override const to_string = func -> string => "Registry(" + json() + ")";
 
@@ -123,7 +123,7 @@ export let Desktop = module (
 
         /// @brief Writes one frame. False when the write failed, which means the window host is gone. A frame
         /// past D-3 is a defect of this module and traps.
-        export const send = func(kind: uint8, body: uint8[list]) -> bool {
+        export const send = func(kind: uint8, body: List<uint8>) -> bool {
             if (body.length + 5 > wire.FrameLimit) {
                 trap_with_message("invalid state: desktop frame exceeds D-3");
             }
@@ -200,7 +200,7 @@ export let Desktop = module (
             if (window_count.load() >= MaxWindows as int64) {
                 return Result<Window>.Err(failure(BusyCode, "too many windows"));
             }
-            last args: uint8[list] = new;
+            last args: List<uint8> = new;
             wire.put_text(args, title);
             wire.put_u32(args, width as uint32);
             wire.put_u32(args, height as uint32);
@@ -227,7 +227,7 @@ export let Desktop = module (
         /// @brief The application's own data directory (`$XDG_DATA_HOME/<id>` on Linux, `%LOCALAPPDATA%/<id>` on
         /// Windows).
         export const data_directory = func -> Result<string> {
-            last empty: uint8[list] = new;
+            last empty: List<uint8> = new;
             return match (request("neura.desktop.data_directory", empty)) {
                 Result.Ok(answer) => text_answer(answer),
                 Result.Err(problem) => Result<string>.Err(problem),
@@ -237,7 +237,7 @@ export let Desktop = module (
         /// @brief Shows a system notification: Shown, Denied (notifications turned off), or Unsupported (no
         /// notification service).
         export const notify = func(title: string, body: string) -> Result<NotifyOutcome> {
-            last args: uint8[list] = new;
+            last args: List<uint8> = new;
             wire.put_text(args, title);
             wire.put_text(args, body);
             match (request("neura.desktop.notify", args)) {
@@ -265,7 +265,7 @@ export let Desktop = module (
         /// @brief Replaces the clipboard's text. CapabilityDenied unless the package grants
         /// `desktop.clipboard_write`.
         export const clipboard_write = func(text: string) -> Result<Unit> {
-            last args: uint8[list] = new;
+            last args: List<uint8> = new;
             wire.put_text(args, text);
             return match (request("neura.desktop.clipboard.write", args)) {
                 Result.Ok(_) => bytes.ok(),
@@ -275,7 +275,7 @@ export let Desktop = module (
 
         /// @brief The clipboard's text. CapabilityDenied unless the package grants `desktop.clipboard_read`.
         export const clipboard_read = func -> Result<string> {
-            last empty: uint8[list] = new;
+            last empty: List<uint8> = new;
             return match (request("neura.desktop.clipboard.read", empty)) {
                 Result.Ok(answer) => text_answer(answer),
                 Result.Err(problem) => Result<string>.Err(problem),
@@ -286,8 +286,8 @@ export let Desktop = module (
         /// item is a `MenuActivated` event for the child; a `Window` item goes to the focused window's page.
         /// InvalidInput for a menu the host refuses: an item identifier used twice, more than four levels, or
         /// more than 512 entries.
-        export const set_menu = func(items: MenuItem[list]) -> Result<Unit> {
-            last args: uint8[list] = new;
+        export const set_menu = func(items: List<MenuItem>) -> Result<Unit> {
+            last args: List<uint8> = new;
             wire.put_text(args, menu_json(items));
             return match (request("neura.desktop.menu.set", args)) {
                 Result.Ok(_) => bytes.ok(),
@@ -297,20 +297,20 @@ export let Desktop = module (
 
         /// @brief Asks the user for a file to read, over `window`: Chosen with a read grant, or Cancelled. The
         /// child learns the file's name, never its directory.
-        export const open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>> =>
+        export const open_file_dialog = func(window: Window, filters: List<FileFilter>) -> Result<DialogOutcome<GrantedFile>> =>
             file_dialog("neura.desktop.dialog.open_file", window, "", filters);
 
         /// @brief Asks the user where to save, over `window`, suggesting the file name `suggested_name`: Chosen
         /// with a write grant, or Cancelled. Choosing an existing file asks the system's own confirmation first.
-        export const save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list])
+        export const save_file_dialog = func(window: Window, suggested_name: string, filters: List<FileFilter>)
             -> Result<DialogOutcome<GrantedFile>> =>
                 file_dialog("neura.desktop.dialog.save_file", window, suggested_name, filters);
 
         /// @brief Runs a file dialog service. Used by the two dialogs.
         .[Hidden, Internal]
-        export const file_dialog = func(service: string, window: Window, suggested_name: string, filters: FileFilter[list])
+        export const file_dialog = func(service: string, window: Window, suggested_name: string, filters: List<FileFilter>)
             -> Result<DialogOutcome<GrantedFile>> {
-            last args: uint8[list] = new;
+            last args: List<uint8> = new;
             wire.put_u32(args, window.handle);
             wire.put_text(args, suggested_name);
             wire.put_u32(args, filters.length as uint32);
@@ -351,7 +351,7 @@ export let Desktop = module (
             if (status < 0 || status > 255) {
                 return Result<Unit>.Err(failure(4, "invalid exit status"));
             }
-            last args: uint8[list] = new;
+            last args: List<uint8> = new;
             wire.put_u32(args, status as uint32);
             quit_status.store(status as int64);
             // The host answers quit by closing every window and the channel, never with a HostReturn, so the
@@ -367,7 +367,7 @@ export let Desktop = module (
         .[Hidden, Internal]
         export const window_request = func(service: string, handle: uint32, title: string, with_title: bool)
             -> Result<Unit> {
-            last args: uint8[list] = new;
+            last args: List<uint8> = new;
             wire.put_u32(args, handle);
             if (with_title) {
                 wire.put_text(args, title);
@@ -382,35 +382,35 @@ export let Desktop = module (
         /// service's error code as an Io error. UnexpectedEnd once the channel has ended; Cancelled when this
         /// task is cancelled while it waits, and the answer is then dropped.
         .[Hidden, Internal]
-        export const request = func(service: string, args: uint8[list]) -> Result<uint8[list]> {
+        export const request = func(service: string, args: List<uint8>) -> Result<List<uint8>> {
             last id = (ids.add(1) % 4294967295 + 1) as uint32;
             const (reply, answers, closer) = channels.open<Answer>(1);
             match (waiters.send(Waiter.Waiting(id, reply))) {
                 channels.SendOutcome.Sent => {},
                 channels.SendOutcome.Cancelled => {
-                    return Result<uint8[list]>.Err(failure(15, service + " cancelled"));
+                    return Result<List<uint8>>.Err(failure(15, service + " cancelled"));
                 },
                 channels.SendOutcome.Closed => {
-                    return Result<uint8[list]>.Err(failure(EndedCode, "the window host closed the channel"));
+                    return Result<List<uint8>>.Err(failure(EndedCode, "the window host closed the channel"));
                 },
             }
-            last body: uint8[list] = new;
+            last body: List<uint8> = new;
             wire.put_u32(body, id);
             wire.put_text(body, service);
             bytes.append_range(body, args, 0, args.length);
             if (!writer.send(wire.HostCall, body)) {
-                return Result<uint8[list]>.Err(failure(EndedCode, "the window host closed the channel"));
+                return Result<List<uint8>>.Err(failure(EndedCode, "the window host closed the channel"));
             }
             return match (answers.receive()) {
                 channels.Received.Value(answer) => match (answer) {
                     Answer.Reply(code, packed) => if (code == 0)
-                        Result<uint8[list]>.Ok(unpack(packed))
-                        else Result<uint8[list]>.Err(if (code == EndedCode)
+                        Result<List<uint8>>.Ok(unpack(packed))
+                        else Result<List<uint8>>.Err(if (code == EndedCode)
                         failure(code, "the window host closed the channel")
                         else failure(code, service + " failed")),
                 },
-                channels.Received.Cancelled => Result<uint8[list]>.Err(failure(15, service + " cancelled")),
-                channels.Received.Closed => Result<uint8[list]>.Err(failure(EndedCode, "the window host closed the channel")),
+                channels.Received.Cancelled => Result<List<uint8>>.Err(failure(15, service + " cancelled")),
+                channels.Received.Closed => Result<List<uint8>>.Err(failure(EndedCode, "the window host closed the channel")),
             };
         };
 
@@ -495,10 +495,10 @@ export let Desktop = module (
         /// @brief The text the dialog shows for the group.
         export last label: string;
         /// @brief The extensions, without the dot.
-        export last extensions: string[list];
+        export last extensions: List<string>;
 
         /// @brief The group `name` of the files with `types`.
-        export const init = func(name: string, types: string[list]) {
+        export const init = func(name: string, types: List<string>) {
             label = name;
             extensions = types;
         };
@@ -548,11 +548,11 @@ export let Desktop = module (
         /// @brief Where activation goes.
         export last target: MenuTarget;
         /// @brief A submenu's entries.
-        export last items: MenuItem[list];
+        export last items: List<MenuItem>;
 
         /// @brief Use `action`, `role_item`, `separator` or `submenu`.
         export const init = func(entry_kind: string, entry_id: string, text: string, shortcut: string, system_role: string,
-            active: bool, destination: MenuTarget, entries: MenuItem[list]) {
+            active: bool, destination: MenuTarget, entries: List<MenuItem>) {
             kind = entry_kind;
             id = entry_id;
             label = text;
@@ -610,7 +610,7 @@ export let Desktop = module (
         if (!valid_operation(id)) {
             trap_with_message("invalid argument: menu item id " + id);
         }
-        return new MenuItem("item", id, label, "", "", true, target, new MenuItem[list]());
+        return new MenuItem("item", id, label, "", "", true, target, new List<MenuItem>());
     };
 
     /// @brief An item the system performs: `copy`, `paste`, `cut`, `undo`, `redo`, `select_all`, `quit` or
@@ -623,15 +623,15 @@ export let Desktop = module (
             role != "select_all" && role != "quit" && role != "about") {
             trap_with_message("invalid argument: menu role " + role);
         }
-        return new MenuItem("item", id, label, "", role, true, MenuTarget.Native, new MenuItem[list]());
+        return new MenuItem("item", id, label, "", role, true, MenuTarget.Native, new List<MenuItem>());
     };
 
     /// @brief A separator line.
     export let separator = func -> MenuItem =>
-        new MenuItem("separator", "", "", "", "", true, MenuTarget.Native, new MenuItem[list]());
+        new MenuItem("separator", "", "", "", "", true, MenuTarget.Native, new List<MenuItem>());
 
     /// @brief A submenu labelled `label` holding `items`.
-    export let submenu = func(label: string, items: MenuItem[list]) -> MenuItem =>
+    export let submenu = func(label: string, items: List<MenuItem>) -> MenuItem =>
         new MenuItem("submenu", "", label, "", "", true, MenuTarget.Native, items);
 
     /// @brief The capability to read or to write the one file the user chose in a dialog. It names the file and
@@ -669,25 +669,25 @@ export let Desktop = module (
         };
 
         /// @brief Up to `max` bytes (1 or more), fewer when they are all there is; empty at the end of the file.
-        export const read = func(max: int) -> Result<uint8[list]> {
+        export const read = func(max: int) -> Result<List<uint8>> {
             if (closed) {
-                return Result<uint8[list]>.Err(failure(4, "the granted file is closed"));
+                return Result<List<uint8>>.Err(failure(4, "the granted file is closed"));
             }
             if (max < 1) {
-                return Result<uint8[list]>.Err(failure(4, "invalid count"));
+                return Result<List<uint8>>.Err(failure(4, "invalid count"));
             }
-            last args: uint8[list] = new;
+            last args: List<uint8> = new;
             wire.put_u32(args, handle);
             wire.put_u32(args, max as uint32);
             return services.request("neura.desktop.file.read", args);
         };
 
         /// @brief Writes every byte of `data` after the bytes written before; answers the count.
-        export const write = func(data: uint8[list]) -> Result<int64> {
+        export const write = func(data: List<uint8>) -> Result<int64> {
             if (closed) {
                 return Result<int64>.Err(failure(4, "the granted file is closed"));
             }
-            last args: uint8[list] = new;
+            last args: List<uint8> = new;
             wire.put_u32(args, handle);
             bytes.append_range(args, data, 0, data.length);
             match (services.request("neura.desktop.file.write", args)) {
@@ -712,7 +712,7 @@ export let Desktop = module (
                 return bytes.ok();
             }
             closed = true;
-            last args: uint8[list] = new;
+            last args: List<uint8> = new;
             wire.put_u32(args, handle);
             return match (services.request("neura.desktop.file.close", args)) {
                 Result.Ok(_) => bytes.ok(),
@@ -746,7 +746,7 @@ export let Desktop = module (
         last services: Host;
 
         /// @brief A call of `operation_id` from `from` carrying `body`. Built by `Context.run` from a Call frame.
-        export const init = func(call_id: uint32, from: Window, operation_id: string, body: uint8[list], nanos: int64) {
+        export const init = func(call_id: uint32, from: Window, operation_id: string, body: List<uint8>, nanos: int64) {
             id = call_id;
             operation = operation_id;
             deadline_nanos = nanos;
@@ -756,7 +756,7 @@ export let Desktop = module (
         };
 
         /// @brief The request: the JSON bytes of the contract operation.
-        export const request = func -> uint8[list] => unpack(packed);
+        export const request = func -> List<uint8> => unpack(packed);
 
         /// @brief The request as text, when it is UTF-8.
         export const text = func -> string? {
@@ -782,10 +782,10 @@ export let Desktop = module (
         /// @brief The operation identifier.
         export last operation: string;
         /// @brief Answers the reply bytes of a call, or an error.
-        export last handler: func(Call) -> Result<uint8[list]>;
+        export last handler: func(Call) -> Result<List<uint8>>;
 
         /// @brief Pairs `id` with `implementation`.
-        export const init = func(id: string, implementation: func(Call) -> Result<uint8[list]>) {
+        export const init = func(id: string, implementation: func(Call) -> Result<List<uint8>>) {
             operation = id;
             handler = implementation;
         };
@@ -800,7 +800,7 @@ export let Desktop = module (
         /// @brief The operations this dispatcher serves.
         export last registry: Registry;
         /// @brief The implementations added so far.
-        let routes: Route[list] = new;
+        let routes: List<Route> = new;
         /// @brief Called by `Context.run` for every window event, in the order the host observed them.
         let observer: func(Event) -> void = func(event: Event) {};
 
@@ -811,7 +811,7 @@ export let Desktop = module (
 
         /// @brief Adds the implementation of `operation`, which must be in the registry and not yet added. Traps
         /// with "invalid argument: dispatcher operation" otherwise.
-        export const add = func(operation: string, handler: func(Call) -> Result<uint8[list]>) -> Dispatcher {
+        export const add = func(operation: string, handler: func(Call) -> Result<List<uint8>>) -> Dispatcher {
             if (!registry.contains(operation) || find(operation) >= 0) {
                 trap_with_message("invalid argument: dispatcher operation " + operation);
             }
@@ -835,17 +835,17 @@ export let Desktop = module (
 
         /// @brief The implementation of `operation`, if one was added. Used by `Context.run`.
         .[Hidden, Internal]
-        export const handler = func(operation: string) -> (func(Call) -> Result<uint8[list]>)? {
+        export const handler = func(operation: string) -> (func(Call) -> Result<List<uint8>>)? {
             last index = find(operation);
             if (index < 0) {
-                return Optional<func(Call) -> Result<uint8[list]>>.None;
+                return Optional<func(Call) -> Result<List<uint8>>>.None;
             }
-            return Optional<func(Call) -> Result<uint8[list]>>.Some(routes[index].handler);
+            return Optional<func(Call) -> Result<List<uint8>>>.Some(routes[index].handler);
         };
 
         /// @brief Runs `call` on the calling task: the status and reply bytes, 0 and the reply, or an error code
         /// and the UTF-8 message. `Context.run` runs each call as a task instead.
-        export const dispatch = func(call: Call) -> (uint32, uint8[list]) {
+        export const dispatch = func(call: Call) -> (uint32, List<uint8>) {
             last index = find(call.operation);
             if (index < 0) {
                 return (13 as uint32, strings.to_bytes("unsupported: operation " + call.operation));
@@ -903,15 +903,15 @@ export let Desktop = module (
         /// @brief The services of this context's own task.
         last services: Host;
         /// @brief Calls received before `run`, in order.
-        let queued: Inbound[list] = new;
+        let queued: List<Inbound> = new;
         /// @brief Events received while waiting for something else, in order.
-        let events: Event[list] = new;
+        let events: List<Event> = new;
         /// @brief Calls `run` started that have not reported finishing.
-        let running: Running[list] = new;
+        let running: List<Running> = new;
         /// @brief Whether the reader reported the end of the channel.
         let ended: bool = false;
         /// @brief The windows this context opened and has not seen close.
-        let windows: Window[list] = new;
+        let windows: List<Window> = new;
 
         /// @brief Use `run_application`.
         export const init = func(served: Registry) {
@@ -958,7 +958,7 @@ export let Desktop = module (
 
         /// @brief The windows this context opened that it has not seen close, in the order they opened.
         /// Windows a bridge operation opened through its own `Host` are not listed.
-        export const open_windows = func -> Window[list] => windows;
+        export const open_windows = func -> List<Window> => windows;
 
         /// @brief The application's own data directory (`$XDG_DATA_HOME/<id>` on Linux, `%LOCALAPPDATA%/<id>` on
         /// Windows).
@@ -976,14 +976,14 @@ export let Desktop = module (
         export const clipboard_read = func -> Result<string> => services.clipboard_read();
 
         /// @brief Replaces the application menu (see `Host.set_menu`).
-        export const set_menu = func(items: MenuItem[list]) -> Result<Unit> => services.set_menu(items);
+        export const set_menu = func(items: List<MenuItem>) -> Result<Unit> => services.set_menu(items);
 
         /// @brief Asks the user for a file to read (see `Host.open_file_dialog`).
-        export const open_file_dialog = func(window: Window, filters: FileFilter[list]) -> Result<DialogOutcome<GrantedFile>> =>
+        export const open_file_dialog = func(window: Window, filters: List<FileFilter>) -> Result<DialogOutcome<GrantedFile>> =>
             services.open_file_dialog(window, filters);
 
         /// @brief Asks the user where to save (see `Host.save_file_dialog`).
-        export const save_file_dialog = func(window: Window, suggested_name: string, filters: FileFilter[list])
+        export const save_file_dialog = func(window: Window, suggested_name: string, filters: List<FileFilter>)
             -> Result<DialogOutcome<GrantedFile>> => services.save_file_dialog(window, suggested_name, filters);
 
         /// @brief The next window event, waiting for one. Bridge calls that arrive first wait for `run`.
@@ -1251,8 +1251,8 @@ export let Desktop = module (
     let read_channel = func(digest: string, waiters: channels.Receiver<Waiter>, waiter_closer: channels.Closer<Waiter>,
         inbound: channels.Sender<Inbound>, window_count: atomics.AtomicInt64) {
         last reader = new wire.Reader(wire.FrameLimit);
-        let pending: Waiter[list] = new;
-        let backlog: Inbound[list] = new;
+        let pending: List<Waiter> = new;
+        let backlog: List<Inbound> = new;
         let connected = false;
         while (true) {
             backlog = deliver(inbound, backlog);
@@ -1367,8 +1367,8 @@ export let Desktop = module (
 
     /// @brief Ends the reader: no request can register any more, every waiting request answers UnexpectedEnd,
     /// and the messages not yet taken reach the application, waiting for it to take them.
-    let finish = func(waiters: channels.Receiver<Waiter>, waiter_closer: channels.Closer<Waiter>, pending: Waiter[list],
-        inbound: channels.Sender<Inbound>, backlog: Inbound[list]) {
+    let finish = func(waiters: channels.Receiver<Waiter>, waiter_closer: channels.Closer<Waiter>, pending: List<Waiter>,
+        inbound: channels.Sender<Inbound>, backlog: List<Inbound>) {
         waiter_closer.close();
         last all = registered(waiters, pending);
         for (let waiter in all) {
@@ -1384,7 +1384,7 @@ export let Desktop = module (
     };
 
     /// @brief `pending` with every registration received since.
-    let registered = func(waiters: channels.Receiver<Waiter>, pending: Waiter[list]) -> Waiter[list] {
+    let registered = func(waiters: channels.Receiver<Waiter>, pending: List<Waiter>) -> List<Waiter> {
         while (true) {
             match (waiters.try_receive()) {
                 channels.TryReceived.Value(waiter) => {
@@ -1399,7 +1399,7 @@ export let Desktop = module (
     };
 
     /// @brief Passes the messages of `backlog` the application has room for, in order; answers the rest.
-    let deliver = func(inbound: channels.Sender<Inbound>, backlog: Inbound[list]) -> Inbound[list] {
+    let deliver = func(inbound: channels.Sender<Inbound>, backlog: List<Inbound>) -> List<Inbound> {
         while (backlog.length > 0) {
             match (inbound.try_send(backlog[0])) {
                 channels.TrySendOutcome.Sent => {
@@ -1416,7 +1416,7 @@ export let Desktop = module (
     /// @brief The task of one bridge call: runs the implementation in a scope of its own, writes its Return
     /// frame, and reports finishing. A message on `stop` cancels the scope; the Return of a cancelled call is
     /// not written, because the host has already answered its caller.
-    let serve = func(handler: func(Call) -> Result<uint8[list]>, call: Call, stop: channels.Receiver<bool>,
+    let serve = func(handler: func(Call) -> Result<List<uint8>>, call: Call, stop: channels.Receiver<bool>,
         finished: channels.Sender<uint32>, writer: Writer) {
         scope (work) {
             last task = spawn handler(call);
@@ -1436,7 +1436,7 @@ export let Desktop = module (
 
     /// @brief The status and reply bytes of an implementation's result: 0 and the reply, or 100 and the error's
     /// message.
-    let outcome = func(result: Result<uint8[list]>) -> (uint32, uint8[list]) {
+    let outcome = func(result: Result<List<uint8>>) -> (uint32, List<uint8>) {
         return match (result) {
             Result.Ok(reply) => (0 as uint32, reply),
             Result.Err(problem) => (100 as uint32, strings.to_bytes(errors.message(problem))),
@@ -1444,8 +1444,8 @@ export let Desktop = module (
     };
 
     /// @brief Writes the Return frame of call `id`. A reply beyond D-3 is TooLarge; nothing of it is sent.
-    let answer = func(writer: Writer, id: uint32, status: uint32, reply: uint8[list]) {
-        last body: uint8[list] = new;
+    let answer = func(writer: Writer, id: uint32, status: uint32, reply: List<uint8>) {
+        last body: List<uint8> = new;
         wire.put_u32(body, id);
         if (reply.length + 13 > wire.FrameLimit) {
             wire.put_u32(body, 16);
@@ -1457,7 +1457,7 @@ export let Desktop = module (
     };
 
     /// @brief Bytes as transferable text: "t" and the text when they are UTF-8, else "x" and their hex digits.
-    let pack = func(data: uint8[list]) -> string {
+    let pack = func(data: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(data);
         if (valid) {
             return "t" + text;
@@ -1466,13 +1466,13 @@ export let Desktop = module (
     };
 
     /// @brief The bytes `pack` packed.
-    let unpack = func(packed: string) -> uint8[list] {
+    let unpack = func(packed: string) -> List<uint8> {
         if (strings.starts_with(packed, "t")) {
             return strings.to_bytes(packed.slice(1, packed.byte_length));
         }
         return match (hex.decode(packed.slice(1, packed.byte_length))) {
             Result.Ok(data) => data,
-            Result.Err(_) => new uint8[list](),
+            Result.Err(_) => new List<uint8>(),
         };
     };
 
@@ -1495,7 +1495,7 @@ export let Desktop = module (
     let valid_size = func(value: int) -> bool => value >= 0 && value <= 65535;
 
     /// @brief The UTF-8 text of an answer that is exactly one text.
-    let text_answer = func(answer: uint8[list]) -> Result<string> {
+    let text_answer = func(answer: List<uint8>) -> Result<string> {
         last cursor = new wire.Cursor(answer);
         last text = cursor.text();
         if (!cursor.finished()) {
@@ -1505,10 +1505,10 @@ export let Desktop = module (
     };
 
     /// @brief The canonical JSON text of a menu: `{"items":[...],"schema":1}` with sorted keys.
-    let menu_json = func(items: MenuItem[list]) -> string => "{\"items\":" + menu_entries(items) + ",\"schema\":1}";
+    let menu_json = func(items: List<MenuItem>) -> string => "{\"items\":" + menu_entries(items) + ",\"schema\":1}";
 
     /// @brief The JSON array of menu entries.
-    let menu_entries = func(items: MenuItem[list]) -> string {
+    let menu_entries = func(items: List<MenuItem>) -> string {
         let text = "[";
         for (let i in 0 .. items.length) {
             if (i > 0) {

@@ -17,7 +17,7 @@ let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void, on_cl
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last state = new ui.State<int32>(0);
-        last held: ui.Root[list] = new;
+        last held: List<ui.Root> = new;
         last add = new func(event: ui.ClickEvent) {
             state.set(state.get() + 1);
         };

@@ -19,7 +19,7 @@ let ImmutableListTests = module (
     };
 
     export let test_copies_at_construction = func() -> void {
-        let source: int[list] = new([3, 1, 4]);
+        let source: List<int> = new([3, 1, 4]);
         let items = immutable_list.of<int>(source);
         source.append(1);
         source[0] = 9;
@@ -70,7 +70,7 @@ let ImmutableListTests = module (
         test.assert_equal_int32(1, walk.next());
         test.assert_equal_int32(4, walk.next());
         test.assert(!walk.has_next());
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         for (let value in items) {
             seen.append(value);
         }
@@ -115,7 +115,7 @@ let ImmutableListTests = module (
         let random = model_random.seeded(99);
         let round = 0;
         while (round < 100) {
-            let model: int[list] = new;
+            let model: List<int> = new;
             let count = random.below(40);
             let i = 0;
             while (i < count) {

@@ -43,7 +43,7 @@ export let SocketOptions = module (
 
     /// @brief The option names by option number, for messages and text.
     let name_of = func(option: int) -> string {
-        last names: string[list] = new(["", "reuse_address", "reuse_port", "no_delay", "fast_open", "user_timeout",
+        last names: List<string> = new(["", "reuse_address", "reuse_port", "no_delay", "fast_open", "user_timeout",
             "keep_alive", "keep_alive_idle", "keep_alive_interval", "keep_alive_count", "receive_buffer",
             "send_buffer", "broadcast", "multipath"]);
         return names[option];
@@ -57,10 +57,10 @@ export let SocketOptions = module (
         /// @brief True when the socket is created with Multipath TCP (`IPPROTO_MPTCP`).
         export last multipath: bool;
         /// @brief The pairs of option number and value.
-        last pairs: (int, int64)[list];
+        last pairs: List<(int, int64)>;
 
         /// @brief Use `SocketOptionsBuilder.build` or `none`.
-        export const init = func(for_kind: SocketKind, settings: (int, int64)[list], uses_multipath: bool) {
+        export const init = func(for_kind: SocketKind, settings: List<(int, int64)>, uses_multipath: bool) {
             kind = for_kind;
             pairs = settings;
             multipath = uses_multipath;
@@ -70,8 +70,8 @@ export let SocketOptions = module (
         /// `neura.net.option.set`: 1 `SO_REUSEADDR` through 12 `SO_BROADCAST`; booleans are 0 or 1, the user
         /// timeout is in milliseconds and the keepalive timers in seconds). A copy.
         .NoDiscard
-        export const settings = func -> (int, int64)[list] {
-            let copy: (int, int64)[list] = new;
+        export const settings = func -> List<(int, int64)> {
+            let copy: List<(int, int64)> = new;
             for (let pair in pairs) {
                 copy.append(pair);
             }
@@ -146,9 +146,9 @@ export let SocketOptions = module (
     .[NotThreadSafe]
     export const SocketOptionsBuilder = class (
         /// @brief Requested values by option number (index 13 is multipath). Durations in nanoseconds.
-        last values: int64[list] = new;
+        last values: List<int64> = new;
         /// @brief Whether each value was set.
-        last present: bool[list] = new;
+        last present: List<bool> = new;
 
         /// @brief An empty builder.
         export const init = func {
@@ -239,7 +239,7 @@ export let SocketOptions = module (
                 }
                 option++;
             }
-            let pairs: (int, int64)[list] = new;
+            let pairs: List<(int, int64)> = new;
             for (let number in [1, 2, 3]) {
                 add(pairs, number);
             }
@@ -298,7 +298,7 @@ export let SocketOptions = module (
         };
 
         /// @brief Appends a set value that needs no conversion.
-        const add = func(pairs: (int, int64)[list], number: int) {
+        const add = func(pairs: List<(int, int64)>, number: int) {
             if (present[number]) {
                 pairs.append((number, values[number]));
             }

@@ -26,7 +26,7 @@ export let Multipart = module (
         /// @brief A part begins; its header fields.
         PartStart(http_headers.Headers),
             /// @brief The next bytes of the current part's body.
-            Data(uint8[list]),
+            Data(List<uint8>),
             /// @brief The current part ended.
             PartEnd,
             /// @brief The close delimiter was read; the rest is the epilogue.
@@ -96,10 +96,10 @@ export let Multipart = module (
         /// @brief The part's header fields.
         export last headers: http_headers.Headers;
         /// @brief The part's body; the list is shared, not copied.
-        export last body: uint8[list];
+        export last body: List<uint8>;
 
         /// @brief A part of the given fields and body.
-        export const init = func(fields: http_headers.Headers, content: uint8[list]) {
+        export const init = func(fields: http_headers.Headers, content: List<uint8>) {
             headers = fields;
             body = content;
         };
@@ -178,9 +178,9 @@ export let Multipart = module (
         /// @brief The limits passed to the field parser: strict CRLF.
         last field_limits: wire.Limits;
         /// @brief CRLF "--" boundary.
-        last delimiter: uint8[list] = new;
+        last delimiter: List<uint8> = new;
         /// @brief Received bytes not yet consumed.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief Preamble, AfterDelimiter, InHeaders, InBody or Finished.
         let state: int = Preamble;
         /// @brief Header-section bytes already scanned for its end.
@@ -208,13 +208,13 @@ export let Multipart = module (
 
         /// @brief Parses the next bytes of the body; Ok holds the events they completed, possibly none.
         .NoDiscard
-        export const feed = func(chunk: uint8[list]) -> Result<MultipartEvent[list]> {
+        export const feed = func(chunk: List<uint8>) -> Result<List<MultipartEvent>> {
             if (failed_status != 0) {
                 return failure();
             }
-            last events: MultipartEvent[list] = new;
+            last events: List<MultipartEvent> = new;
             if (state == Finished) {
-                return Result<MultipartEvent[list]>.Ok(events);
+                return Result<List<MultipartEvent>>.Ok(events);
             }
             for (let b in chunk) {
                 buffer.append(b);
@@ -308,18 +308,18 @@ export let Multipart = module (
                     scanned = buffer.length;
                 }
             }
-            return Result<MultipartEvent[list]>.Ok(events);
+            return Result<List<MultipartEvent>>.Ok(events);
         };
 
         /// @brief Ends the body: Ok with no events after the close delimiter, else 400 (the close delimiter is
         /// missing).
         .NoDiscard
-        export const finish = func -> Result<MultipartEvent[list]> {
+        export const finish = func -> Result<List<MultipartEvent>> {
             if (failed_status != 0) {
                 return failure();
             }
             return if (state != Finished) fail(400, "multipart body ends before the close delimiter")
-                else Result<MultipartEvent[list]>.Ok(new MultipartEvent[list]());
+                else Result<List<MultipartEvent>>.Ok(new List<MultipartEvent>());
         };
 
         /// @brief Whether the close delimiter has been read.
@@ -388,15 +388,15 @@ export let Multipart = module (
         };
 
         /// @brief Records a failure and returns it.
-        const fail = func(status: int, message: string) -> Result<MultipartEvent[list]> {
+        const fail = func(status: int, message: string) -> Result<List<MultipartEvent>> {
             failed_status = status;
             failed_message = message;
             return failure();
         };
 
         /// @brief The recorded failure.
-        const failure = func -> Result<MultipartEvent[list]> =>
-            Result<MultipartEvent[list]>.Err(wire.rejection(failed_status, failed_message));
+        const failure = func -> Result<List<MultipartEvent>> =>
+            Result<List<MultipartEvent>>.Err(wire.rejection(failed_status, failed_message));
     );
 
     /// @brief The boundary parameter of a multipart Content-Type value such as `multipart/form-data;
@@ -414,8 +414,8 @@ export let Multipart = module (
             || !http_headers.is_token(media.slice(slash + 1, media.byte_length))) {
             return Result<string>.Err(wire.rejection(415, "not a multipart media type"));
         }
-        last names: string[list] = new;
-        last values: string[list] = new;
+        last names: List<string> = new;
+        last values: List<string> = new;
         return unless (parse_parameters(content_type, names, values)) Result<string>.Err(wire.rejection(400, "malformed Content-Type parameters"));
         let boundary = "";
         let count = 0;
@@ -457,8 +457,8 @@ export let Multipart = module (
     /// Ok(None) when absent; 400 when the parameters are malformed.
     .[NoDiscard, Pure, ThreadSafe]
     export let parameter = func(value: string, name: string) -> Result<string?> {
-        last names: string[list] = new;
-        last values: string[list] = new;
+        last names: List<string> = new;
+        last values: List<string> = new;
         return unless (parse_parameters(value, names, values)) Result<string?>.Err(wire.rejection(400, "malformed parameters"));
         last key = strings.to_ascii_lower(name);
         for (let i = 0; i < names.length; i++) {
@@ -473,14 +473,14 @@ export let Multipart = module (
     /// delimiter; other errors as `MultipartParser.feed`. A part's body is held in memory; use `MultipartParser`
     /// for large parts.
     .NoDiscard
-    export let parse_all = func(body: uint8[list], boundary: string, limits: MultipartLimits) -> Result<Part[list]> {
-        return unless (is_boundary(boundary)) Result<Part[list]>.Err(wire.rejection(400, "invalid boundary"));
+    export let parse_all = func(body: List<uint8>, boundary: string, limits: MultipartLimits) -> Result<List<Part>> {
+        return unless (is_boundary(boundary)) Result<List<Part>>.Err(wire.rejection(400, "invalid boundary"));
         last parser = new MultipartParser(boundary, limits);
         last events = parser.feed(body)?;
         parser.finish()?;
-        last parts: Part[list] = new;
+        last parts: List<Part> = new;
         let fields = new http_headers.Headers();
-        let content: uint8[list] = new;
+        let content: List<uint8> = new;
         for (let event in events) {
             match (event) {
                 MultipartEvent.PartStart(h) => {
@@ -498,10 +498,10 @@ export let Multipart = module (
                 MultipartEvent.Done => {},
             }
         }
-        return Result<Part[list]>.Ok(parts);
+        return Result<List<Part>>.Ok(parts);
     }
     /// @brief `parse_all` with the default limits.
-    or func(body: uint8[list], boundary: string) -> Result<Part[list]> {
+    or func(body: List<uint8>, boundary: string) -> Result<List<Part>> {
         return parse_all(body, boundary, new MultipartLimits());
     };
 
@@ -534,7 +534,7 @@ export let Multipart = module (
     /// @brief Reads the parameters after the first ";" of `value` into lowercase names and values; false when
     /// malformed. What precedes the first ";" must be a token or token "/" token; a value is a token or a
     /// quoted-string; empty parameters (";;") are allowed.
-    let parse_parameters = func(value: string, names: string[list], values: string[list]) -> bool {
+    let parse_parameters = func(value: string, names: List<string>, values: List<string>) -> bool {
         last length = value.byte_length;
         let k = type_end(value);
         last kind = http_headers.trim_value(value.slice(0, k));
@@ -626,8 +626,8 @@ export let Multipart = module (
     };
 
     /// @brief A new list holding bytes[start, end).
-    let copy_range = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let copy_range = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(bytes[i]);
         }

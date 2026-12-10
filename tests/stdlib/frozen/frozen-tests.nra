@@ -18,7 +18,7 @@ let Stock = class (export name: string, export count: int32) (
 );
 
 let FrozenTests = module (
-    let same = func(expected: int64[list], actual: frozen.FrozenList<int64>) {
+    let same = func(expected: List<int64>, actual: frozen.FrozenList<int64>) {
         test.assert_equal_int32(expected.length, actual.length());
         for (let i = 0; i < expected.length; i++) {
             test.assert_equal_int64(expected[i], actual.get(i));
@@ -29,7 +29,7 @@ let FrozenTests = module (
     // Case 16: an empty array, a list, and of().
     export let test_constructors = func() -> void {
         test.assert(frozen.copy_of<int64>([]).is_empty());
-        let source: int64[list] = new([3, 1, 4]);
+        let source: List<int64> = new([3, 1, 4]);
         let copied = frozen.copy_of_list<int64>(source);
         source.append(5);
         source[0] = 9;
@@ -113,10 +113,10 @@ let FrozenTests = module (
     // every earlier version keeps its contents.
     export let test_model = func() -> void {
         let random = model_random.seeded(20261117);
-        let model: int64[list] = new;
+        let model: List<int64> = new;
         let current = frozen.empty<int64>();
-        let versions: frozen.FrozenList<int64>[list] = new;
-        let snapshots: string[list] = new;
+        let versions: List<frozen.FrozenList<int64>> = new;
+        let snapshots: List<string> = new;
         for (let step = 0; step < 300; step++) {
             last choice = random.below(5);
             last value = random.below(1000) as int64;
@@ -134,7 +134,7 @@ let FrozenTests = module (
             } else if (choice == 3) {
                 last start = random.below(model.length + 1);
                 last end = start + random.below(model.length - start + 1);
-                last part: int64[list] = new;
+                last part: List<int64> = new;
                 for (let i = start; i < end; i++) {
                     part.append(model[i]);
                 }

@@ -19,9 +19,9 @@ import Std.Text.Strings as strings;
 import Std.Net.TcpStream as tcp_streams;
 import Std.Net.Tls.TlsStream as tls_streams;
 
-const handle = func(request: messages.HttpRequest<uint8[list]>) -> result.Result<messages.HttpResponse<uint8[list]>> {
+const handle = func(request: messages.HttpRequest<List<uint8>>) -> result.Result<messages.HttpResponse<List<uint8>>> {
     last fields = new headers.Headers();
-    let body: uint8[list] = strings.to_bytes("hello");
+    let body: List<uint8> = strings.to_bytes("hello");
     let target = request.target;
     let query = "";
     last mark = strings.index_of(target, "?");
@@ -43,11 +43,11 @@ const handle = func(request: messages.HttpRequest<uint8[list]>) -> result.Result
         }
     }
     fields.add("content-type", "text/plain");
-    last response = new messages.HttpResponse<uint8[list]>(200, fields, body, messages.Version.Http2);
+    last response = new messages.HttpResponse<List<uint8>>(200, fields, body, messages.Version.Http2);
     if (target == "/trailers") {
         response.trailers.add("grpc-status", "0");
     }
-    return result.Result<messages.HttpResponse<uint8[list]>>.Ok(response);
+    return result.Result<messages.HttpResponse<List<uint8>>>.Ok(response);
 };
 
 const serve_tcp = func(connection: accepted.AcceptedConnection) {

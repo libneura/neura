@@ -14,7 +14,7 @@ import Std.Ui as ui;
 export let Web = module (
     /// @brief Reads the event encoding, version 1.
     .[NotThreadSafe]
-    const Reader = class (bytes: uint8[list]) (
+    const Reader = class (bytes: List<uint8>) (
         let at: int = 0;
 
         const need = func(count: int) {
@@ -59,7 +59,7 @@ export let Web = module (
         export const text = func -> string {
             last count = u32() as int;
             need(count);
-            last part: uint8[list] = new;
+            last part: List<uint8> = new;
             for (let i = 0; i < count; i++) {
                 part.append(bytes[at + i]);
             }
@@ -164,7 +164,7 @@ export let Web = module (
     /// the others.
     .[NotThreadSafe]
     export const Host = class implements ui.Host, ui.HistoryHost, ui.FocusHost, ui.TaskHost (
-        let roots: Mounted[list] = new;
+        let roots: List<Mounted> = new;
         // Set when the page refused a navigation wait (no history service, or another root of the page already
         // waits): this host's roots stop listening for navigations.
         let history_off: bool = false;
@@ -462,7 +462,7 @@ export let Web = module (
         };
 
         // Posts the records of one event batch in order; returns the number of records.
-        const post_batch = func(root: ui.Root, mounted: Mounted, bytes: uint8[list]) -> int {
+        const post_batch = func(root: ui.Root, mounted: Mounted, bytes: List<uint8>) -> int {
             last reader = new Reader(bytes);
             if (reader.u8() != 1) {
                 trap_with_message("invalid UI event batch: unknown encoding");

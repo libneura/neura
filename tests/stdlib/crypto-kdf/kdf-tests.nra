@@ -13,7 +13,7 @@ import KdfVectors as vectors;
 // HKDF against cryptography, PBKDF2 and scrypt against hashlib, Argon2id against RFC 9106 and openssl
 // (support/kdf-vectors.nra, scripts/crypto-vectors/gen-kdf.py).
 let KdfTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let number = func(text: string) -> int => test.assert_ok(int32s.parse(text));
 
     let check_hkdf = func<H: StreamingDigest<H>>(rows: string[], i: int) {

@@ -25,7 +25,7 @@ export let Name = module (
         /// @brief The attribute type, such as 2.5.4.3 (commonName).
         export last type: Oid;
         /// @brief The DER encoding of the value.
-        export last value_der: uint8[list];
+        export last value_der: List<uint8>;
         /// @brief The universal tag number of the value.
         export last value_tag: int;
         /// @brief The value as text when it is a string type, else empty.
@@ -36,7 +36,7 @@ export let Name = module (
         last normalized: string;
 
         /// @brief Records a checked pair; `parse` and `of` build pairs.
-        export const init = func(attribute: Oid, encoded: uint8[list], tag: int, value_text: string, string_valued: bool) {
+        export const init = func(attribute: Oid, encoded: List<uint8>, tag: int, value_text: string, string_valued: bool) {
             type = attribute;
             value_der = encoded;
             value_tag = tag;
@@ -75,12 +75,12 @@ export let Name = module (
     .[Since("0.3.0")]
     export const Name = class (
         /// @brief The RDNs in encoding order; each holds one or more pairs.
-        export last rdns: AttributeTypeAndValue[list][list];
+        export last rdns: List<List<AttributeTypeAndValue>>;
         /// @brief The DER encoding of the whole Name.
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
 
         /// @brief Records a checked name; `parse` and `of` build names.
-        export const init = func(parts: AttributeTypeAndValue[list][list], encoded: uint8[list]) {
+        export const init = func(parts: List<List<AttributeTypeAndValue>>, encoded: List<uint8>) {
             rdns = parts;
             der_bytes = encoded;
         };
@@ -89,8 +89,8 @@ export let Name = module (
         export const is_empty = func -> bool => rdns.length == 0;
 
         /// @brief The text values of every pair with the attribute type, in order.
-        export const values_of = func(dotted: string) -> string[list] {
-            let out: string[list] = new;
+        export const values_of = func(dotted: string) -> List<string> {
+            let out: List<string> = new;
             for (let rdn in rdns) {
                 for (let pair in rdn) {
                     if (pair.type.dotted == dotted && pair.is_text) {
@@ -102,10 +102,10 @@ export let Name = module (
         };
 
         /// @brief The commonName values.
-        export const common_names = func -> string[list] => values_of(oids.CommonName);
+        export const common_names = func -> List<string> => values_of(oids.CommonName);
 
         /// @brief The PKCS #9 emailAddress values (legacy e-mail in the subject).
-        export const email_addresses = func -> string[list] => values_of(oids.EmailAddress);
+        export const email_addresses = func -> List<string> => values_of(oids.EmailAddress);
 
         /// @brief Whether this name's RDNs begin with all of `prefix`'s RDNs (directoryName subtree match,
         /// RFC 5280 section 7.1).
@@ -144,7 +144,7 @@ export let Name = module (
         /// @brief RFC 4514 text: the most specific RDN first, RDNs joined by ',' and the pairs of one RDN by '+'.
         export override const to_string = func -> string {
             // Bytes are gathered in one list, so a long name costs time in proportion to its length.
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             for (let i = rdns.length - 1; i >= 0; i--) {
                 if (i < rdns.length - 1) {
                     out.append(44);
@@ -162,11 +162,11 @@ export let Name = module (
         };
     );
 
-    let rdn_matches = func(a: AttributeTypeAndValue[list], b: AttributeTypeAndValue[list]) -> bool {
+    let rdn_matches = func(a: List<AttributeTypeAndValue>, b: List<AttributeTypeAndValue>) -> bool {
         if (a.length != b.length) {
             return false;
         }
-        let matched: bool[list] = new;
+        let matched: List<bool> = new;
         for (let i = 0; i < b.length; i++) {
             matched.append(false);
         }
@@ -184,7 +184,7 @@ export let Name = module (
         return true;
     };
 
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -199,7 +199,7 @@ export let Name = module (
     /// @brief Case folding, with leading and trailing white space removed and inner runs collapsed to one space.
     let normalize = func(value: string) -> string {
         last folded = utf8.encode(text_case.case_fold(value));
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         let pending_space = false;
         for (let c in folded) {
             if (c == 32 || c == 9 || c == 10 || c == 13) {
@@ -227,7 +227,7 @@ export let Name = module (
     /// @brief RFC 4514 section 2.4 escaping.
     let escape = func(value: string) -> string {
         last bytes = utf8.encode(value);
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         last n = bytes.length;
         for (let i = 0; i < n; i++) {
             last c = bytes[i];
@@ -250,12 +250,12 @@ export let Name = module (
         if (!element.is_universal(der.TagSequence)) {
             return fail<Name>(element.offset, "Name must be a SEQUENCE");
         }
-        let rdns: AttributeTypeAndValue[list][list] = new;
+        let rdns: List<List<AttributeTypeAndValue>> = new;
         for (let rdn in element.children()?) {
             if (!rdn.is_universal(der.TagSet)) {
                 return fail<Name>(rdn.offset, "RDN must be a SET");
             }
-            let pairs: AttributeTypeAndValue[list] = new;
+            let pairs: List<AttributeTypeAndValue> = new;
             for (let pair in rdn.children()?) {
                 if (!pair.is_universal(der.TagSequence)) {
                     return fail<Name>(pair.offset, "attribute must be a SEQUENCE");
@@ -280,7 +280,7 @@ export let Name = module (
 
     /// @brief Parses the DER encoding of a Name.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_der = func(bytes: uint8[list]) -> Result<Name> => parse(der.parse(bytes)?);
+    export let parse_der = func(bytes: List<uint8>) -> Result<Name> => parse(der.parse(bytes)?);
 
     /// @brief A name of single-valued RDNs in the order given, such as `of(["C", "O", "CN"], ["US", "Example",
     /// "host"])` with attribute types given by short name (C, O, OU, L, ST, CN, DC, UID, serialNumber,
@@ -291,7 +291,7 @@ export let Name = module (
         if (types.length != values.length) {
             trap_with_message("invalid argument: Name types and values differ in length");
         }
-        let encoded_rdns: uint8[list][list] = new;
+        let encoded_rdns: List<List<uint8>> = new;
         for (let i = 0; i < types.length; i++) {
             last dotted = dotted_of(types[i]);
             last type = oid_module.of(dotted);

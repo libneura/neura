@@ -14,7 +14,7 @@ export let PkiNameConstraints = module (
     /// @brief Whether every name satisfies one layer of constraints: no name in an excluded subtree, and every
     /// name of a type that has permitted subtrees in one of them. A name of a type this module cannot evaluate
     /// (otherName, x400Address, ediPartyName, registeredID) fails when the layer constrains that type.
-    export let satisfies = func(names: GeneralName[list], constraints: NameConstraints) -> bool {
+    export let satisfies = func(names: List<GeneralName>, constraints: NameConstraints) -> bool {
         for (let name in names) {
             for (let subtree in constraints.excluded) {
                 if (subtree.base.kind == name.kind) {
@@ -85,7 +85,7 @@ export let PkiNameConstraints = module (
 
     /// @brief ASCII lowercase, byte by byte (other bytes unchanged).
     let lower = func(text: string) -> string {
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
             out.append(if (c >= 65 && c <= 90) c + 32 else c);
@@ -133,7 +133,7 @@ export let PkiNameConstraints = module (
     };
 
     /// @brief IP: the constraint is an address followed by a contiguous mask of the same family.
-    let ip = func(address: uint8[list], constraint: uint8[list]) -> int {
+    let ip = func(address: List<uint8>, constraint: List<uint8>) -> int {
         if (!(address.length == 4 || address.length == 16) || !(constraint.length == 8 || constraint.length == 32)) {
             return -1;
         }

@@ -1,0 +1,37 @@
+// `List<T>` is the built-in growable list wherever a type is written: a
+// parameter, a result, a field, a local, a type argument, a nested list, an
+// array of lists, a list of arrays, a tuple element, a function type, and
+// the type written in `new`.
+import Std.Core.Optional as optional;
+
+const total = func(values: List<int>) -> int => values.length;
+
+let Bag = class (
+    export let items: List<int> = new([1, 2, 3]);
+    export let rows: List<List<string>> = new;
+);
+
+const wrap = func<T>(item: T) -> List<T> => new([item]);
+
+const pairs = func(count: int) -> List<(int, string)> {
+    let result: List<(int, string)> = new;
+    for (let i in 0 .. count) {
+        result.append((i, i.to_string()));
+    }
+    return result;
+};
+
+const grid = func -> List<int>[] => [new([1]), new([2, 3])];
+
+const arrays = func -> List<int[]> => new;
+
+const apply = func(f: func(List<int>) -> List<int>, items: List<int>) -> List<int> => f(items);
+
+const maybe = func -> optional.Optional<List<int>> => optional.Optional<List<int>>.Some(new List<int>([4]));
+
+const nested = func -> List<List<List<int>>> {
+    let inner: List<List<int>> = new([new([1])]);
+    return new List<List<List<int>>>([inner]);
+};
+
+const assigned = func(items: List<int>) -> int => total(items) + wrap<int>(1).length;

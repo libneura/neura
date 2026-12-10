@@ -9,8 +9,8 @@ import Std.Program as program;
 import Std.Core.Result as result;
 
 let RemoveWhileIndexing = module:program.Entry (
-    let filled = func(n: int32) -> int64[list] {
-        let items: int64[list] = new;
+    let filled = func(n: int32) -> List<int64> {
+        let items: List<int64> = new;
         for (let i = 0; i < n; i = i + 1) {
             items.append((i * 7 % 11) as int64);
         }
@@ -48,7 +48,7 @@ let RemoveWhileIndexing = module:program.Entry (
         return sum;
     };
 
-    let drop_first = func(items: int64[list]) {
+    let drop_first = func(items: List<int64>) {
         items.remove_at(0);
     };
 

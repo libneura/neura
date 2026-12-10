@@ -9,7 +9,7 @@ export let MlDsaCore = module (
     const Q: int64 = 8380417;
 
     /// @brief SHAKE256 (H of FIPS 204).
-    export let shake256 = func(bytes: uint8[list], length: int) -> uint8[list] {
+    export let shake256 = func(bytes: List<uint8>, length: int) -> List<uint8> {
         let sponge = new pqc_keccak.Xof(136, 31);
         sponge.absorb(bytes);
         return sponge.squeeze(length);
@@ -19,10 +19,10 @@ export let MlDsaCore = module (
     let Stream = class (
         last sponge: pqc_keccak.Xof;
         last rate: int;
-        let block: uint8[list] = new;
+        let block: List<uint8> = new;
         let at: int = 0;
 
-        export let init = func(rate_bytes: int, seed: uint8[list]) {
+        export let init = func(rate_bytes: int, seed: List<uint8>) {
             rate = rate_bytes;
             sponge = new(rate_bytes, 31);
             sponge.absorb(seed);
@@ -58,7 +58,7 @@ export let MlDsaCore = module (
     };
 
     /// @brief Appends the 256 values (each below 2^bits) packed little-endian.
-    let pack = func(out: uint8[list], values: int64[list], bits: int) {
+    let pack = func(out: List<uint8>, values: List<int64>, bits: int) {
         let acc: int64 = 0;
         let filled = 0;
         for (let i in 0 .. 256) {
@@ -73,8 +73,8 @@ export let MlDsaCore = module (
     };
 
     /// @brief 256 values of `bits` bits from the 32 * bits bytes at `at`.
-    let unpack = func(bytes: uint8[list], at: int, bits: int) -> int64[list] {
-        let out: int64[list] = new;
+    let unpack = func(bytes: List<uint8>, at: int, bits: int) -> List<int64> {
+        let out: List<int64> = new;
         last mask = ((1 as int64) << bits) - 1;
         let acc: int64 = 0;
         let filled = 0;
@@ -106,7 +106,7 @@ export let MlDsaCore = module (
         /// @brief The length of c-tilde, lambda / 4.
         export last c_length: int;
         /// @brief zeta^BitRev8(i) for i < 256.
-        let zetas: int64[list] = new;
+        let zetas: List<int64> = new;
 
         /// @brief The parameter set ML-DSA-44, -65 or -87, named by 44, 65 or 87.
         export let init = func(level: int) {
@@ -150,7 +150,7 @@ export let MlDsaCore = module (
                 w1_bits = 4;
             }
             beta = (tau as int64) * eta;
-            let powers: int64[list] = new;
+            let powers: List<int64> = new;
             let p: int64 = 1;
             for (let i in 0 .. 256) {
                 powers.append(p);
@@ -174,7 +174,7 @@ export let MlDsaCore = module (
 
         // ---- NTT (Algorithms 41 and 42) ----
 
-        let ntt = func(w: int64[list]) {
+        let ntt = func(w: List<int64>) {
             let m = 0;
             for (let len = 128; len >= 1; len = len / 2) {
                 for (let start = 0; start < 256; start += 2 * len) {
@@ -190,7 +190,7 @@ export let MlDsaCore = module (
             }
         };
 
-        let inverse_ntt = func(w: int64[list]) {
+        let inverse_ntt = func(w: List<int64>) {
             let m = 256;
             for (let len = 1; len < 256; len = len * 2) {
                 for (let start = 0; start < 256; start += 2 * len) {
@@ -209,16 +209,16 @@ export let MlDsaCore = module (
             }
         };
 
-        let zero = func -> int64[list] {
-            let f: int64[list] = new;
+        let zero = func -> List<int64> {
+            let f: List<int64> = new;
             for (let i in 0 .. 256) {
                 f.append(0);
             }
             return f;
         };
 
-        let copy = func(f: int64[list]) -> int64[list] {
-            let g: int64[list] = new;
+        let copy = func(f: List<int64>) -> List<int64> {
+            let g: List<int64> = new;
             for (let i in 0 .. 256) {
                 g.append(f[i]);
             }
@@ -226,15 +226,15 @@ export let MlDsaCore = module (
         };
 
         /// @brief acc += a * b, pointwise in the NTT domain.
-        let multiply_add = func(acc: int64[list], a: int64[list], b: int64[list]) {
+        let multiply_add = func(acc: List<int64>, a: List<int64>, b: List<int64>) {
             for (let i in 0 .. 256) {
                 acc[i] = (acc[i] + a[i] * b[i]) % Q;
             }
         };
 
         /// @brief a * b, pointwise in the NTT domain, then the inverse NTT.
-        let product = func(a: int64[list], b: int64[list]) -> int64[list] {
-            let out: int64[list] = new;
+        let product = func(a: List<int64>, b: List<int64>) -> List<int64> {
+            let out: List<int64> = new;
             for (let i in 0 .. 256) {
                 out.append((a[i] * b[i]) % Q);
             }
@@ -245,15 +245,15 @@ export let MlDsaCore = module (
         // ---- Sampling (Algorithms 29 to 34) ----
 
         /// @brief A-hat, row-major: entry (r, s) is RejNTTPoly(rho || s || r).
-        let expand_a = func(rho: uint8[list]) -> int64[list][list] {
-            let a: int64[list][list] = new;
+        let expand_a = func(rho: List<uint8>) -> List<List<int64>> {
+            let a: List<List<int64>> = new;
             for (let r = 0; r < k; r++) {
                 for (let s = 0; s < l; s++) {
                     let seed = words.copy(rho);
                     seed.append(s as uint8);
                     seed.append(r as uint8);
                     let stream = new Stream(168, seed);
-                    let poly: int64[list] = new;
+                    let poly: List<int64> = new;
                     while (poly.length < 256) {
                         last b0 = stream.next() as int64;
                         last b1 = stream.next() as int64;
@@ -270,12 +270,12 @@ export let MlDsaCore = module (
         };
 
         /// @brief RejBoundedPoly(rho || r as two bytes), coefficients modulo q.
-        let rej_bounded = func(rho: uint8[list], r: int) -> int64[list] {
+        let rej_bounded = func(rho: List<uint8>, r: int) -> List<int64> {
             let seed = words.copy(rho);
             seed.append((r & 255) as uint8);
             seed.append((r >> 8) as uint8);
             let stream = new Stream(136, seed);
-            let poly: int64[list] = new;
+            let poly: List<int64> = new;
             while (poly.length < 256) {
                 last z = stream.next();
                 last z0 = z & 15;
@@ -300,9 +300,9 @@ export let MlDsaCore = module (
         };
 
         /// @brief SampleInBall(c-tilde), coefficients modulo q.
-        let sample_in_ball = func(c_tilde: uint8[list]) -> int64[list] {
+        let sample_in_ball = func(c_tilde: List<uint8>) -> List<int64> {
             let stream = new Stream(136, c_tilde);
-            let signs: int[list] = new;
+            let signs: List<int> = new;
             for (let i in 0 .. 8) {
                 signs.append(stream.next());
             }
@@ -325,8 +325,8 @@ export let MlDsaCore = module (
         };
 
         /// @brief ExpandMask(rho'', kappa): l polynomials with coefficients in (-gamma1, gamma1], modulo q.
-        let expand_mask = func(rho: uint8[list], kappa: int) -> int64[list][list] {
-            let y: int64[list][list] = new;
+        let expand_mask = func(rho: List<uint8>, kappa: int) -> List<List<int64>> {
+            let y: List<List<int64>> = new;
             for (let r = 0; r < l; r++) {
                 let seed = words.copy(rho);
                 seed.append(((kappa + r) & 255) as uint8);
@@ -386,7 +386,7 @@ export let MlDsaCore = module (
         };
 
         /// @brief The infinity norm of a centered polynomial is below `bound`.
-        let norm_below = func(f: int64[list], bound: int64) -> bool {
+        let norm_below = func(f: List<int64>, bound: int64) -> bool {
             for (let i in 0 .. 256) {
                 last c = center(f[i]);
                 if (c >= bound || c <= 0 - bound) {
@@ -399,7 +399,7 @@ export let MlDsaCore = module (
         // ---- Key generation (Algorithm 6) ----
 
         /// @brief ML-DSA.KeyGen_internal(xi): [pk, sk].
-        export let keygen = func(xi: uint8[list]) -> uint8[list][list] {
+        export let keygen = func(xi: List<uint8>) -> List<List<uint8>> {
             let seed = words.copy(xi);
             seed.append(k as uint8);
             seed.append(l as uint8);
@@ -409,8 +409,8 @@ export let MlDsaCore = module (
             last key = words.slice(expanded, 96, 128);
             words.wipe(expanded);
             last a = expand_a(rho);
-            let s1: int64[list][list] = new;
-            let s1_hat: int64[list][list] = new;
+            let s1: List<List<int64>> = new;
+            let s1_hat: List<List<int64>> = new;
             for (let r = 0; r < l; r++) {
                 last poly = rej_bounded(rho_prime, r);
                 s1.append(poly);
@@ -418,13 +418,13 @@ export let MlDsaCore = module (
                 ntt(hat);
                 s1_hat.append(hat);
             }
-            let s2: int64[list][list] = new;
+            let s2: List<List<int64>> = new;
             for (let r = 0; r < k; r++) {
                 s2.append(rej_bounded(rho_prime, r + l));
             }
             words.wipe(rho_prime);
             let pk = words.copy(rho);
-            let t0_packed: uint8[list] = new;
+            let t0_packed: List<uint8> = new;
             for (let r = 0; r < k; r++) {
                 let t = zero();
                 for (let s = 0; s < l; s++) {
@@ -432,8 +432,8 @@ export let MlDsaCore = module (
                 }
                 inverse_ntt(t);
                 last e = s2[r];
-                let t1: int64[list] = new;
-                let t0: int64[list] = new;
+                let t1: List<int64> = new;
+                let t0: List<int64> = new;
                 for (let i in 0 .. 256) {
                     last value = (t[i] + e[i]) % Q;
                     // Power2Round: r0 = value mod+- 2^13.
@@ -462,8 +462,8 @@ export let MlDsaCore = module (
         };
 
         /// @brief BitPack(w, eta, eta) for w modulo q.
-        let pack_eta = func(out: uint8[list], f: int64[list]) {
-            let values: int64[list] = new;
+        let pack_eta = func(out: List<uint8>, f: List<int64>) {
+            let values: List<int64> = new;
             for (let i in 0 .. 256) {
                 values.append(eta - center(f[i]));
             }
@@ -471,7 +471,7 @@ export let MlDsaCore = module (
         };
 
         /// @brief The polynomial at `at` packed by BitPack(w, a, b), modulo q.
-        let unpack_signed = func(bytes: uint8[list], at: int, bits: int, b: int64) -> int64[list] {
+        let unpack_signed = func(bytes: List<uint8>, at: int, bits: int, b: int64) -> List<int64> {
             let f = unpack(bytes, at, bits);
             for (let i in 0 .. 256) {
                 f[i] = reduce(b - f[i]);
@@ -480,7 +480,7 @@ export let MlDsaCore = module (
         };
 
         /// @brief w1Encode(w1) appended to `out`.
-        let w1_encode = func(out: uint8[list], w1: int64[list][list]) {
+        let w1_encode = func(out: List<uint8>, w1: List<List<int64>>) {
             for (let r = 0; r < k; r++) {
                 pack(out, w1[r], w1_bits);
             }
@@ -489,11 +489,11 @@ export let MlDsaCore = module (
         /// @brief The public key of a private key, recomputed from rho, s1 and s2, or an empty list when the
         /// private key is malformed: a coefficient of s1 or s2 outside [-eta, eta], or a tr or t0 that does
         /// not match the recomputed key. The length is checked by the caller.
-        export let derive_public = func(sk: uint8[list]) -> uint8[list] {
+        export let derive_public = func(sk: List<uint8>) -> List<uint8> {
             last rho = words.slice(sk, 0, 32);
             let at = 128;
-            let s1_hat: int64[list][list] = new;
-            let s2: int64[list][list] = new;
+            let s1_hat: List<List<int64>> = new;
+            let s2: List<List<int64>> = new;
             for (let r = 0; r < k + l; r++) {
                 let poly = unpack(sk, at, eta_bits);
                 for (let i in 0 .. 256) {
@@ -512,7 +512,7 @@ export let MlDsaCore = module (
             }
             last a = expand_a(rho);
             let pk = words.copy(rho);
-            let t0_packed: uint8[list] = new;
+            let t0_packed: List<uint8> = new;
             for (let r = 0; r < k; r++) {
                 let t = zero();
                 for (let s = 0; s < l; s++) {
@@ -520,8 +520,8 @@ export let MlDsaCore = module (
                 }
                 inverse_ntt(t);
                 last e = s2[r];
-                let t1: int64[list] = new;
-                let t0: int64[list] = new;
+                let t1: List<int64> = new;
+                let t0: List<int64> = new;
                 for (let i in 0 .. 256) {
                     last value = (t[i] + e[i]) % Q;
                     let r0 = value & 8191;
@@ -548,7 +548,7 @@ export let MlDsaCore = module (
         // ---- Signing (Algorithm 7) ----
 
         /// @brief mu = H(tr || M', 64), where tr is the 64 bytes at offset 64 of sk or H(pk, 64).
-        export let message_representative = func(tr: uint8[list], message: uint8[list]) -> uint8[list] {
+        export let message_representative = func(tr: List<uint8>, message: List<uint8>) -> List<uint8> {
             let sponge = new pqc_keccak.Xof(136, 31);
             sponge.absorb(tr);
             sponge.absorb(message);
@@ -556,29 +556,29 @@ export let MlDsaCore = module (
         };
 
         /// @brief tr, the 64 bytes at offset 64 of the private key.
-        export let private_tr = func(sk: uint8[list]) -> uint8[list] => words.slice(sk, 64, 128);
+        export let private_tr = func(sk: List<uint8>) -> List<uint8> => words.slice(sk, 64, 128);
 
         /// @brief ML-DSA.Sign_internal with the message representative mu given (external mu) and the 32-byte
         /// rnd.
-        export let sign_mu = func(sk: uint8[list], mu: uint8[list], rnd: uint8[list]) -> uint8[list] {
+        export let sign_mu = func(sk: List<uint8>, mu: List<uint8>, rnd: List<uint8>) -> List<uint8> {
             last rho = words.slice(sk, 0, 32);
             last key = words.slice(sk, 32, 64);
             let at = 128;
-            let s1_hat: int64[list][list] = new;
+            let s1_hat: List<List<int64>> = new;
             for (let r = 0; r < l; r++) {
                 let poly = unpack_signed(sk, at, eta_bits, eta);
                 ntt(poly);
                 s1_hat.append(poly);
                 at += 32 * eta_bits;
             }
-            let s2_hat: int64[list][list] = new;
+            let s2_hat: List<List<int64>> = new;
             for (let r = 0; r < k; r++) {
                 let poly = unpack_signed(sk, at, eta_bits, eta);
                 ntt(poly);
                 s2_hat.append(poly);
                 at += 32 * eta_bits;
             }
-            let t0_hat: int64[list][list] = new;
+            let t0_hat: List<List<int64>> = new;
             for (let r = 0; r < k; r++) {
                 let poly = unpack_signed(sk, at, 13, 4096);
                 ntt(poly);
@@ -596,21 +596,21 @@ export let MlDsaCore = module (
             while (true) {
                 last y = expand_mask(rho2, kappa);
                 kappa += l;
-                let y_hat: int64[list][list] = new;
+                let y_hat: List<List<int64>> = new;
                 for (let s = 0; s < l; s++) {
                     let poly = copy(y[s]);
                     ntt(poly);
                     y_hat.append(poly);
                 }
-                let w: int64[list][list] = new;
-                let w1: int64[list][list] = new;
+                let w: List<List<int64>> = new;
+                let w1: List<List<int64>> = new;
                 for (let r = 0; r < k; r++) {
                     let poly = zero();
                     for (let s = 0; s < l; s++) {
                         multiply_add(poly, a[r * l + s], y_hat[s]);
                     }
                     inverse_ntt(poly);
-                    let high: int64[list] = new;
+                    let high: List<int64> = new;
                     for (let i in 0 .. 256) {
                         high.append(high_bits(poly[i]));
                     }
@@ -623,7 +623,7 @@ export let MlDsaCore = module (
                 let c_hat = sample_in_ball(c_tilde);
                 ntt(c_hat);
                 // z = y + c s1, checked against gamma1 - beta.
-                let z: int64[list][list] = new;
+                let z: List<List<int64>> = new;
                 let ok = true;
                 for (let s = 0; s < l && ok; s++) {
                     let poly = product(c_hat, s1_hat[s]);
@@ -638,13 +638,13 @@ export let MlDsaCore = module (
                     continue;
                 }
                 // r0 = LowBits(w - c s2), checked against gamma2 - beta; then the hint.
-                let hints: bool[list][list] = new;
+                let hints: List<List<bool>> = new;
                 let count = 0;
                 for (let r = 0; r < k && ok; r++) {
                     last cs2 = product(c_hat, s2_hat[r]);
                     last ct0 = product(c_hat, t0_hat[r]);
                     last wr = w[r];
-                    let row: bool[list] = new;
+                    let row: List<bool> = new;
                     for (let i in 0 .. 256) {
                         last diff = reduce(wr[i] - cs2[i]);
                         last r0 = low_bits(diff);
@@ -671,15 +671,15 @@ export let MlDsaCore = module (
                 }
                 let sig = words.copy(c_tilde);
                 for (let s = 0; s < l; s++) {
-                    let values: int64[list] = new;
+                    let values: List<int64> = new;
                     last zs = z[s];
                     for (let i in 0 .. 256) {
                         values.append(gamma1 - center(zs[i]));
                     }
                     pack(sig, values, gamma1_bits + 1);
                 }
-                let positions: uint8[list] = new;
-                let ends: uint8[list] = new;
+                let positions: List<uint8> = new;
+                let ends: List<uint8> = new;
                 for (let r = 0; r < k; r++) {
                     last row = hints[r];
                     for (let i in 0 .. 256) {
@@ -703,10 +703,10 @@ export let MlDsaCore = module (
 
         /// @brief ML-DSA.Verify_internal with the message representative mu given. The signature length is
         /// checked by the caller; a malformed hint or a large z gives false.
-        export let verify_mu = func(pk: uint8[list], mu: uint8[list], sig: uint8[list]) -> bool {
+        export let verify_mu = func(pk: List<uint8>, mu: List<uint8>, sig: List<uint8>) -> bool {
             // sigDecode and HintBitUnpack.
             let at = c_length;
-            let z_hat: int64[list][list] = new;
+            let z_hat: List<List<int64>> = new;
             for (let s = 0; s < l; s++) {
                 let poly = unpack_signed(sig, at, gamma1_bits + 1, gamma1);
                 if (!norm_below(poly, gamma1 - beta)) {
@@ -717,10 +717,10 @@ export let MlDsaCore = module (
                 at += 32 * (gamma1_bits + 1);
             }
             last hint_at = at;
-            let hints: bool[list][list] = new;
+            let hints: List<List<bool>> = new;
             let index = 0;
             for (let r = 0; r < k; r++) {
-                let row: bool[list] = new;
+                let row: List<bool> = new;
                 for (let i in 0 .. 256) {
                     row.append(false);
                 }
@@ -749,7 +749,7 @@ export let MlDsaCore = module (
             let c_hat = sample_in_ball(c_tilde);
             ntt(c_hat);
             let challenge_input = words.copy(mu);
-            let w1: int64[list][list] = new;
+            let w1: List<List<int64>> = new;
             for (let r = 0; r < k; r++) {
                 let t1 = unpack(pk, 32 + 320 * r, 10);
                 for (let i in 0 .. 256) {
@@ -765,7 +765,7 @@ export let MlDsaCore = module (
                 }
                 inverse_ntt(w);
                 last row = hints[r];
-                let high: int64[list] = new;
+                let high: List<int64> = new;
                 for (let i in 0 .. 256) {
                     high.append(use_hint(row[i], w[i]));
                 }

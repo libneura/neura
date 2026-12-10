@@ -50,7 +50,7 @@ let PercentEncodingTests = module (
         test.assert_equal_string("café €", test.assert_ok<string>(percent.decode("caf%C3%A9%20%e2%82%ac")));
         test.assert_equal_string("a+b", test.assert_ok<string>(percent.decode("a+b")));
         test.assert_equal_string(Sample, test.assert_ok<string>(percent.decode(encode(percent.EncodeSet.Unreserved))));
-        last bytes = test.assert_ok<uint8[list]>(percent.decode_bytes("%FF%00a"));
+        last bytes = test.assert_ok<List<uint8>>(percent.decode_bytes("%FF%00a"));
         test.assert_equal<int>(3, bytes.length);
         test.assert_equal<uint8>(255, bytes[0]);
         test.assert_equal<uint8>(0, bytes[1]);

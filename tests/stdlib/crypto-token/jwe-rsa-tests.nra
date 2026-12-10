@@ -11,7 +11,7 @@ import Std.Encoding.Utf8 as utf8;
 import JweRsaVectors as vectors;
 
 let JweRsaTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let code = func(e: error.Error) -> string => match (e) {
         error.Error.Custom(detail) => detail.code(),
         _ => "",

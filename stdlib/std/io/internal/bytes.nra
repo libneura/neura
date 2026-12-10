@@ -6,8 +6,8 @@ import * from Std.Core.Unit;
 export let Bytes = module (
     /// @brief The UTF-8 bytes of `text`.
     .Pure
-    export let of_string = func(text: string) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    export let of_string = func(text: string) -> List<uint8> {
+        last bytes: List<uint8> = new;
         last count = text.byte_length;
         let i = 0;
         while (i < count) {
@@ -19,8 +19,8 @@ export let Bytes = module (
 
     /// @brief A new list of bytes[start] up to but excluding bytes[end].
     .Pure
-    export let copy_range = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        last copy: uint8[list] = new;
+    export let copy_range = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last copy: List<uint8> = new;
         let i = start;
         while (i < end) {
             copy.append(bytes[i]);
@@ -30,7 +30,7 @@ export let Bytes = module (
     };
 
     /// @brief Appends bytes[start] up to but excluding bytes[end] to `target`.
-    export let append_range = func(target: uint8[list], bytes: uint8[list], start: int, end: int) {
+    export let append_range = func(target: List<uint8>, bytes: List<uint8>, start: int, end: int) {
         let i = start;
         while (i < end) {
             target.append(bytes[i]);
@@ -40,7 +40,7 @@ export let Bytes = module (
 
     /// @brief The index of the first `value` at or after `start`, or -1.
     .Pure
-    export let index_of = func(bytes: uint8[list], start: int, value: uint8) -> int {
+    export let index_of = func(bytes: List<uint8>, start: int, value: uint8) -> int {
         let i = start;
         last count = bytes.length;
         while (i < count) {

@@ -7,7 +7,7 @@ let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 const open = func() -> Resource => new Resource();
-const work = func(list: Resource[list]) -> Result<int> {
+const work = func(list: List<Resource>) -> Result<int> {
     using (const source = open()) {
         list.append(source);
     }

@@ -59,7 +59,7 @@ export let Grpc = module (
         /// @brief The index of the next request message.
         let next_index: int = 0;
         /// @brief The responses sent so far, for a buffered stream.
-        export last sent: uint8[list][list] = new;
+        export last sent: List<List<uint8>> = new;
         /// @brief Response header metadata.
         export last headers: meta.Metadata = meta.empty();
         /// @brief Custom trailing metadata.
@@ -104,14 +104,14 @@ export let Grpc = module (
 
         /// @brief The next request message, or `None` after the client's last one (or once the call failed).
         .NoDiscard
-        export const receive = func -> uint8[list]? {
+        export const receive = func -> List<uint8>? {
             match (wire) {
                 optional.Optional.None => {
                     if (next_index >= request.messages.length) {
-                        return optional.Optional<uint8[list]>.None;
+                        return optional.Optional<List<uint8>>.None;
                     }
                     next_index++;
-                    return optional.Optional<uint8[list]>.Some(request.messages[next_index - 1]);
+                    return optional.Optional<List<uint8>>.Some(request.messages[next_index - 1]);
                 },
                 optional.Optional.Some(stream) => {
                     return receive_live(stream);
@@ -120,7 +120,7 @@ export let Grpc = module (
         };
 
         /// @brief Sends one response message.
-        export const send = func(message: uint8[list]) {
+        export const send = func(message: List<uint8>) {
             match (wire) {
                 optional.Optional.None => {
                     sent.append(message);
@@ -169,7 +169,7 @@ export let Grpc = module (
                         let _ = stream.send_headers(fields, true);
                         return;
                     }
-                    last fields: (string, string)[list] = new;
+                    last fields: List<(string, string)> = new;
                     for (let pair in status_pairs) {
                         fields.append(pair);
                     }
@@ -186,7 +186,7 @@ export let Grpc = module (
             + (sent.length + sent_count).to_string() + " sent)";
 
         /// @brief The next message from the wire.
-        const receive_live = func(stream: h2.H2ServerStream) -> uint8[list]? {
+        const receive_live = func(stream: h2.H2ServerStream) -> List<uint8>? {
             while (!ended_early()) {
                 match (decoder.next()) {
                     Result.Err(problem) => {
@@ -197,7 +197,7 @@ export let Grpc = module (
                             optional.Optional.Some(frame) => {
                                 match (framing.message_of(frame, compression, max_message_size)) {
                                     Result.Ok(message) => {
-                                        return optional.Optional<uint8[list]>.Some(message);
+                                        return optional.Optional<List<uint8>>.Some(message);
                                     },
                                     Result.Err(problem) => {
                                         failure = optional.Optional<statuses.RpcStatus>.Some(statuses.of_error(problem));
@@ -213,7 +213,7 @@ export let Grpc = module (
                                                 statuses.of_error(problem));
                                         },
                                     }
-                                    return optional.Optional<uint8[list]>.None;
+                                    return optional.Optional<List<uint8>>.None;
                                 }
                                 match (stream.receive()) {
                                     Result.Ok(piece) => {
@@ -235,7 +235,7 @@ export let Grpc = module (
                     },
                 }
             }
-            return optional.Optional<uint8[list]>.None;
+            return optional.Optional<List<uint8>>.None;
         };
 
         /// @brief Records a failure of the wire as the call's status.
@@ -272,8 +272,8 @@ export let Grpc = module (
         };
 
         /// @brief `:status 200` and the content type.
-        const response_fields = func -> (string, string)[list] {
-            last fields: (string, string)[list] = new;
+        const response_fields = func -> List<(string, string)> {
+            last fields: List<(string, string)> = new;
             fields.append((":status", "200"));
             fields.append(("content-type", calls.GrpcContentType + "+" + subtype));
             return fields;
@@ -313,11 +313,11 @@ export let Grpc = module (
     .[NotThreadSafe]
     export const GrpcServer = class (
         /// @brief Registered paths, parallel to the handlers.
-        last paths: string[list] = new;
+        last paths: List<string> = new;
         /// @brief Unary handlers (`None` for a stream handler).
-        last unary: optional.Optional<Service<calls.RpcRequest, calls.RpcResponse>>[list] = new;
+        last unary: List<optional.Optional<Service<calls.RpcRequest, calls.RpcResponse>>> = new;
         /// @brief Stream handlers (`None` for a unary handler).
-        last streaming: optional.Optional<StreamHandler>[list] = new;
+        last streaming: List<optional.Optional<StreamHandler>> = new;
         /// @brief The largest request message accepted.
         last max_message_size: int;
         /// @brief The most bytes the messages of a whole request body decompress to, together.
@@ -353,8 +353,8 @@ export let Grpc = module (
 
         /// @brief The registered method paths in registration order.
         .NoDiscard
-        export const methods = func -> string[list] {
-            last out: string[list] = new;
+        export const methods = func -> List<string> {
+            last out: List<string> = new;
             for (let p in paths) {
                 if (p.byte_length > 0) {
                     out.append(p);
@@ -416,7 +416,7 @@ export let Grpc = module (
         /// send after it (`ServerStream.ended_early` turns true); the call ends with DEADLINE_EXCEEDED. The
         /// handler's own computation is not interrupted.
         .[NoDiscard, Since("0.3.1")]
-        export const serve_connection = func(transport: Transport<uint8[list], uint8[list]>, settings: h2.H2Settings)
+        export const serve_connection = func(transport: Transport<List<uint8>, List<uint8>>, settings: h2.H2Settings)
             -> Result<Unit> => h2.serve_streams(transport, new bound(serve_stream), settings);
 
         /// @brief The number of methods.
@@ -428,7 +428,7 @@ export let Grpc = module (
             last head = new calls.WireRequest(fields, new);
             last content_type = optional.value_or<string>(head.header("content-type"), "");
             if (!calls.is_grpc_content_type(content_type)) {
-                last refused: (string, string)[list] = new;
+                last refused: List<(string, string)> = new;
                 refused.append((":status", "415"));
                 let _ = stream.send_headers(refused, true);
                 return Result<Unit>.Ok(Unit.Value);
@@ -487,7 +487,7 @@ export let Grpc = module (
             if (live.ended_early()) {
                 return statuses.ok();
             }
-            last count = if (optional.is_some<uint8[list]>(first)) (if (optional.is_some<uint8[list]>(live.receive())) 2 else 1) else 0;
+            last count = if (optional.is_some<List<uint8>>(first)) (if (optional.is_some<List<uint8>>(live.receive())) 2 else 1) else 0;
             if (live.ended_early()) {
                 return statuses.ok();
             }
@@ -495,8 +495,8 @@ export let Grpc = module (
                 return statuses.of(statuses.Code.Unimplemented, if (count == 0) "unary method received 0 messages"
                     else "unary method received more than one message");
             }
-            last messages: uint8[list][list] = new;
-            messages.append(optional.expect<uint8[list]>(first, "the request message"));
+            last messages: List<List<uint8>> = new;
+            messages.append(optional.expect<List<uint8>>(first, "the request message"));
             last response = match (service.call(new calls.RpcRequest(call.path, call.metadata, messages, call.timeout))) {
                 Result.Ok(answer) => answer,
                 Result.Err(e) => calls.status_response(statuses.of_error(e)),
@@ -511,7 +511,7 @@ export let Grpc = module (
 
         /// @brief Answers a call Trailers-Only before reading it.
         const answer_early = func(stream: h2.H2ServerStream, subtype: string, status: statuses.RpcStatus) {
-            last fields: (string, string)[list] = new;
+            last fields: List<(string, string)> = new;
             fields.append((":status", "200"));
             fields.append(("content-type", calls.GrpcContentType + "+" + subtype));
             for (let pair in statuses.to_trailers(status).entries()) {
@@ -712,23 +712,23 @@ export let Grpc = module (
         /// @brief A unary call: exactly one response message on OK, otherwise the status as an error. A body of more
         /// than one message fails with UNIMPLEMENTED before any is decompressed.
         .NoDiscard
-        export const unary = func(path: calls.MethodPath, message: uint8[list], call_metadata: meta.Metadata,
-            budget: Duration?) -> Result<uint8[list]> {
+        export const unary = func(path: calls.MethodPath, message: List<uint8>, call_metadata: meta.Metadata,
+            budget: Duration?) -> Result<List<uint8>> {
             last response = ok_response(exchange(calls.unary_request(path, message, call_metadata, budget), 1)?)?;
             if (response.messages.length != 1) {
-                return Result<uint8[list]>.Err(statuses.error(statuses.Code.Unimplemented,
+                return Result<List<uint8>>.Err(statuses.error(statuses.Code.Unimplemented,
                     "unary method answered " + response.messages.length.to_string() + " messages"));
             }
-            return Result<uint8[list]>.Ok(response.messages[0]);
+            return Result<List<uint8>>.Ok(response.messages[0]);
         };
 
         /// @brief A streaming call of any kind: sends every message of `messages`, then returns every response
         /// message on OK, otherwise the status as an error.
         .NoDiscard
-        export const stream = func(path: calls.MethodPath, messages: uint8[list][list], call_metadata: meta.Metadata,
-            budget: Duration?) -> Result<uint8[list][list]> {
+        export const stream = func(path: calls.MethodPath, messages: List<List<uint8>>, call_metadata: meta.Metadata,
+            budget: Duration?) -> Result<List<List<uint8>>> {
             last response = ok_response(call(new calls.RpcRequest(path, call_metadata, messages, budget))?)?;
-            return Result<uint8[list][list]>.Ok(response.messages);
+            return Result<List<List<uint8>>>.Ok(response.messages);
         };
 
         /// @brief Opens a client stream to `path`; messages are sent when it is closed.
@@ -751,7 +751,7 @@ export let Grpc = module (
         /// @brief The request metadata.
         last call_metadata: meta.Metadata;
         /// @brief Queued requests.
-        last outgoing: uint8[list][list] = new;
+        last outgoing: List<List<uint8>> = new;
         /// @brief The response once closed.
         let response: calls.RpcResponse? = optional.Optional<calls.RpcResponse>.None;
         /// @brief The next response index.
@@ -766,7 +766,7 @@ export let Grpc = module (
         };
 
         /// @brief Queues a request; after `close_send` it traps with "invalid state: stream closed".
-        export const send = func(message: uint8[list]) {
+        export const send = func(message: List<uint8>) {
             if (optional.is_some<calls.RpcResponse>(response)) {
                 trap_with_message("invalid state: stream closed");
             }
@@ -783,17 +783,17 @@ export let Grpc = module (
 
         /// @brief The next response message, or `None` at the end (or before `close_send`).
         .NoDiscard
-        export const receive = func -> uint8[list]? {
+        export const receive = func -> List<uint8>? {
             match (response) {
                 optional.Optional.Some(answer) => {
                     if (next_index >= answer.messages.length) {
-                        return optional.Optional<uint8[list]>.None;
+                        return optional.Optional<List<uint8>>.None;
                     }
                     next_index++;
-                    return optional.Optional<uint8[list]>.Some(answer.messages[next_index - 1]);
+                    return optional.Optional<List<uint8>>.Some(answer.messages[next_index - 1]);
                 },
                 optional.Optional.None => {
-                    return optional.Optional<uint8[list]>.None;
+                    return optional.Optional<List<uint8>>.None;
                 },
             }
         };
@@ -833,19 +833,19 @@ export let Grpc = module (
         /// @brief The largest response message accepted.
         last max_message_size: int;
         /// @brief Queued requests of a whole-body call.
-        last outgoing: uint8[list][list] = new;
+        last outgoing: List<List<uint8>> = new;
         /// @brief The response messages' decoder of a live call.
         last decoder: framing.MessageDecoder;
         let compression: framing.Compression = framing.Compression.Identity;
         let sending: bool = true;
         let grpc_body: bool = true;
         let http_status: int = 0;
-        let response_headers: (string, string)[list] = new;
-        let response_trailers: (string, string)[list] = new;
+        let response_headers: List<(string, string)> = new;
+        let response_trailers: List<(string, string)> = new;
         let header_metadata: meta.Metadata = meta.empty();
         let trailer_metadata: meta.Metadata = meta.empty();
         let outcome: statuses.RpcStatus? = optional.Optional<statuses.RpcStatus>.None;
-        let pending: uint8[list][list] = new;
+        let pending: List<List<uint8>> = new;
         let next_index: int = 0;
 
         /// @brief A live call on `stream`, whose headers were sent.
@@ -878,7 +878,7 @@ export let Grpc = module (
         /// server answered the whole call before reading every request (RFC 9113 section 8.1), the message is
         /// dropped and `receive` returns that answer.
         .NoDiscard
-        export const send = func(message: uint8[list]) -> Result<Unit> {
+        export const send = func(message: List<uint8>) -> Result<Unit> {
             if (!sending) {
                 trap_with_message("invalid state: call closed for sending");
             }
@@ -949,7 +949,7 @@ export let Grpc = module (
         /// @brief The next response message; `None` once the call ended with OK, and the status as an error when
         /// it ended otherwise. Over another transport than HTTP/2 the first `receive` ends the requests.
         .NoDiscard
-        export const receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<List<uint8>?> {
             match (live) {
                 optional.Optional.None => {
                     if (sending) {
@@ -957,8 +957,8 @@ export let Grpc = module (
                     }
                     if (next_index < pending.length) {
                         next_index++;
-                        return Result<uint8[list]?>.Ok(
-                            optional.Optional<uint8[list]>.Some(pending[next_index - 1]));
+                        return Result<List<uint8>?>.Ok(
+                            optional.Optional<List<uint8>>.Some(pending[next_index - 1]));
                     }
                     return ended_with(optional.expect<statuses.RpcStatus>(outcome, "the status"));
                 },
@@ -976,7 +976,7 @@ export let Grpc = module (
             while (true) {
                 match (receive()) {
                     Result.Ok(next) => {
-                        if (!optional.is_some<uint8[list]>(next)) {
+                        if (!optional.is_some<List<uint8>>(next)) {
                             break;
                         }
                     },
@@ -1022,12 +1022,12 @@ export let Grpc = module (
             + (if (optional.is_some<statuses.RpcStatus>(outcome)) "ended" else "open") + ")";
 
         /// @brief The next message of a live call.
-        const receive_live = func(stream: h2.H2Stream) -> Result<uint8[list]?> {
+        const receive_live = func(stream: h2.H2Stream) -> Result<List<uint8>?> {
             while (true) {
                 if (grpc_body) {
                     match (decoder.next()) {
                         Result.Err(problem) => {
-                            return Result<uint8[list]?>.Err(statuses.to_error(abandon(stream,
+                            return Result<List<uint8>?>.Err(statuses.to_error(abandon(stream,
                                 statuses.of_error(problem))));
                         },
                         Result.Ok(found) => {
@@ -1035,11 +1035,11 @@ export let Grpc = module (
                                 optional.Optional.Some(frame) => {
                                     match (framing.message_of(frame, compression, max_message_size)) {
                                         Result.Ok(message) => {
-                                            return Result<uint8[list]?>.Ok(
-                                                optional.Optional<uint8[list]>.Some(message));
+                                            return Result<List<uint8>?>.Ok(
+                                                optional.Optional<List<uint8>>.Some(message));
                                         },
                                         Result.Err(problem) => {
-                                            return Result<uint8[list]?>.Err(statuses.to_error(
+                                            return Result<List<uint8>?>.Err(statuses.to_error(
                                                 abandon(stream, statuses.of_error(problem))));
                                         },
                                     }
@@ -1082,11 +1082,11 @@ export let Grpc = module (
                     },
                 }
             }
-            return Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.None);
+            return Result<List<uint8>?>.Ok(optional.Optional<List<uint8>>.None);
         };
 
         /// @brief Reads the response's header fields: the HTTP status, and the encoding of its messages.
-        const on_headers = func(list: (string, string)[list]) {
+        const on_headers = func(list: List<(string, string)>) {
             for (let field in list) {
                 let (name, value) = field;
                 if (name == ":status") {
@@ -1158,9 +1158,9 @@ export let Grpc = module (
         };
 
         /// @brief The end of the responses: `None` for OK, otherwise the status as an error.
-        const ended_with = func(status: statuses.RpcStatus) -> Result<uint8[list]?> =>
-            if (status.is_ok()) Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.None)
-            else Result<uint8[list]?>.Err(statuses.to_error(status));
+        const ended_with = func(status: statuses.RpcStatus) -> Result<List<uint8>?> =>
+            if (status.is_ok()) Result<List<uint8>?>.Ok(optional.Optional<List<uint8>>.None)
+            else Result<List<uint8>?>.Err(statuses.to_error(status));
     );
 
     /// @brief The status of a call whose stream or connection failed: DEADLINE_EXCEEDED for a wait that timed
@@ -1301,16 +1301,16 @@ export let Grpc = module (
 
     /// @brief A unary handler from a function over message bytes.
     .NoDiscard
-    export let unary_handler = func(body: func(uint8[list]) -> Result<uint8[list]>)
+    export let unary_handler = func(body: func(List<uint8>) -> Result<List<uint8>>)
         -> Service<calls.RpcRequest, calls.RpcResponse> => new BytesHandler(body);
 
     /// @brief A unary handler over the request's one message.
     export const BytesHandler = class implements Service<calls.RpcRequest, calls.RpcResponse> (
         /// @brief The function.
-        last body: func(uint8[list]) -> Result<uint8[list]>;
+        last body: func(List<uint8>) -> Result<List<uint8>>;
 
         /// @brief Wraps `run`.
-        export const init = func(run: func(uint8[list]) -> Result<uint8[list]>) {
+        export const init = func(run: func(List<uint8>) -> Result<List<uint8>>) {
             body = run;
         };
 
@@ -1365,7 +1365,7 @@ export let Grpc = module (
 
         /// @brief Sends the body, then reads the response; a complete response that arrived while the body was
         /// still going out is the answer (RFC 9113 section 8.1).
-        const read_response = func(stream: h2.H2Stream, body_out: uint8[list]) -> Result<calls.WireResponse> {
+        const read_response = func(stream: h2.H2Stream, body_out: List<uint8>) -> Result<calls.WireResponse> {
             if (body_out.length > 0) {
                 match (stream.send(body_out, true)) {
                     Result.Ok(_) => {},
@@ -1377,9 +1377,9 @@ export let Grpc = module (
                 }
             }
             let status = 0;
-            let response_headers: (string, string)[list] = new;
-            last body: uint8[list] = new;
-            let trailers: (string, string)[list] = new;
+            let response_headers: List<(string, string)> = new;
+            last body: List<uint8> = new;
+            let trailers: List<(string, string)> = new;
             while (true) {
                 match (stream.next()?) {
                     h2.StreamEvent.Fields(list) => {
@@ -1513,12 +1513,12 @@ export let Grpc = module (
     /// @brief A gRPC-Web response: headers without status, body frames then the trailer frame, base64 for text.
     let web_response = func(response: calls.RpcResponse, prefix: string, subtype: string, text: bool)
         -> calls.WireResponse {
-        last headers: (string, string)[list] = new;
+        last headers: List<(string, string)> = new;
         headers.append(("content-type", prefix + "+" + subtype));
         for (let pair in response.headers.entries()) {
             headers.append(pair);
         }
-        last body: uint8[list] = new;
+        last body: List<uint8> = new;
         for (let message in response.messages) {
             framing.append_frame(body, 0, message);
         }

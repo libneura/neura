@@ -13,9 +13,9 @@ import Std.Crypto.Internal.Words as words;
 export let Blake3 = module (
     /// @brief The initial value: the SHA-256 initial words.
     /// @brief A new list of the table (a function, so that tasks can use it: arrays are not transferable).
-    let iv_table = func -> uint32[list] => new([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]);
+    let iv_table = func -> List<uint32> => new([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]);
     /// @brief A new list of the table (a function, so that tasks can use it: arrays are not transferable).
-    let permutation_table = func -> int[list] => new([2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8]);
+    let permutation_table = func -> List<int> => new([2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8]);
     const ChunkStart = 1;
     const ChunkEnd = 2;
     const Parent = 4;
@@ -25,11 +25,11 @@ export let Blake3 = module (
     const DeriveKeyMaterial = 64;
 
     /// @brief The 16 output words of the compression function.
-    let compress = func(cv: uint32[list], block: uint32[list], counter: uint64, block_length: int, flags: int)
-        -> uint32[list] {
+    let compress = func(cv: List<uint32>, block: List<uint32>, counter: uint64, block_length: int, flags: int)
+        -> List<uint32> {
         last iv = iv_table();
         last permutation = permutation_table();
-        let s: uint32[list] = new;
+        let s: List<uint32> = new;
         for (let i = 0; i < 8; i++) {
             s.append(cv[i]);
         }
@@ -40,7 +40,7 @@ export let Blake3 = module (
         s.append((counter >> 32) as uint32);
         s.append(block_length as uint32);
         s.append(flags as uint32);
-        let m: uint32[list] = new;
+        let m: List<uint32> = new;
         for (let w in block) {
             m.append(w);
         }
@@ -54,7 +54,7 @@ export let Blake3 = module (
             mix(s, 2, 7, 8, 13, m[12], m[13]);
             mix(s, 3, 4, 9, 14, m[14], m[15]);
             if (round < 6) {
-                let permuted: uint32[list] = new;
+                let permuted: List<uint32> = new;
                 for (let i = 0; i < 16; i++) {
                     permuted.append(m[permutation[i]]);
                 }
@@ -69,7 +69,7 @@ export let Blake3 = module (
     };
 
     /// @brief The quarter-round G.
-    let mix = func(s: uint32[list], a: int, b: int, c: int, d: int, x: uint32, y: uint32) {
+    let mix = func(s: List<uint32>, a: int, b: int, c: int, d: int, x: uint32, y: uint32) {
         s[a] = ((((s[a] as uint64) + (s[b] as uint64) + (x as uint64)) & 4294967295) as uint32);
         let t = s[d] ^ s[a];
         s[d] = (t >> 16) | (t << 16);
@@ -85,12 +85,12 @@ export let Blake3 = module (
     };
 
     /// @brief The 16 little-endian words of a block, zero padded to 64 bytes.
-    let block_words = func(block: uint8[list]) -> uint32[list] {
+    let block_words = func(block: List<uint8>) -> List<uint32> {
         let padded = words.copy(block);
         while (padded.length < 64) {
             padded.append(0);
         }
-        let out: uint32[list] = new;
+        let out: List<uint32> = new;
         for (let i in 0 .. 16) {
             out.append(words.load32_le(padded, 4 * i));
         }
@@ -98,16 +98,16 @@ export let Blake3 = module (
     };
 
     /// @brief A new list holding the initial value.
-    let iv_words = func -> uint32[list] {
-        let out: uint32[list] = new;
+    let iv_words = func -> List<uint32> {
+        let out: List<uint32> = new;
         for (let w in iv_table()) {
             out.append(w);
         }
         return out;
     };
 
-    let first8 = func(state: uint32[list]) -> uint32[list] {
-        let out: uint32[list] = new;
+    let first8 = func(state: List<uint32>) -> List<uint32> {
+        let out: List<uint32> = new;
         for (let i in 0 .. 8) {
             out.append(state[i]);
         }
@@ -115,8 +115,8 @@ export let Blake3 = module (
     };
 
     /// @brief The 8 words of a 32-byte key.
-    let key_words = func(key: uint8[list]) -> uint32[list] {
-        let out: uint32[list] = new;
+    let key_words = func(key: List<uint8>) -> List<uint32> {
+        let out: List<uint32> = new;
         for (let i in 0 .. 8) {
             out.append(words.load32_le(key, 4 * i));
         }
@@ -125,13 +125,13 @@ export let Blake3 = module (
 
     /// @brief The inputs of one compression whose output is not yet needed: a chunk's last block or a parent.
     let Node = class (
-        export last cv: uint32[list];
-        export last block: uint32[list];
+        export last cv: List<uint32>;
+        export last block: List<uint32>;
         export last counter: uint64;
         export last length: int;
         export last flags: int;
 
-        export let init = func(input_cv: uint32[list], block_words: uint32[list], block_counter: uint64,
+        export let init = func(input_cv: List<uint32>, block_words: List<uint32>, block_counter: uint64,
             block_length: int, node_flags: int) {
             cv = input_cv;
             block = block_words;
@@ -140,12 +140,12 @@ export let Blake3 = module (
             flags = node_flags;
         };
 
-        export let chaining_value = func -> uint32[list] => first8(compress(cv, block, counter, length, flags));
+        export let chaining_value = func -> List<uint32> => first8(compress(cv, block, counter, length, flags));
 
         /// @brief Root output block number `index`.
-        export let root_block = func(index: uint64) -> uint8[list] {
+        export let root_block = func(index: uint64) -> List<uint8> {
             last state = compress(cv, block, index, length, flags | Root);
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             for (let w in state) {
                 words.append32_le(out, w);
             }
@@ -159,15 +159,15 @@ export let Blake3 = module (
     /// continue the output stream.
     .[Since("0.3.0")]
     export const Blake3 = class implements ExtendableOutput<Blake3> (
-        let key: uint32[list] = new;
+        let key: List<uint32> = new;
         let flags: int = 0;
-        let stack: uint32[list][list] = new;
-        let chunk_cv: uint32[list] = new;
+        let stack: List<List<uint32>> = new;
+        let chunk_cv: List<uint32> = new;
         let chunk_counter: uint64 = 0;
-        let chunk_block: uint8[list] = new;
+        let chunk_block: List<uint8> = new;
         let blocks_done: int = 0;
         let output: Node? = nil;
-        let output_block: uint8[list] = new;
+        let output_block: List<uint8> = new;
         let output_index: uint64 = 0;
         let output_at: int = 64;
         let squeezing: bool = false;
@@ -175,7 +175,7 @@ export let Blake3 = module (
         /// @brief The plain hash; with a 32-byte key, the keyed hash (any other key length traps).
         export const init = func {
             start(iv_words(), 0);
-        } or func(key_bytes: uint8[list]) {
+        } or func(key_bytes: List<uint8>) {
             if (key_bytes.length != 32) {
                 trap_with_message("invalid argument: BLAKE3 key must be 32 bytes");
             }
@@ -184,7 +184,7 @@ export let Blake3 = module (
 
         /// @brief A hasher with the key words and mode flags: the start of every mode.
         .Internal
-        export const start = func(key_value: uint32[list], mode: int) {
+        export const start = func(key_value: List<uint32>, mode: int) {
             crypto_policy.require(Algorithm.Blake3);
             key = key_value;
             flags = mode;
@@ -201,7 +201,7 @@ export let Blake3 = module (
         export const algorithm = func -> Algorithm => Algorithm.Blake3;
 
         /// @brief Adds the bytes. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             if (squeezing) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -231,7 +231,7 @@ export let Blake3 = module (
             new Node(chunk_cv, block_words(chunk_block), chunk_counter, chunk_block.length, flags | start_flag() | ChunkEnd);
 
         /// @brief Merges completed subtrees: one parent per trailing zero bit of the chunk count.
-        const push_chunk = func(cv: uint32[list], total: uint64) {
+        const push_chunk = func(cv: List<uint32>, total: uint64) {
             let node_cv = cv;
             let count = total;
             while ((count & 1) == 0) {
@@ -243,8 +243,8 @@ export let Blake3 = module (
             stack.append(node_cv);
         };
 
-        const parent = func(left: uint32[list], right: uint32[list]) -> Node {
-            let block: uint32[list] = new;
+        const parent = func(left: List<uint32>, right: List<uint32>) -> Node {
+            let block: List<uint32> = new;
             for (let w in left) {
                 block.append(w);
             }
@@ -255,10 +255,10 @@ export let Blake3 = module (
         };
 
         /// @brief The first 32 bytes of output (or the next 32, if output was already read).
-        export const finish = func -> uint8[list] => squeeze(32);
+        export const finish = func -> List<uint8> => squeeze(32);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] {
+        export const squeeze = func(count: int) -> List<uint8> {
             if (!squeezing) {
                 squeezing = true;
                 let node = chunk_node();
@@ -267,7 +267,7 @@ export let Blake3 = module (
                 }
                 output = node;
             }
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             while (out.length < count) {
                 if (output_at == 64) {
                     output_block = (output as Node).root_block(output_index);
@@ -285,7 +285,7 @@ export let Blake3 = module (
 
     /// @brief The first `length` bytes of the BLAKE3 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let hash = func(bytes: uint8[list], length: int) -> uint8[list] {
+    export let hash = func(bytes: List<uint8>, length: int) -> List<uint8> {
         let hasher = new Blake3();
         hasher.update(bytes);
         return hasher.squeeze(length);
@@ -293,7 +293,7 @@ export let Blake3 = module (
 
     /// @brief The first `length` bytes of the keyed hash under a 32-byte key.
     .[NoDiscard, Since("0.3.0")]
-    export let keyed_hash = func(key: uint8[list], bytes: uint8[list], length: int) -> uint8[list] {
+    export let keyed_hash = func(key: List<uint8>, bytes: List<uint8>, length: int) -> List<uint8> {
         let hasher = new Blake3(key);
         hasher.update(bytes);
         return hasher.squeeze(length);
@@ -302,7 +302,7 @@ export let Blake3 = module (
     /// @brief `length` bytes of key material derived from `material` under the context string, which should be
     /// a hardcoded, globally unique, application-specific text.
     .[NoDiscard, Since("0.3.0")]
-    export let derive_key = func(context: string, material: uint8[list], length: int) -> uint8[list] {
+    export let derive_key = func(context: string, material: List<uint8>, length: int) -> List<uint8> {
         let context_hasher = new Blake3();
         context_hasher.start(iv_words(), DeriveKeyContext);
         context_hasher.update(words.utf8(context));

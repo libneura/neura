@@ -29,7 +29,7 @@ export let SessionTicket = module (
     /// @brief A received session ticket.
     export const SessionTicket = class (
         /// @brief The opaque ticket.
-        last ticket: uint8[list];
+        last ticket: List<uint8>;
         /// @brief The server name the ticket was issued for.
         export last server_name: string;
         /// @brief The ALPN protocol of the connection that issued it.
@@ -44,9 +44,9 @@ export let SessionTicket = module (
         export last early_data: bool;
 
         /// @brief Use `create`, which checks the values.
-        export const init = func(opaque: uint8[list], name: string, protocol: string, at: instants.Instant,
+        export const init = func(opaque: List<uint8>, name: string, protocol: string, at: instants.Instant,
             lifetime: int64, add: int64, allows_early_data: bool) {
-            let copy: uint8[list] = new;
+            let copy: List<uint8> = new;
             for (let b in opaque) {
                 copy.append(b);
             }
@@ -61,8 +61,8 @@ export let SessionTicket = module (
 
         /// @brief The ticket bytes. A copy.
         .NoDiscard
-        export const ticket_bytes = func -> uint8[list] {
-            let out: uint8[list] = new;
+        export const ticket_bytes = func -> List<uint8> {
+            let out: List<uint8> = new;
             for (let b in ticket) {
                 out.append(b);
             }
@@ -120,7 +120,7 @@ export let SessionTicket = module (
     /// here), `ticket_age_add` (0 through 2^32 - 1), and the `max_early_data_size` of its early_data extension
     /// (-1 when absent; present, it must be the QUIC sentinel 0xffffffff).
     .NoDiscard
-    export let create = func(ticket: uint8[list], server_name: string, alpn: string, received: instants.Instant,
+    export let create = func(ticket: List<uint8>, server_name: string, alpn: string, received: instants.Instant,
         lifetime_seconds: int64, age_add: int64, max_early_data: int64) -> Result<SessionTicket> {
         if (ticket.length < 1 || ticket.length > 65535) {
             return invalid("the ticket must be 1 through 65535 bytes");
@@ -139,7 +139,7 @@ export let SessionTicket = module (
     };
 
     /// @brief True when both lists hold the same bytes.
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }

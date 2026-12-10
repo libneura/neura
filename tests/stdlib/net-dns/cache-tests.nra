@@ -18,16 +18,16 @@ let CacheTests = module (
         new messages.ResourceRecord(name_of(name), messages.TypeA, messages.ClassIn, ttl,
             messages.RecordData.A(ipv4.of(192, 0, 2, 1)));
 
-    let soa = func(ttl: int64, minimum: int64) -> messages.ResourceRecord[list] {
-        last list: messages.ResourceRecord[list] = new;
+    let soa = func(ttl: int64, minimum: int64) -> List<messages.ResourceRecord> {
+        last list: List<messages.ResourceRecord> = new;
         list.append(new messages.ResourceRecord(name_of("example.com"), messages.TypeSoa, messages.ClassIn, ttl,
             messages.RecordData.Soa { mname: name_of("ns1.example.com"), rname: name_of("hostmaster.example.com"),
                 serial: 1, refresh: 7200, retry: 900, expire: 1209600, minimum: minimum }));
         return list;
     };
 
-    let one = func(resource_record: messages.ResourceRecord) -> messages.ResourceRecord[list] {
-        last list: messages.ResourceRecord[list] = new;
+    let one = func(resource_record: messages.ResourceRecord) -> List<messages.ResourceRecord> {
+        last list: List<messages.ResourceRecord> = new;
         list.append(resource_record);
         return list;
     };
@@ -78,7 +78,7 @@ let CacheTests = module (
         last low = question("low.example.com", messages.TypeA);
         last high = question("high.example.com", messages.TypeA);
         // The smallest TTL of the set is used, then clamped.
-        last mixed: messages.ResourceRecord[list] = new;
+        last mixed: List<messages.ResourceRecord> = new;
         mixed.append(a_record("low.example.com", 5));
         mixed.append(a_record("low.example.com", 30));
         test.assert_equal<int64>(60, cache.put_answer(low, mixed));

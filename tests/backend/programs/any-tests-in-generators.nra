@@ -16,7 +16,7 @@ let Shape = class (
 
 let Main = module : program.Entry (
     // Every scalar type and string, by `match.is` with a binding in each arm.
-    let described = iterator(items: any?[list]) -> string {
+    let described = iterator(items: List<any?>) -> string {
         for (let item: any? in items) {
             yield "next";
             match.is (item) {
@@ -47,7 +47,7 @@ let Main = module : program.Entry (
     };
 
     // `is` with a binding, its negation, and a test nested in another.
-    let narrowed = iterator(items: any[list]) -> string {
+    let narrowed = iterator(items: List<any>) -> string {
         for (let item: any in items) {
             if (item is number: int) {
                 yield "int " + number.to_string();
@@ -82,7 +82,7 @@ let Main = module : program.Entry (
     // A plain conjunct before the narrowing, and a negated narrowing whose
     // true branch leaves the iteration, so that its binding is in scope after
     // the `if`.
-    let kept = iterator(items: any[list], keep: bool) -> int {
+    let kept = iterator(items: List<any>, keep: bool) -> int {
         for (let item: any in items) {
             yield 0;
             if (keep && item is n: int) {
@@ -102,7 +102,7 @@ let Main = module : program.Entry (
         return item;
     };
 
-    let effects = iterator(items: any[list]) -> string {
+    let effects = iterator(items: List<any>) -> string {
         for (let item: any in items) {
             match.is (noted(item)) {
                 number: int => { yield "effect int " + number.to_string(); },
@@ -126,17 +126,17 @@ let Main = module : program.Entry (
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let items: any?[list] = new([true as any, -8 as int8 as any, -16 as int16 as any, 32 as any, -64 as int64 as any,
+        let items: List<any?> = new([true as any, -8 as int8 as any, -16 as int16 as any, 32 as any, -64 as int64 as any,
                                     8 as uint8 as any, 16 as uint16 as any, 32 as uint32 as any, 64 as uint64 as any,
                                     1.5 as float32 as any, 2.25 as any, "word" as any, nil as any?,
                                     new Shape(4) as any]);
         for (let line: string in described(items)) { console.print_line(line); }
-        let mixed: any[list] = new([3 as any, "ab" as any, "c" as any, false as any]);
+        let mixed: List<any> = new([3 as any, "ab" as any, "c" as any, false as any]);
         for (let line: string in narrowed(mixed)) { console.print_line(line); }
         for (let value: int in counted(3)) { console.print_line(value.to_string()); }
-        let few: any[list] = new([1 as any, "x" as any, 7 as any]);
+        let few: List<any> = new([1 as any, "x" as any, 7 as any]);
         for (let value: int in kept(few, true)) { console.print_line(value.to_string()); }
-        let two: any[list] = new([6 as any, "y" as any]);
+        let two: List<any> = new([6 as any, "y" as any]);
         for (let line: string in effects(two)) { console.print_line(line); }
         effects_in_function(6 as any);
         effects_in_function("y" as any);

@@ -11,9 +11,9 @@ import Std.Core.Result as result;
 export let JsonBenchmark = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
-        let records: json.JsonValue[list] = new;
+        let records: List<json.JsonValue> = new;
         for (let i = 0; i < n; i = i + 1) {
-            let members: (string, json.JsonValue)[list] = new;
+            let members: List<(string, json.JsonValue)> = new;
             members.append(("id", json.number_of_int64(i as int64)));
             members.append(("name", json.JsonValue.Text("record \"" + i.to_string() + "\"")));
             members.append(("active", json.JsonValue.Boolean(i % 2 == 0)));

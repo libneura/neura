@@ -168,7 +168,7 @@ let CoreTests = module (
         test.assert_equal_string("(int32, string)", pair.name);
         test.assert_equal_int32(2, pair.elements.length);
         test.assert(pair.layout.form == layouts.Form.Tuple);
-        last list = types.of<string[list]>();
+        last list = types.of<List<string>>();
         test.assert(list.kind == kinds.TypeKind.List);
         test.assert_equal_string("string", types.of_ordinal(list.elements[0]).name);
         last array = types.of<int32[]>();

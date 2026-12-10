@@ -82,9 +82,9 @@ let MathKernelOracle = module (
     // Seeded inputs: arbitrary bit patterns, then values whose exponent is
     // drawn from -40 through 40 binades around 1 (where every function has
     // ordinary results), each with a random sign.
-    let inputs = func(seed: uint64, count: int) -> uint64[list] {
+    let inputs = func(seed: uint64, count: int) -> List<uint64> {
         let source = random.seeded(seed);
-        let bits: uint64[list] = new;
+        let bits: List<uint64> = new;
         for (let i = 0; i < count; i++) {
             bits.append(source.next_uint64());
             let mantissa = source.next_uint64() & 4503599627370495;

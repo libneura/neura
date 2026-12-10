@@ -22,7 +22,7 @@ export let Crc32 = module (
         };
 
         /// @brief Adds the bytes to the checksum.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             register = kernels.crc32_update(register, bytes);
         };
 
@@ -46,5 +46,5 @@ export let Crc32 = module (
 
     /// @brief The checksum of the bytes.
     .[NoDiscard, Pure, ThreadSafe]
-    export let of = func(bytes: uint8[list]) -> uint32 => kernels.crc32(bytes);
+    export let of = func(bytes: List<uint8>) -> uint32 => kernels.crc32(bytes);
 );

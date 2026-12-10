@@ -23,7 +23,7 @@ export let StreamSocket = module (
     export const Shutdown = enum (Read, Write, Both);
 
     /// @brief A connected byte stream between two addresses of type `Addr`.
-    export let StreamSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
+    export let StreamSocket = interface<Addr>:Transport<List<uint8>, List<uint8>> (
         /// @brief The local address of the connection. An implementation that needs a host service to learn it
         /// may trap in Neura 0.3.0 (see `TcpSocket.local_address`).
         let local_address = func -> Result<Addr>;
@@ -31,9 +31,9 @@ export let StreamSocket = module (
         /// Neura 0.3.0, or an unnamed Unix-domain peer).
         let peer_address = func -> Addr?;
         /// @brief Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps.
-        let read = func(max: int) -> Result<uint8[list]>;
+        let read = func(max: int) -> Result<List<uint8>>;
         /// @brief Writes every byte or fails.
-        let write = func(data: uint8[list]) -> Result<Unit>;
+        let write = func(data: List<uint8>) -> Result<Unit>;
         /// @brief Ends one or both directions without releasing the socket.
         let shutdown = func(how: Shutdown) -> Result<Unit>;
         /// @brief The longest a read waits; zero waits without limit.

@@ -18,7 +18,7 @@ export let Main = module:program.Entry (
         last real = builders.create();
         last other = builders.create();
         last link = cells.of<builders.StringBuilder?>(other);
-        last parts: variants.Variant[list] = new([variants.of(0 as int32), variants.of(link)]);
+        last parts: List<variants.Variant> = new([variants.of(0 as int32), variants.of(link)]);
         last forged = variants.construct(variants.of(real).descriptor(), 0, parts).get<builders.StringBuilder>();
         console.print_line(forged.append("abc").to_string());
         return program.ExitCode.Ok;

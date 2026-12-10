@@ -104,7 +104,7 @@ let ArrayDequeTests = module (
         test.assert_equal_int32(2, walk.next());
         test.assert_equal_int32(3, walk.next());
         test.assert(!walk.has_next());
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         for (let value in items) {
             seen.append(value);
         }

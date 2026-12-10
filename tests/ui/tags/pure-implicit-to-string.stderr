@@ -6,7 +6,7 @@ error[E0917]: .Pure function 'describe' is not pure: it reaches 'to_string', whi
 ...
 13 | .Pure
    | ^^^^^ the function is marked .Pure here
-14 | const describe = func(tags: Tag[list]) -> string {
+14 | const describe = func(tags: List<Tag>) -> string {
 15 |     return tags.to_string();
    |            ---------------- calls 'to_string'
    |

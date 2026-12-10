@@ -34,20 +34,20 @@ export let JoinCoverage = module:program.Entry (
             trap_with_message("join coverage: expected a positive rotation count");
         }
 
-        last short_pieces: string[list] = new([
+        last short_pieces: List<string> = new([
             "ax", "", "7", "b", "mix", "red", "UV", "p",
             "x9", "up", "", "q", "42", "end", "run", "N",
             "bin", "v2", "A", "", "tap", "low", "D", "ok",
             "R", "12", "yes", "0", "", "K", "out", "zz"
         ]);
-        last long_pieces: string[list] = new([
+        last long_pieces: List<string> = new([
             strings.repeat("north-west:", 32),
             strings.repeat("south-east:", 29),
             strings.repeat("upstream:", 31)
         ]);
-        last unicode_pieces: string[list] = new(["é", "", "猫", "🙂é"]);
-        last single_piece: string[list] = new(["only 猫"]);
-        last no_pieces: string[list] = new;
+        last unicode_pieces: List<string> = new(["é", "", "猫", "🙂é"]);
+        last single_piece: List<string> = new(["only 猫"]);
+        last no_pieces: List<string> = new;
 
         expect("short pieces", strings.join(short_pieces, ":"),
             "ax::7:b:mix:red:UV:p:x9:up::q:42:end:run:N:bin:v2:A::tap:low:D:ok:R:12:yes:0::K:out:zz");

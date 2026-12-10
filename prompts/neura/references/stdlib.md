@@ -223,7 +223,7 @@ import Std.Text.Strings as strings;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         // Built-in list plus helpers
-        let numbers: int[list] = new([5, 3, 9, 1]);
+        let numbers: List<int> = new([5, 3, 9, 1]);
         sorting.sort_ascending(numbers);                          // in place, on a kernel
         lists.insert_at<int>(numbers, 0, 0);
         console.println("{} {} {}", numbers[0], numbers[1], numbers.length);
@@ -339,9 +339,9 @@ const list_dir = func(directory: string) {
     }
 };
 
-const first_bytes = func(location: string) -> result.Result<uint8[list]> {
-    return files.with_open<uint8[list]>(path.of(location), files.OpenMode.Read,
-        func(file: files.File) -> result.Result<uint8[list]> => file.read(16));   // closed for you
+const first_bytes = func(location: string) -> result.Result<List<uint8>> {
+    return files.with_open<List<uint8>>(path.of(location), files.OpenMode.Read,
+        func(file: files.File) -> result.Result<List<uint8>> => file.read(16));   // closed for you
 };
 ```
 
@@ -384,7 +384,7 @@ let App = module:program.Entry (
                 return program.ExitCode.Failure;
             },
         }
-        let members: (string, json.JsonValue)[list] = new;
+        let members: List<(string, json.JsonValue)> = new;
         members.append(("ok", json.JsonValue.Boolean(true)));
         members.append(("count", json.number_of_int64(3)));
         console.print_line(json.write(json.JsonValue.Object(members)));
@@ -439,7 +439,7 @@ let App = module:program.Entry (
         let first = rng.next_int_below(100);
         let again = randoms.seeded(42).next_int_below(100);
         console.println("{}", first == again);
-        let deck: int[list] = new([1, 2, 3, 4]);
+        let deck: List<int> = new([1, 2, 3, 4]);
         rng.shuffle<int>(deck);
         console.println("{}", deck.length);
         return program.ExitCode.Ok;

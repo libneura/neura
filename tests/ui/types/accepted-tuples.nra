@@ -16,7 +16,7 @@ let apply: func((int32, string)) -> (string, int32) = swap;
 
 // Before the suffixes [] and [list].
 let rows: (int32, string)[] = [(1, "a"), (2, "b")];
-let more: (int32, string)[list] = new;
+let more: List<(int32, string)> = new;
 
 // One-tuples in a type, an expression and a pattern; a group in each.
 const one = func(value: (int32,)) -> (int32) => match (value) {

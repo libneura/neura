@@ -59,10 +59,10 @@ export let Ebpf = module (
         /// @brief The license string the kernel checks for GPL-only helpers.
         export last license: string;
         /// @brief The bytecode, 8 bytes per instruction, in the target's byte order.
-        export last instructions: uint8[list];
+        export last instructions: List<uint8>;
 
         /// @brief A program (the bytecode is copied). Use `validate` before loading.
-        export const init = func(program_name: string, point: AttachPoint, program_license: string, code: uint8[list]) {
+        export const init = func(program_name: string, point: AttachPoint, program_license: string, code: List<uint8>) {
             name = program_name;
             attach_point = point;
             license = program_license;
@@ -295,7 +295,7 @@ export let Ebpf = module (
     /// InvalidInput. The library does not hand a program a socket's ID: `map_update_socket` is the form for a
     /// socket.
     .NoDiscard
-    export let map_update = func(map: LoadedMap, key: uint8[list], socket_handle: int64) -> Result<Unit> {
+    export let map_update = func(map: LoadedMap, key: List<uint8>, socket_handle: int64) -> Result<Unit> {
         if (key.length != map.map.key_size) {
             return invalid("key is " + key.length.to_string() + " bytes; the map's keys are "
                 + map.map.key_size.to_string());
@@ -305,7 +305,7 @@ export let Ebpf = module (
 
     /// @brief Stores a connected TCP socket under `key` in a redirect map, as `map_update`.
     .[NoDiscard, Since("0.3.1")]
-    export let map_update_socket = func(map: LoadedMap, key: uint8[list], socket: tcp.TcpSocket) -> Result<Unit> =>
+    export let map_update_socket = func(map: LoadedMap, key: List<uint8>, socket: tcp.TcpSocket) -> Result<Unit> =>
         map_update(map, key, socket.host_id());
 
     /// @brief Detaches everything the program attached and unloads it (`neura.net.ebpf.close`). A program closed
@@ -376,7 +376,7 @@ export let Ebpf = module (
     const DoneOutcome = enum (Ok, Error(uint32));
 
     /// @brief Loads a program: attach point 0 SockOps, 1 SkMsg, 2 SkLookup (`bpf(BPF_PROG_LOAD)`).
-    let host_load = func(point: int, name: string, license: string, code: uint8[list]) -> LoadOutcome
+    let host_load = func(point: int, name: string, license: string, code: List<uint8>) -> LoadOutcome
         host("neura.net.ebpf.prog_load", 1);
 
     /// @brief Creates a map: kind 0 sockmap, 1 sockhash (`bpf(BPF_MAP_CREATE)`).
@@ -388,7 +388,7 @@ export let Ebpf = module (
         host("neura.net.ebpf.prog_attach", 1);
 
     /// @brief Stores a socket, by its host ID, in a map (`bpf(BPF_MAP_UPDATE_ELEM)`).
-    let host_map_update = func(map: int64, key: uint8[list], socket_handle: int64) -> DoneOutcome
+    let host_map_update = func(map: int64, key: List<uint8>, socket_handle: int64) -> DoneOutcome
         host("neura.net.ebpf.map_update", 1);
 
     /// @brief Closes a program, after detaching it.

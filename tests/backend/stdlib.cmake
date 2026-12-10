@@ -156,10 +156,10 @@ expect(1 "" "does not match the signature of the registered service" run "${TEST
 # request. A kernel's trap status is the program trap of its message.
 file(WRITE "${library}/kernel-bindings.nra" [=[
 export let KernelBindings = module (
-    export let crc32 = func(bytes: uint8[list]) -> uint32 kernel("neura.digest.crc32", 1);
-    export let hex = func(bytes: uint8[list]) -> string kernel("neura.encoding.hex_encode", 1);
-    export let unhex = func(text: string) -> (uint32, int64, uint8[list]) kernel("neura.encoding.hex_decode", 1);
-    export let sort = func(items: int64[list]) kernel("neura.sort.i64", 1);
+    export let crc32 = func(bytes: List<uint8>) -> uint32 kernel("neura.digest.crc32", 1);
+    export let hex = func(bytes: List<uint8>) -> string kernel("neura.encoding.hex_encode", 1);
+    export let unhex = func(text: string) -> (uint32, int64, List<uint8>) kernel("neura.encoding.hex_decode", 1);
+    export let sort = func(items: List<int64>) kernel("neura.sort.i64", 1);
     export let format = func(value: int64, radix: int64) -> string kernel("neura.integer.format_i64", 1);
     export let compare = func(a: string, b: string) -> int32 kernel("neura.text.compare", 1);
 );
@@ -173,7 +173,7 @@ export let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         services.write(kernels.hex(new([0, 15, 255])));
         services.write(kernels.crc32(new([49, 50, 51, 52, 53, 54, 55, 56, 57])).to_string());
-        let items: int64[list] = new([5, -3, 9, 0]);
+        let items: List<int64> = new([5, -3, 9, 0]);
         kernels.sort(items);
         services.write(items.to_string());
         let bad = kernels.unhex("0g");
@@ -228,18 +228,18 @@ file(WRITE "${library}/tagged-kernels.nra" [=[
 export let TaggedKernels = module (
     /// The CRC-32 of the bytes.
     .[Hidden, Since("0.2.0")]
-    export let crc32 = func(bytes: uint8[list]) -> uint32 kernel("neura.digest.crc32", 1);
+    export let crc32 = func(bytes: List<uint8>) -> uint32 kernel("neura.digest.crc32", 1);
 
     .Hidden
     .NoDiscard
-    export let hex = func(bytes: uint8[list]) -> string kernel("neura.encoding.hex_encode", 1);
+    export let hex = func(bytes: List<uint8>) -> string kernel("neura.encoding.hex_encode", 1);
 );
 ]=])
 file(WRITE "${library}/kernel-facade.nra" [=[
 import Std.TaggedKernels as kernels;
 
 export let KernelFacade = module (
-    export let checksum = func(bytes: uint8[list]) -> string {
+    export let checksum = func(bytes: List<uint8>) -> string {
         return kernels.hex(new([0, 15])) + " " + kernels.crc32(bytes).to_string();
     };
 );
@@ -263,7 +263,7 @@ endforeach()
 file(WRITE "${TEST_DIR}/internal-kernels.nra" [=[
 import Std.TaggedKernels as kernels;
 
-const checksum = func(bytes: uint8[list]) -> uint32 {
+const checksum = func(bytes: List<uint8>) -> uint32 {
     return kernels.crc32(bytes);
 };
 ]=])

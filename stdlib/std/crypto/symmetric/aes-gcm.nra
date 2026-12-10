@@ -18,7 +18,7 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let AesGcm = module (
     /// @brief Checks the key length and the crypto policy; the algorithm the key length selects.
-    let algorithm_for = func(key: uint8[list]) -> Algorithm {
+    let algorithm_for = func(key: List<uint8>) -> Algorithm {
         aead.check_key(key.length == 16 || key.length == 24 || key.length == 32, "AES-GCM", "16, 24 or 32");
         let chosen = Algorithm.Aes256Gcm;
         if (key.length == 16) {
@@ -32,9 +32,9 @@ export let AesGcm = module (
 
     /// @brief AES-128-GCM, AES-192-GCM or AES-256-GCM, chosen by the key length.
     .[Since("0.3.0")]
-    export const AesGcm = class implements AeadCipher<SymmetricKey<AesGcm>, uint8[list], uint8[list]> (
+    export const AesGcm = class implements AeadCipher<SymmetricKey<AesGcm>, List<uint8>, List<uint8>> (
         let cipher: aes.Cipher;
-        let hash_key: uint8[list] = new;
+        let hash_key: List<uint8> = new;
         let alg: Algorithm = Algorithm.Aes256Gcm;
 
         /// @brief Keys the cipher with a 16-, 24- or 32-byte key (typed, or raw bytes); another length traps.
@@ -43,7 +43,7 @@ export let AesGcm = module (
             alg = algorithm_for(bytes);
             cipher = new(bytes);
             hash_key = cipher.encrypt(words.zeros(16), 0);
-        } or func(key: uint8[list]) {
+        } or func(key: List<uint8>) {
             alg = algorithm_for(key);
             cipher = new(key);
             hash_key = cipher.encrypt(words.zeros(16), 0);
@@ -56,7 +56,7 @@ export let AesGcm = module (
         /// @brief 16.
         export const tag_length = func -> int => 16;
 
-        export const seal = func(nonce: uint8[list], plaintext: uint8[list], associated_data: uint8[list]) -> uint8[list] {
+        export const seal = func(nonce: List<uint8>, plaintext: List<uint8>, associated_data: List<uint8>) -> List<uint8> {
             aead.check_nonce(nonce, 12, "AES-GCM");
             last j0 = first_counter(nonce);
             let out = ctr(j0, plaintext);
@@ -64,8 +64,8 @@ export let AesGcm = module (
             return out;
         };
 
-        export const open = func(nonce: uint8[list], sealed_bytes: uint8[list], associated_data: uint8[list])
-            -> Result<uint8[list]> {
+        export const open = func(nonce: List<uint8>, sealed_bytes: List<uint8>, associated_data: List<uint8>)
+            -> Result<List<uint8>> {
             aead.check_nonce(nonce, 12, "AES-GCM");
             if (sealed_bytes.length < 16) {
                 return aead.failure();
@@ -75,20 +75,20 @@ export let AesGcm = module (
             if (!constant_time.ct_eq(tag(j0, associated_data, body), words.slice(sealed_bytes, sealed_bytes.length - 16, sealed_bytes.length))) {
                 return aead.failure();
             }
-            return Result<uint8[list]>.Ok(ctr(j0, body));
+            return Result<List<uint8>>.Ok(ctr(j0, body));
         };
 
         /// @brief J0 = nonce || 0^31 || 1.
-        const first_counter = func(nonce: uint8[list]) -> uint8[list] {
+        const first_counter = func(nonce: List<uint8>) -> List<uint8> {
             let block = words.copy(nonce);
             words.append32_be(block, 1);
             return block;
         };
 
         /// @brief GCTR from inc32(J0).
-        const ctr = func(j0: uint8[list], bytes: uint8[list]) -> uint8[list] {
+        const ctr = func(j0: List<uint8>, bytes: List<uint8>) -> List<uint8> {
             let counter = j0;
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             for (let start = 0; start < bytes.length; start += 16) {
                 counter = aead.increment32_be(counter);
                 last stream = cipher.encrypt(counter, 0);
@@ -100,11 +100,11 @@ export let AesGcm = module (
         };
 
         /// @brief E(K, J0) xor GHASH(A, C, lengths).
-        const tag = func(j0: uint8[list], data: uint8[list], ciphertext: uint8[list]) -> uint8[list] {
+        const tag = func(j0: List<uint8>, data: List<uint8>, ciphertext: List<uint8>) -> List<uint8> {
             let ghash = new gf128.Hasher(hash_key, false);
             ghash.update_padded(data);
             ghash.update_padded(ciphertext);
-            let lengths: uint8[list] = new;
+            let lengths: List<uint8> = new;
             words.append64_be(lengths, (data.length as uint64) * 8);
             words.append64_be(lengths, (ciphertext.length as uint64) * 8);
             ghash.block(lengths, 0);

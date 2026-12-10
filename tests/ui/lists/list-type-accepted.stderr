@@ -1,0 +1,109 @@
+error[E0582]: a function at file level must be declared 'const'
+ --> $DIR/list-type-accepted.nra:7:1
+  |
+7 | let total = func(values: List<int>) -> int => values.length;
+  | ^^^ 'let' would leave it open
+  |
+  = note: a function at file level is never overridden
+help: declare it 'const'
+  |
+7 | const total = func(values: List<int>) -> int => values.length;
+  | ~~~~~
+
+error[E0582]: a function at file level must be declared 'const'
+  --> $DIR/list-type-accepted.nra:14:1
+   |
+14 | let wrap = func<T>(item: T) -> List<T> => new([item]);
+   | ^^^ 'let' would leave it open
+   |
+   = note: a function at file level is never overridden
+help: declare it 'const'
+   |
+14 | const wrap = func<T>(item: T) -> List<T> => new([item]);
+   | ~~~~~
+
+error[E0582]: a function at file level must be declared 'const'
+  --> $DIR/list-type-accepted.nra:16:1
+   |
+16 | let pairs = func(count: int) -> List<(int, string)> {
+   | ^^^ 'let' would leave it open
+   |
+   = note: a function at file level is never overridden
+help: declare it 'const'
+   |
+16 | const pairs = func(count: int) -> List<(int, string)> {
+   | ~~~~~
+
+error[E0582]: a function at file level must be declared 'const'
+  --> $DIR/list-type-accepted.nra:24:1
+   |
+24 | let grid = func -> List<int>[] => [new([1]), new([2, 3])];
+   | ^^^ 'let' would leave it open
+   |
+   = note: a function at file level is never overridden
+help: declare it 'const'
+   |
+24 | const grid = func -> List<int>[] => [new([1]), new([2, 3])];
+   | ~~~~~
+
+error[E0582]: a function at file level must be declared 'const'
+  --> $DIR/list-type-accepted.nra:26:1
+   |
+26 | let arrays = func -> List<int[]> => new;
+   | ^^^ 'let' would leave it open
+   |
+   = note: a function at file level is never overridden
+help: declare it 'const'
+   |
+26 | const arrays = func -> List<int[]> => new;
+   | ~~~~~
+
+error[E0582]: a function at file level must be declared 'const'
+  --> $DIR/list-type-accepted.nra:28:1
+   |
+28 | let apply = func(f: func(List<int>) -> List<int>, items: List<int>) -> List<int> => f(items);
+   | ^^^ 'let' would leave it open
+   |
+   = note: a function at file level is never overridden
+help: declare it 'const'
+   |
+28 | const apply = func(f: func(List<int>) -> List<int>, items: List<int>) -> List<int> => f(items);
+   | ~~~~~
+
+error[E0582]: a function at file level must be declared 'const'
+  --> $DIR/list-type-accepted.nra:30:1
+   |
+30 | let maybe = func -> optional.Optional<List<int>> => optional.Optional<List<int>>.Some(new Li...
+   | ^^^ 'let' would leave it open
+   |
+   = note: a function at file level is never overridden
+help: declare it 'const'
+   |
+30 | const maybe = func -> optional.Optional<List<int>> => optional.Optional<List<int>>.Some(new ...
+   | ~~~~~
+
+error[E0582]: a function at file level must be declared 'const'
+  --> $DIR/list-type-accepted.nra:32:1
+   |
+32 | let nested = func -> List<List<List<int>>> {
+   | ^^^ 'let' would leave it open
+   |
+   = note: a function at file level is never overridden
+help: declare it 'const'
+   |
+32 | const nested = func -> List<List<List<int>>> {
+   | ~~~~~
+
+error[E0582]: a function at file level must be declared 'const'
+  --> $DIR/list-type-accepted.nra:37:1
+   |
+37 | let assigned = func(items: List<int>) -> int => total(items) + wrap<int>(1).length;
+   | ^^^ 'let' would leave it open
+   |
+   = note: a function at file level is never overridden
+help: declare it 'const'
+   |
+37 | const assigned = func(items: List<int>) -> int => total(items) + wrap<int>(1).length;
+   | ~~~~~
+
+For more information about this error, try `neura explain E0582`.

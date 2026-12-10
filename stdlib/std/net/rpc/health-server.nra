@@ -24,15 +24,15 @@ export let HealthServer = module (
     /// @brief The registry's state, which only its guard reaches.
     const Table = class (
         /// @brief Registered names, parallel to `values`.
-        let names: string[list] = new;
+        let names: List<string> = new;
         /// @brief The status of each name.
-        let values: health.ServingStatus[list] = new;
+        let values: List<health.ServingStatus> = new;
         /// @brief The subscribers' ids, parallel to `watched` and `senders`.
-        let ids: int[list] = new;
+        let ids: List<int> = new;
         /// @brief The name each subscriber watches.
-        let watched: string[list] = new;
+        let watched: List<string> = new;
         /// @brief Where each subscriber's statuses go.
-        let senders: channels.Sender<health.ServingStatus>[list] = new;
+        let senders: List<channels.Sender<health.ServingStatus>> = new;
         /// @brief The next subscriber id.
         let next_id: int = 1;
 
@@ -185,19 +185,19 @@ export let HealthServer = module (
     /// @brief Installs `Check` over `registry` on `server`, and `Watch`, which answers UNIMPLEMENTED with
     /// `Health.WatchUnavailable`.
     export let register = func(registry: HealthRegistry, server: grpc.GrpcServer) {
-        server.add_unary(health.check_path(), grpc.unary_handler(new func(request: uint8[list]) -> Result<uint8[list]>
+        server.add_unary(health.check_path(), grpc.unary_handler(new func(request: List<uint8>) -> Result<List<uint8>>
             => answer(registry, request)));
         server.add_streaming(health.watch_path(), new grpc.FunctionStreamHandler(watch_unavailable));
     };
 
     /// @brief Answers one encoded `Check` request from `registry`.
-    let answer = func(registry: HealthRegistry, request: uint8[list]) -> Result<uint8[list]> {
+    let answer = func(registry: HealthRegistry, request: List<uint8>) -> Result<List<uint8>> {
         return match (health.decode_request(request)) {
             Result.Ok(service) => match (registry.check(service)) {
-                Result.Ok(value) => Result<uint8[list]>.Ok(health.encode_response(value)),
-                Result.Err(e) => Result<uint8[list]>.Err(e),
+                Result.Ok(value) => Result<List<uint8>>.Ok(health.encode_response(value)),
+                Result.Err(e) => Result<List<uint8>>.Err(e),
             },
-            Result.Err(_) => Result<uint8[list]>.Err(statuses.error(statuses.Code.Internal, "error parsing request proto")),
+            Result.Err(_) => Result<List<uint8>>.Err(statuses.error(statuses.Code.Internal, "error parsing request proto")),
         };
     };
 

@@ -17,11 +17,11 @@ export let Headers = module (
     .[NotThreadSafe]
     export const Headers = class (
         /// @brief Field names as added.
-        last names: string[list] = new;
+        last names: List<string> = new;
         /// @brief Lowercase field names, parallel to `names`.
-        last keys: string[list] = new;
+        last keys: List<string> = new;
         /// @brief Field values, parallel to `names`.
-        last values: string[list] = new;
+        last values: List<string> = new;
 
         /// @brief An empty map.
         export const init = func {
@@ -73,9 +73,9 @@ export let Headers = module (
 
         /// @brief Every value of `name` in order, as a new list.
         .NoDiscard
-        export const get_all = func(name: string) -> string[list] {
+        export const get_all = func(name: string) -> List<string> {
             last key = strings.to_ascii_lower(name);
-            last found: string[list] = new;
+            last found: List<string> = new;
             for (let i = 0; i < keys.length; i++) {
                 if (keys[i] == key) {
                     found.append(values[i]);
@@ -95,8 +95,8 @@ export let Headers = module (
         /// @brief The comma-separated elements of every value of `name` (RFC 9110 section 5.6.1), each trimmed,
         /// empty elements dropped. Quoted strings are not split.
         .NoDiscard
-        export const list_elements = func(name: string) -> string[list] {
-            last elements: string[list] = new;
+        export const list_elements = func(name: string) -> List<string> {
+            last elements: List<string> = new;
             for (let value in get_all(name)) {
                 for (let part in split_list(value)) {
                     elements.append(part);
@@ -129,8 +129,8 @@ export let Headers = module (
 
         /// @brief The distinct lowercase names in order of first appearance.
         .NoDiscard
-        export const lower_names = func -> string[list] {
-            last seen: string[list] = new;
+        export const lower_names = func -> List<string> {
+            last seen: List<string> = new;
             for (let key in keys) {
                 let present = false;
                 for (let other in seen) {
@@ -191,7 +191,7 @@ export let Headers = module (
 
         /// @brief The fields as "Name: value" lines joined by "; ", in braces.
         export override const to_string = func -> string {
-            last parts: string[list] = new;
+            last parts: List<string> = new;
             for (let i = 0; i < names.length; i++) {
                 parts.append(names[i] + ": " + values[i]);
             }
@@ -224,7 +224,7 @@ export let Headers = module (
 
     /// @brief A map holding the given names and values in order. The lists must have the same length.
     .NoDiscard
-    export let of = func(field_names: string[list], field_values: string[list]) -> Headers {
+    export let of = func(field_names: List<string>, field_values: List<string>) -> Headers {
         if (field_names.length != field_values.length) {
             trap_with_message("invalid argument: header names and values differ in length");
         }
@@ -284,8 +284,8 @@ export let Headers = module (
     /// @brief The comma-separated elements of one field value, trimmed, empty ones dropped; commas inside
     /// quoted strings do not separate.
     .[Pure, ThreadSafe]
-    export let split_list = func(value: string) -> string[list] {
-        last parts: string[list] = new;
+    export let split_list = func(value: string) -> List<string> {
+        last parts: List<string> = new;
         let start = 0;
         let quoted = false;
         let i = 0;
@@ -310,7 +310,7 @@ export let Headers = module (
     };
 
     /// @brief Appends the trimmed text unless it is empty.
-    let append_trimmed = func(parts: string[list], text: string) {
+    let append_trimmed = func(parts: List<string>, text: string) {
         last trimmed = trim_value(text);
         if (trimmed.byte_length > 0) {
             parts.append(trimmed);

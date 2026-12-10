@@ -35,17 +35,17 @@ export let Walk = module (
 
         /// @brief Walks `root` with `visitor`; the result is `Stop` when the visitor stopped the walk.
         export let walk = func(root: model.Variant, visitor: ReflectVisitor) -> WalkControl {
-            last open: model.Variant[list] = new;
+            last open: List<model.Variant> = new;
             return visit("$", root, visitor, open);
         };
 
         /// @brief Walks the fields of every object under `root`, letting `visitor` replace each field's value.
         export let walk_mut = func(root: model.Variant, visitor: ReflectMutVisitor) {
-            last open: model.Variant[list] = new;
+            last open: List<model.Variant> = new;
             rewrite(root, visitor, open);
         };
 
-        let visit = func(path: string, value: model.Variant, visitor: ReflectVisitor, open: model.Variant[list])
+        let visit = func(path: string, value: model.Variant, visitor: ReflectVisitor, open: List<model.Variant>)
             -> WalkControl {
             if (is_open(open, value)) {
                 visitor.enter(path, value, WalkControl.Cycle);
@@ -83,7 +83,7 @@ export let Walk = module (
             return WalkControl.Continue;
         };
 
-        let rewrite = func(value: model.Variant, visitor: ReflectMutVisitor, open: model.Variant[list]) {
+        let rewrite = func(value: model.Variant, visitor: ReflectMutVisitor, open: List<model.Variant>) {
             if (value.is_nil() || is_open(open, value)) {
                 return;
             }
@@ -106,7 +106,7 @@ export let Walk = module (
             open.remove_at(open.length - 1);
         };
 
-        let is_open = func(open: model.Variant[list], value: model.Variant) -> bool {
+        let is_open = func(open: List<model.Variant>, value: model.Variant) -> bool {
             if (value.ordinal <= 14) {
                 return false;
             }

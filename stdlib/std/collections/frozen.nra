@@ -15,12 +15,12 @@ export let Frozen = module (
     export const FrozenList = class<T> implements Iterable<T> (
         /// @brief The private copy of the elements. Only this class reads it, by index and length.
         .Frozen
-        last storage: T[list];
+        last storage: List<T>;
 
         /// @brief Copies `values` into new storage.
         .Internal
-        export const init = func(values: T[list]) {
-            last copy: T[list] = new;
+        export const init = func(values: List<T>) {
+            last copy: List<T> = new;
             last count = values.length;
             let i = 0;
             while (i < count) {
@@ -87,7 +87,7 @@ export let Frozen = module (
             if (start < 0 || start > end || end > storage.length) {
                 trap_with_message("invalid argument: range");
             }
-            last part: T[list] = new;
+            last part: List<T> = new;
             let i = start;
             while (i < end) {
                 part.append(storage[i]);
@@ -97,8 +97,8 @@ export let Frozen = module (
         };
 
         /// @brief A fresh built-in list with the elements in order; changing it changes nothing here.
-        export const to_list = func -> T[list] {
-            last result: T[list] = new;
+        export const to_list = func -> List<T> {
+            last result: List<T> = new;
             last count = storage.length;
             let i = 0;
             while (i < count) {
@@ -203,7 +203,7 @@ export let Frozen = module (
 
     /// @brief Copies the elements of `source` into a new FrozenList.
     export let copy_of = func<T>(source: T[]) -> FrozenList<T> {
-        last values: T[list] = new;
+        last values: List<T> = new;
         last count = source.length;
         let i = 0;
         while (i < count) {
@@ -214,11 +214,11 @@ export let Frozen = module (
     };
 
     /// @brief Copies the elements of the list `source` into a new FrozenList; later changes to `source` are not seen.
-    export let copy_of_list = func<T>(source: T[list]) -> FrozenList<T> => new FrozenList<T>(source);
+    export let copy_of_list = func<T>(source: List<T>) -> FrozenList<T> => new FrozenList<T>(source);
 
     /// @brief Returns a FrozenList with no elements.
     export let empty = func<T>() -> FrozenList<T> {
-        last values: T[list] = new;
+        last values: List<T> = new;
         return new FrozenList<T>(values);
     };
 

@@ -45,12 +45,12 @@ export let Frost = module (
         .Since("0.3.0")
         export last suite: Suite;
 
-        last encoding: uint8[list];
-        last tag: uint8[list];
+        last encoding: List<uint8>;
+        last tag: List<uint8>;
         last point: core.Point;
 
         .[Internal, Hidden]
-        export const init = func(selected: Suite, identifier_bytes: uint8[list], public_encoding: uint8[list],
+        export const init = func(selected: Suite, identifier_bytes: List<uint8>, public_encoding: List<uint8>,
             verification_point: core.Point) {
             suite = selected;
             tag = identifier_bytes;
@@ -61,17 +61,17 @@ export let Frost = module (
         /// @brief A copy of the canonical nonzero scalar identifier.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const identifier = func -> uint8[list] => words.copy(tag);
+        export const identifier = func -> List<uint8> => words.copy(tag);
 
         /// @brief A copy of the canonical verification key encoding.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const public_key = func -> uint8[list] => words.copy(encoding);
+        export const public_key = func -> List<uint8> => words.copy(encoding);
 
         /// @brief The suite-encoded identifier followed by the public verification key.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const to_bytes = func -> uint8[list] => words.concat(tag, encoding);
+        export const to_bytes = func -> List<uint8> => words.concat(tag, encoding);
 
         .[Internal, Hidden]
         export const element = func -> core.Point => point;
@@ -102,13 +102,13 @@ export let Frost = module (
         .Since("0.3.0")
         export last suite: Suite;
 
-        last wire: uint8[list];
-        last tag: uint8[list];
+        last wire: List<uint8>;
+        last tag: List<uint8>;
         last hiding: core.Point;
         last binding: core.Point;
 
         .[Internal, Hidden]
-        export const init = func(selected: Suite, encoding: uint8[list], id: uint8[list], d: core.Point, e: core.Point) {
+        export const init = func(selected: Suite, encoding: List<uint8>, id: List<uint8>, d: core.Point, e: core.Point) {
             suite = selected;
             wire = encoding;
             tag = id;
@@ -119,15 +119,15 @@ export let Frost = module (
         /// @brief A copy of the participant's canonical scalar identifier.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const identifier = func -> uint8[list] => words.copy(tag);
+        export const identifier = func -> List<uint8> => words.copy(tag);
 
         /// @brief The RFC 9591 encoding of one commitment entry, identifier || hiding || binding.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const to_bytes = func -> uint8[list] => words.copy(wire);
+        export const to_bytes = func -> List<uint8> => words.copy(wire);
 
         .[Internal, Hidden]
-        export const point_for = func(g: core.Group, rho: uint32[list]) -> core.Point =>
+        export const point_for = func(g: core.Group, rho: List<uint32>) -> core.Point =>
             g.add(hiding, g.multiply(rho, binding));
 
         /// @brief Whether the three canonical encodings match.
@@ -156,11 +156,11 @@ export let Frost = module (
         .Since("0.3.0")
         export last suite: Suite;
 
-        last tag: uint8[list];
-        last encoding: uint8[list];
+        last tag: List<uint8>;
+        last encoding: List<uint8>;
 
         .[Internal, Hidden]
-        export const init = func(selected: Suite, id: uint8[list], bytes: uint8[list]) {
+        export const init = func(selected: Suite, id: List<uint8>, bytes: List<uint8>) {
             suite = selected;
             tag = id;
             encoding = bytes;
@@ -169,12 +169,12 @@ export let Frost = module (
         /// @brief A copy of the signer's canonical scalar identifier.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const identifier = func -> uint8[list] => words.copy(tag);
+        export const identifier = func -> List<uint8> => words.copy(tag);
 
         /// @brief A copy of the suite-encoded signature scalar.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const scalar = func -> uint8[list] => words.copy(encoding);
+        export const scalar = func -> List<uint8> => words.copy(encoding);
 
         /// @brief Whether the identifier and signature scalar both match.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
@@ -201,15 +201,15 @@ export let Frost = module (
     /// @brief A group's authenticated public key, threshold and roster.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[Since("0.3.0")]
-    export const SigningGroup = class implements Verifier<uint8[list], uint8[list]> (
+    export const SigningGroup = class implements Verifier<List<uint8>, List<uint8>> (
         /// @brief The ciphersuite that gives this value its wire format.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .Since("0.3.0")
         export last suite: Suite;
 
-        last key_bytes: uint8[list];
+        last key_bytes: List<uint8>;
         last key_point: core.Point;
-        last roster: Member[list];
+        last roster: List<Member>;
 
         /// @brief The minimum number of signing members.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
@@ -217,8 +217,8 @@ export let Frost = module (
         export last threshold: int;
 
         .[Internal, Hidden]
-        export const init = func(selected: Suite, public_encoding: uint8[list], point: core.Point, minimum: int,
-            members: Member[list]) {
+        export const init = func(selected: Suite, public_encoding: List<uint8>, point: core.Point, minimum: int,
+            members: List<Member>) {
             suite = selected;
             key_bytes = words.copy(public_encoding);
             key_point = point;
@@ -237,7 +237,7 @@ export let Frost = module (
         /// @brief A copy of the group public key encoding.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const public_key = func -> uint8[list] => words.copy(key_bytes);
+        export const public_key = func -> List<uint8> => words.copy(key_bytes);
 
         /// @brief The number of enrolled members.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
@@ -255,7 +255,7 @@ export let Frost = module (
         };
 
         .[Internal, Hidden]
-        export const member_index = func(id: uint8[list]) -> int {
+        export const member_index = func(id: List<uint8>) -> int {
             for (let i = 0; i < roster.length; i++) {
                 if (same(id, roster[i].identifier())) {
                     return i;
@@ -270,7 +270,7 @@ export let Frost = module (
         /// @brief Verifies the canonical Schnorr signature for this suite and the exact message.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool =>
             verify_signature(suite, key_bytes, message, signature);
 
         /// @brief Whether public key, threshold and ordered roster match.
@@ -318,7 +318,7 @@ export let Frost = module (
         last source: Owner;
 
         .[Internal, Hidden]
-        export const init = func(bytes: uint8[list], value: Commitment, owner: Owner) {
+        export const init = func(bytes: List<uint8>, value: Commitment, owner: Owner) {
             nonces = new(bytes);
             public_commitment = value;
             source = owner;
@@ -343,13 +343,13 @@ export let Frost = module (
         export const owned_by = func(owner: Owner) -> bool => source.equals(owner);
 
         .[Internal, Hidden]
-        export const consume = func -> Result<uint8[list]> {
+        export const consume = func -> Result<List<uint8>> {
             if (nonces.is_wiped()) {
-                return fail<uint8[list]>("crypto.frost_nonce", "signing nonce already used or wiped");
+                return fail<List<uint8>>("crypto.frost_nonce", "signing nonce already used or wiped");
             }
             last copy = words.copy(nonces.expose());
             nonces.wipe();
-            return Result<uint8[list]>.Ok(copy);
+            return Result<List<uint8>>.Ok(copy);
         };
 
         /// @brief A fixed placeholder for the nonce pair.
@@ -369,7 +369,7 @@ export let Frost = module (
         last seen: sets.Set<string> = sets.create<string>();
 
         .[Internal, Hidden]
-        export const init = func(secret_key: uint8[list], parameters: SigningGroup, participant: Member) {
+        export const init = func(secret_key: List<uint8>, parameters: SigningGroup, participant: Member) {
             material = new(secret_key);
             group = parameters;
             member = participant;
@@ -383,7 +383,7 @@ export let Frost = module (
         /// @brief A private copy for trusted provisioning. Using a wiped signing share traps.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const export_share = func -> uint8[list] => words.copy(material.expose());
+        export const export_share = func -> List<uint8> => words.copy(material.expose());
 
         /// @brief Whether the signing share has been wiped.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
@@ -417,7 +417,7 @@ export let Frost = module (
             return commit_generated(generator.fill(64));
         };
 
-        const commit_generated = func(randomness: uint8[list]) -> Result<NonceState> {
+        const commit_generated = func(randomness: List<uint8>) -> Result<NonceState> {
             last result = commit_with_randomness(randomness);
             words.wipe(randomness);
             return result;
@@ -428,7 +428,7 @@ export let Frost = module (
         /// return `crypto.frost_nonce`.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const commit_with_randomness = func(randomness: uint8[list]) -> Result<NonceState> {
+        export const commit_with_randomness = func(randomness: List<uint8>) -> Result<NonceState> {
             if (randomness.length != 64) {
                 trap_with_message("invalid argument: FROST nonce randomness must be 64 bytes");
             }
@@ -442,7 +442,7 @@ export let Frost = module (
             return state;
         };
 
-        const make_nonce = func(g: core.Group, d: uint32[list], e: uint32[list]) -> Result<NonceState> {
+        const make_nonce = func(g: core.Group, d: List<uint32>, e: List<uint32>) -> Result<NonceState> {
             if (mp.is_zero(d) == 1 || mp.is_zero(e) == 1) {
                 return fail<NonceState>("crypto.frost_nonce", "FROST nonce generation produced a zero scalar");
             }
@@ -474,7 +474,7 @@ export let Frost = module (
         /// message. The transcript must contain this signer's exact round-one commitment.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const sign_share = func(nonce: NonceState, round: SigningRound, approved_message: uint8[list])
+        export const sign_share = func(nonce: NonceState, round: SigningRound, approved_message: List<uint8>)
             -> Result<SignatureShare> {
             if (material.is_wiped()) {
                 nonce.wipe();
@@ -486,8 +486,8 @@ export let Frost = module (
             return result;
         };
 
-        const sign_attempt = func(nonce: NonceState, round: SigningRound, approved_message: uint8[list],
-            scalars: uint8[list]) -> Result<SignatureShare> {
+        const sign_attempt = func(nonce: NonceState, round: SigningRound, approved_message: List<uint8>,
+            scalars: List<uint8>) -> Result<SignatureShare> {
             if (!round.matches_message(approved_message)) {
                 return fail<SignatureShare>("crypto.frost_message", "FROST transcript does not match the approved message");
             }
@@ -533,11 +533,11 @@ export let Frost = module (
         export last commitment: Commitment;
         export last verification_key: core.Point;
         export last point: core.Point;
-        export last rho: uint32[list];
-        export last challenge_weight: uint32[list];
+        export last rho: List<uint32>;
+        export last challenge_weight: List<uint32>;
 
-        export const init = func(value: Commitment, key: core.Point, nonce_point: core.Point, binding: uint32[list],
-            weight: uint32[list]) {
+        export const init = func(value: Commitment, key: core.Point, nonce_point: core.Point, binding: List<uint32>,
+            weight: List<uint32>) {
             commitment = value;
             verification_key = key;
             point = nonce_point;
@@ -553,15 +553,15 @@ export let Frost = module (
     .[Since("0.3.0")]
     export const SigningRound = class (
         last group: SigningGroup;
-        last parties: Party[list];
+        last parties: List<Party>;
         last commitment: core.Point;
-        last commitment_bytes: uint8[list];
-        last message_bytes: uint8[list];
-        last challenge: uint32[list];
+        last commitment_bytes: List<uint8>;
+        last message_bytes: List<uint8>;
+        last challenge: List<uint32>;
 
         .[Internal, Hidden]
-        export const init = func(parameters: SigningGroup, signer_list: Party[list], point: core.Point,
-            encoded: uint8[list], message: uint8[list], challenge_scalar: uint32[list]) {
+        export const init = func(parameters: SigningGroup, signer_list: List<Party>, point: core.Point,
+            encoded: List<uint8>, message: List<uint8>, challenge_scalar: List<uint32>) {
             group = parameters;
             parties = signer_list;
             commitment = point;
@@ -574,13 +574,13 @@ export let Frost = module (
         export const matches_group = func(parameters: SigningGroup) -> bool => group.equals(parameters);
 
         .[Internal, Hidden]
-        export const matches_message = func(message: uint8[list]) -> bool => same(message, message_bytes);
+        export const matches_message = func(message: List<uint8>) -> bool => same(message, message_bytes);
 
         .[Internal, Hidden]
         export const party_at = func(index: int) -> Party => parties[index];
 
         .[Internal, Hidden]
-        export const index_of = func(id: uint8[list]) -> int {
+        export const index_of = func(id: List<uint8>) -> int {
             for (let i = 0; i < parties.length; i++) {
                 if (same(id, parties[i].commitment.identifier())) {
                     return i;
@@ -597,7 +597,7 @@ export let Frost = module (
         /// @brief A copy of the aggregate round-one commitment.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const group_commitment = func -> uint8[list] => words.copy(commitment_bytes);
+        export const group_commitment = func -> List<uint8> => words.copy(commitment_bytes);
 
         /// @brief Whether the signature share belongs to this transcript and satisfies the RFC equation.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
@@ -615,11 +615,11 @@ export let Frost = module (
         /// Schnorr signature. Missing, unknown, repeated or invalid shares return `crypto.frost_share`.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const aggregate = func(shares: SignatureShare[list]) -> Result<uint8[list]> {
+        export const aggregate = func(shares: List<SignatureShare>) -> Result<List<uint8>> {
             if (shares.length != parties.length) {
-                return fail<uint8[list]>("crypto.frost_share", "signature share count does not match commitments");
+                return fail<List<uint8>>("crypto.frost_share", "signature share count does not match commitments");
             }
-            let visited: bool[list] = new;
+            let visited: List<bool> = new;
             for (let i = 0; i < parties.length; i++) {
                 visited.append(false);
             }
@@ -628,25 +628,25 @@ export let Frost = module (
             for (let share in shares) {
                 last index = index_of(share.identifier());
                 if (share.suite != group.suite || index < 0 || visited[index]) {
-                    return fail<uint8[list]>("crypto.frost_share", "unknown or duplicate signing share");
+                    return fail<List<uint8>>("crypto.frost_share", "unknown or duplicate signing share");
                 }
                 last scalar = g.scalar_unchecked(share.scalar());
                 if (!check_share(g, scalar, parties[index])) {
-                    return fail<uint8[list]>("crypto.frost_share", $"invalid signature share at roster index {index}");
+                    return fail<List<uint8>>("crypto.frost_share", $"invalid signature share at roster index {index}");
                 }
                 visited[index] = true;
                 sum = g.scalar_add(sum, scalar);
             }
             if (!g.signature_equation(sum, commitment, challenge, group.point())) {
-                return fail<uint8[list]>("crypto.frost_share", "aggregate failed the final signature check");
+                return fail<List<uint8>>("crypto.frost_share", "aggregate failed the final signature check");
             }
-            return Result<uint8[list]>.Ok(words.concat(commitment_bytes, g.scalar_bytes(sum)));
+            return Result<List<uint8>>.Ok(words.concat(commitment_bytes, g.scalar_bytes(sum)));
         };
 
         /// @brief A copy of the agreed signing message.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
         .[NoDiscard, Since("0.3.0")]
-        export const message = func -> uint8[list] => words.copy(message_bytes);
+        export const message = func -> List<uint8> => words.copy(message_bytes);
 
         /// @brief Whether group, message and ordered commitments match.
         /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
@@ -688,10 +688,10 @@ export let Frost = module (
     .[NotThreadSafe, Since("0.3.0")]
     export const DealerPackage = class (
         last group: SigningGroup;
-        last keys: SigningShare[list];
+        last keys: List<SigningShare>;
 
         .[Internal, Hidden]
-        export const init = func(parameters: SigningGroup, shares: SigningShare[list]) {
+        export const init = func(parameters: SigningGroup, shares: List<SigningShare>) {
             group = parameters;
             keys = shares;
         };
@@ -729,9 +729,9 @@ export let Frost = module (
     /// @brief The canonical identifier for a nonzero integer. With no suite argument, it uses ristretto255. Zero traps.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[NoDiscard, Since("0.3.0")]
-    export let identifier = func(index: uint32) -> uint8[list] =>
+    export let identifier = func(index: uint32) -> List<uint8> =>
         identifier(Suite.Ristretto255Sha512, index)
-        or func(suite: Suite, index: uint32) -> uint8[list] {
+        or func(suite: Suite, index: uint32) -> List<uint8> {
             if (index == 0) {
                 trap_with_message("invalid argument: FROST identifier must be nonzero");
             }
@@ -747,9 +747,9 @@ export let Frost = module (
     /// @brief Parses identifier || verification key from authenticated enrollment data.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[NoDiscard, Since("0.3.0")]
-    export let parse_member = func(bytes: uint8[list]) -> Result<Member> =>
+    export let parse_member = func(bytes: List<uint8>) -> Result<Member> =>
         parse_member(Suite.Ristretto255Sha512, bytes)
-        or func(suite: Suite, bytes: uint8[list]) -> Result<Member> {
+        or func(suite: Suite, bytes: List<uint8>) -> Result<Member> {
             last g = engine(suite);
             if (bytes.length != g.scalar_length + g.element_length) {
                 return fail<Member>("crypto.frost_group", "FROST member has the wrong length for the suite");
@@ -765,10 +765,10 @@ export let Frost = module (
     /// scalar identifier. The threshold must be at least 2 and the roster at most 255.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[NoDiscard, Since("0.3.0")]
-    export let signing_group = func(public_key: uint8[list], threshold: int, members: Member[list])
+    export let signing_group = func(public_key: List<uint8>, threshold: int, members: List<Member>)
         -> Result<SigningGroup> =>
             signing_group(Suite.Ristretto255Sha512, public_key, threshold, members)
-        or func(suite: Suite, public_key: uint8[list], threshold: int, members: Member[list])
+        or func(suite: Suite, public_key: List<uint8>, threshold: int, members: List<Member>)
         -> Result<SigningGroup> {
             if (!valid_sizes(threshold, members.length)) {
                 return fail<SigningGroup>("crypto.frost_group", "invalid FROST threshold or roster size");
@@ -789,7 +789,7 @@ export let Frost = module (
     /// @brief Imports a canonical nonzero signing scalar and checks it against the authenticated roster.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[NoDiscard, Since("0.3.0")]
-    export let signing_share = func(group: SigningGroup, id: uint8[list], scalar: uint8[list])
+    export let signing_share = func(group: SigningGroup, id: List<uint8>, scalar: List<uint8>)
         -> Result<SigningShare> {
         last index = group.member_index(id);
         if (index < 0) {
@@ -807,9 +807,9 @@ export let Frost = module (
     /// @brief Parses a canonical commitment entry. Rejects identity points and invalid identifiers.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[NoDiscard, Since("0.3.0")]
-    export let parse_commitment = func(bytes: uint8[list]) -> Result<Commitment> =>
+    export let parse_commitment = func(bytes: List<uint8>) -> Result<Commitment> =>
         parse_commitment(Suite.Ristretto255Sha512, bytes)
-        or func(suite: Suite, bytes: uint8[list]) -> Result<Commitment> {
+        or func(suite: Suite, bytes: List<uint8>) -> Result<Commitment> {
             last g = engine(suite);
             last binding_start = g.scalar_length + g.element_length;
             if (bytes.length != binding_start + g.element_length) {
@@ -825,9 +825,9 @@ export let Frost = module (
     /// @brief Parses the authenticated participant identifier and canonical signature share.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[NoDiscard, Since("0.3.0")]
-    export let parse_signature_share = func(id: uint8[list], scalar: uint8[list]) -> Result<SignatureShare> =>
+    export let parse_signature_share = func(id: List<uint8>, scalar: List<uint8>) -> Result<SignatureShare> =>
         parse_signature_share(Suite.Ristretto255Sha512, id, scalar)
-        or func(suite: Suite, id: uint8[list], scalar: uint8[list]) -> Result<SignatureShare> {
+        or func(suite: Suite, id: List<uint8>, scalar: List<uint8>) -> Result<SignatureShare> {
             last g = engine(suite);
             let _ = id_scalar(g, id, "crypto.frost_share")?;
             let _ = scalar_of(g, scalar, "crypto.frost_share")?;
@@ -837,15 +837,15 @@ export let Frost = module (
     /// @brief Builds the transcript for a quorum of enrolled commitments sorted by ascending identifier.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[NoDiscard, Since("0.3.0")]
-    export let start_round = func(group: SigningGroup, message: uint8[list], commitments: Commitment[list])
+    export let start_round = func(group: SigningGroup, message: List<uint8>, commitments: List<Commitment>)
         -> Result<SigningRound> {
         if (commitments.length < group.threshold || commitments.length > group.member_count()) {
             return fail<SigningRound>("crypto.frost_quorum", "FROST round does not contain a valid quorum");
         }
         last g = engine(group.suite);
-        let ids: uint8[list][list] = new;
-        let enrolled: Member[list] = new;
-        let concatenated: uint8[list] = new;
+        let ids: List<List<uint8>> = new;
+        let enrolled: List<Member> = new;
+        let concatenated: List<uint8> = new;
         for (let entry in commitments) {
             if (entry.suite != group.suite) {
                 return fail<SigningRound>("crypto.frost_commitment", "FROST commitment belongs to a different suite");
@@ -865,8 +865,8 @@ export let Frost = module (
         let binding_prefix = group.public_key();
         words.append_all(binding_prefix, g.domain_hash("msg", message));
         words.append_all(binding_prefix, g.domain_hash("com", concatenated));
-        let factors: uint32[list][list] = new;
-        let points: core.Point[list] = new;
+        let factors: List<List<uint32>> = new;
+        let points: List<core.Point> = new;
         let aggregate_commitment = g.identity();
         for (let i = 0; i < commitments.length; i++) {
             last rho = g.hash_scalar("rho", words.concat(binding_prefix, ids[i]));
@@ -880,7 +880,7 @@ export let Frost = module (
         }
         last encoded = g.encode(aggregate_commitment);
         last challenge = signing_challenge(g, encoded, group.public_key(), message);
-        let parties: Party[list] = new;
+        let parties: List<Party> = new;
         for (let i = 0; i < commitments.length; i++) {
             last weight = g.scalar_multiply(challenge, coefficient(g, ids, i));
             parties.append(new Party(commitments[i], enrolled[i].element(), points[i], factors[i], weight));
@@ -891,9 +891,9 @@ export let Frost = module (
     /// @brief Verifies a FROST signature in the selected suite’s canonical encoding.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[NoDiscard, Since("0.3.0")]
-    export let verify_signature = func(public_key: uint8[list], message: uint8[list], signature: uint8[list]) -> bool =>
+    export let verify_signature = func(public_key: List<uint8>, message: List<uint8>, signature: List<uint8>) -> bool =>
         verify_signature(Suite.Ristretto255Sha512, public_key, message, signature)
-        or func(suite: Suite, public_key: uint8[list], message: uint8[list], signature: uint8[list]) -> bool {
+        or func(suite: Suite, public_key: List<uint8>, message: List<uint8>, signature: List<uint8>) -> bool {
             last g = engine(suite);
             if (public_key.length != g.element_length || signature.length != g.element_length + g.scalar_length) {
                 return false;
@@ -910,8 +910,8 @@ export let Frost = module (
             return false;
         };
 
-    let verify_signature_for = func(g: core.Group, pk: core.Point, public_key: uint8[list], message: uint8[list],
-        commitment: uint8[list], signature: uint8[list]) -> bool {
+    let verify_signature_for = func(g: core.Group, pk: core.Point, public_key: List<uint8>, message: List<uint8>,
+        commitment: List<uint8>, signature: List<uint8>) -> bool {
         match (decode_point(g, commitment, "crypto.frost_commitment")) {
             Result.Ok(point) => {
                 match (g.scalar_canonical(signature)) {
@@ -965,8 +965,8 @@ export let Frost = module (
     let dealer_random_width = func(g: core.Group) -> int => if (g.scalar_length == 57) 114 else 64;
 
     let deal_generated = func(suite: Suite, g: core.Group, threshold: int, participants: int,
-        randomness: uint8[list], width: int) -> Result<DealerPackage> {
-        let coefficients: uint32[list][list] = new;
+        randomness: List<uint8>, width: int) -> Result<DealerPackage> {
+        let coefficients: List<List<uint32>> = new;
         for (let i = 0; i < threshold; i++) {
             last chunk = words.slice(randomness, width * i, width * (i + 1));
             coefficients.append(g.scalar_reduce(chunk));
@@ -982,16 +982,16 @@ export let Frost = module (
     /// count gives the threshold. A zero constant, zero highest coefficient or zero signing share is refused.
     /// @see [Std.Crypto.Advanced.Frost](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Frost)
     .[NoDiscard, Since("0.3.0")]
-    export let deal_with_coefficients = func(coefficients: uint8[list][list], participants: int)
+    export let deal_with_coefficients = func(coefficients: List<List<uint8>>, participants: int)
         -> Result<DealerPackage> =>
             deal_with_coefficients(Suite.Ristretto255Sha512, coefficients, participants)
-        or func(suite: Suite, coefficients: uint8[list][list], participants: int)
+        or func(suite: Suite, coefficients: List<List<uint8>>, participants: int)
         -> Result<DealerPackage> {
             if (!valid_sizes(coefficients.length, participants)) {
                 return fail<DealerPackage>("crypto.frost_group", "invalid FROST coefficient or member count");
             }
             last g = engine(suite);
-            let scalars: uint32[list][list] = new;
+            let scalars: List<List<uint32>> = new;
             for (let coefficient_bytes in coefficients) {
                 match (g.scalar_canonical(coefficient_bytes)) {
                     Optional.Some(value) => {
@@ -1008,14 +1008,14 @@ export let Frost = module (
             return result;
         };
 
-    let deal_polynomial = func(suite: Suite, g: core.Group, coefficients: uint32[list][list], count: int)
+    let deal_polynomial = func(suite: Suite, g: core.Group, coefficients: List<List<uint32>>, count: int)
         -> Result<DealerPackage> {
         last degree = coefficients.length - 1;
         if (mp.is_zero(coefficients[0]) == 1 || mp.is_zero(coefficients[degree]) == 1) {
             return fail<DealerPackage>("crypto.frost_group", "FROST polynomial needs nonzero constant and highest coefficient");
         }
-        let shares: uint32[list][list] = new;
-        let members: Member[list] = new;
+        let shares: List<List<uint32>> = new;
+        let members: List<Member> = new;
         for (let i = 1; i <= count; i++) {
             last x = mp.small(i as uint32, g.limbs);
             let value = mp.copy(coefficients[degree]);
@@ -1036,7 +1036,7 @@ export let Frost = module (
         }
         last point = g.multiply_base(coefficients[0]);
         last group = new SigningGroup(suite, g.encode(point), point, coefficients.length, members);
-        let keys: SigningShare[list] = new;
+        let keys: List<SigningShare> = new;
         for (let i = 0; i < count; i++) {
             last bytes = g.scalar_bytes(shares[i]);
             keys.append(new SigningShare(bytes, group, members[i]));
@@ -1046,7 +1046,7 @@ export let Frost = module (
         return Result<DealerPackage>.Ok(new DealerPackage(group, keys));
     };
 
-    let coefficient = func(g: core.Group, identifiers: uint8[list][list], index: int) -> uint32[list] {
+    let coefficient = func(g: core.Group, identifiers: List<List<uint8>>, index: int) -> List<uint32> {
         last x = g.scalar_unchecked(identifiers[index]);
         let numerator = mp.small(1, g.limbs);
         let denominator = mp.small(1, g.limbs);
@@ -1062,20 +1062,20 @@ export let Frost = module (
         return g.scalar_multiply(numerator, g.scalar_invert(denominator));
     };
 
-    let equation = func(g: core.Group, z: uint32[list], r: core.Point, c: uint32[list], pk: core.Point) -> bool =>
+    let equation = func(g: core.Group, z: List<uint32>, r: core.Point, c: List<uint32>, pk: core.Point) -> bool =>
         g.equal(g.multiply_base(z), g.add(r, g.multiply(c, pk)));
 
-    let check_share = func(g: core.Group, z: uint32[list], party: Party) -> bool =>
+    let check_share = func(g: core.Group, z: List<uint32>, party: Party) -> bool =>
         equation(g, z, party.point, party.challenge_weight, party.verification_key);
 
     let engine = func(suite: Suite) -> core.Group => new(suite);
 
-    let identifier_for = func(g: core.Group, index: uint32) -> uint8[list] =>
+    let identifier_for = func(g: core.Group, index: uint32) -> List<uint8> =>
         g.scalar_bytes(mp.small(index, g.limbs));
 
     let fail = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
-    let same = func(left: uint8[list], right: uint8[list]) -> bool {
+    let same = func(left: List<uint8>, right: List<uint8>) -> bool {
         if (left.length != right.length) {
             return false;
         }
@@ -1087,7 +1087,7 @@ export let Frost = module (
         return true;
     };
 
-    let hash_bytes = func(bytes: uint8[list]) -> uint32 {
+    let hash_bytes = func(bytes: List<uint8>) -> uint32 {
         let hash: uint32 = 17;
         for (let byte in bytes) {
             hash = hashing.combine(hash, byte as uint32);
@@ -1098,30 +1098,30 @@ export let Frost = module (
     let valid_sizes = func(threshold: int, participants: int) -> bool =>
         threshold >= 2 && threshold <= participants && participants <= MaxParticipants;
 
-    let in_order = func(g: core.Group, left: uint8[list], right: uint8[list]) -> bool =>
+    let in_order = func(g: core.Group, left: List<uint8>, right: List<uint8>) -> bool =>
         mp.less(g.scalar_unchecked(left), g.scalar_unchecked(right)) == 1;
 
-    let scalar_of = func(g: core.Group, input: uint8[list], code: string) -> Result<uint32[list]> {
+    let scalar_of = func(g: core.Group, input: List<uint8>, code: string) -> Result<List<uint32>> {
         match (g.scalar_canonical(input)) {
             Optional.Some(scalar) => {
-                return Result<uint32[list]>.Ok(scalar);
+                return Result<List<uint32>>.Ok(scalar);
             },
             Optional.None => {
-                return fail<uint32[list]>(code, "noncanonical FROST scalar");
+                return fail<List<uint32>>(code, "noncanonical FROST scalar");
             },
         }
-        return fail<uint32[list]>(code, "noncanonical FROST scalar");
+        return fail<List<uint32>>(code, "noncanonical FROST scalar");
     };
 
-    let id_scalar = func(g: core.Group, id: uint8[list], code: string) -> Result<uint32[list]> {
+    let id_scalar = func(g: core.Group, id: List<uint8>, code: string) -> Result<List<uint32>> {
         last scalar = scalar_of(g, id, code)?;
         if (mp.is_zero(scalar) == 1) {
-            return fail<uint32[list]>(code, "FROST identifier is zero");
+            return fail<List<uint32>>(code, "FROST identifier is zero");
         }
-        return Result<uint32[list]>.Ok(scalar);
+        return Result<List<uint32>>.Ok(scalar);
     };
 
-    let decode_point = func(g: core.Group, bytes: uint8[list], code: string) -> Result<core.Point> {
+    let decode_point = func(g: core.Group, bytes: List<uint8>, code: string) -> Result<core.Point> {
         match (g.decode(bytes)) {
             Optional.Some(point) => {
                 return Result<core.Point>.Ok(point);
@@ -1131,11 +1131,11 @@ export let Frost = module (
         return fail<core.Point>(code, "noncanonical, identity or non-subgroup FROST element");
     };
 
-    let signing_challenge = func(g: core.Group, commitment: uint8[list], key: uint8[list], message: uint8[list])
-        -> uint32[list] =>
+    let signing_challenge = func(g: core.Group, commitment: List<uint8>, key: List<uint8>, message: List<uint8>)
+        -> List<uint32> =>
             g.hash_scalar("chal", words.concat(words.concat(commitment, key), message));
 
-    let nonce_scalar = func(g: core.Group, randomness: uint8[list], start: int, key: uint8[list]) -> uint32[list] {
+    let nonce_scalar = func(g: core.Group, randomness: List<uint8>, start: int, key: List<uint8>) -> List<uint32> {
         let input = words.slice(randomness, start, start + 32);
         words.append_all(input, key);
         last scalar = g.hash_scalar("nonce", input);
@@ -1143,13 +1143,13 @@ export let Frost = module (
         return scalar;
     };
 
-    let wipe_scalar = func(value: uint32[list]) {
+    let wipe_scalar = func(value: List<uint32>) {
         for (let i = 0; i < value.length; i++) {
             value[i] = 0;
         }
     };
 
-    let wipe_rows = func(values: uint32[list][list]) {
+    let wipe_rows = func(values: List<List<uint32>>) {
         for (let value in values) {
             wipe_scalar(value);
         }

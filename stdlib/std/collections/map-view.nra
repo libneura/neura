@@ -20,11 +20,11 @@ export let MapView = module (
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
         let require = func(key: K) -> V;
         /// @brief Copies the keys to a new built-in list in iteration order.
-        let keys = func -> K[list];
+        let keys = func -> List<K>;
         /// @brief Copies the values to a new built-in list in iteration order.
-        let values = func -> V[list];
+        let values = func -> List<V>;
         /// @brief Copies the `[key, value]` tuples to a new built-in list in iteration order.
-        let entries = func -> (K, V)[list];
+        let entries = func -> List<(K, V)>;
         /// @brief Tests whether `value.equals(held_value)` is true for any entry.
         let contains_value = func(value: V) -> bool;
         /// @brief Calls `action` with the key and value of each entry in iteration order.

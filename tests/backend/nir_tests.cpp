@@ -4715,7 +4715,7 @@ export let Lib = module (
     export let Box = class (
         export let text: string = "";
         export let word: uint64 = 1;
-        export let bytes: uint8[list] = new;
+        export let bytes: List<uint8> = new;
 
         export let peek = func -> string => "box " + word.to_string();
     );
@@ -5772,7 +5772,7 @@ export let Lib = module (
         return total;
     };
 
-    let add = func(values: int[list]) -> int {
+    let add = func(values: List<int>) -> int {
         let total = 0;
         for (let value: int in values) {
             total = total + value;

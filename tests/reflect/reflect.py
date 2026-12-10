@@ -198,7 +198,7 @@ import Std.Net.Quic.QuicConnection as quic_connection;
 import Std.Net.Quic.QuicEndpoint as quic_endpoint;
 import Std.Net.Quic.QuicStream as quic_stream;
 
-let held: pending.Pending<int>[list] = new;
+let held: List<pending.Pending<int>> = new;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -6,7 +6,7 @@ import Std.Core.UInt64 as uint64s;
 import MerlinVectors as vectors;
 
 let MerlinTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_transcript_operations_against_rust_merlin = func {
         let current: merlin.Transcript? = nil;

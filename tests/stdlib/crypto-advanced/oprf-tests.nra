@@ -6,7 +6,7 @@ import Std.Test as test;
 import OprfVectors as vectors;
 
 let OprfTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let mode_of = func(name: string) -> oprf.Mode {
         if (name == "OPRF") {
@@ -74,7 +74,7 @@ let OprfTests = module (
         last random = new drbg.ChaCha20Drbg(decode(rows[1]));
         last server = test.assert_ok(oprf.generate_key_pair(oprf.Mode.Verifiable, random));
         last client = new oprf.Client(oprf.Mode.Verifiable, server.public_key_bytes());
-        last message: uint8[list] = new([0, 97]);
+        last message: List<uint8> = new([0, 97]);
         last state = test.assert_ok(client.blind(message, new, random));
         last evaluation = test.assert_ok(server.evaluate(state.blinded_element(), new, random));
         last output = test.assert_ok(state.finalize(evaluation.evaluated_element(), evaluation.encoded_proof()));

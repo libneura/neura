@@ -13,12 +13,12 @@ import Std.Reflect.Dynamic.Variant as variants;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last host = optional.expect(abi.target("x86_64-unknown-linux-gnu"), "target");
-        last ints: abi.CType[list] = new;
+        last ints: List<abi.CType> = new;
         ints.append(abi.CType.Int);
         last absolute = optional.expect(calls.lookup("abs", host, false, abi.CType.Int, ints), "abs");
         console.print_line(absolute.to_string());
         console.print_line(absolute.frame().push(variants.of(-42 as int32)).invoke().to_string());
-        last longs: abi.CType[list] = new;
+        last longs: List<abi.CType> = new;
         longs.append(abi.CType.LongLong);
         last wide = optional.expect(calls.lookup("llabs", host, false, abi.CType.LongLong, longs), "llabs");
         last large: int64 = -5000000000;

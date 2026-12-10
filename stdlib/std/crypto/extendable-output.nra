@@ -12,13 +12,13 @@ export let ExtendableOutput = module (
     .Since("0.3.0")
     export let ExtendableOutput = interface<D>:StreamingDigest<D> (
         /// @brief The next `count` bytes of output. The first call ends absorption, like `finish`.
-        let squeeze = func(count: int) -> uint8[list];
+        let squeeze = func(count: int) -> List<uint8>;
 
         /// @brief The next `max` bytes; never fails and never ends.
-        let read = func(max: int) -> Result<uint8[list]> => Result<uint8[list]>.Ok(squeeze(max));
+        let read = func(max: int) -> Result<List<uint8>> => Result<List<uint8>>.Ok(squeeze(max));
 
         /// @brief `read` as a function value.
-        let reader = func -> func(int) -> Result<uint8[list]> =>
-            new func(max: int) -> Result<uint8[list]> => read(max);
+        let reader = func -> func(int) -> Result<List<uint8>> =>
+            new func(max: int) -> Result<List<uint8>> => read(max);
     );
 );

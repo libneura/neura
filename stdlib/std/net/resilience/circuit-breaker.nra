@@ -47,7 +47,7 @@ export let CircuitBreaker = module (
         let opened_at: int64 = 0;
 
         /// @brief Count window: one slot per call, true for a failure.
-        last slots: bool[list] = new;
+        last slots: List<bool> = new;
         /// @brief Count window: the next slot to write.
         let next_slot: int = 0;
         /// @brief Count window: the slots written, up to the window size.
@@ -56,11 +56,11 @@ export let CircuitBreaker = module (
         let slot_failures: int = 0;
 
         /// @brief Time window: the bucket number each bucket holds (monotonic nanoseconds divided by the span).
-        last epochs: int64[list] = new;
+        last epochs: List<int64> = new;
         /// @brief Time window: the calls of each bucket.
-        last bucket_calls: int[list] = new;
+        last bucket_calls: List<int> = new;
         /// @brief Time window: the failures of each bucket.
-        last bucket_failures: int[list] = new;
+        last bucket_failures: List<int> = new;
 
         /// @brief HalfOpen: trial calls admitted.
         let admitted: int = 0;
@@ -280,7 +280,7 @@ export let CircuitBreaker = module (
         const failures_in_window = func -> int => at_most_int(window_total(bucket_failures, slot_failures));
 
         /// @brief `first` plus every count of `buckets`, in 64 bits.
-        const window_total = func(buckets: int[list], first: int) -> int64 {
+        const window_total = func(buckets: List<int>, first: int) -> int64 {
             let total = first as int64;
             for (let i = 0; i < buckets.length; i++) {
                 total += buckets[i] as int64;

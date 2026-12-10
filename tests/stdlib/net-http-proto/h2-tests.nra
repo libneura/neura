@@ -11,15 +11,15 @@ import Std.Test as test;
 // -> [0, 64, 0, 1, 5, 0, 0, 0, 3]; [255, 255, 255, 0, 0, 127, 255, 255, 255];
 //    [0, 3, 0, 0, 0, 100, 0, 4, 0, 0, 255, 255, 0, 5, 0, 255, 255, 255, 0, 8, 0, 0, 0, 1].
 let H2Tests = module (
-    let bytes = func(values: int[]) -> uint8[list] {
-        last list: uint8[list] = new;
+    let bytes = func(values: int[]) -> List<uint8> {
+        last list: List<uint8> = new;
         for (let v in values) {
             list.append(v as uint8);
         }
         return list;
     };
 
-    let assert_bytes = func(expected: uint8[list], actual: uint8[list]) {
+    let assert_bytes = func(expected: List<uint8>, actual: List<uint8>) {
         test.assert_equal<int>(expected.length, actual.length);
         for (let i = 0; i < expected.length; i++) {
             test.assert_equal<uint8>(expected[i], actual[i]);
@@ -79,7 +79,7 @@ let H2Tests = module (
         test.assert_equal<int64>(100, back.get_or(h2.SettingMaxConcurrentStreams, 0));
         test.assert_equal<int64>(h2.InitialHeaderTableSize,
             back.get_or(h2.SettingHeaderTableSize, h2.InitialHeaderTableSize));
-        test.assert_equal<int>(0, test.assert_ok<h2.Settings>(h2.decode_settings(new uint8[list]())).ids.length);
+        test.assert_equal<int>(0, test.assert_ok<h2.Settings>(h2.decode_settings(new List<uint8>())).ids.length);
         // Unknown identifiers are kept; a later value overrides an earlier one.
         last repeated = bytes([0, 99, 0, 0, 0, 7, 0, 3, 0, 0, 0, 1, 0, 3, 0, 0, 0, 2]);
         last later = test.assert_ok<h2.Settings>(h2.decode_settings(repeated));

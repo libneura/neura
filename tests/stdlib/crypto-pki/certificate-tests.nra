@@ -20,7 +20,7 @@ import * from Std.Crypto.Pki.GeneralName;
 // X.509 certificates and SubjectPublicKeyInfo against the fields Python `cryptography` reads from the recorded
 // openssl material (support/cert-vectors.nra, scripts/crypto-vectors/gen-pki.py).
 let CertificateTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_name_equality_matches_each_rdn_attribute_once = func {
         last cn = writer.oid(oid.of(oids.CommonName));
@@ -54,7 +54,7 @@ let CertificateTests = module (
         test.assert(first.equals(second) && first.hash_code() == second.hash_code());
     };
 
-    let names_text = func(items: GeneralName[list]) -> string {
+    let names_text = func(items: List<GeneralName>) -> string {
         let text = "";
         for (let item in items) {
             text += (if (text.byte_length > 0) "|" else "") + item.to_string();
@@ -326,7 +326,7 @@ let CertificateTests = module (
             last key = test.assert_ok(public_keys.parse_der(decode(rows[i + 1])));
             if (rows[i + 2] == "Ed25519") {
                 // One byte short, and parameters where none are allowed.
-                let short: uint8[list] = der.copy_range(key.key, 0, 31);
+                let short: List<uint8> = der.copy_range(key.key, 0, 31);
                 let _ = test.assert_err(public_keys.of(key.algorithm, short));
                 let _ = test.assert_err(public_keys.of(new algorithm_ids.AlgorithmIdentifier(key.algorithm.oid,
                     writer.null()), key.key));

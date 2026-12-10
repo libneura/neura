@@ -11,7 +11,7 @@ export let ByteBuffer = module (
     .[NotThreadSafe]
     export const ByteBuffer = class (
         /// @brief Stores all bytes written since construction or the last clear.
-        let data: uint8[list] = new;
+        let data: List<uint8> = new;
 
         /// @brief The current number of bytes. Read-only.
         .Since("0.2.0")
@@ -19,18 +19,18 @@ export let ByteBuffer = module (
             | get: data.length;
 
         /// @brief Appends every byte; never fails.
-        export const write = func(input: uint8[list]) -> Result<Unit> {
+        export const write = func(input: List<uint8>) -> Result<Unit> {
             bytes.append_range(data, input, 0, input.length);
             return bytes.ok();
         };
 
         /// @brief A copy of the bytes written so far.
         .Pure
-        export const to_list = func -> uint8[list] => bytes.copy_range(data, 0, data.length);
+        export const to_list = func -> List<uint8> => bytes.copy_range(data, 0, data.length);
 
         /// @brief Discards all accumulated bytes.
         export const clear = func {
-            last empty: uint8[list] = new;
+            last empty: List<uint8> = new;
             data = empty;
         };
 
@@ -54,10 +54,10 @@ export let ByteBuffer = module (
 
         /// @brief A byte source over a copy of the current contents. A maximum count below 1 traps.
         .[NoDiscard, Pure]
-        export const reader = func -> func(int) -> Result<uint8[list]> {
+        export const reader = func -> func(int) -> Result<List<uint8>> {
             last snapshot = to_list();
             last position = cell.of<int>(0);
-            return new func(max: int) -> Result<uint8[list]> {
+            return new func(max: int) -> Result<List<uint8>> {
                 bytes.check_maximum(max);
                 last start = position.value;
                 let end = snapshot.length;
@@ -65,7 +65,7 @@ export let ByteBuffer = module (
                     end = start + max;
                 }
                 position.value = end;
-                return Result<uint8[list]>.Ok(bytes.copy_range(snapshot, start, end));
+                return Result<List<uint8>>.Ok(bytes.copy_range(snapshot, start, end));
             };
         };
     );

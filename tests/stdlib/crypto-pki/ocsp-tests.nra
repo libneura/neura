@@ -15,7 +15,7 @@ import * from Std.Crypto.Pki.Certificate;
 // OCSP against `openssl ocsp` records, their fields read by `openssl ocsp -req_text` and Python `cryptography`,
 // CertID hashes from hashlib, and the signature truth table (support/ocsp-vectors.nra, gen-pki-ocsp.py).
 let OcspTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let cert = func(name: string) -> Certificate {
         last rows = vectors.certificates;
@@ -39,8 +39,8 @@ let OcspTests = module (
     };
 
     let verifier = func -> verifiers.Table {
-        let keys: string[list] = new;
-        let values: string[list] = new;
+        let keys: List<string> = new;
+        let values: List<string> = new;
         for (let i = 0; i < vectors.signatures.length; i += 2) {
             keys.append(vectors.signatures[i]);
             values.append(vectors.signatures[i + 1]);
@@ -70,7 +70,7 @@ let OcspTests = module (
     };
 
     /// @brief Hex without leading zeros, as Python formats an integer.
-    let trimmed = func(bytes: uint8[list]) -> string {
+    let trimmed = func(bytes: List<uint8>) -> string {
         let text = hex.encode(bytes);
         while (text.byte_length > 1 && text.byte_at(0) == 48) {
             text = text.slice(1, text.byte_length);
@@ -287,7 +287,7 @@ let OcspTests = module (
         test.assert(by_issuer.status == ocsp.CertStatus.Revoked);
     };
 
-    let find = func(haystack: uint8[list], needle: uint8[list]) -> int {
+    let find = func(haystack: List<uint8>, needle: List<uint8>) -> int {
         for (let i = 0; i + needle.length <= haystack.length; i++) {
             let ok = true;
             for (let j = 0; j < needle.length && ok; j++) {

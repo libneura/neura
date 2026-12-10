@@ -57,7 +57,7 @@ const client = func(port: int, certificate: string) -> bool {
     // In 16 writes of 4 KiB, so that the client never holds the whole 64 KiB
     // in the heap the two peers share in this one program.
     for (let part: int = 0; part < 16; part++) {
-        let data: uint8[list] = new;
+        let data: List<uint8> = new;
         for (let i: int = 0; i < Size / 16; i++) {
             data.append(((part * 4096 + i) % 251) as uint8);
         }
@@ -87,7 +87,7 @@ export let Main = module:program.Entry (
             let _ = pending.start_sleep(durations.of_millis(20)).wait();
             // Live in both modes until the end, so each run's peak is reached
             // here, where only the taken answer differs.
-            let ballast: int64[list] = new;
+            let ballast: List<int64> = new;
             for (let i: int = 0; i < 20000; i++) {
                 ballast.append(i as int64);
             }

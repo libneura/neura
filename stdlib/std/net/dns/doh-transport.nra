@@ -78,11 +78,11 @@ export let DohTransport = module (
 
     /// @brief The query's wire form with DNS ID 0 (RFC 8484 section 4.1).
     .NoDiscard
-    export let wire_query = func(query: messages.Message) -> Result<uint8[list]> {
+    export let wire_query = func(query: messages.Message) -> Result<List<uint8>> {
         last bytes = messages.encode(query)?;
         bytes[0] = 0;
         bytes[1] = 0;
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 
     /// @brief The GET URL: `endpoint` plus `?dns=` (or `&dns=` when it has a query) and the base64url text.

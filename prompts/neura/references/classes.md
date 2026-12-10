@@ -132,7 +132,7 @@ let origin: Point = new;                     // annotation: new Point()
 let corner: Point = new(3, 4);               // new Point(3, 4)
 let label: Box<string> = new("corner");      // type arguments from the annotation
 let far = distance(new, new(10, 10));        // parameter types
-let path: Point[list] = new([new, new(1, 1)]);    // element type of an expected collection
+let path: List<Point> = new([new, new(1, 1)]);    // element type of an expected collection
 
 const make = func(flag: bool) -> Point {
     let p: Point = if (flag) new(1, 1) else new;   // both arms of an expected conditional

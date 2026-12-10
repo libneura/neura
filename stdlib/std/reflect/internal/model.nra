@@ -17,9 +17,9 @@ export let Model = module (
     .Since("0.3.0")
     export let Attribute = class (
         export last name: string;
-        export last arguments: (string, string)[list];
+        export last arguments: List<(string, string)>;
 
-        export let init = func(tag: string, values: (string, string)[list]) {
+        export let init = func(tag: string, values: List<(string, string)>) {
             name = tag;
             arguments = values;
         };
@@ -63,9 +63,9 @@ export let Model = module (
         export last name: string;
         /// @brief The ordinal of the declared type in the program's reflection universe; -2 is `any`.
         export last type_ordinal: int;
-        export last attributes: Attribute[list];
+        export last attributes: List<Attribute>;
 
-        export let init = func(position: int, label: string, ordinal: int, tags: Attribute[list]) {
+        export let init = func(position: int, label: string, ordinal: int, tags: List<Attribute>) {
             index = position;
             name = label;
             type_ordinal = ordinal;
@@ -102,10 +102,10 @@ export let Model = module (
         /// @brief Whether a Variant can hold the field's value: false for an array, a scope-bound value or a
         /// primitive reference, which `Variant.field` and the codec cannot read.
         export last dynamic: bool;
-        export last attributes: Attribute[list];
+        export last attributes: List<Attribute>;
 
         export let init = func(owner_ordinal: int, position: int, label: string, ordinal: int, flags: string,
-            tags: Attribute[list]) {
+            tags: List<Attribute>) {
             owner = owner_ordinal;
             index = position;
             name = label;
@@ -148,11 +148,11 @@ export let Model = module (
         export last owner: int;
         export last index: int;
         export last name: string;
-        export last payloads: ParamInfo[list];
-        export last attributes: Attribute[list];
+        export last payloads: List<ParamInfo>;
+        export last attributes: List<Attribute>;
 
-        export let init = func(owner_ordinal: int, position: int, label: string, items: ParamInfo[list],
-            tags: Attribute[list]) {
+        export let init = func(owner_ordinal: int, position: int, label: string, items: List<ParamInfo>,
+            tags: List<Attribute>) {
             owner = owner_ordinal;
             index = position;
             name = label;
@@ -187,9 +187,9 @@ export let Model = module (
         export last owner: int;
         export last index: int;
         export last exported: bool;
-        export last parameters: ParamInfo[list];
+        export last parameters: List<ParamInfo>;
 
-        export let init = func(owner_ordinal: int, position: int, flags: string, items: ParamInfo[list]) {
+        export let init = func(owner_ordinal: int, position: int, flags: string, items: List<ParamInfo>) {
             owner = owner_ordinal;
             index = position;
             exported = has_flag(flags, "e");
@@ -218,11 +218,11 @@ export let Model = module (
         export last exported: bool;
         /// @brief Whether every parameter and the result can be held dynamically, so `invoke` can call it.
         export last invocable: bool;
-        export last parameters: ParamInfo[list];
-        export last attributes: Attribute[list];
+        export last parameters: List<ParamInfo>;
+        export last attributes: List<Attribute>;
 
         export let init = func(owner_ordinal: int, position: int, label: string, result: int, flags: string,
-            items: ParamInfo[list], tags: Attribute[list]) {
+            items: List<ParamInfo>, tags: List<Attribute>) {
             owner = owner_ordinal;
             index = position;
             name = label;
@@ -265,15 +265,15 @@ export let Model = module (
         /// @brief The generic declaration of an instance such as `Box<int32>` (`Box`), or "".
         export last generic_origin: string;
         /// @brief The type arguments of a generic instance, as written in its name.
-        export last generic_arguments: string[list];
-        export last interfaces: int[list];
+        export last generic_arguments: List<string>;
+        export last interfaces: List<int>;
         /// @brief The element types of an array or list (one) or a tuple (each).
-        export last elements: int[list];
-        export last fields: FieldInfo[list];
-        export last variants: VariantInfo[list];
-        export last constructors: ConstructorInfo[list];
-        export last methods: MethodInfo[list];
-        export last attributes: Attribute[list];
+        export last elements: List<int>;
+        export last fields: List<FieldInfo>;
+        export last variants: List<VariantInfo>;
+        export last constructors: List<ConstructorInfo>;
+        export last methods: List<MethodInfo>;
+        export last attributes: List<Attribute>;
 
         export let init = func(position: int, text: string) {
             ordinal = position;
@@ -298,8 +298,8 @@ export let Model = module (
             methods = new;
             attributes = new;
             // Each entry's tags and parameters follow it.
-            let tags: Attribute[list] = attributes;
-            let params: ParamInfo[list] = new;
+            let tags: List<Attribute> = attributes;
+            let params: List<ParamInfo> = new;
             for (let i in 1 .. lines.length) {
                 last line = lines[i];
                 if (line.byte_length == 0) {
@@ -308,7 +308,7 @@ export let Model = module (
                 last parts = split(line, 9);
                 last tag = parts[0];
                 if (tag == "@") {
-                    last values: (string, string)[list] = new;
+                    last values: List<(string, string)> = new;
                     for (let j in 2 .. parts.length) {
                         last argument = parts[j];
                         last equal = index_of_byte(argument, 61);
@@ -323,12 +323,12 @@ export let Model = module (
                 } else if (tag == "E") {
                     elements.append(number(parts[1]));
                 } else if (tag == "F") {
-                    last field_tags: Attribute[list] = new;
+                    last field_tags: List<Attribute> = new;
                     fields.append(new FieldInfo(ordinal, fields.length, unescape(parts[1]), number(parts[2]),
                         if (parts.length > 3) parts[3] else "", field_tags));
                     tags = field_tags;
                 } else if (tag == "V") {
-                    last variant_tags: Attribute[list] = new;
+                    last variant_tags: List<Attribute> = new;
                     params = new;
                     variants.append(new VariantInfo(ordinal, variants.length, unescape(parts[1]), params, variant_tags));
                     tags = variant_tags;
@@ -338,13 +338,13 @@ export let Model = module (
                         params));
                     tags = new;
                 } else if (tag == "M") {
-                    last method_tags: Attribute[list] = new;
+                    last method_tags: List<Attribute> = new;
                     params = new;
                     methods.append(new MethodInfo(ordinal, methods.length, unescape(parts[1]), number(parts[2]),
                         if (parts.length > 3) parts[3] else "", params, method_tags));
                     tags = method_tags;
                 } else if (tag == "P") {
-                    last param_tags: Attribute[list] = new;
+                    last param_tags: List<Attribute> = new;
                     params.append(new ParamInfo(params.length, unescape(parts[1]), number(parts[2]), param_tags));
                     tags = param_tags;
                 }
@@ -482,11 +482,11 @@ export let Model = module (
         export let variant_index = func -> int => intrinsics.variant(raw, ordinal);
 
         /// @brief Calls the method at `index` (see TypeDescriptor.methods) with the arguments; nil for `void`.
-        export let invoke = func(index: int, arguments: Variant[list]) -> Variant =>
+        export let invoke = func(index: int, arguments: List<Variant>) -> Variant =>
             wrap(intrinsics.invoke(raw, ordinal, index, raws(arguments)));
 
         /// @brief Calls the first method named `label`.
-        export let invoke_named = func(label: string, arguments: Variant[list]) -> Variant {
+        export let invoke_named = func(label: string, arguments: List<Variant>) -> Variant {
             last method = descriptor().method(label);
             if (method == nil) {
                 trap_with_message("reflection: " + descriptor().name + " has no method " + label);
@@ -545,9 +545,9 @@ export let Model = module (
     export let MethodCallContext = class (
         export last interface_type: TypeDescriptor;
         export last method: MethodInfo;
-        export last arguments: Variant[list];
+        export last arguments: List<Variant>;
 
-        export let init = func(face: TypeDescriptor, called: MethodInfo, values: Variant[list]) {
+        export let init = func(face: TypeDescriptor, called: MethodInfo, values: List<Variant>) {
             interface_type = face;
             method = called;
             arguments = values;
@@ -571,8 +571,8 @@ export let Model = module (
 
     /// @brief The entry of every proxy method (docs/design/Reflect030.md, Proxies); the compiler calls it.
     .Since("0.3.0")
-    export let proxy_dispatch = func(handler: class, type: int, method: int, arguments: any[list]) -> any? {
-        last values: Variant[list] = new;
+    export let proxy_dispatch = func(handler: class, type: int, method: int, arguments: List<any>) -> any? {
+        last values: List<Variant> = new;
         for (let item in arguments) {
             values.append(wrap(item));
         }
@@ -592,7 +592,7 @@ export let Model = module (
     /// @brief A new value of the type at `ordinal`: constructor `selector` of a class or record, variant
     /// `selector` of an enum, or an array, list or tuple of the arguments (selector 0).
     .Since("0.3.0")
-    export let construct = func(ordinal: int, selector: int, arguments: Variant[list]) -> Variant =>
+    export let construct = func(ordinal: int, selector: int, arguments: List<Variant>) -> Variant =>
         wrap(intrinsics.construct(ordinal, selector, raws(arguments)));
 
     /// @brief The number of types in the program's reflection universe.
@@ -612,7 +612,7 @@ export let Model = module (
 
     /// @brief The first attribute of `items` named `tag`, or nil.
     .Since("0.3.0")
-    export let find_attribute = func(items: Attribute[list], tag: string) -> Attribute? {
+    export let find_attribute = func(items: List<Attribute>, tag: string) -> Attribute? {
         for (let item in items) {
             if (item.name == tag) {
                 return item;
@@ -621,8 +621,8 @@ export let Model = module (
         return nil;
     };
 
-    let table: string[list] = new;
-    let cache: TypeDescriptor?[list] = new;
+    let table: List<string> = new;
+    let cache: List<TypeDescriptor?> = new;
     let loaded = false;
 
     let load = func {
@@ -658,8 +658,8 @@ export let Model = module (
         else descriptor(ordinal).name;
     };
 
-    let raws = func(arguments: Variant[list]) -> any?[list] {
-        last result: any?[list] = new;
+    let raws = func(arguments: List<Variant>) -> List<any?> {
+        last result: List<any?> = new;
         for (let item in arguments) {
             result.append(item.raw);
         }
@@ -687,7 +687,7 @@ export let Model = module (
         return false;
     };
 
-    let parameter_text = func(items: ParamInfo[list]) -> string {
+    let parameter_text = func(items: List<ParamInfo>) -> string {
         let text = "(";
         for (let i in 0 .. items.length) {
             text += (if (i == 0) "" else ", ") + items[i].to_string();
@@ -695,8 +695,8 @@ export let Model = module (
         return text + ")";
     };
 
-    let split = func(text: string, separator: uint8) -> string[list] {
-        last parts: string[list] = new;
+    let split = func(text: string, separator: uint8) -> List<string> {
+        last parts: List<string> = new;
         let start = 0;
         last count = text.byte_length;
         for (let i in 0 .. count) {

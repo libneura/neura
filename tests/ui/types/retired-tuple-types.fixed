@@ -11,8 +11,8 @@ let apply: func((int32, string)) -> (string, int32) = swap;
 
 // Before the suffixes [] and [list], and a one-tuple.
 let rows: (int32, string)[] = [(1, "a")];
-let more: (int32,
-           string)[list] = new;
+let more: List<(int32,
+           string)> = new;
 let one: (int32,) = (1,);
 
 // A generic argument and a nested tuple.

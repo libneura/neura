@@ -12,8 +12,8 @@ export let Main = module:program.Entry (
         return result.value_or<big.BigInteger>(big.parse_radix("1", radix), big.Zero);
     };
 
-    let digits_probe = func() -> uint32[list] {
-        let limbs: uint32[list] = new([5]);
+    let digits_probe = func() -> List<uint32> {
+        let limbs: List<uint32> = new([5]);
         return limbs;
     };
 

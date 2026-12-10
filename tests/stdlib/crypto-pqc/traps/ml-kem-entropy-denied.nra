@@ -6,7 +6,7 @@ import Std.Program as program;
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let seed: uint8[list] = new;
+        let seed: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             seed.append(i as uint8);
         }

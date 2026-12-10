@@ -7,7 +7,7 @@ import EcxVectors as vectors;
 // Ed25519, Ed25519ctx and Ed25519ph against RFC 8032 section 7 and PyNaCl, and strict verification against
 // Wycheproof (support/ecx-vectors.nra, scripts/crypto-vectors/gen-asymmetric-ecx.py).
 let Ed25519Tests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_rfc8032_and_pynacl = func {
         last rows = vectors.eddsa;
@@ -21,7 +21,7 @@ let Ed25519Tests = module (
                 last message = decode(rows[i + 3]);
                 last context = decode(rows[i + 4]);
                 last expected = decode(rows[i + 5]);
-                last signature: uint8[list];
+                last signature: List<uint8>;
                 if (rows[i] == "ed25519") {
                     signature = signer.sign(message);
                     test.assert(verifier.verify(message, expected));

@@ -126,8 +126,8 @@ Policies that combine results are named helpers in `Std.Concurrent.Tasks`, not l
 
 <!-- example: fragment: calls fetch_price, which the page does not define, and omits the result and tasks imports -->
 ```neura
-let quote = func -> result.Result<int[list]> {
-    let calls: (func() -> result.Result<int>)[list] = new([
+let quote = func -> result.Result<List<int>> {
+    let calls: List<(func() -> result.Result<int>)> = new([
         func -> result.Result<int> => fetch_price("tea"),
         func -> result.Result<int> => fetch_price("cake")
     ]);

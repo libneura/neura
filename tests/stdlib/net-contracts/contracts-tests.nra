@@ -76,7 +76,7 @@ let ContractsTests = module (
 
     // A framed transport over an in-memory queue of frames.
     let Loopback = class implements framed.FramedTransport<string> (
-        last frames: string[list] = new;
+        last frames: List<string> = new;
         let next_index: int = 0;
         let closed: bool = false;
 

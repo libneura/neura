@@ -3,11 +3,11 @@
 // alternative, so boxing one is accepted.
 import Std.Program as program;
 
-const Rows = enum (Row(int[]), Items(int[list]), Next(Rows));
+const Rows = enum (Row(int[]), Items(List<int>), Next(Rows));
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let items: int[list] = new([7, 8]);
+        let items: List<int> = new([7, 8]);
         let kept = Rows.Next(Rows.Items(items));
         let local: int[] = [1, 2];
         let row = Rows.Row(local);

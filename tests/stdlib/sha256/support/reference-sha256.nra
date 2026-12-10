@@ -28,13 +28,13 @@ export let ReferenceSha256 = module (
     export let Sha256 = class (
         /// @brief The eight hash words, initially the first 32 bits of the fractional parts of the square roots
         /// of the first eight primes.
-        let state: uint32[list] = new([
+        let state: List<uint32> = new([
             1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225
         ]);
         /// @brief The message schedule, reused by every block.
-        let schedule: uint32[list] = new;
+        let schedule: List<uint32> = new;
         /// @brief The bytes of an incomplete block, fewer than 64.
-        let pending: uint8[list] = new;
+        let pending: List<uint8> = new;
         /// @brief The number of message bytes added so far.
         let total: uint64 = 0;
         /// @brief Records whether finish has already consumed the digest state.
@@ -49,7 +49,7 @@ export let ReferenceSha256 = module (
 
         /// @brief Adds the bytes to the message. Whole blocks are read in place from `bytes`; only the bytes of
         /// an incomplete block are copied.
-        export let update = func(bytes: uint8[list]) {
+        export let update = func(bytes: List<uint8>) {
             if (finished) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -78,7 +78,7 @@ export let ReferenceSha256 = module (
         };
 
         /// @brief Pads the message, ends the digest, and returns the 32 bytes of the hash.
-        export let finish = func -> uint8[list] {
+        export let finish = func -> List<uint8> {
             if (finished) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -96,7 +96,7 @@ export let ReferenceSha256 = module (
             for (let offset = 0; offset < tail.length; offset = offset + 64) {
                 compress(tail, offset);
             }
-            let digest: uint8[list] = new;
+            let digest: List<uint8> = new;
             for (let word in state) {
                 digest.append((word >> 24) as uint8);
                 digest.append(((word >> 16) & 255) as uint8);
@@ -111,7 +111,7 @@ export let ReferenceSha256 = module (
         /// Cost note: unrolling the rounds (eight per loop iteration, with the schedule in a 16-word window of
         /// locals) cuts the NVM steps for 10 KB from about 140,000 to about 33,000 but multiplies the neurons
         /// and the image size by four, and the measured run time does not change. The rolled loops are kept.
-        let compress = func(block: uint8[list], offset: int) {
+        let compress = func(block: List<uint8>, offset: int) {
             let w = schedule;
             let p = offset;
             for (let t = 0; t < 16; t++) {
@@ -168,7 +168,7 @@ export let ReferenceSha256 = module (
     export let create = func -> Sha256 => new Sha256();
 
     /// @brief The 32-byte hash of the bytes.
-    export let of = func(bytes: uint8[list]) -> uint8[list] {
+    export let of = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha256();
         digest.update(bytes);
         return digest.finish();

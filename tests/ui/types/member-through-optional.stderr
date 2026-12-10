@@ -5,7 +5,7 @@ error[E0592]: a member read or call through an optional
   |                                         ^^^^^^^^
   |                                         --- this has type Box?, which may be absent
   |
-  = help: or test it first: inside 'if (box != nil) { ... }' it is a Box
+  = help: test it first: inside 'if (box != nil) { ... }' it is a Box
 help: unwrap it, which traps when it is absent
   |
 6 | let size_of = func(box: Box?) -> int => (box as Box).size;

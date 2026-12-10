@@ -1,0 +1,6 @@
+// The result of a call, which a test does not narrow.
+let Owner = class (
+    export let name: string = "";
+);
+let find = func(key: int) -> Owner? => nil;
+let name = func(key: int) -> string => find(key).name;

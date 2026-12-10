@@ -1,0 +1,8 @@
+let Owner = class (
+    export let name: string = "";
+);
+let Pet = class (
+    export let owner: Owner? = nil;
+    last value: Owner? = owner;
+    export let label: string = if (value != nil) value.name else "";
+);

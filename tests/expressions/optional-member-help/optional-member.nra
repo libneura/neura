@@ -1,0 +1,8 @@
+// The receiver is the result of '?.', which a test does not narrow.
+let Owner = class (
+    export let name: string = "";
+);
+let Pet = class (
+    export let owner: Owner? = nil;
+);
+let name = func(pet: Pet?) -> string => pet?.owner.name;

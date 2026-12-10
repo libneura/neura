@@ -5,7 +5,7 @@ error[E0592]: a member read or call through an optional
   |                                              ^^^^^^
   |                                              ---- this has type Leaf?, which may be absent
   |
-  = help: or give it to a 'last' field before this one and test that: a test does not narrow leaf, since a call can change it ('last value = leaf;')
+  = help: give it to a 'last' field before this one and test that: a test does not narrow a 'let' field, which any call can change ('last value: Leaf? = leaf;')
 help: unwrap it, which traps when it is absent
   |
 8 |     export let count: int = if (leaf != nil) (leaf as Leaf).n else 0;

@@ -1,0 +1,8 @@
+// A 'let' field in a later field's initializer, which has no locals.
+let Owner = class (
+    export let name: string = "";
+);
+let Pet = class (
+    export let owner: Owner? = nil;
+    export let label: string = owner.name;
+);

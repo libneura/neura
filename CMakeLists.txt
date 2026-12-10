@@ -2013,6 +2013,10 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     add_test(NAME nil-conditions COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil_conditions.py" "$<TARGET_FILE:neura>")
+    # Each way E0592 offers to read a member of an optional checks once applied.
+    add_test(NAME optional-member-help COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-member-help.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-member-help")
 
     # Grouped parameters and the constructor shorthand build the image of
     # their written-out form (docs/design/Parameters030.md).

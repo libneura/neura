@@ -5,7 +5,7 @@ error[E0592]: a member read or call through an optional
   |                                      ^^^^^^^^^^^^^
   |                                      -------- this has type Box?, which may be absent
   |
-  = help: or bind it to a local and test that: a test does not narrow boxes[0], since a call can change it ('const value = boxes[0];')
+  = help: bind it to a local and test that: a test does not narrow an element, which another reference to the collection can change ('const value = boxes[0];')
 help: read it only when present, giving an optional
   |
 8 | let element = func(boxes: Box?[]) => boxes[0]?.size;

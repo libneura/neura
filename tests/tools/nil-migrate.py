@@ -294,6 +294,59 @@ let Held = enum (One(Box), Empty);
 let f = func() -> Held { let b: Box? = nil; return Held.One(b as Box); };
 """, contains=["enum payloads 1"])
 
+# The type argument of a generic function whose result builds the instance
+# is a place the instance is written: the nil `put` stores makes it
+# `create<Box?>`, though no declaration names `Holder<Box>`.
+case("type-argument-of-a-generic-call", """
+let Holder = class<T> ( export let value: T; export let init = func(value: T) => set; export let put = func(v: T) { value = v; }; );
+let create = func<T>(value: T) -> Holder<T> => new Holder<T>(value);
+let f = func() { let h = create<Box>(new Box()); h.put(nil); };
+""", """
+let Holder = class<T> ( export let value: T; export let init = func(value: T) => set; export let put = func(v: T) { value = v; }; );
+let create = func<T>(value: T) -> Holder<T> => new Holder<T>(value);
+let f = func() { let h = create<Box?>(new Box()); h.put(nil); };
+""", contains=["type arguments made optional: 1"])
+
+# `?.` on a receiver that stays present is E0494 after the change: the
+# receiver is lifted to its optional, which keeps the expression's type and
+# value (the member is read, `?? 0` is never taken). A chain lifts its first
+# link only; the rest already has an optional receiver.
+case("optional-access-on-a-present-receiver", """
+let Pair = class ( export let other: Box = new Box(); );
+let f = func() -> int { let b = new Box(); return b?.v ?? 0; };
+let g = func(p: Pair) -> int => p?.other?.v ?? 0;
+""", """
+let Pair = class ( export let other: Box = new Box(); );
+let f = func() -> int { let b = new Box(); return (b as Box?)?.v ?? 0; };
+let g = func(p: Pair) -> int => (p as Pair?)?.other?.v ?? 0;
+""", contains=["optional accesses on a present receiver 2"], header=OPTIONAL)
+
+# `x === nil` and `x !== nil` test presence after the change: each seeds
+# `x`, as `x == nil` does.
+case("identity-comparison-with-nil", """
+let f = func(b: Box) -> bool => b === nil;
+let g = func(c: Box) -> bool => c !== nil;
+""", """
+let f = func(b: Box?) -> bool => b === nil;
+let g = func(c: Box?) -> bool => c !== nil;
+""")
+
+# A closure's test of a captured binding is a test of the captured
+# declaration: the seed reaches it through the compiler-made capture.
+case("captured-nil-test", """
+let f = func(b: Box) -> bool { let g = func() -> bool => b == nil; return g(); };
+""", """
+let f = func(b: Box?) -> bool { let g = func() -> bool => b == nil; return g(); };
+""")
+
+# The left operand of an equality operator tests absence itself after the
+# change: it is not cast.
+case("equality-left-operand", """
+let f = func(c: Box) -> bool { let x: Box = nil; return x === c; };
+""", """
+let f = func(c: Box) -> bool { let x: Box? = nil; return x === c; };
+""")
+
 # Listed, never written.
 case("listed-rows", """
 let f = func(b: Box) -> Optional<Box> {

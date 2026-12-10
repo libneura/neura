@@ -78,19 +78,26 @@ for level in reversed(range(depth)):
 lines += ["        let shown = banner();", "    };", "    export let banner = func() -> string => name;", ");"]
 check("deep-branches", lines, [])
 
-# R3 through a chain of 400 functions and a ring of 60 mutually recursive
-# ones that each pass the instance on: the chain ends in a call of an
-# overridable method, the ring never does.
+# R3 through a chain of 400 functions that each pass the instance on and
+# end in a call of an overridable method, and, as a program of its own so
+# that the chain's E0594 does not stop the check first, a ring of 60
+# mutually recursive ones that never call one.
 chain = 400
 lines = ["let Base = class (", "    export let hook = func() -> int => 1;", "    export let init = func() {",
-         "        let a = step0(instance);", "        let b = ring0(instance, 3);", "    };", ");"]
+         "        let a = step0(instance);", "    };", ");"]
 for i in range(chain):
     callee = f"step{i + 1}(base)" if i + 1 < chain else "base.hook()"
     lines += [f"let step{i} = func(base: Base) -> int => {callee};"]
+check("init-chain", lines, ["E0594"])
 ring = 60
+lines = ["let Base = class (", "    export let hook = func() -> int => 1;", "    export let init = func() {",
+         "        let b = ring0(instance, 3);", "    };", ");"]
 for i in range(ring):
     lines += [f"let ring{i} = func(base: Base, n: int) -> int => if (n > 0) ring{(i + 1) % ring}(base, n - 1) else 0;"]
-check("init-chain", lines, ["E0594"])
+check("init-ring", lines, [])
+# The same ring with one member that calls the overridable method is E0594.
+lines[-1] = f"let ring{ring - 1} = func(base: Base, n: int) -> int => if (n > 0) ring0(base, n - 1) else base.hook();"
+check("init-ring-calls", lines, ["E0594"])
 
 # Thirty optional layers are checked; fifty pass the nesting limit of
 # specialization (E0808) and are refused there, not left to run long.

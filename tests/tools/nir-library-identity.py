@@ -48,6 +48,22 @@ let App = module:program.Entry (
 );
 """
 
+HELPER = """export let Helper = module (
+    export let Sized = interface (let sides = func() -> int;);
+    export let Tools = class (
+        export static let inspect = func(item: Sized) -> bool => true;
+    );
+);
+"""
+HANDS_ON = """%s
+let Shape = class implements helper.Sized (
+    export let sides = func() -> int => 3;
+    export let init = func() {
+        let seen = helper.Tools.inspect(instance);
+    };
+);
+"""
+
 
 def run(neura, *args):
     return subprocess.run([neura, *args, "--error-format=short"] if args[0] != "run" else [neura, *args],
@@ -142,6 +158,26 @@ def main():
         if result.returncode != 1 or "error[E0707]" not in result.stderr:
             failures.append("a Flag? and a Flag signature of lib.nra were linked: status %d\n%s"
                             % (result.returncode, result.stderr))
+
+        # E0594: a constructor that passes `instance` to a callee in an
+        # imported .nir artifact, whose body the check does not read, is
+        # refused; the same callee from source, whose body only reads it, is
+        # accepted.
+        hand = scratch / "hand"
+        hand.mkdir()
+        (hand / "helper.nra").write_text(HELPER)
+        (hand / "from-source.nra").write_text(HANDS_ON % HELPER.replace("export let Helper", "let helper"))
+        (hand / "from-nir.nra").write_text(HANDS_ON % "import \"helper.nir\".Helper as helper;")
+        built = run(neura, "emit-ir", str(hand / "helper.nra"), "-o", str(hand / "helper.nir"))
+        if built.returncode != 0:
+            sys.exit("emit-ir of the helper failed:\n" + built.stderr)
+        accepted = run(neura, "check", str(hand / "from-source.nra"))
+        if accepted.returncode != 0:
+            failures.append("a callee from source that only reads instance was refused:\n" + accepted.stderr)
+        refused = run(neura, "check", str(hand / "from-nir.nra"))
+        if refused.returncode != 1 or "error[E0594]" not in refused.stderr or "imported .nir artifact" not in refused.stderr:
+            failures.append("a callee in an imported .nir was trusted with instance: status %d\n%s"
+                            % (refused.returncode, refused.stderr))
 
     if failures:
         sys.exit("\n".join(failures))

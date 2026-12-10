@@ -32,17 +32,6 @@ struct Erased {
 };
 
 
-// A class, an interface or `class`: a reference whose absent value is nil.
-// A function value's layout, a primitive reference's cell and other
-// compiler-made classes ('$' names) are not.
-bool one_word_payload(const IrProgram& program, const IrType& type) {
-    if (type.kind != TypeKind::Object || type.symbol >= program.symbols.size()) return false;
-    const auto& item = program.symbols[type.symbol];
-    if (item.kind != SymbolKind::Class && item.kind != SymbolKind::Interface) return false;
-    if (!item.name.empty() && item.name.front() == '$') return false;
-    return !is_primitive_reference(type);
-}
-
 class Eraser {
 public:
     explicit Eraser(IrProgram& program) : program_(program) {}
@@ -52,7 +41,7 @@ public:
         // rewritten: Optional<Optional<C>> has an enum payload and stays.
         for (const auto& instance : program_.instances) {
             if (!is_library_optional(program_, instance.generic) || instance.arguments.size() != 1) continue;
-            if (!one_word_payload(program_, instance.arguments.front())) continue;
+            if (!one_word_optional_payload(program_, instance.arguments.front())) continue;
             Erased erased{instance.arguments.front()};
             for (SymbolId id = instance.instance + 1; id < program_.symbols.size(); ++id) {
                 const auto& item = program_.symbols[id];
@@ -318,6 +307,17 @@ private:
 };
 
 } // namespace
+
+// A class, an interface or `class`: a reference whose absent value is nil.
+// A function value's layout, a primitive reference's cell and other
+// compiler-made classes ('$' names) are not.
+bool one_word_optional_payload(const IrProgram& program, const IrType& type) {
+    if (type.kind != TypeKind::Object || type.symbol >= program.symbols.size()) return false;
+    const auto& item = program.symbols[type.symbol];
+    if (item.kind != SymbolKind::Class && item.kind != SymbolKind::Interface) return false;
+    if (!item.name.empty() && item.name.front() == '$') return false;
+    return !is_primitive_reference(type);
+}
 
 bool is_library_optional(const IrProgram& program, SymbolId generic) {
     if (generic >= program.symbols.size()) return false;

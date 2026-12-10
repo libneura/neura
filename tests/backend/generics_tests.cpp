@@ -129,11 +129,19 @@ export let Presence = module:program.Entry (
     const auto module = find_symbol(program, "Presence");
     std::map<std::string, std::vector<std::string>> tests;
     std::size_t selections = 0;
+    // The read `at.next` of walk's narrowed `at` is tested too, through the
+    // local `$present` that specialization adds (optional_layout.hpp).
+    std::map<std::string, std::size_t> reads;
     const std::function<void(const IrNode&, const std::string&)> visit = [&](const IrNode& node,
                                                                              const std::string& owner) {
         if (node.op == IrOp::SelectValue && owner != "main") ++selections;
-        if (node.op == IrOp::Binary && node.operands.size() == 2 && node.operands.back().op == IrOp::Nil)
-            tests[owner].push_back(node.text);
+        if (node.op == IrOp::Binary && node.operands.size() == 2 && node.operands.back().op == IrOp::Nil) {
+            const auto& tested = node.operands.front();
+            if (tested.op == IrOp::Load && program.symbols[tested.symbol].name == "$present")
+                ++reads[owner];
+            else
+                tests[owner].push_back(node.text);
+        }
         for (const auto* nodes : {&node.operands, &node.body, &node.alternative})
             for (const auto& child : *nodes) visit(child, owner);
     };
@@ -145,6 +153,7 @@ export let Presence = module:program.Entry (
     check_equal(selections, std::size_t{0}, "no tag selection is left in walk and missing");
     check(tests["walk"] == std::vector<std::string>{"!="}, "walk tests its node with != nil");
     check(tests["missing"] == std::vector<std::string>{"=="}, "missing tests its value with == nil");
+    check(reads["walk"] == 1 && reads["missing"] == 0, "walk's one present read is tested, missing has none");
 }
 
 NEURA_TEST(generics, specialized_functions_agree_with_the_reference_evaluator) {

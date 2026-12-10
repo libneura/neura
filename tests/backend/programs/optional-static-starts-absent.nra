@@ -8,13 +8,14 @@ import * from Std.Core.Optional;
 // initializer that runs first, or from a base's initializer that reenters
 // the type sees nil, never an uninitialized global (Types.md, Static
 // initialization). Each layout: a one-word `C?`, a `V?` of a scalar, a
-// record and a tuple, an `any?`, and `C??` and `int??`, whose absence is
-// None, not Some(nil).
+// record, a tuple, a list and an enum whose payloads hold text and an array,
+// an `any?`, and `C??` and `int??`, whose absence is None, not Some(nil).
 let Marker = class (
     export let size: int = 3;
 );
 
 const Pair = record (left: int, right: string);
+const Shape = enum (Dot, Circle(int), Label(string, int[]));
 
 let Defaults = class (
     export static let seen: string = inspect();
@@ -22,12 +23,15 @@ let Defaults = class (
     static let count: int?;
     static let pair: Pair?;
     static let tuple: (int, string)?;
+    static let items: List<int>?;
+    static let shape: Shape?;
     static let anything: any?;
     static let nested: Marker??;
     static let numbers: int??;
 
     static const inspect = func -> string => (reference == nil).to_string() + " " + (count == nil).to_string()
         + " " + (pair == nil).to_string() + " " + (tuple == nil).to_string() + " "
+        + (items == nil).to_string() + " " + (shape == nil).to_string() + " "
         + (anything == nil).to_string() + " " + (nested == nil).to_string() + " "
         + (numbers == nil).to_string();
 );

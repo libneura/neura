@@ -44,7 +44,17 @@ must contain none. The minor can be higher when it includes expression
 operations or nil metadata from the program or its library imports. The
 reader must reject a file marked as older than the features it contains.
 
+Every fixture links a library class, so it is written as NeuraIR 1.21 and
+its minor no longer shows the lowest version its operations need. With
+--minimum, the directory holds modules that name no class, interface or `any`
+(tests/lifetime/minimum): each is written as exactly the minor its first line
+gives (`// minor: N`), holds lifetime operations exactly when that minor is
+1.14, and a copy marked one minor older is refused with the text its second
+line gives (`// older: TEXT`). So the writer still emits the earliest version
+that can encode the file.
+
 Usage: programs.py <neura> <directory> [fixture]
+       programs.py <neura> <directory> --minimum
 
 Omit the fixture stem to run all programs in the directory.
 """
@@ -60,6 +70,8 @@ parser = argparse.ArgumentParser(description='Check the lifetime program fixture
 parser.add_argument('neura', type=pathlib.Path)
 parser.add_argument('directory', type=pathlib.Path)
 parser.add_argument('fixture', nargs='?', help='run one fixture by its filename stem')
+parser.add_argument('--minimum', action='store_true',
+                    help='check the minor version of the class-free modules in the directory')
 args = parser.parse_args()
 NEURA = args.neura.resolve()
 DIRECTORY = args.directory.resolve()
@@ -162,7 +174,54 @@ def check_minor(module, plain, failures):
             failures.append(f'{module.stem}: the file marked NeuraIR 1.{unsupported_minor} was accepted')
 
 
+MINOR_HEADER = re.compile(r'^// minor: (\d+)\n// older: (.+)$', re.MULTILINE)
+
+
+def check_minimum():
+    """The class-free modules: their exact minor, their lifetime operations and the older copy's refusal."""
+    failures = []
+    sources = sorted(DIRECTORY.glob('*.nra'))
+    if not sources:
+        sys.exit('no modules')
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch = pathlib.Path(scratch)
+        for source in sources:
+            header = MINOR_HEADER.match(source.read_text(encoding='utf-8'))
+            if header is None:
+                failures.append(f'{source.name}: no "// minor:" and "// older:" lines')
+                continue
+            expected, refusal = int(header.group(1)), header.group(2)
+            module = scratch / (source.stem + '.nir')
+            emitted = run(['emit-ir', str(source), '-o', str(module)])
+            if emitted.returncode != 0:
+                failures.append(f'{source.name}: emit-ir failed\n{emitted.stderr}')
+                continue
+            data = bytearray(module.read_bytes())
+            minor = int.from_bytes(data[6:8], 'little')
+            if minor != expected:
+                failures.append(f'{source.name}: NeuraIR 1.{minor}, expected 1.{expected}')
+            listing = run(['emit-ir', '--no-optimize', str(module)])
+            if listing.returncode != 0:
+                failures.append(f'{source.name}: reading the emitted NeuraIR failed\n{listing.stderr}')
+            elif (LIFETIME.search(listing.stdout) is not None) != (expected == LIFETIME_MINOR):
+                failures.append(f'{source.name}: lifetime operations present: '
+                                f'{LIFETIME.search(listing.stdout) is not None}, expected {expected == LIFETIME_MINOR}')
+            data[6:8] = (expected - 1).to_bytes(2, 'little')
+            older = scratch / (source.stem + '.older.nir')
+            older.write_bytes(data)
+            downgraded = run(['emit-ir', '--no-optimize', str(older)])
+            if downgraded.returncode == 0 or refusal not in downgraded.stderr:
+                failures.append(f'{source.name}: a copy marked 1.{expected - 1}: expected "{refusal}", got status '
+                                f'{downgraded.returncode}\n{downgraded.stderr}')
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    print(f'{len(sources)} modules, {len(failures)} failures')
+    return 1 if failures else 0
+
+
 def main():
+    if args.minimum:
+        return check_minimum()
     failures = []
     if os.name == 'nt':
         print('NOT RUN: lifetime execution modes that require --jit=on; Windows has no JIT in 0.3.0')

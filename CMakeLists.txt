@@ -2044,6 +2044,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     # was retargeted after lowering checked it.
     add_test(NAME lifetime-nir-checks COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifetime/nir_checks.py" "$<TARGET_FILE:neura>")
+    # The modules that name no class, interface or `any` are written as the
+    # lowest NeuraIR minor their operations need, 1.14 for a cleanup.
+    add_test(NAME lifetime-nir-minimum COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifetime/programs.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/lifetime/minimum" --minimum)
     add_test(NAME matching-nir COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/nir_versions.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/programs")

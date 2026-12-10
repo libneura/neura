@@ -346,6 +346,7 @@ stdlib-net-socket-seqpacket 1
 laws-qualification 1
 app-frozen-storage 1
 lifetime-nir-checks 1
+lifetime-nir-minimum 1
 parallel-heap-clamp 1
 tooling-lsp_hooks 1
 stdlib-comparators 1

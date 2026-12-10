@@ -420,6 +420,7 @@ lifecycle-unit-release-metadata 1  # measured: Tier 1 Windows shards, run 462165
 lifecycle-unit-semver 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-unit-sha256 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-nir-checks 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+lifetime-nir-minimum 1  # estimate: three emit-ir runs and their refused copies, as lifetime-nir-checks; not yet measured on Windows
 lifetime-wide-recursive-enum 1  # estimate: Linux x86-64 at 1decb0ee took 0.05 s; not yet measured on Windows
 native-pe-container 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 native-pe-dependencies 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

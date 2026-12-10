@@ -22,6 +22,7 @@
 #include "nvm/providers.hpp"
 #include "nvr/format.hpp"
 #include "nvr/names.hpp"
+#include "nvr/records.hpp"
 #include "runner/runner.hpp"
 #include "util/line_endings.hpp"
 #include "util/sha256.hpp"
@@ -377,6 +378,20 @@ private:
     std::set<std::string> getters_;
     // The image's record of fields read through a getter (its GETR section).
     std::set<nvr::FieldWord> getter_reads_;
+    // The image's record descriptors (its RECD section), and each
+    // placement by place, owner and first word.
+    std::optional<nvr::RecordDescriptors> records_;
+    std::map<std::tuple<nvr::RecordPlace, std::uint32_t, std::size_t>, nvr::RecordPlacement> record_places_;
+    const nvr::RecordPlacement* record_at(nvr::RecordPlace place, std::uint32_t owner, std::size_t first) const {
+        const auto found = record_places_.find({place, owner, first});
+        return found == record_places_.end() ? nullptr : &found->second;
+    }
+    std::size_t record_width(const nvr::RecordPlacement& placement) const {
+        return nvr::record_word_types(*records_, placement.record).size() + (placement.optional ? 1 : 0);
+    }
+    // The record of `words` as its descriptor gives it, or nil for an
+    // absent `T?`.
+    InspectedValue record_value(DebugWords words, std::uint32_t record, bool optional) const;
     fs::path cwd_;
     std::map<std::string, Source> sources_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, const nvr::SourceLocation*> locations_;
@@ -867,6 +882,53 @@ InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std:
     return inner;
 }
 
+InspectedValue Adapter::record_value(DebugWords words, std::uint32_t record, bool optional) const {
+    const auto uninitialized = InspectedValue{{nvr::absent, 0, false, "<uninitialized>", 0}};
+    if (optional) {
+        if (words.empty() || !words[0].initialized) return uninitialized;
+        if (words[0].bits == 0) return {{nvr::absent, 0, true, "nil", 0}};
+        words = words.subspan(1);
+    }
+    const auto& descriptor = records_->records.at(record);
+    InspectedValue result{{nvr::absent, 0, true, {}, 0}};
+    result.type = descriptor.name;
+    std::string shown = descriptor.name + "(";
+    std::size_t offset = 0;
+    for (const auto& component : descriptor.components) {
+        std::size_t width = component.types.size();
+        InspectedValue value;
+        if (component.kind == nvr::RecordComponentKind::Words) {
+            if (offset + width > words.size()) return uninitialized;
+            if (width == 1) {
+                value = {words[offset]};
+            } else {
+                // A tuple or an enum component: its words in order.
+                value = {{nvr::absent, 0, true, {}, 0}};
+                value.type = "tuple";
+                value.raw.text = "(";
+                for (std::size_t w = 0; w < width; ++w) {
+                    value.members.emplace_back(std::to_string(w), InspectedValue{words[offset + w]});
+                    value.raw.text += (w ? ", " : "") + words[offset + w].text;
+                }
+                value.raw.text += ")";
+                value.raw.children = value.members.size();
+            }
+        } else {
+            const bool nested_optional = component.kind == nvr::RecordComponentKind::OptionalRecord;
+            width = nvr::record_word_types(*records_, component.record).size() + (nested_optional ? 1 : 0);
+            if (offset + width > words.size()) return uninitialized;
+            value = record_value(words.subspan(offset, width), component.record, nested_optional);
+        }
+        if (!value.raw.initialized) return uninitialized;
+        shown += (result.members.empty() ? "" : ", ") + component.name + ": " + value.raw.text;
+        result.members.emplace_back(component.name, std::move(value));
+        offset += width;
+    }
+    result.raw.text = shown + ")";
+    result.raw.children = result.members.size();
+    return result;
+}
+
 Json Adapter::variable(std::string name, const InspectedValue& inspected) {
     const auto& value = inspected.raw;
     int reference = 0;
@@ -1051,6 +1113,13 @@ void Adapter::launch(const Json& arguments) {
             if (record.may_be_nil)
                 optional_declarations_.insert({static_cast<std::uint8_t>(record.kind), record.index, record.sub});
     if (const auto reads = nvr::decode_getter_reads(*image_)) getter_reads_.insert(reads->begin(), reads->end());
+    if (image_->minor_version >= nvr::record_descriptors_minor_version) {
+        records_ = nvr::decode_record_descriptors(*image_);
+        if (records_)
+            for (const auto& placement : records_->placements)
+                record_places_.emplace(std::tuple{placement.place, placement.owner, std::size_t{placement.first}},
+                                       placement);
+    }
     for (const auto& at : *image_->source_map) {
         locations_.emplace(std::pair{at.function, at.block}, &at);
         if (!sources_.contains(at.path)) {
@@ -1535,13 +1604,33 @@ Json Adapter::variables(const Json& arguments) {
     if (count == 0) count = 1000;
     count = std::min<std::size_t>(count, 1000);
     Json result = Json::Array{};
+    // The place whose words are listed, for its record descriptors.
+    std::optional<std::pair<nvr::RecordPlace, std::uint32_t>> place;
     // `kind` and `owner` name the declarations the words belong to in the
     // image's OPTN records, where a one-word `C?` is told from a `C`.
     const auto append = [&](DebugWords raw, WordNames names, std::size_t first, std::size_t index_offset = 0,
                             std::optional<std::pair<nvr::NullableKind, std::uint32_t>> owner = std::nullopt) {
         std::size_t position = 0;
+        std::size_t covered = 0;
         bindings(names, raw.size(), [&](auto i) { return raw[i].type; },
                  [&](std::size_t i, std::string_view name, std::size_t width) {
+            if (i < covered) return;
+            // A record's words are one variable, named by its binding.
+            if (const auto* record = place && records_ ? record_at(place->first, place->second, i) : nullptr) {
+                const auto length = record_width(*record);
+                if (i + length <= raw.size() && !name.empty()) {
+                    covered = i + length;
+                    if (reference.kind != Variables::Kind::Children && name.starts_with('$')) return;
+                    const auto logical = position++;
+                    if (logical < first || logical - first >= count) return;
+                    auto displayed = std::string(name.substr(0, name.find('.')));
+                    if (displayed.starts_with("$local") && displayed.find(':') != std::string::npos)
+                        displayed = displayed.substr(displayed.find(':') + 1);
+                    result.push_back(variable(std::move(displayed),
+                                              record_value(raw.subspan(i, length), record->record, record->optional)));
+                    return;
+                }
+            }
             if (reference.kind == Variables::Kind::Locals && name.empty()) return;
             if (reference.kind != Variables::Kind::Children && name.starts_with('$')) return;
             const auto logical = position++;
@@ -1570,6 +1659,7 @@ Json Adapter::variables(const Json& arguments) {
     };
     if (reference.kind == Variables::Kind::Locals) {
         const auto& frame = snapshot_.threads.at(reference.frame.thread).frames.at(reference.frame.frame);
+        place = std::pair{nvr::RecordPlace::Slot, frame.function};
         if (names_ && frame.function < names_->slots.size())
             append(frame.slots, names_->slots[frame.function], start, 0,
                    std::pair{nvr::NullableKind::Parameter, frame.function});
@@ -1591,6 +1681,7 @@ Json Adapter::variables(const Json& arguments) {
                 if (chunk.empty()) break;
                 raw.insert(raw.end(), chunk.begin(), chunk.end());
             }
+            place = std::pair{nvr::RecordPlace::Field, reference.value.layout};
             append(raw, names_->fields[reference.value.layout], start, 0,
                    std::pair{nvr::NullableKind::Field, reference.value.layout});
         } else {
@@ -1777,7 +1868,17 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                         adapter.names_->functions.end())
                     refuse();
             }
-            if (found == names.end()) throw std::runtime_error("unknown stored field: " + field);
+            if (found == names.end()) {
+                // A record field is the words its descriptor names.
+                for (std::size_t i = 0; adapter.records_ && i < names.size(); ++i) {
+                    if (names[i].substr(0, names[i].find('.')) != field) continue;
+                    const auto* record = adapter.record_at(nvr::RecordPlace::Field, raw.layout, i);
+                    if (!record) continue;
+                    const auto words = adapter.execution_->debug_children(raw.type, raw.bits, i, adapter.record_width(*record));
+                    return adapter.record_value(words, record->record, record->optional);
+                }
+                throw std::runtime_error("unknown stored field: " + field);
+            }
             const auto values = adapter.execution_->debug_children(
                 raw.type, raw.bits, index, marked ? std::min<std::size_t>(names.size() - index, 1000) : 2);
             const auto tail = names.subspan(index);
@@ -1809,6 +1910,25 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     field.find(':') == field.size() - suffix.size())
                     return stored_field(*receiver, field);
             return std::nullopt;
+        }
+        // A record local is the slots its descriptor names; the last
+        // initialized binding of the name, as for a shadow.
+        std::optional<InspectedValue> record_local(const std::string& identifier) const {
+            const auto& f = adapter.snapshot_.threads.at(frame.thread).frames.at(frame.frame);
+            if (!adapter.records_ || !adapter.names_ || f.function >= adapter.names_->slots.size()) return std::nullopt;
+            const WordNames names = adapter.names_->slots[f.function];
+            const DebugWords slots = f.slots;
+            std::optional<InspectedValue> found;
+            for (std::size_t i = 0; i < names.size() && i < slots.size(); ++i) {
+                if (names[i].substr(0, names[i].find('.')) != identifier) continue;
+                const auto* record = adapter.record_at(nvr::RecordPlace::Slot, f.function, i);
+                if (!record || i + adapter.record_width(*record) > slots.size()) continue;
+                auto value = adapter.record_value(slots.subspan(i, adapter.record_width(*record)), record->record,
+                                                  record->optional);
+                if (!found || value.raw.initialized) found = std::move(value);
+            }
+            if (found && !found->raw.initialized) throw std::runtime_error(identifier + " is not initialized");
+            return found;
         }
         // A tuple local is stored as one slot for each of its words, named
         // `pair.0`, `pair.1` and, for a tuple inside it, `pair.0.1`
@@ -1885,6 +2005,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                 if (!found->raw.initialized) throw std::runtime_error(identifier + " is not initialized");
                 return *found;
             }
+            if (auto record = record_local(identifier)) return std::move(*record);
             if (auto tuple = tuple_local(identifier)) return std::move(*tuple);
             // A local of a generator body whose scope contains a `yield`
             // lives in the generator's state as `$local<M>:<name>`
@@ -2052,6 +2173,16 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                         ? adapter.image_->types[raw.type].kind : nvr::TypeKind::Void;
                     if (field == "length" && (kind == nvr::TypeKind::Array || kind == nvr::TypeKind::List || kind == nvr::TypeKind::Bytes)) {
                         result = {{type(nvr::TypeKind::Unsigned, 64), raw.children, true, std::to_string(raw.children), 0}};
+                        continue;
+                    }
+                    if (!result.members.empty() && result.type != "tuple" && result.type != "enum" &&
+                        !result.type.ends_with("?")) {
+                        // A record's component, by name.
+                        const auto component = std::ranges::find(result.members, field,
+                                                                  &std::pair<std::string, InspectedValue>::first);
+                        if (component == result.members.end())
+                            throw std::runtime_error(result.type + " has no component " + field);
+                        result = InspectedValue(component->second);
                         continue;
                     }
                     result = stored_field(result, field);

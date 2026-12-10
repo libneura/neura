@@ -463,7 +463,7 @@ let Circle = class: Shape (
 );
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let user = new User(7 as int64, "ada");
+        let user = User(7 as int64, "ada");
         let badge = new Badge();
         let circle: Shape = new Circle();
         console.print_line(user.name);
@@ -497,6 +497,63 @@ let App = module:program.Entry (
         self.client.event('terminated')
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertEqual(outputs, 'ada\n')
+
+    def test_a_record_and_an_optional_record_show_their_components(self):
+        # A record local, a T? of a record present and absent, a record in a
+        # field and a nested record: the variables view and a watch show
+        # the components, or nil, as the image's record descriptors give
+        # them (docs/runtime/NVR.md, Record descriptors).
+        path = self.source('values.nra', '''import Std.Io.Console as console;
+import Std.Program as program;
+const Point = record (x: int32, label: string);
+const Line = record (from: Point, to: Point?);
+let Holder = class (
+    export let point: Point = Point(5, "held");
+    export let init = func { };
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let point = Point(7, "ada");
+        let some: Point? = Point(8, "bo");
+        let none: Point? = nil;
+        let line = Line(point, nil);
+        let holder = new Holder();
+        console.print_line(point.label);
+        return program.ExitCode.Ok;
+    };
+);
+''')
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 16}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        variables = {item['name']: item for item in self.client.request(
+            'variables', {'variablesReference': scopes[0]['variablesReference']})['variables']}
+        children = lambda item: {child['name']: child for child in self.client.request(
+            'variables', {'variablesReference': item['variablesReference']})['variables']}
+        point = children(variables['point'])
+        self.assertEqual(point['x']['value'], '7')
+        self.assertIn('ada', point['label']['value'])
+        self.assertEqual(variables['none']['value'], 'nil')
+        self.assertEqual(variables['none']['variablesReference'], 0)
+        some = children(variables['some'])
+        self.assertEqual(some['x']['value'], '8')
+        self.assertIn('bo', some['label']['value'])
+        line = children(variables['line'])
+        self.assertEqual(children(line['from'])['x']['value'], '7')
+        self.assertEqual(line['to']['value'], 'nil')
+        held = children(children(variables['holder'])['point'])
+        self.assertEqual(held['x']['value'], '5')
+        for expression, expected in (('point.x', '7'), ('some.x', '8'), ('line.from.x', '7'), ('holder.point.x', '5')):
+            result = self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})
+            self.assertEqual(result['result'], expected, expression)
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'none'})['result'],
+                         'nil')
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
 
     def test_private_namesakes_stop_in_the_class_that_declares_them(self):
         # docs/lang/Polymorphism.md, Private members: Base's call of its

@@ -4408,8 +4408,7 @@ IrNode Lowering::conditional(const Expr& expr, Context& context, const IrType* e
 
 // A subject that may be read more than once: a local, a parameter or a
 // constant, or a chain of plain field reads from one (an accessor is a call,
-// and `?.` is not a field read). A class or interface reference is not one:
-// reading it may run a class hook.
+// and `?.` is not a field read).
 bool rereadable_place(const IrProgram& program, const IrNode& node) {
     if (node.op == IrOp::Receiver) return true;
     if (node.op == IrOp::Load && node.symbol < program.symbols.size()) {
@@ -7421,7 +7420,7 @@ void Lowering::lower_declaration(SymbolId id) {
         std::vector<IrNode> initializers;
         std::vector<IrNode> static_initializers;
         // The optional fields that start absent are stored first, so no
-        // initializer, hook or constructor ever reads one unwritten.
+        // initializer or constructor ever reads one unwritten.
         std::vector<IrNode> absent_initializers;
         for (const auto& member : declaration.members) {
             if (member.kind == DeclKind::LawProof || member.cast_target ||

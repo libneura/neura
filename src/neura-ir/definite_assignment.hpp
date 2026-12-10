@@ -70,7 +70,8 @@ std::set<const Statement*> check_definite_assignment(std::span<const Parameter> 
 
 // E0593 in a field initializer: it reads no field in `unready` (a later
 // field of its class, or one only a constructor assigns), and it neither
-// uses `instance` nor names a method, even inside a closure.
+// uses `instance` nor names a method, even inside a closure. Outside a
+// closure, `instance.f` is the bare read `f`.
 void check_field_initializer(const Expr& initializer, std::string_view field,
                              std::span<const InstanceMember> members, const std::set<std::string, std::less<>>& unready,
                              bool instance_is_receiver);

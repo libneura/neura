@@ -1,0 +1,143 @@
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Core.TypeInfo as type_info;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+// What typeof, reflection and the library observe of an optional reference:
+// the optional's type (`Shape?`, kind Enum), absent or present, as for an
+// int32?. A present one shows its dynamic class only once narrowed, and a
+// reference that is not optional always shows its own class. JSON null for a
+// field whose class type is not optional is a decoding error.
+let Probes = module:program.Entry (
+    let Shape = class (
+        export let sides: int = 0;
+        export override let to_string = func -> string => "Shape";
+        export override let hash_code = func -> uint32 => 11;
+    );
+
+    let Circle = class:Shape (
+        export override let to_string = func -> string => "Circle";
+        export override let hash_code = func -> uint32 => 22;
+    );
+
+    let Named = interface (
+        export let label = func -> string;
+    );
+
+    let Tag = class implements Named (
+        export let label = func -> string => "tag";
+    );
+
+    let Holder = class (
+        export let shape: Shape? = nil;
+        export let count: int32? = nil;
+        export let take = func(value: Shape?) -> string => if (value == nil) "took nil" else "took " + value.to_string();
+        export let give = func(present: bool) -> Shape? => if (present) new Circle() else nil;
+    );
+
+    let Plain = class (
+        export let shape: Shape = new Shape();
+        export let size: int32 = 0;
+    );
+
+    let Service = interface (
+        export let take = func(shape: Shape?, count: int32?, named: Named?) -> string;
+        export let give = func(present: bool) -> Shape?;
+    );
+
+    let Handler = class implements proxies.InvocationHandler (
+        export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant {
+            let text = context.method.name;
+            for (let argument in context.arguments) {
+                text += " " + seen(argument);
+            }
+            console.print_line("proxy " + text);
+            if (context.method.name == "take") {
+                return variants.of("ok");
+            }
+            let result: Shape? = if (context.arguments[0].get<bool>()) new Circle() else nil;
+            return variants.of(result);
+        };
+    );
+
+    let kind_of = func(info: type_info.TypeInfo) -> string => info.kind.to_string() + " " + info.name;
+
+    let seen = func(value: variants.Variant) -> string =>
+        value.descriptor().name + "/" + value.descriptor().kind.to_string() + "/" +
+        (if (value.is_nil()) "absent" else "present");
+
+    let generic_view = func<T>(value: T) -> string =>
+        kind_of(typeof(value)) + ", " + types.of_value(value).name + ", text " + value.to_string() + ", hash " +
+        value.hash_code().to_string();
+
+    let decoded = func(text: string) -> string => match (bridge.decode(text, types.of<Plain>())) {
+        Result.Ok(value) => "ok " + value.get<Plain>().size.to_string(),
+        Result.Err(problem) => "error " + problem.to_string(),
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let absent: Shape? = nil;
+        let present: Shape? = new Circle();
+        let plain: Shape = new Circle();
+        let count: int32? = 7;
+        let named: Named? = new Tag();
+        let no_name: Named? = nil;
+        let object: class? = new Circle();
+        let nested: Shape?? = Optional<Shape?>.Some(nil);
+        console.print_line("typeof " + kind_of(typeof(absent)) + " | " + kind_of(typeof(present)) + " | " +
+            kind_of(typeof(plain)) + " | " + kind_of(typeof(count)) + " | " + kind_of(typeof(named)) + " | " +
+            kind_of(typeof(object)) + " | " + kind_of(typeof(nested)));
+        console.print_line("same type " + (typeof(absent) === typeof(present)).to_string() + " " +
+            (typeof(no_name) === typeof(Named?)).to_string());
+        if (present != nil) {
+            console.print_line("narrowed " + kind_of(typeof(present)));
+        }
+        let held: any[] = [new Circle(), "text", 5, true];
+        for (let item in held) {
+            console.print_line("any holds " + kind_of(typeof(item)));
+        }
+        console.print_line("generic " + generic_view(absent));
+        console.print_line("generic " + generic_view(present));
+        console.print_line("generic " + generic_view(plain));
+        console.print_line("generic " + generic_view(nested));
+        console.print_line("variants " + seen(variants.of(absent)) + ", " + seen(variants.of(present)) + ", " +
+            seen(variants.of(no_name)) + ", " + seen(variants.of(nested)) + " holding " +
+            seen(variants.of(nested).element(0)));
+        console.print_line("variant index " + variants.of(absent).variant_index().to_string() + " " +
+            variants.of(present).variant_index().to_string() + ", payload " +
+            variants.of(present).element(0).descriptor().name);
+        let holder = new Holder();
+        let reflected = variants.of(holder);
+        console.print_line("field " + seen(reflected.field_named("shape")) + ", " + seen(reflected.field_named("count")));
+        reflected.set_field_named("shape", variants.of(present));
+        console.print_line("set present " + seen(reflected.field_named("shape")) + ", " +
+            (if (holder.shape != nil) "holds a shape" else "holds nil"));
+        reflected.set_field_named("shape", variants.of(absent));
+        console.print_line("set absent " + seen(reflected.field_named("shape")) + ", " +
+            (holder.shape == nil).to_string());
+        let arguments: variants.Variant[list] = new([variants.of(absent)]);
+        console.print_line("invoke " + reflected.invoke_named("take", arguments).get<string>());
+        arguments[0] = variants.of(present);
+        console.print_line("invoke " + reflected.invoke_named("take", arguments).get<string>());
+        arguments[0] = variants.of(false);
+        console.print_line("invoke give " + seen(reflected.invoke_named("give", arguments)));
+        arguments[0] = variants.of(true);
+        console.print_line("invoke give " + seen(reflected.invoke_named("give", arguments)));
+        console.print_line("construct " + seen(variants.construct(types.of<Shape?>(), 0, new)) + ", " +
+            seen(variants.construct(types.of<Shape?>(), 1, new([variants.of(plain)]))));
+        let service: Service = proxies.create<Service>(new Handler());
+        console.print_line(service.take(nil, nil, nil));
+        console.print_line(service.take(new Shape(), 3, new Tag()));
+        console.print_line("proxy result " + (service.give(false) == nil).to_string() + " " +
+            (service.give(true) == nil).to_string());
+        console.print_line("json " + bridge.encode(variants.of(holder)));
+        console.print_line("json " + decoded("{\"shape\":{\"sides\":3},\"size\":2}"));
+        console.print_line("json " + decoded("{\"shape\":null,\"size\":2}"));
+        return program.ExitCode.Ok;
+    };
+);

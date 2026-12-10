@@ -196,7 +196,7 @@ let CodecTests = module (
         test.assert_equal_int32(1, names.cycles);
         test.assert_equal_string("$", names.seen[0]);
         test.assert_equal_string("$.name", names.seen[1]);
-        test.assert_equal_string("$.next.name", names.seen[3]);
+        test.assert_equal_string("$.next[0].name", names.seen[4]);
     };
 
     export let test_mutable_walk = func() -> void {

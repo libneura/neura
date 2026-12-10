@@ -718,8 +718,11 @@ private:
     bool library_enum_type(const IrType& type, std::string_view path, std::string_view module) const;
     IrType generic_enum(SymbolId enumeration, const IrType& argument) const;
     IrType optional_type(IrType payload, const Span& span, const Context& context);
-    Diagnostic member_through_optional(const Expr& member, const IrType& optional, bool testable, bool target,
+    Diagnostic member_through_optional(const Expr& member, const IrType& optional, const IrNode& receiver, bool target,
                                        const Context& context);
+    std::string unnarrowed_reason(const Expr& operand, const IrNode& receiver) const;
+    bool nameable_type(const IrType& type, const Context& context, const Span& span);
+    void withdraw_optional_access(Diagnostic& error);
     std::optional<Span> member_dot(const Expr& member) const;
     void extend_optional_chain(const Expr& expr, const IrType* expected, Diagnostic& error);
     void optional_chain_operand(const Expr& operand, Diagnostic& error);
@@ -880,6 +883,8 @@ private:
     const Expr* optional_chain_ = nullptr;
     // Whether the expected type where the chain stands is optional.
     bool optional_chain_fits_ = false;
+    // Whether withdrawing the chain's '?.' fix leaves a help that says why.
+    bool optional_chain_note_ = false;
     void check_accessor_member(const Declaration& decl, SymbolId owner) const;
     void declare_accessors(const Declaration& decl, SymbolId field);
     void lower_accessors(SymbolId field);
@@ -926,6 +931,7 @@ private:
                                   const std::map<SymbolId, ArgumentMap>& maps) const;
     bool has_default(SymbolId parameter) const;
     IrNode default_value(SymbolId parameter, const IrType& type, const Span& span);
+    IrNode literal_default(const IrAttributeValue& recorded, const IrType& type, const Span& span);
     void record_defaults(SymbolId function, const Declaration& decl, Context& context);
     // Contextual inference of type arguments.
     struct Inference {
@@ -2409,6 +2415,10 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     ctx.initializer = id;
     if (decl.initializer && decl.initializer->kind == ExprKind::Stylesheet)
         stylesheet_constants_[&*decl.initializer] = id;
+    // A field's or a global's initializer narrows as a body does (Types.md,
+    // Optional types): `if (n != nil) n + "!" else "-"` reads a `last` field
+    // `n` as present, as a method or a constructor would.
+    if (decl.initializer) merge_present_reads(proved_present_reads({}, *decl.initializer));
     if (decl.initializer && decl.initializer->kind == ExprKind::Import) {
         if (decl.type) throw Diagnostic(decl.span, "import aliases cannot have a type annotation").with_code("E0704");
         auto target = resolve_import(*decl.initializer);
@@ -3123,7 +3133,7 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
     // a member of an optional through `?.`, a test or `as` (E0592).
     const bool derived_value_member = expr.implicit && intrinsic_value_member(expr.text);
     if (!names_type && !derived_value_member && optional_payload(receiver.type))
-        throw member_through_optional(expr, receiver.type, stable_place(receiver, true), place_expr_ == &expr, context);
+        throw member_through_optional(expr, receiver.type, receiver, place_expr_ == &expr, context);
     auto nominal = receiver_type(receiver.type);
     if (nominal.kind != TypeKind::Object &&
         (receiver.op != IrOp::Reference ||
@@ -5774,8 +5784,12 @@ bool Lowering::stable_place(const IrNode& node, bool binding_root) const {
     case IrOp::Receiver:
         return true;
     case IrOp::Load: {
-        if (node.symbol == no_symbol || !node.operands.empty()) return false;
+        if (node.symbol == no_symbol) return false;
         const auto& item = symbol(node.symbol);
+        // A `const` or `last` member of a module, read through the module.
+        if (!node.operands.empty())
+            return item.kind == SymbolKind::Global && item.constant && node.operands.size() == 1 &&
+                   node.operands.front().type.kind == TypeKind::Module;
         if (item.kind == SymbolKind::Local || item.kind == SymbolKind::Parameter) return binding_root;
         return item.kind == SymbolKind::Global && item.constant;
     }

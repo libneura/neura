@@ -1,0 +1,21 @@
+// A `last` or `const` field, and a `const` global, read in a field or global
+// initializer narrow as in a method or constructor body (Types.md,
+// Narrowing): the initializers run after the earlier fields have their value.
+let Leaf = class (
+    export let n: int = 1;
+);
+const fallback: Leaf? = nil;
+const size: int = if (fallback != nil) fallback.n else 0;
+
+let Holder = class (
+    export last name: string? = "abc";
+    export const leaf: Leaf? = new Leaf();
+    export let shout: string = if (name != nil) name + "!" else "-";
+    export let inferred = if (name == nil) "-" else name + "?";
+    export last count: int = if (leaf != nil && leaf.n > 0) leaf.n else 0;
+    export let total: string;
+
+    export let init = func() {
+        total = if (name != nil) name + "." else "-";
+    };
+);

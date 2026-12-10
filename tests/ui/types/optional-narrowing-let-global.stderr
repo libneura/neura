@@ -5,7 +5,7 @@ error[E0592]: a member read or call through an optional
   |                ^^^^^^^^
   |                ------ this has type Leaf?, which may be absent
   |
-  = help: or bind it to a local and test that: a test does not narrow shared, since a call can change it ('const value = shared;')
+  = help: bind it to a local and test that: a test does not narrow a 'let' global, which any call can change ('const value = shared;')
 help: unwrap it, which traps when it is absent
   |
 5 |         return (shared as Leaf).n;

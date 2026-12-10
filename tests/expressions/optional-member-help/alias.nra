@@ -1,0 +1,11 @@
+// The payload's class is imported under another name, which the unwrap fix
+// would not find as written, so it is not offered.
+import { UniquePointer as Unique } from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let take = func(p: Unique<Point>) -> int64 => 1;
+
+let run = func(owner: Unique<Point>?) -> int64 => take(owner.move());

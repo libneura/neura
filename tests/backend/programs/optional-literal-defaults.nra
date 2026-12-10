@@ -1,0 +1,70 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// A literal or a payload-free variant as the default of an optional
+// parameter is lifted, as an argument is: a call that leaves the parameter
+// out passes a present value. `nil` passes the absent one.
+let Defaults = module:program.Entry (
+    let Light = enum (Red, Green);
+
+    // A variant of a user enum named None is a present value of `Mode?`.
+    let Mode = enum (None, Fast);
+
+    let mode = func(value: Mode? = Mode.None) -> string
+        => if (value == nil) "absent" else if (value == Mode.None) "none" else "fast";
+
+    // A variant of an instance of a generic enum.
+    let Pick = enum<T> (Empty, One(T));
+
+    let pick = func(value: Pick<int>? = Pick<int>.Empty) -> string {
+        if (value == nil) {
+            return "absent";
+        }
+        return match (value) {
+            Pick.Empty => "empty",
+            Pick.One(n) => n.to_string()
+        };
+    };
+
+    let show = func(text: string?, count: int?, ratio: float64?, flag: bool?, light: Light?) -> string {
+        let parts = (text ?? "-") + " " + (if (count != nil) count.to_string() else "-") + " ";
+        parts = parts + (if (ratio != nil) ratio.to_string() else "-") + " ";
+        parts = parts + (if (flag == nil) "-" else if (flag == true) "yes" else "no") + " ";
+        return parts + (if (light == nil) "-" else if (light == Light.Red) "red" else "green");
+    };
+
+    let call = func(text: string? = "x", count: int? = -3, ratio: float64? = 2.5, flag: bool? = true,
+        light: Light? = Light.Green) -> string => show(text, count, ratio, flag, light);
+
+    let absent = func(text: string? = nil, count: int? = nil) -> string => show(text, count, nil, nil, nil);
+
+    let Box = class (
+        export last label: string;
+
+        export let init = func(text: string? = "made", count: int? = 7) {
+            label = show(text, count, nil, nil, nil);
+        };
+
+        export let describe = func(text: string? = "method", flag: bool? = false, light: Light? = Light.Red)
+            -> string => show(text, nil, nil, flag, light);
+    );
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(call());
+        console.print_line(call("y", 4));
+        console.print_line(call(flag: nil, count: 9));
+        console.print_line(call(light: nil));
+        console.print_line(absent());
+        console.print_line(absent(count: 1));
+        console.print_line(new Box().label);
+        console.print_line(new Box("given").label);
+        console.print_line(new Box(count: nil).label);
+        let box = new Box();
+        console.print_line(box.describe());
+        console.print_line(box.describe(light: Light.Green));
+        console.print_line(box.describe(nil, true));
+        console.print_line(mode() + " " + mode(nil) + " " + mode(Mode.Fast));
+        console.print_line(pick() + " " + pick(nil) + " " + pick(Pick<int>.One(4)));
+        return program.ExitCode.Ok;
+    };
+);

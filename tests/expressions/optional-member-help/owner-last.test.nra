@@ -1,0 +1,14 @@
+import * from Std.Core.Pointer;
+let Point = class (
+    export let x: int64 = 0;
+);
+let Holder = class (
+    export last owner: UniquePointer<Point>? = nil;
+);
+let take = func(p: UniquePointer<Point>) -> int64 => 1;
+let run = func(holder: Holder) -> int64 {
+    if (holder.owner != nil) {
+        return take(holder.owner.move());
+    }
+    return 0;
+};

@@ -1,0 +1,9 @@
+// A `let` field is not narrowed in a field initializer either: an earlier
+// initializer's call can change it.
+let Leaf = class (
+    export let n: int = 1;
+);
+let Holder = class (
+    export let leaf: Leaf? = new Leaf();
+    export let count: int = if (leaf != nil) leaf.n else 0;
+);

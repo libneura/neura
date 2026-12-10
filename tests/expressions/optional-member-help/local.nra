@@ -1,0 +1,5 @@
+// A parameter, which a test narrows.
+let Owner = class (
+    export let name: string = "";
+);
+let name = func(owner: Owner?) -> string => owner.name;

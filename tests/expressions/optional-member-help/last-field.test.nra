@@ -1,0 +1,12 @@
+let Owner = class (
+    export let name: string = "";
+);
+let Pet = class (
+    export last owner: Owner? = nil;
+);
+let name = func(pet: Pet) -> string {
+    if (pet.owner != nil) {
+        return pet.owner.name;
+    }
+    return "";
+};

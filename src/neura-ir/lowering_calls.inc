@@ -341,9 +341,24 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         const Expr* character = written.character ? &written
                               : written.kind == ExprKind::Unary && written.operands.front().character
                                   ? &written.operands.front() : nullptr;
-        if (character && type.name != uint8_type.name)
+        const auto* character_payload = optional_payload(type);
+        if (character && (character_payload ? *character_payload : type).name != uint8_type.name)
             decline_character_fix(*character, "a default is a constant, and 'b'A' as T' is not one; write the "
                                               "integer that the literal stands for");
+        // A literal or a variant where `T?` is expected is lifted (Types.md,
+        // Optional types): the default records the payload's constant, and
+        // a call lifts it again (default_value). Where `T??` is expected the
+        // lifted value would be a present absent value, which the record of
+        // a variant cannot tell from the absent one: it stays no constant.
+        auto literal_type = type;
+        if (const auto* payload = optional_payload(type);
+            payload && !optional_payload(*payload) && lowered.op == IrOp::EnumConstruct &&
+            lowered.operands.size() == 1 &&
+            lowered.symbol == library_variant(type.symbol, "Some", span)) {
+            literal_type = *payload;
+            auto inner = std::move(lowered.operands.front());
+            lowered = std::move(inner);
+        }
         auto& target = symbol(params[i]);
         std::uint64_t kind = 0;
         IrAttributeValue literal;
@@ -356,7 +371,7 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
             std::uint64_t magnitude = 0;
             const auto digits = std::string_view(lowered.text).substr(negative ? 1 : 0);
             std::from_chars(digits.data(), digits.data() + digits.size(), magnitude);
-            if (type.name.starts_with("int")) {
+            if (literal_type.name.starts_with("int")) {
                 kind = 1;
                 literal = attribute_signed(negative ? static_cast<std::int64_t>(0 - magnitude)
                                                     : static_cast<std::int64_t>(magnitude));
@@ -368,7 +383,7 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         }
         case IrOp::Float:
             kind = 3;
-            literal = attribute_unsigned(parse_float_literal(lowered.text, *float_format(type)).bits);
+            literal = attribute_unsigned(parse_float_literal(lowered.text, *float_format(literal_type)).bits);
             break;
         case IrOp::String:
             kind = 4;
@@ -406,18 +421,32 @@ bool Lowering::has_default(SymbolId parameter) const {
 }
 
 IrNode Lowering::default_value(SymbolId parameter, const IrType& type, const Span& span) {
-    const auto& item = symbol(parameter);
-    if (const auto* variant = find_attribute(item, AttributeId::ParameterDefaultVariant)) {
-        auto result = node(IrOp::Reference, span, type);
-        result.symbol = variant->value.symbol;
-        if (has_enum_payload(program_, symbol(result.symbol).owner)) result.op = IrOp::EnumConstruct;
-        return result;
+    // A copy: `type` may name a symbol's type, and the lift below looks up
+    // the variant Some.
+    const IrType optional = type;
+    // A default of an optional parameter other than its `nil` records the
+    // payload's constant, and the call lifts it (record_defaults).
+    const auto* payload = optional_payload(optional);
+    if (const auto* variant = find_attribute(symbol(parameter), AttributeId::ParameterDefaultVariant)) {
+        const auto id = variant->value.symbol;
+        const bool lifted = payload && symbol(id).owner != optional.symbol;
+        auto result = node(IrOp::Reference, span, lifted ? *payload : optional);
+        result.symbol = id;
+        if (has_enum_payload(program_, symbol(id).owner)) result.op = IrOp::EnumConstruct;
+        return lifted ? lift(std::move(result), optional, span) : result;
     }
     const auto* recorded = literal_parameter_default(program_, parameter);
-    if (!recorded || recorded->items.size() != 2)
-        throw Diagnostic(span, "parameter '" + item.name + "' has no default").with_code("E0899");
-    const auto& literal = recorded->items[1];
-    switch (recorded->items[0].integer) {
+    // A nil default (kind 5) is no default (has_default).
+    if (!recorded || recorded->items.size() != 2 || recorded->items[0].integer > 4)
+        throw Diagnostic(span, "parameter '" + symbol(parameter).name + "' has no default").with_code("E0899");
+    const auto constant = *recorded;
+    if (payload) return lift(literal_default(constant, *payload, span), optional, span);
+    return literal_default(constant, optional, span);
+}
+
+IrNode Lowering::literal_default(const IrAttributeValue& recorded, const IrType& type, const Span& span) {
+    const auto& literal = recorded.items[1];
+    switch (recorded.items[0].integer) {
     case 0: {
         auto result = node(IrOp::Boolean, span, type);
         result.text = literal.integer != 0 ? "true" : "false";
@@ -426,7 +455,7 @@ IrNode Lowering::default_value(SymbolId parameter, const IrType& type, const Spa
     case 1:
     case 2: {
         auto result = node(IrOp::Integer, span, type);
-        result.text = recorded->items[0].integer == 1 ? std::to_string(attribute_signed_value(literal))
+        result.text = recorded.items[0].integer == 1 ? std::to_string(attribute_signed_value(literal))
                                                             : std::to_string(literal.integer);
         return result;
     }
@@ -435,14 +464,11 @@ IrNode Lowering::default_value(SymbolId parameter, const IrType& type, const Spa
         result.text = float_text(float_value(literal.integer, *float_format(type)));
         return result;
     }
-    case 4: {
+    default: {
         auto result = node(IrOp::String, span, type);
         result.text = literal.text;
         return result;
     }
-    default:
-        // A nil default is no default (has_default).
-        throw Diagnostic(span, "parameter '" + item.name + "' has no default").with_code("E0899");
     }
 }
 

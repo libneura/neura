@@ -433,8 +433,11 @@ std::string default_text(const IrProgram &program, const IrSymbol &parameter) {
     case 2:
         return std::to_string(literal.integer);
     case 3: {
-        // The literal is the value's encoding at the parameter's width.
-        const auto format = float_format(parameter.type);
+        // The literal is the value's encoding at the parameter's width, or
+        // at its payload's when the parameter is optional.
+        auto format = float_format(parameter.type);
+        if (!format && parameter.type.kind == TypeKind::Enum && parameter.type.arguments.size() == 1)
+            format = float_format(parameter.type.arguments.front());
         if (!format)
             return {};
         const auto bits = literal.integer;

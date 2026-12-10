@@ -1604,8 +1604,9 @@ private:
     //    borrows, only as that rebuild (E0402): an Allocate of the record's
     //    constructor right after a constant local saved the place, each `last`
     //    component read from that local;
-    //  - a borrow of a component only of a place whose components on the way
-    //    are `let`, under a place that can be assigned (E0402).
+    //  - a `mut` call's receiver and a borrow of a component only on a place
+    //    whose components on the way are `let`, under a place that can be
+    //    assigned (E0402).
     // After specialization the program is the compiler's own: records are
     // tuples and inlining moves a constructor's stores, so this is checked
     // only before records are erased, on NeuraIR as lowered and as .nir holds it.
@@ -1814,6 +1815,13 @@ private:
                 report(node.span, "a call of the constructor " + name(node.symbol) +
                                       (valid(scope.function) ? " in " + name(scope.function) : std::string()) +
                                       ": a constructor runs only on a new object");
+            // A `mut` method borrows its receiver, the caller's place (E0402).
+            if (valid(node.symbol) && has_attribute(symbol(node.symbol), AttributeId::FunctionMut) &&
+                !node.operands.empty())
+                if (const auto reason = unwritable_record_place(node.operands.front(), scope.function))
+                    report(node.span, "the receiver of the 'mut' method " + name(node.symbol) +
+                                          (valid(scope.function) ? " in " + name(scope.function) : std::string()) +
+                                          " is not a writable place: " + *reason);
             last_operands(node, flow, scope);
             return;
         case IrOp::Return:

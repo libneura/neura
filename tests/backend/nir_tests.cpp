@@ -7657,8 +7657,9 @@ export const loose = func() -> int => 1;
 // only in the forms lowering emits: in its own class's `init`, through
 // `instance`, once, before `instance` escapes; a store into a borrowed record
 // only as the rebuild that copies each `last` component from the place; and
-// a borrow only on a place whose components on the way are `let`. Each
-// forgery is refused with its reason, and at the .nir build route as E0706.
+// a `mut` call or a borrow only on a place whose components on the way are
+// `let`. Each forgery is refused with its reason, and at the .nir build
+// route as E0706.
 NEURA_TEST(nir, last_store_forgeries_are_refused) {
     const auto directory = fs::temp_directory_path() / "neura-nir-last-forgeries";
     fs::create_directories(directory);
@@ -7883,6 +7884,35 @@ export const run = func() -> int {
     qp.constant = true;
     set_attribute(qp, AttributeId::BindingLast, attribute_bool(true));
     refused(last_component, "a borrow of a last component", "through the 'last' component");
+    // A `mut` call through a component made `last`, and on a constant field.
+    refused(last_component, "a mut call through a last component", "is not a writable place: it is reached through");
+    auto constant_field = honest;
+    auto& dr = constant_field.symbols[find(honest, "r", SymbolKind::Field, "D")];
+    dr.constant = true;
+    set_attribute(dr, AttributeId::BindingLast, attribute_bool(true));
+    refused(constant_field, "a mut call on a constant field", "cannot be assigned");
+
+    // A `mut` call on a construction, which is no place.
+    auto temporary = honest;
+    const auto bump = find(honest, "bump", SymbolKind::Function, "P");
+    check(edit(body_of(temporary, find(honest, "run", SymbolKind::Function)), [&](IrNode& node) {
+              if (node.op != IrOp::VirtualCall || node.symbol != bump || node.operands[0].op != IrOp::Load) return false;
+              IrNode one{};
+              one.op = IrOp::Integer;
+              one.text = "1";
+              one.type = honest.symbols[find(honest, "k", SymbolKind::Field, "P")].type;
+              one.span = node.span;
+              IrNode made{};
+              made.op = IrOp::Allocate;
+              made.symbol = find(honest, "init", SymbolKind::Function, "P");
+              made.type = node.operands[0].type;
+              made.span = node.span;
+              made.operands = {call_none(node), one};
+              node.operands[0] = made;
+              return true;
+          }),
+          "p.bump() was found");
+    refused(temporary, "a mut call on a construction", "is not a writable place", true);
     fs::remove_all(directory);
 }
 

@@ -592,7 +592,7 @@ export let Model = module (
     /// that declares it.
     export let is_standard_optional = func(type: TypeDescriptor) -> bool =>
         type.kind == kinds.TypeKind.Enum && type.generic_origin == "Optional" &&
-            strings.ends_with(type.identity, "@std/std/core/optional.nra");
+        strings.ends_with(type.identity, "@std/std/core/optional.nra");
 
     /// @brief A Variant of a value already held in an any.
     .Since("0.3.0")

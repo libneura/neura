@@ -85,6 +85,8 @@ app-ui-dom-browser 30  # estimate: unmeasured on Windows; the DOM adapter tests 
 expressions-string-joins 25  # estimate: not yet measured on Windows (about 40 neura runs)
 expressions-returned-conditionals 20  # estimate: not yet measured on Windows (about 70 neura runs)
 expressions-interpolation-text 10  # estimate: five small programs, two builds each, four runs per build
+expressions-multiple-assignment 30  # estimate: not yet measured (about 300 neura runs)
+expressions-multiple-assignment-scale 10  # estimate: not yet measured
 expressions-nil-elision 150  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-regalloc 147  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 project-build 144  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

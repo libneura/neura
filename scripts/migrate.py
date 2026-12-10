@@ -89,6 +89,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# check-doc-examples.py, whose parser finds the documented code, comes from
+# this script's own directory, whatever --root names, so that a tree to
+# rewrite need not hold it.
+SCRIPTS = Path(__file__).resolve().parent
 TIMEOUT = 300
 
 
@@ -396,6 +400,21 @@ CATEGORIES = {
                         "docs/diagnostics/E0582.md", "docs/diagnostics/E0583.md", "docs/lang/Neura0.3.1.md"),
         # The introducer the fix replaces.
         spelling=r"\b(?:let|const)\b",
+    ),
+    # The retired listed destructuring `let (a, b) = x, y;` (E0224), one
+    # value per name, becomes the multiple declaration `let a, b = x, y;`:
+    # the parentheses go, and a tuple annotation's elements are written
+    # after the names, one type for a run of names with the same element.
+    # Its own tests keep the old form.
+    "listed-destructuring": Category(
+        codes=("E0224",),
+        skip=HISTORY + ("tests/ui/bindings/retired-listed-destructuring*", "docs/diagnostics/E0224.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\b(?:let|const) \([^`\n)]*\)[^`\n=]*=[^`\n;]*,[^`\n]*`",
+        # From the '(' before the names to the end of the annotation, or to
+        # the ')' when there is none: the fix removes the parentheses and
+        # writes the types after the names.
+        spelling=r"(?:(?<=\blet )|(?<=\bconst ))\([^()=;]*\)(?:\s*:\s*\([^=;]*\))?",
     ),
     # The retired list suffix `T[list]` (E0297) becomes `List<T>`: the fix
     # writes `List<` before the element type once for each `[list]` and
@@ -803,7 +822,7 @@ def fix_markdown(neura: Path, path: str, category: Category, dry_run: bool, repo
     codes = ",".join(category.codes)
     prose = category.prose
     spelling = re.compile(category.spelling) if category.spelling else None
-    module = load_script(ROOT / "scripts" / "check-doc-examples.py")
+    module = load_script(SCRIPTS / "check-doc-examples.py")
     source = ROOT / path
     text = source.read_text(encoding="utf-8")
     lines = text.split("\n")

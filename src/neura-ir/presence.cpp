@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -297,6 +298,8 @@ private:
 
     static void assigned_in(const Statement& stmt, std::set<std::string, std::less<>>& names) {
         if (stmt.kind == StmtKind::Assignment) assigned(stmt.expressions.front(), names);
+        if (stmt.kind == StmtKind::MultipleAssignment)
+            for (std::size_t i = 0; i < stmt.targets; ++i) assigned(stmt.expressions[i], names);
         for (const auto& expr : stmt.expressions) assigned_in(expr, names);
         if (stmt.declaration && stmt.declaration->initializer) assigned_in(*stmt.declaration->initializer, names);
         for (const auto* list : {&stmt.body, &stmt.alternative, &stmt.initializer, &stmt.step})
@@ -586,6 +589,20 @@ private:
             else if (destination.kind != ExprKind::Name) read(destination, flow.present);
             read(stmt.expressions[1], flow.present);
             kill_place(flow, destination);
+            return;
+        }
+        case StmtKind::MultipleAssignment: {
+            // `a, b = x, y;` (CoreLanguage.md, Multiple assignment): every
+            // place's receivers and indices, then every value, then the
+            // stores, each of which forgets what was known of its place.
+            const auto places = std::span(stmt.expressions).first(stmt.targets);
+            for (const auto& destination : places) {
+                if (destination.kind == ExprKind::Member) read_receiver(destination, flow.present);
+                else if (destination.kind != ExprKind::Name) read(destination, flow.present);
+            }
+            for (auto i = stmt.targets; i < stmt.expressions.size(); ++i) read(stmt.expressions[i], flow.present);
+            for (const auto& destination : places)
+                if (destination.kind != ExprKind::Name || destination.text != "_") kill_place(flow, destination);
             return;
         }
         case StmtKind::While:

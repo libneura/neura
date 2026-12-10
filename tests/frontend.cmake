@@ -995,23 +995,23 @@ let a: Locked = new;
 check_rejection(new-in-untyped-list "let items = [new];" "2:14" "E0420")
 
 # Typed multi-binding (Types.md, Tuples).
-check_rejection(multi-binding-value-count "let (a, b) = 1, 2, 3;" "2:14" "E0436.*3 values for 2 names")
-check_rejection(multi-binding-type-count "let (a, b): (int,) = 1, 2;" "2:13" "E0436.*1 type for 2 names")
-check_rejection(multi-binding-annotation "let (a, b): int[] = 1, 2;" "2:13" "E0437")
-check_rejection(multi-binding-element-type "let (a, b): (int, string) = 1, 2;" "2:32" "E0403.*expected string, got int32")
+check_rejection(multi-binding-value-count "let a, b = 1, 2, 3;" "2:12" "E0436.*3 values for 2 names")
+check_rejection(multi-binding-type-count "let (a, b): (int,) = (1, 2);" "2:13" "E0436.*1 type for 2 names")
+check_rejection(multi-binding-annotation "let (a, b): int[] = (1, 2);" "2:13" "E0437")
+check_rejection(multi-binding-element-type "let a: int, b: string = 1, 2;" "2:28" "E0403.*expected string, got int32")
 check_rejection(multi-binding-tuple-type "let (a, b): (int, string) = (1, 2);" "2:33" "E0403.*expected string, got int32")
 check_rejection(multi-binding-names-not-in-scope [=[
 const f = func() -> int {
-    let (a, b) = 1, a;
+    let a, b = 1, a;
     return b;
 };
-]=] "3:21" "E0304.*unknown name 'a'")
+]=] "3:19" "E0304.*unknown name 'a'")
 check_rejection(multi-binding-duplicate [=[
 const f = func() -> int {
-    let (a, a) = 1, 2;
+    let a, a = 1, 2;
     return a;
 };
-]=] "3:13" "E0301.*duplicate local binding 'a'")
+]=] "3:12" "E0301.*duplicate local binding 'a'")
 
 # Anonymous classes (Types.md, Anonymous classes).
 check_rejection(anonymous-distinct-occurrences [=[

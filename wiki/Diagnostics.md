@@ -52,6 +52,7 @@ Errors about the grammar.
 | [E0221](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0221.md) | malformed generator or yield |
 | [E0222](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0222.md) | yield outside a generator |
 | [E0223](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0223.md) | retired conversion declaration |
+| [E0224](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0224.md) | retired listed destructuring |
 | [E0225](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0225.md) | positional argument after a named argument |
 | [E0226](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0226.md) | default value on a parameter that takes none |
 | [E0227](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0227.md) | malformed interpolated string |
@@ -300,6 +301,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0593](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0593.md) | use of a partly constructed instance |
 | [E0594](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0594.md) | overridable code run on a constructor's instance |
 | [E0595](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0595.md) | static field without an initializer |
+| [E0598](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0598.md) | a place assigned twice in one multiple assignment |
 | [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
 | [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md) | let on a declaration that is closed |

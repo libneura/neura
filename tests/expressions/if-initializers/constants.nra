@@ -1,0 +1,27 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// A `const` initializer declares a constant scoped to the `if`, as a `let`
+// one declares a variable (CoreLanguage.md, If initializers): one name, or
+// several names given one value each, evaluated once before the condition.
+const note = func(text: string, value: int) -> int {
+    console.print_line(text);
+    return value;
+};
+
+const pick = func(x: int) -> int {
+    if (const a = note("a", x * 2); a > 4) {
+        return a;
+    } else if (const b, c = note("b", a + 1), note("c", x); b > c) {
+        return b + c;
+    }
+    return 0;
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{pick(3)}");
+        console.print_line($"{pick(1)}");
+        return program.ExitCode.Ok;
+    };
+);

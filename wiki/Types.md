@@ -136,30 +136,27 @@ flattened into the run. A tuple of more than 64 value words is
 reference stored in it keeps the identity of the object it names. See
 [Backend](Backend#tuples-and-enums-are-words).
 
-### Typed and listed destructuring
+### Typed destructuring
 
-A destructuring declaration can annotate its names with a tuple type, and it
-can give each name its own value:
+A destructuring declaration can annotate its names with a tuple type:
 
 ```text
-destructuring := ("let" | "const") "(" names ")" [":" tuple-type] "=" values ";"
+destructuring := ("let" | "const") "(" names ")" [":" tuple-type] "=" expression ";"
 names         := name ("," name)* [","]
-values        := expression ("," expression)*
 ```
 
-With one value, that value is the tuple to destructure, as above; an
-annotation checks it, and a tuple literal takes the annotation as its
-expected type. With two or more values, there is one value for each name, in
-order, and each value is lowered with its element of the annotation as its
-expected type, so a value that needs a type, such as `new` without a class
-([Object lifecycle](ObjectLifecycle#target-typed-new)), takes it from the
-annotation. Without an annotation each name has its value's type. The values
-are evaluated from left to right before any name is bound, so no name is in
-scope in the values. A count that differs from the number of names is
-[E0436](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0436.md), and an annotation that is not a tuple type is
-[E0437](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0437.md). The declaration is a statement in a block or
-at file level, where destructuring is allowed; a module or class body declares
-its members one at a time.
+The annotation checks the value, and a tuple literal takes it as its
+expected type. A count of types that differs from the number of names is
+[E0436](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0436.md), and an annotation that is not a tuple type
+is [E0437](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0437.md). The declaration is a statement in a block
+or at file level; a module or class body declares its members one at a time.
+
+Names in parentheses take a single tuple. Several names with one value each
+are a [multiple declaration](CoreLanguage#multiple-declarations), `let a, b
+= x, y;`, without parentheses; it can also take a single tuple apart, and
+gives each name its own type, as in `let a, b: int = pair;`. The 0.3.0
+spelling with parentheses, `let (a, b) = x, y;`, is
+[E0224](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0224.md), whose fix writes the multiple declaration.
 
 <!-- example: check -->
 ```neura
@@ -171,9 +168,9 @@ let Point = class (
     };
 );
 
-let (width, height) = 640, 480;
-const (origin, corner): (Point, Point) = new, new(width);
-let (label, scale): (string, float64) = "zoom", 2.0;
+let (width, height): (int, int) = (640, 480);
+const origin, corner: Point = new, new(width);
+let label: string, scale: float64 = "zoom", 2.0;
 ```
 
 ## Type overlays
@@ -654,6 +651,8 @@ let bounded = measure<Reading>(reading);
 `as` resolves statically: it uses the conformance of the source's static type, a class, an interface reference or a type parameter whose bound lists `Convertible<T>`, to exactly `T`. When there is none, the usual numeric or checked reference cast rules apply. A call of `convert` itself selects the alternative by the type expected where it stands, and is ambiguous where nothing is expected ([E0409](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0409.md)). Through a `Convertible<T>` reference, or a type parameter bounded by one, the call dispatches to the instance's alternative for `T`. An interface that extends several instances of `Convertible`, or a type parameter bounded by several, reaches one requirement for each: `as T`, and a call of `convert` where a `T` is expected, go through the instance whose argument is `T`, and a call where nothing is expected is ambiguous. `is` always tests the reference type. Converting a nil receiver traps like any other instance method call.
 
 A value is converted only where `as T` is written. An argument, an assignment or a returned value is never converted implicitly. Among the alternatives of an overloaded function, one that takes the arguments as written wins over one that would need a conversion, whatever their ranks: `log(new Meters())` calls `log(value: any)` rather than `log(value: int64)`. A conversion gives an alternative no rank of its own: where every alternative needs one, an argument it converts ranks with one packed into `any`, so the call may be ambiguous ([E0409](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0409.md)). Only where no alternative applies without a conversion is the argument one that was converted where it was passed before 0.3.1, which is [E0584](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0584.md); its fix writes `as T`, with `T` spelled as the parameter declares it where that spelling names the type at the argument. The retired declaration `let.as T = func -> T` is [E0223](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0223.md), whose fix writes the conformance. A conversion that can fail is a method of its own that returns an optional or a result; there is no `TryConvertible`.
+
+Optional layers are part of the target. `e as T` uses the conformance to exactly `T`: a class that conforms to both `Convertible<string>` and `Convertible<string?>` converts with the `string?` alternative in `value as string?`. Only when there is no such conformance and `T` is `U?` does `as` convert to `U` by the same rule and lift the result, so `value as string??` takes the `string?` alternative and adds one layer, and a class that conforms only to `Convertible<string>` gives `value as string?` by lifting its `string`. A conformance to `string?` does not convert to `string`: `value as string` is then [E0415](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0415.md), whose help names `as string?`. No conversion runs under an optional layer. With `k: K?` and `K` conforming to `Convertible<Base>`, `k as Base?` and `k as Base` are [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md), as `k as string?` is, and the help unwraps first; the class row of [casts and optionals](#casts-and-optionals) applies only when the two classes are related by inheritance, and there the built-in cast is used, never a conformance. An argument for a parameter `U?` that converts to `U` only through a conformance is E0584 with the fix `as U`, after which the argument is lifted. An initializer is not converted either: `const text: string? = value` is E0403, as `const text: string = value` is.
 
 A class inherits its base's conformances and their alternatives, and declares only the conversions it adds or replaces. An alternative whose result type a base converts to overrides that base's alternative, and the declaration is written with `override`; an alternative with a type of its own adds a conversion, for a `Convertible<T>` the class lists. `override` where no alternative replaces one, or no `override` where one does, is [E0502](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0502.md). `as` resolves by the static type to the nearest class that declares the alternative, and the call runs the most derived alternative for its result type, as any method call does. An override replaces the base's conversion and cannot call it, since `super` calls only the base constructor ([E0506](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0506.md)). A base's `convert` that implements no conformance is an ordinary method, which a derived class overrides only with the same signature.
 

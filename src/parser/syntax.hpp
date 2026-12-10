@@ -305,6 +305,10 @@ struct Statement {
         // generator body: the value is expressions[0]. `keyword` is the
         // contextual word.
         Defer, Using, Yield,
+        // docs/lang/CoreLanguage.md, Multiple assignment. `a, b = x, y;`:
+        // `expressions` holds the `targets` places, then the values, one
+        // per place or a single tuple. A place written `_` is a Name "_".
+        MultipleAssignment,
     };
 
     Kind kind;
@@ -337,8 +341,20 @@ struct Statement {
     // the `if` when `body` cannot complete normally).
     bool negated_narrowing{};
     // A destructuring declaration's tuple annotation, `let (a, b): (A, B)`.
-    // Its `expressions` hold one initializer, or one per name.
+    // Its `expressions` hold one initializer, the tuple.
     std::optional<TypeSyntax> binding_type{};
+    // A Destructure written as a multiple declaration (docs/lang/
+    // CoreLanguage.md, Multiple declarations): `let a, b: int = x, y;`.
+    // `binding_types` holds each name's annotation, the type written after
+    // its group of names, or none for a group without one; `expressions`
+    // holds one value per name, a single tuple, or none for `last a: T;`.
+    // `last_bindings` is set for `last`, with `constant_bindings`.
+    bool listed_names{};
+    bool last_bindings{};
+    std::vector<std::optional<TypeSyntax>> binding_types{};
+    // A MultipleAssignment's number of places, the first `targets` of
+    // `expressions`.
+    std::size_t targets{};
     // A Block written `static scope { ... }` (Modules.md, Startup blocks).
     // `keyword` spans the two words `static scope`.
     bool startup{};

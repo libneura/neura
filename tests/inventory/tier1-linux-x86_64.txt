@@ -121,6 +121,8 @@ expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
 expressions-interpolation-text
+expressions-multiple-assignment
+expressions-multiple-assignment-scale
 frontend
 fs-prefix-race
 hook-operations

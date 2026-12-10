@@ -1,0 +1,10 @@
+// A class that extends Base and also conforms to Convertible<Base> is
+// E0588 at the class, so `as Base`, with or without an optional layer, is
+// only ever the built-in upcast; frontend.cmake checks the same through a
+// type parameter bounded by both.
+import { Convertible } from Std.Core.Convertible;
+
+let Base = class ( export let size: int = 3; );
+let K = class:Base implements Convertible<Base> (
+    export let convert = func() -> Base => new Base();
+);

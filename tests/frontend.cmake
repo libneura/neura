@@ -270,6 +270,33 @@ let Box = class (
     export let.as int64 = func -> int64 => 1;
 );
 ]=] "3:[1-9][0-9]*" "E0223.*'let[.]as' is retired")
+check_rejection(optional-initializer-not-converted [=[
+import { Convertible } from Std.Core.Convertible;
+let Box = class implements Convertible<string> (
+    export let convert = func -> string => "box";
+);
+const use = func(box: Box) -> string? { const text: string? = box; return text; };
+]=] "6:[1-9][0-9]*" "E0403.*expected string[?], got Box")
+# A type parameter bounded by Base and by Convertible<Base>: `as Base`,
+# lifted or under an optional layer, is the built-in upcast (a class_cast),
+# and only `convert()` calls the member (docs/lang/Types.md, Conversions).
+file(WRITE "${TEST_DIR}/conversion-upcast-bound.nra" [=[
+import { Convertible } from Std.Core.Convertible;
+let Base = class ( export let size = func() -> int64 => 3; );
+const plain = func<T: [Base, Convertible<Base>]>(item: T) -> Base => item as Base;
+const lifted = func<T: [Base, Convertible<Base>]>(item: T) -> Base? => item as Base?;
+const both = func<T: [Base, Convertible<Base>]>(item: T?) -> Base? => item as Base?;
+const called = func<T: [Base, Convertible<Base>]>(item: T) -> Base => item.convert();
+]=])
+run_success(upcast_bound_ir emit-ir --no-optimize "${TEST_DIR}/conversion-upcast-bound.nra")
+string(REGEX MATCHALL "class_cast : Base#" upcast_bound_casts "${upcast_bound_ir}")
+string(REGEX MATCHALL "virtual_call %[0-9]+ : Base#" upcast_bound_calls "${upcast_bound_ir}")
+list(LENGTH upcast_bound_casts upcast_bound_cast_count)
+list(LENGTH upcast_bound_calls upcast_bound_call_count)
+if(NOT upcast_bound_cast_count EQUAL 3 OR NOT upcast_bound_call_count EQUAL 1)
+    message(FATAL_ERROR "Expected three upcasts and one convert call, got ${upcast_bound_cast_count} and "
+                        "${upcast_bound_call_count}\n${upcast_bound_ir}")
+endif()
 
 check_rejection(reference-nil [=[
 let unavailable: &int = nil;

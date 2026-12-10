@@ -939,9 +939,11 @@ IrNode Lowering::argument_value(const Expr& expr, std::size_t index, const IrTyp
         // receiver: the conversion to it is checked here (E0466, E0605).
         reject_erasure(lowered.type, expected, expr.operands[index].span);
         if (!assignable(lowered.type, expected)) {
-            if (const auto method = cast_method(lowered.type, expected); method != no_symbol)
-                return implicit_conversion(method, std::move(lowered), expr.operands[index], expected, context,
-                                           origin ? origin->syntax : nullptr);
+            if (const auto [method, converted] = argument_conversion(lowered.type, expected); method != no_symbol) {
+                auto argument = implicit_conversion(method, std::move(lowered), expr.operands[index], converted,
+                                                    context, converted == expected && origin ? origin->syntax : nullptr);
+                return fit_optional(std::move(argument), expected, expr.operands[index].span, context);
+            }
         }
         if (expected.kind == TypeKind::Any) return pack_any(std::move(lowered), expr.operands[index].span);
         // Lowered before inference chose `T`: a parameter `T?` lifts it now.

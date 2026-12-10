@@ -917,6 +917,22 @@ IrNode Lowering::nil_cast(const Expr& expr, const IrType& target) {
 // exactly when `e as T` would not trap (on an `any?`, where `as` is E0493,
 // as the test of an `any` on a present value), and a row that converts or lifts is
 // not a test.
+// Whether `as` from `from` to `to` would run a Convertible conformance:
+// one to exactly `to` (or to its payload, as exact_conversion looks), unless
+// `to` is a class that `from` extends, which the upcast reaches.
+bool Lowering::converted_under_optional(const IrType& from, const IrType& to) {
+    if (upcast_target(from, to)) return false;
+    return argument_conversion(from, to).first != no_symbol;
+}
+
+// Whether `target`, with its optional layers removed, is a class or interface
+// that `source` is assignable to: the built-in upcast, not a conversion.
+bool Lowering::upcast_target(const IrType& source, const IrType& target) {
+    const IrType* inner = &target;
+    while (const auto* payload = optional_payload(*inner)) inner = payload;
+    return class_reference(source) && class_reference(*inner) && assignable(source, *inner);
+}
+
 IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context) {
     const bool test = expr.kind == ExprKind::TypeTest;
     const auto source_type = source.type;
@@ -967,6 +983,16 @@ IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& ta
             }
             return unwrap_optional(std::move(source), expr.span, context);
         }
+        // No conversion runs under an optional layer: a class reached only
+        // through a Convertible conformance is refused here, as any other
+        // target is below; a class related by inheritance takes the class
+        // row (a built-in upcast wins over a conformance to the base).
+        if (!test && converted_under_optional(*from, target)) {
+            auto error = refuse("an optional is not converted");
+            error.help("unwrap it first: '(" + shown(operand) + " as " + describe(*from) + ") as " +
+                       describe(target) + "'");
+            throw error;
+        }
         if (class_reference(*from) && class_reference(target)) {
             if (test)
                 return on_present(std::move(source), expr.span, context, bool_type, constant(false),
@@ -989,6 +1015,11 @@ IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& ta
                 error.suggest("test for the type itself", *mark, "", Applicability::MachineApplicable);
             throw error;
         }
+        // The conformance to exactly the target, optional layers included;
+        // else to its payload, by the same rule, lifted (Types.md,
+        // Conversions). A class that the source extends takes the upcast.
+        if (!upcast_target(source_type, target))
+            if (auto converted = exact_conversion(source, target, expr.span)) return std::move(*converted);
         if (optional_payload(*to)) {
             auto error = refuse("a lift adds exactly one optional layer");
             error.help("cast to " + describe(*to) + " first");
@@ -1018,6 +1049,12 @@ IrNode Lowering::optional_cast(const Expr& expr, IrNode source, const IrType& ta
     if (*to == source_type) {
         if (test) throw refuse("a lift is not a test");
         return lift(std::move(source), target, expr.span);
+    }
+    if (!test && converted_under_optional(*from, *to)) {
+        auto error = refuse("an optional is not converted");
+        error.help("unwrap it first: '(" + shown(operand) + " as " + describe(*from) + ") as " + describe(target) +
+                   "'");
+        throw error;
     }
     if (class_reference(*from) && class_reference(*to) && !optional_payload(*from) && !optional_payload(*to)) {
         const auto payload = *to;

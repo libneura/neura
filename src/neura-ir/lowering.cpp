@@ -776,6 +776,16 @@ private:
     IrNode coalesce(const Expr& expr, Context& context);
     IrNode propagate(const Expr& expr, Context& context);
     IrNode plain_cast(const Expr& expr, IrNode source, IrType target, Context& context);
+    // `source` converted by the conformance to exactly `target`, or, when
+    // there is none and `target` is `U?`, to `U` by the same rule and then
+    // lifted; nothing (and `source` untouched) when neither applies.
+    std::optional<IrNode> exact_conversion(IrNode& source, const IrType& target, const Span& span);
+    bool converted_under_optional(const IrType& from, const IrType& to);
+    bool upcast_target(const IrType& source, const IrType& target);
+    // The conformance an argument of type `source` would need for a
+    // parameter of type `expected`, found as exact_conversion finds it, with
+    // the type it converts to.
+    std::pair<SymbolId, IrType> argument_conversion(const IrType& source, const IrType& expected);
     IrNode optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context);
     IrNode nil_cast(const Expr& expr, const IrType& target);
     IrNode unwrap_optional(IrNode optional, const Span& span, Context& context);
@@ -3675,6 +3685,25 @@ SymbolId Lowering::cast_method(const IrType& source, const IrType& target) {
     return requirement;
 }
 
+std::optional<IrNode> Lowering::exact_conversion(IrNode& source, const IrType& target, const Span& span) {
+    if (const auto method = cast_method(source.type, target); method != no_symbol)
+        return cast_call(method, std::move(source), target, span);
+    const auto* payload = optional_payload(target);
+    if (!payload) return std::nullopt;
+    const auto inner = *payload;
+    auto converted = exact_conversion(source, inner, span);
+    if (!converted) return std::nullopt;
+    return lift(std::move(*converted), target, span);
+}
+
+std::pair<SymbolId, IrType> Lowering::argument_conversion(const IrType& source, const IrType& expected) {
+    if (const auto method = cast_method(source, expected); method != no_symbol) return {method, expected};
+    const auto* payload = optional_payload(expected);
+    if (!payload) return {no_symbol, {}};
+    const auto inner = *payload;
+    return argument_conversion(source, inner);
+}
+
 IrNode Lowering::cast_call(SymbolId target, IrNode source, const IrType& type, const Span& span) {
     if (const auto view = conversion_view(source.type, target, &type, span))
         source = through_view(std::move(source), *view, span);
@@ -4628,7 +4657,7 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
                     rank = Rank::Lift;
                 } else if (optional_upcast(argument.type, expected)) {
                     rank = Rank::Assignable;
-                } else if ((conversion = cast_method(argument.type, expected)) != no_symbol) {
+                } else if ((conversion = argument_conversion(argument.type, expected).first) != no_symbol) {
                     // A conversion has no rank of its own: an alternative
                     // that needs one is chosen only where none applies
                     // without (below), and then ranks it last.
@@ -4765,8 +4794,11 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
             const auto index = maps.at(selected->branch).parameter[i];
             const auto* declared = declaration && !leading && index < declaration->parameters.size()
                 ? &declaration->parameters[index].type : nullptr;
-            argument = implicit_conversion(selected->casts[i], std::move(argument), input, selected->types[i], context,
-                                           declared);
+            // To the parameter's type, or to its payload and then lifted.
+            const auto converted = argument_conversion(argument.type, selected->types[i]).second;
+            argument = implicit_conversion(selected->casts[i], std::move(argument), input, converted, context,
+                                           converted == selected->types[i] ? declared : nullptr);
+            argument = fit_optional(std::move(argument), selected->types[i], input.span, context);
         } else if (selected->types[i].kind == TypeKind::Any)
             argument = pack_any(std::move(argument), input.span);
         else
@@ -5960,7 +5992,11 @@ IrNode Lowering::plain_cast(const Expr& expr, IrNode source, IrType target, Cont
                  contains_native_type(program_, source.type))))
                 throw Diagnostic(expr.span, "managed pointers cannot convert to or from native addresses or values")
                     .with_code("E0415");
-            if (const auto method = cast_method(source.type, target); method != no_symbol)
+            // A built-in upcast wins over a conformance to the base, which
+            // E0588 refuses at the class anyway.
+            const bool upcast = class_reference(source.type) && class_reference(target) &&
+                                assignable(source.type, target);
+            if (const auto method = upcast ? no_symbol : cast_method(source.type, target); method != no_symbol)
                 return cast_call(method, std::move(source), target, expr.span);
         }
         if (class_reference(source.type) && class_reference(target)) {
@@ -5981,9 +6017,20 @@ IrNode Lowering::plain_cast(const Expr& expr, IrNode source, IrType target, Cont
         const bool allowed = numeric(target) &&
             (numeric(source.type) || (source.type.kind == TypeKind::Enum && target.kind == TypeKind::Integer &&
                                       !has_enum_payload(program_, source.type.symbol)));
-        if (!allowed)
-            throw Diagnostic(expr.span, "cannot convert " + describe(source.type) + " to " + describe(target))
+        if (!allowed) {
+            auto error = Diagnostic(expr.span, "cannot convert " + describe(source.type) + " to " + describe(target))
                 .with_code("E0415");
+            // A conformance to the optional of the target is not used for
+            // the target itself: `as` takes the conformance to exactly T.
+            if (expr.kind == ExprKind::Cast && !optional_payload(target) &&
+                (source.type.kind == TypeKind::Object || source.type.kind == TypeKind::TypeParameter)) {
+                const auto optional = optional_type(target, expr.span, context);
+                if (cast_method(source.type, optional) != no_symbol)
+                    error.help(describe(source.type) + " converts to " + describe(optional) + ": write 'as " +
+                               describe(optional) + "'");
+            }
+            throw error;
+        }
         auto result = node(IrOp::Convert, expr.span, std::move(target));
         result.operands.push_back(std::move(source));
         return result;
@@ -6059,9 +6106,11 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     }
     if (expected) reject_erasure(result.type, *expected, expr.span);
     if (expected && call_argument && !assignable(result.type, *expected)) {
-        if (const auto method = cast_method(result.type, *expected); method != no_symbol)
-            return implicit_conversion(method, std::move(result), expr, *expected, context,
-                                       origin ? origin->syntax : nullptr);
+        if (const auto [method, converted] = argument_conversion(result.type, *expected); method != no_symbol) {
+            auto argument = implicit_conversion(method, std::move(result), expr, converted, context,
+                                                converted == *expected && origin ? origin->syntax : nullptr);
+            return fit_optional(std::move(argument), *expected, expr.span, context);
+        }
     }
     if (expected && expr.byte_literal && expected->kind == TypeKind::Integer && !assignable(result.type, *expected)) {
         // A byte literal is a `byte` whatever the context; another integer

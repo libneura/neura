@@ -43,11 +43,9 @@ let App = module : program.Entry (
         let interface_view: Finder = implementation;
         let inherited: InheritedImplementation = new;
         let inherited_view: Finder = inherited;
-        let umbrella: class = derived;
         if (base.find() && call_derived(derived) && interface_view.find() &&
             call_implementation(implementation) && call_inherited(inherited) &&
-            inherited_view.find() &&
-            !derived.equals() && !umbrella.equals()) {
+            inherited_view.find()) {
             console.println("inherited nil");
         }
         return program.ExitCode.Ok;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise nil defaults that overrides restate, through source and NeuraIR (step 1 retired the inherited
-nil default: an override that drops it is E0561), and equals(nil), now E0425."""
+"""Exercise nil defaults of optional parameters that overrides restate, through source and NeuraIR; equals(nil)
+on a class parameter, E0425; and a dropped non-nil default, E0561. A call of equals() without its argument is
+E0407 (tests/ui/calls/equals-without-other)."""
 
 import json
 import pathlib

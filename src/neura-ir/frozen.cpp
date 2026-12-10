@@ -1,4 +1,5 @@
 #include "frozen.hpp"
+#include "value_record.hpp"
 
 #include "host_binding.hpp"
 #include "tags.hpp"
@@ -248,6 +249,20 @@ std::optional<MutablePart> mutable_part(const IrProgram& program, const IrType& 
             }
             return std::nullopt;
         }
+        case TypeKind::Record: {
+            // A record is a value: it is as immutable as its components'
+            // types, whether a component is `let` or not, since assigning
+            // one changes only the holder's own copy.
+            if (!record_declaration(program, item.symbol)) return MutablePart{"an unknown record", std::nullopt};
+            for (const auto& argument : item.arguments) {
+                if (auto found = find(argument)) return found;
+            }
+            if (!visiting.insert(item.symbol).second) return std::nullopt;
+            for (const auto field : record_fields(program, item.symbol)) {
+                if (auto found = find(program.symbols[field].type)) return found;
+            }
+            return std::nullopt;
+        }
         case TypeKind::List:
             return MutablePart{display(item) + " is a list, which can change after it is created", std::nullopt};
         case TypeKind::Array:
@@ -291,7 +306,7 @@ void check_frozen_arguments(const IrProgram& program, const std::vector<WrittenT
         } else {
             error.note(part->text);
         }
-        error.note("deeply immutable types are bool, numbers, string, tuples and enums of such types, .Immutable "
+        error.note("deeply immutable types are bool, numbers, string, tuples, records and enums of such types, .Immutable "
                    "classes whose fields are too, and FrozenList of them");
         error.help("make the class .Immutable, or replace a list with a FrozenList");
         throw error;

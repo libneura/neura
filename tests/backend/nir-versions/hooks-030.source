@@ -1,0 +1,12 @@
+// The source of hooks-030.nir: a module in the 0.3.0 syntax with class
+// hooks, which the current compiler rejects (E0295). The 0.3.1 pre-release
+// compiler at commit 81ed2a2a3 wrote the artifact, as NeuraIR 1.16, with
+// neura emit-ir sessions.nra -o hooks-030.nir.
+export let Sessions = module(
+    export let Session = class(
+        | get: instance;
+        | set: value;
+
+        export let id = func -> int => 1;
+    );
+);

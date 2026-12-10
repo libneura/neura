@@ -20,9 +20,11 @@ EXPRESSIONS_MINOR = 15
 ANY_MINOR = 12
 NARROWING_MINOR = 16
 # A class, interface or any type is never absent from NeuraIR 1.21 on, so a
-# file that names one is 1.21, and an older one naming it is read with those
-# types as optionals, or refused by name where that cannot be done.
+# file that names one is written as 1.22 (the version without class hooks),
+# and an older one naming it is read with those types as optionals, or
+# refused by name where that cannot be done.
 NON_NULL_MINOR = 21
+WRITTEN_NON_NULL_MINOR = 22
 NON_NULL_REFUSAL = 'NeuraIR before 1.21'
 
 SCOPED = '''import Std.Program as program;
@@ -87,7 +89,7 @@ def main():
             # The standard library links string chains, a NeuraIR 1.15 feature.
             if 'concat_text' in listing.stdout:
                 minimum = maximum = EXPRESSIONS_MINOR
-            if minor == NON_NULL_MINOR:
+            if minor == WRITTEN_NON_NULL_MINOR:
                 downgraded = bytearray(data)
                 downgraded[6:8] = (NON_NULL_MINOR - 1).to_bytes(2, 'little')
                 older = scratch / (name + '.older.nir')

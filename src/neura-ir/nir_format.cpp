@@ -393,7 +393,8 @@ public:
             if (host_callback(item)) version = std::max<std::uint16_t>(version, 8);
             if (item.host_binding && item.host_binding->started) version = std::max(version, nir_started_minor);
             if (!item.attributes.empty()) version = std::max(version, attribute_minor);
-            if (hook_attribute(item)) version = std::max(version, nir_hooks_minor);
+            if (hook_attribute(item))
+                throw NirError("symbol '" + item.name + "': class hooks were removed in 0.3.1 and are not written");
             if (item.host_binding || !item.library_path.empty() || item.kind == SymbolKind::Interface ||
                 !item.interfaces.empty() || !item.additional_bounds.empty()) {
                 version = std::max<std::uint16_t>(version, 3);
@@ -433,6 +434,7 @@ public:
             if (needs_payload_names(program) || library_payload_names(program)) version = nir_records_minor;
             else named_variants = 0;
         }
+        if (version == nir_non_null_minor) version = nir_no_hooks_minor;
         polls_ = version >= 9;
         u16(version);
         count(files_.size());
@@ -806,7 +808,7 @@ public:
         constexpr std::uint8_t operation_limits[]{
             max_op_1_0, max_op_1_1, max_op_1_2, max_op_1_3, max_op_1_4, max_op_1_4, max_op_1_4, max_op_1_7,
             max_op_1_7, max_op_1_9, max_op_1_9, max_op_1_9, max_op_1_12, max_op_records, max_op_1_14,
-            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft, max_op_soft};
+            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft, max_op_soft, max_op_soft};
         static_assert(std::size(operation_limits) == nir_minor_version + 1);
         max_op_ = operation_limits[minor_];
         latches_ = minor_ > 0;
@@ -1214,10 +1216,16 @@ private:
                     if (!find_attribute_info(id)) fail("unknown symbol attribute " + std::to_string(id));
                     value.attributes.push_back({static_cast<AttributeId>(id), attribute_value(0)});
                 }
+                // Before any other check of the attributes, and before a
+                // linker lifts an older file's references to optionals.
+                if (hook_attribute(value)) {
+                    if (minor_ >= nir_no_hooks_minor)
+                        fail("symbol '" + value.name + "': hook attributes do not exist in NeuraIR format 1." +
+                             std::to_string(nir_no_hooks_minor));
+                    fail("symbol '" + value.name + "': class hooks were removed in 0.3.1; rebuild the source without them");
+                }
                 if (const auto problem = attribute_problem(value.kind, value.attributes))
                     fail("symbol '" + value.name + "': " + *problem);
-                if (hook_attribute(value) && minor_ < nir_hooks_minor)
-                    fail("class hooks require NeuraIR format 1." + std::to_string(nir_hooks_minor));
                 if (has_attribute(value, AttributeId::HostEffects) &&
                     (value.has_body || !value.external || !value.host_binding))
                     fail("symbol '" + value.name + "': a host-effects contract belongs to a host binding without a body");

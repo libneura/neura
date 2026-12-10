@@ -70,6 +70,28 @@ class LegacyClassTests(unittest.TestCase):
             self.assertEqual(int.from_bytes(data[4:6], 'little'), 1)
             self.assertLess(int.from_bytes(data[6:8], 'little'), 21)
 
+    def test_an_artifact_with_class_hooks_is_refused_before_its_lift(self):
+        # hooks-030.nir is NeuraIR 1.16 with class types and a class hook,
+        # which 0.3.1 removed: the import is refused for the hook before its
+        # class types are read as optionals.
+        hooks = pathlib.Path(__file__).resolve().parents[1] / 'backend' / 'nir-versions' / 'hooks-030.nir'
+        shutil.copy(hooks, self.scratch / 'hooks-030.nir')
+        (self.scratch / 'hooked.nra').write_text(
+            'import "hooks-030.nir".Sessions as sessions;\n'
+            'import Std.Program as program;\n\n'
+            'export let Main = module:program.Entry (\n'
+            '    export override let main = func(args: string[]) -> program.ExitCode {\n'
+            '        let session = new sessions.Session();\n'
+            '        return if (session.id() == 1) program.ExitCode.Ok else program.ExitCode.Failure;\n'
+            '    };\n'
+            ');\n', encoding='utf-8')
+        for command in (['check', 'hooked.nra'], ['build', 'hooked.nra', '-o', 'hooked.nvr']):
+            with self.subTest(command=command[0]):
+                result = run(*command, cwd=self.scratch)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn('class hooks were removed in 0.3.1; rebuild the source without them', result.stderr)
+        self.assertFalse((self.scratch / 'hooked.nvr').exists())
+
     def test_programs_print_the_expected_output(self):
         for name, expected in EXPECTED.items():
             image = self.build(name)

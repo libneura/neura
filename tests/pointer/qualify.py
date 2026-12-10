@@ -684,9 +684,9 @@ let probe = func(weak: WeakPointer<Config>) -> bool {
             self.assertEqual(result.returncode, 0, result.stderr)
         # The NeuraIR file holds the whole Pointer module, whose SoftPointer
         # registers a soft cell (1.19) and whose classes are never absent
-        # (1.21); the image holds only what the program reaches, so it stays
+        # (1.21, written as 1.22); the image holds only what the program reaches, so it stays
         # at NVR 1.12.
-        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x15\x00")
+        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x16\x00")
         self.assertTrue(rebuilt.read_bytes() == image, "building from NeuraIR changed the image")
         self.assertTrue(assembled.read_bytes() == image, "assembling the disassembly changed the image")
         self.assertIn("retain-object-storage", assembly.read_text(encoding="utf-8"))
@@ -1541,8 +1541,8 @@ let Proofs = module (
         self.assertEqual(result.returncode, 0, result.stderr)
         # The Pointer module's own SoftPointer registers a soft cell (NeuraIR
         # 1.19) and is a class, never absent (1.21), so a program that
-        # imports it is written as 1.21.
-        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x15\x00")
+        # imports it is written as 1.22.
+        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x16\x00")
         listing = self.command("emit-ir", "--no-optimize", ir)
         self.assertEqual(listing.returncode, 0, listing.stderr)
         self.assertIn("non_nil_uses {", listing.stdout)

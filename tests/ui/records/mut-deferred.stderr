@@ -1,0 +1,9 @@
+error[E0402]: a call of the 'mut' method 'bump' is not deferred
+ --> $DIR/mut-deferred.nra:5:43
+  |
+5 | const f = func() { let p = P(1, 2); defer p.bump(); };
+  |                                           ^^^^^^^^ its receiver would be saved as a copy of the record
+  |
+  = help: call it directly, or call a function that takes the record as an '&' parameter
+
+For more information about this error, try `neura explain E0402`.

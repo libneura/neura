@@ -1,0 +1,7 @@
+// An element of a list is not borrowed yet.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const g = func(p: &P) { };
+const f = func(xs: P[list]) { g(&xs[0]); };

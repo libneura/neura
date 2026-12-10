@@ -1,0 +1,8 @@
+// A 'mut' method of a generic record is not supported yet.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const B = record<T> (let v: T) (
+    export mut const clear = func() { };
+);

@@ -84,6 +84,7 @@ void Lowering::lower_defer(std::vector<IrNode>& instructions, const Statement& s
                        : "defer a function that handles the result");
         throw error;
     }
+    reject_saved_mut_call(call, syntax.span, "deferred");
     const auto number = ++lifetime_statements_;
     std::vector<IrNode> saved;
     hoist_operands(call, saved, number, context);

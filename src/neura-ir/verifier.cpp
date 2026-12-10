@@ -766,6 +766,21 @@ private:
             case AttributeId::ClassRecord:
                 check_record(id, entry, attribute.value.symbol);
                 break;
+            case AttributeId::FunctionMut: {
+                // A `mut` method of a record that is not generic: its type is
+                // the box that borrows the record, and once records are
+                // erased that box is the type of its first parameter.
+                const auto& box = attribute.value.type;
+                const auto held = is_primitive_reference(box) && valid(box.symbol)
+                    ? record_box_value(box.symbol) : std::optional<IrType>{};
+                const bool method = !program_.records_erased
+                    ? valid(entry.owner) && has_attribute(symbol(entry.owner), AttributeId::ClassRecord) &&
+                          held && held->kind == TypeKind::Record && held->symbol == entry.owner
+                    : held && held->kind == TypeKind::Record && !entry.parameters.empty() &&
+                          symbol(entry.parameters.front()).type == box;
+                if (!method) report(entry.span, "function.mut of " + name(id) + " does not name its record's borrow");
+                break;
+            }
             case AttributeId::StaticImplements: {
                 // docs/design/Records030.md: the requirement is a bodyless
                 // static function of an interface, and its implementation a
@@ -1459,14 +1474,28 @@ private:
         }
     }
 
+    // The type of the `$value` of the borrow box `layout`, when it has one.
+    std::optional<IrType> record_box_value(SymbolId layout) const {
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (program_.symbols[id].owner == layout && program_.symbols[id].kind == SymbolKind::Field &&
+                program_.symbols[id].name == "$value")
+                return program_.symbols[id].type;
+        return std::nullopt;
+    }
+
     void check_store(const IrNode& node, Context& context) {
         if (!expect_operands(node, 2, "store")) {
             return;
         }
         const auto& destination = node.operands[0];
         const auto& source = node.operands[1];
+        // A `mut` method of a record stores the rebuilt record into its
+        // receiver, the caller's place (Types.md, Records).
+        const bool mut_receiver = destination.op == IrOp::Receiver && !program_.records_erased &&
+                                  destination.type.kind == TypeKind::Record && valid(context.function) &&
+                                  has_attribute(symbol(context.function), AttributeId::FunctionMut);
         if (destination.op != IrOp::Load && destination.op != IrOp::Field && destination.op != IrOp::Index &&
-            destination.op != IrOp::Pending) {
+            destination.op != IrOp::Pending && !mut_receiver) {
             report(destination.span, "store destination is not a binding, field, or element");
         }
         check_value(destination, context);
@@ -1536,13 +1565,21 @@ private:
                 if (view != views.end())
                     referent = substitute_type(std::move(referent), symbol(target.owner).generics, view->arguments);
             }
-            if (!is_primitive_reference(node.type) || node.type.name != "&" + referent.name ||
+            // A record's box names the record as written; its `$value`
+            // holds the record (records are nominal, so two may share a name).
+            const bool record = referent.kind == TypeKind::Record;
+            const auto boxed = record && is_primitive_reference(node.type) && valid(node.type.symbol)
+                ? record_box_value(node.type.symbol) : std::optional<IrType>{};
+            if (!is_primitive_reference(node.type) ||
+                (record ? !boxed || *boxed != referent : node.type.name != "&" + referent.name) ||
                 target.constant || deferred_binding(target) || target.name.starts_with("$capture") ||
                 (place->op != IrOp::Load && place->op != IrOp::Field) || place->symbol != node.symbol ||
                 place->type != referent ||
+                (place->op == IrOp::Field && place->operands.size() == 1 &&
+                 place->operands.front().type.kind == TypeKind::Record) ||
                 (referent.kind != TypeKind::Bool && referent.kind != TypeKind::Integer &&
                  referent.kind != TypeKind::Float && referent.kind != TypeKind::String &&
-                 referent.kind != TypeKind::Char)) {
+                 referent.kind != TypeKind::Char && !record)) {
                 report(node.span, "a primitive reference must bind to matching mutable storage");
             }
             break;

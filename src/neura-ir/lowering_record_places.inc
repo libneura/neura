@@ -194,6 +194,208 @@ void Lowering::store_captured(IrNode place, IrNode value, const Span& span, std:
 // Whether `function` is a `mut` method of a record, whose receiver is the
 // caller's place.
 bool Lowering::mut_method(SymbolId function) const {
-    (void)function;
+    return function < program_.symbols.size() && has_attribute(symbol(function), AttributeId::FunctionMut);
+}
+
+// `mut` before a member of a record's body: a method, not static, of a
+// record that is not generic (E0274).
+void Lowering::declare_mut_method(SymbolId id, const Declaration& decl, SymbolId record) {
+    const auto at = *decl.mut_word;
+    if (decl.kind != DeclKind::Function || decl.static_member || decl.component || decl.name == "init")
+        throw Diagnostic(at, "'mut' does not apply to this declaration").with_code("E0274")
+            .label("'mut' marks a method of a record");
+    // A `mut` method's receiver is the caller's place, which a generator's
+    // state would outlive.
+    if (decl.generator)
+        throw Diagnostic(decl.generator_keyword.value_or(at), "a 'mut' method cannot be a generator")
+            .with_code("E0477")
+            .label("'yield' would keep the caller's place borrowed past the call")
+            .label(at, "'mut' borrows the caller's place for the call")
+            .help("collect the values in a list, or make the method not 'mut'");
+    (void)id;
+    (void)record;
+}
+
+// When the `mut` method `id` is resolved: the box through which it borrows
+// its record.
+void Lowering::resolve_mut_method(SymbolId id, const Declaration& decl) {
+    if (!decl.mut_word) return;
+    const auto record = symbol(id).owner;
+    resolve(record);
+    if (!symbol(record).generics.empty())
+        throw Diagnostic(*decl.mut_word, "a 'mut' method of a generic record is not supported yet").with_code("E0274")
+            .label("'mut' on a method of '" + symbol(record).name + "'")
+            .help("return a changed copy, or declare the method in a record that is not generic");
+    if (implements_requirement(id))
+        throw Diagnostic(*decl.mut_word, "a 'mut' method does not implement an interface's requirement")
+            .with_code("E0274")
+            .label("'" + decl.name + "' is required by an interface that '" + symbol(record).name + "' implements")
+            .help("an interface's method is called on a copy of the record; remove 'mut', or rename the method");
+    const auto box = primitive_reference(symbol(record).type, *decl.mut_word);
+    set_attribute(symbol(id), AttributeId::FunctionMut, attribute_type(box));
+}
+
+// A record is borrowed by a parameter, `&R`, and by a `mut` method's
+// receiver, for one call (Types.md, Records); a stored record borrow, of a
+// field, a binding or a result, is not in this release (E0428).
+void Lowering::reject_stored_record_borrow(const IrType& type, const Span& span, const char* what) const {
+    if (!is_primitive_reference(type) || type.symbol == no_symbol) return;
+    const auto value = own_member(type.symbol, "$value");
+    if (value == no_symbol || symbol(value).type.kind != TypeKind::Record) return;
+    throw Diagnostic(span, "a record is borrowed only by a parameter, and '" + describe(type) + "' is the type of " +
+                               what).with_code("E0428")
+        .label("a stored record borrow")
+        .help("take '" + describe(type) + "' as a parameter, or hold a copy of the record");
+}
+
+// The receiver of a call of the `mut` method `method`: a writable place,
+// which the call borrows (Types.md, Records): a `let` local, parameter,
+// global or static, a `let` field of a class instance, a record that an `&R`
+// parameter borrows, or the receiver of the `mut` method being lowered
+// (E0402). An element and a record's component are places that a borrow
+// does not reach yet.
+void Lowering::check_mut_receiver(const IrNode& receiver, SymbolId method, const Context& context) const {
+    const auto called = [&](std::string what) {
+        return Diagnostic(receiver.span, "the 'mut' method '" + symbol(method).name +
+                                             "' is called on a writable place, and " + std::move(what))
+            .with_code("E0402");
+    };
+    switch (receiver.op) {
+    case IrOp::Receiver:
+        if (context.function != no_symbol && mut_method(context.function)) return;
+        throw called("an ordinary method's receiver is a copy of the record")
+            .label("a copy taken at the call")
+            .help("declare the calling method 'mut' as well");
+    case IrOp::Index:
+        throw called("calling it on an array or list element is not supported yet")
+            .label("an element")
+            .help("copy the element into a 'let' binding, call the method there, and assign the element back");
+    case IrOp::Load:
+    case IrOp::Field: {
+        if (record_component_place(receiver))
+            throw called("calling it on a record's component is not supported yet")
+                .label("a component of a record")
+                .help("copy the component into a 'let' binding, call the method there, and assign it back");
+        if (receiver.symbol == no_symbol) break;
+        const auto& target = symbol(receiver.symbol);
+        if (target.name.starts_with("$capture"))
+            throw called("a lambda's captured binding is a copy that cannot be changed").label("captured here");
+        // A binding that lowering made, such as the present value of `?.`.
+        if (target.name.starts_with("$")) break;
+        if (receiver.op == IrOp::Field && receiver.text == "$accessor") break;
+        if (!target.constant) return;
+        const std::string kind = receiver.op == IrOp::Field ? "field" : "binding";
+        auto error = called("'" + target.name + "' is a " + (last_binding(target) ? "'last' " : "constant ") + kind)
+                         .label("cannot be changed");
+        if (!target.span.file.empty()) error.label(name_span(receiver.symbol), "declared here");
+        if (const auto keyword = const_spans_.find(receiver.symbol);
+            receiver.op == IrOp::Load && keyword != const_spans_.end() && user_source(keyword->second.file) &&
+            source_text(keyword->second) == "const")
+            error.suggest("consider declaring it with 'let'", keyword->second, "let", Applicability::MaybeIncorrect);
+        throw error;
+    }
+    default:
+        break;
+    }
+    throw called("this is a value, not a place")
+        .label("a temporary record")
+        .help("hold the record in a 'let' binding and call the method there");
+}
+
+// The storage that `place` names, as a path from its root binding, when a
+// borrow of it can be compared (Types.md, Exclusivity): a binding, the
+// storage an `&` binding borrows, the receiver, and fields and components
+// below them, separated by '.'. Any other place names nothing comparable.
+std::optional<std::string> Lowering::borrowed_place(const IrNode& place) const {
+    switch (place.op) {
+    case IrOp::ScopedValue:
+        if (place.body.empty()) return std::nullopt;
+        return borrowed_place(place.body.back());
+    case IrOp::ReferencePlace:
+        if (place.operands.size() != 1) return std::nullopt;
+        return borrowed_place(place.operands.front());
+    case IrOp::Receiver:
+        return std::string("instance");
+    case IrOp::Load:
+        if (place.symbol == no_symbol || (!place.operands.empty() && place.operands.front().type.kind != TypeKind::Module))
+            return std::nullopt;
+        return (is_primitive_reference(place.type) ? "&" : "") + std::to_string(place.symbol);
+    case IrOp::Field: {
+        if (place.symbol == no_symbol || place.operands.size() != 1) return std::nullopt;
+        const auto& holder = place.operands.front();
+        // A read through an `&` binding names the storage it borrows.
+        if (is_primitive_reference(holder.type) && place.symbol == reference_field(holder.type))
+            return borrowed_place(holder);
+        auto root = borrowed_place(holder);
+        if (!root) return std::nullopt;
+        return *root + "." + std::to_string(place.symbol);
+    }
+    default:
+        return std::nullopt;
+    }
+}
+
+// Two borrows in one call conflict when they name the same storage or one
+// contains the other (E0599): the `&` arguments and a `mut` method's
+// receiver. Different paths below one binding do not conflict, and places
+// whose storage cannot be named, such as fields of two objects, are not
+// compared.
+void Lowering::check_exclusive_borrows(const IrNode& call) const {
+    if ((call.op != IrOp::Call && call.op != IrOp::VirtualCall && call.op != IrOp::Allocate) ||
+        call.symbol == no_symbol || call.symbol >= program_.symbols.size())
+        return;
+    const auto& parameters = symbol(call.symbol).parameters;
+    if (call.operands.size() < parameters.size()) return;
+    const auto leading = call.operands.size() - parameters.size();
+    std::vector<std::pair<std::string, const IrNode*>> borrows;
+    for (std::size_t i = 0; i < call.operands.size(); ++i) {
+        const bool borrowed = i < leading ? i == 0 && mut_method(call.symbol)
+                                          : is_primitive_reference(symbol(parameters[i - leading]).type);
+        if (!borrowed) continue;
+        if (auto path = borrowed_place(call.operands[i])) borrows.emplace_back(std::move(*path), &call.operands[i]);
+    }
+    const auto contains = [](const std::string& outer, const std::string& inner) {
+        return inner == outer || (inner.starts_with(outer) && inner[outer.size()] == '.');
+    };
+    for (std::size_t i = 0; i < borrows.size(); ++i)
+        for (std::size_t j = i + 1; j < borrows.size(); ++j) {
+            const auto& [first, earlier] = borrows[i];
+            const auto& [second, later] = borrows[j];
+            if (!contains(first, second) && !contains(second, first)) continue;
+            throw Diagnostic(later->span, "two borrows of one call overlap").with_code("E0599")
+                .label(earlier->span, first == second ? "this borrows the same place" : "this borrows a place that overlaps it")
+                .label(later->span, "borrowed again here")
+                .note("each borrow is the place itself for the call, so one would change what the other holds")
+                .help("copy one of them into a 'let' binding, pass that, and assign it back");
+        }
+}
+
+// A deferred or spawned call saves its receiver and arguments, so a `mut`
+// method's receiver would be a saved copy, not the caller's place (E0402).
+void Lowering::reject_saved_mut_call(const IrNode& call, const Span& span, const char* how) const {
+    const auto* target = &call;
+    while (target->op == IrOp::ScopedValue && !target->body.empty()) target = &target->body.back();
+    if ((target->op != IrOp::Call && target->op != IrOp::VirtualCall) || !mut_method(target->symbol)) return;
+    throw Diagnostic(span, std::string("a call of the 'mut' method '") + symbol(target->symbol).name + "' is not " +
+                               how).with_code("E0402")
+        .label("its receiver would be saved as a copy of the record")
+        .help("call it directly, or call a function that takes the record as an '&' parameter");
+}
+
+// Whether the `mut` method `method` has the name of a member of an
+// interface that its record implements: a requirement is called on a value,
+// never on a borrowed place (E0274).
+bool Lowering::implements_requirement(SymbolId method) const {
+    const auto record = symbol(method).owner;
+    std::vector<SymbolId> pending;
+    for (const auto& interface : symbol(record).interfaces) pending.push_back(interface.symbol);
+    std::set<SymbolId> seen;
+    while (!pending.empty()) {
+        const auto current = pending.back();
+        pending.pop_back();
+        if (current == no_symbol || !seen.insert(current).second) continue;
+        if (own_member(current, symbol(method).name) != no_symbol) return true;
+        for (const auto& base : symbol(current).interfaces) pending.push_back(base.symbol);
+    }
     return false;
 }

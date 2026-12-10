@@ -1,0 +1,9 @@
+error[E0402]: the 'mut' method 'bump' is called on a writable place, and calling it on a record's component is not supported yet
+ --> $DIR/mut-component-receiver.nra:7:40
+  |
+7 | const f = func() { let r = R(P(1, 2)); r.p.bump(); };
+  |                                        ^^^ a component of a record
+  |
+  = help: copy the component into a 'let' binding, call the method there, and assign it back
+
+For more information about this error, try `neura explain E0402`.

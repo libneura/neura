@@ -305,6 +305,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0587](E0587.md) | retired class Character |
 | [E0596](E0596.md) | a record converted to a class or interface reference |
 | [E0597](E0597.md) | identity comparison of a record |
+| [E0599](E0599.md) | overlapping borrows in one call |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 | [E0582](E0582.md) | let on a declaration that is closed |

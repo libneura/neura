@@ -1,0 +1,9 @@
+error[E0484]: labels are not available out of parameter order in a call of a 'mut' method
+ --> $DIR/mut-named-reordered.nra:9:34
+  |
+9 | const f = func() { let q = Q(0); q.add(b: 1, a: 2); };
+  |                                  ^^^^^^^^^^^^^^^^^ 'add' borrows its receiver in place
+  |
+  = help: pass the arguments in parameter order
+
+For more information about this error, try `neura explain E0484`.

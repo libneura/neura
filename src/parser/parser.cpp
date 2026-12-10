@@ -226,6 +226,9 @@ private:
     std::vector<RetiredCast> retired_casts_;
     std::size_t class_body_ = 0;
     std::size_t class_bodies_ = 0;
+    // Set while the next declaration is a member of a record's body, where
+    // `mut` marks a method.
+    bool record_member_ = false;
     unsigned block_depth_ = 0;
     // Narrowing (docs/design/Expressions030.md): the cursor where the
     // condition of the `if` being parsed starts, and whether the next cast
@@ -2462,6 +2465,7 @@ private:
         if (at_import_statement()) return import_statement();
         bool expression_body = false;
         Declaration result{};
+        const bool record_member = std::exchange(record_member_, false);
         std::optional<Span> override_word;
         result.kind = Declaration::Kind::Binding;
         result.documentation = current().documentation;
@@ -2523,8 +2527,10 @@ private:
                 result.tags.push_back(TagSyntax{word.span, word.span, word.text == "sealed" ? "Sealed" : "Synchronized",
                                                 {}, true});
             } else if (word.text == "mut") {
-                record(Diagnostic(word.span, "'mut' does not apply to this declaration").with_code("E0274")
-                           .label("'mut' modifies no declaration yet"));
+                if (record_member) result.mut_word = word.span;
+                else
+                    record(Diagnostic(word.span, "'mut' does not apply to this declaration").with_code("E0274")
+                               .label("'mut' marks a method of a record"));
             } else {
                 proof_word = word.span;
             }
@@ -3194,8 +3200,10 @@ private:
             if (startup_member(result)) continue;
             Declaration member;
             try {
+                record_member_ = outside && std::string_view(outside) == "a record";
                 member = tagged_declaration(result.kind);
             } catch (const Diagnostic& error) {
+                record_member_ = false;
                 recover(error, member_start);
                 skip_accessor_clauses();
                 member_failed_at_end = at_end();

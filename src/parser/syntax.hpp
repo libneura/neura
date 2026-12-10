@@ -649,6 +649,9 @@ struct Declaration {
     bool extension{};
     bool extension_set{};
     std::optional<Span> extension_word{};
+    // `mut` before a method of a record's body (Types.md, Records): the
+    // method's receiver is the caller's place.
+    std::optional<Span> mut_word{};
     // A record (docs/design/Records030.md): a class whose members the parser
     // built from its components. Lowering adds its value members.
     std::shared_ptr<const RecordSyntax> record{};

@@ -181,6 +181,11 @@ void Lowering::assemble_arguments(IrNode& call, const Expr& expr, std::size_t fi
         // A primitive reference is bound in place; a hidden local would copy
         // the binding, which the storage rules do not yet describe
         // (Calls030.md, Lowering and artifacts). Such a call is rejected.
+        if (mut_method(target))
+            throw Diagnostic(expr.span, "labels are not available out of parameter order in a call of a 'mut' method")
+                .with_code("E0484")
+                .label("'" + symbol(target).name + "' borrows its receiver in place")
+                .help("pass the arguments in parameter order");
         for (std::size_t i = 0; i < map.parameter.size(); ++i) {
             const auto p = map.parameter[i];
             if (!is_primitive_reference(symbol(params[p + leading]).type)) continue;
@@ -215,6 +220,7 @@ void Lowering::assemble_arguments(IrNode& call, const Expr& expr, std::size_t fi
 }
 
 IrNode Lowering::finish_call(IrNode call) {
+    check_exclusive_borrows(call);
     if (named_prelude_.empty()) return call;
     auto result = node(IrOp::ScopedValue, call.span, call.type);
     result.body = std::exchange(named_prelude_, {});

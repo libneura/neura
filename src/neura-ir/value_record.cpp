@@ -63,6 +63,12 @@ public:
             parameter.owner = id;
             parameter.constant = true;
             parameter.type = program_.symbols[record].type;
+            // A `mut` method receives the caller's place, borrowed in the
+            // record's box (Types.md, Records).
+            if (const auto* box = find_attribute(item, AttributeId::FunctionMut)) {
+                parameter.type = box->value.type;
+                mut_.emplace(id, box_value(box->value.type.symbol));
+            }
             const auto added = static_cast<SymbolId>(program_.symbols.size());
             program_.symbols.push_back(std::move(parameter));
             auto& method = program_.symbols[id];
@@ -122,10 +128,13 @@ private:
                 const auto found = receivers_.find(owner_);
                 if (found == receivers_.end())
                     throw std::logic_error("a record's receiver outside its methods");
-                auto load = make_node(IrOp::Load, item.type, item.span);
+                const auto record_type = item.type;
+                auto load = make_node(IrOp::Load, program_.symbols[found->second].type, item.span);
                 load.symbol = found->second;
                 load.inline_site = item.inline_site;
                 item = std::move(load);
+                if (const auto borrowed = mut_.find(owner_); borrowed != mut_.end())
+                    item = borrowed_value(std::move(item), borrowed->second, record_type);
             }
             break;
         case IrOp::Field:
@@ -142,6 +151,8 @@ private:
         case IrOp::VirtualCall:
             if (methods_.contains(item.symbol)) {
                 item.op = IrOp::Call;
+                if (const auto borrowed = mut_.find(item.symbol); borrowed != mut_.end() && !item.operands.empty())
+                    borrow_receiver(item.operands.front(), item.symbol, borrowed->second);
             } else if (record_operand) {
                 const auto record = item.operands.front().type.symbol;
                 // A value member reached through a type parameter at the
@@ -189,7 +200,49 @@ private:
         throw std::logic_error("a record has no method for " + wanted.name);
     }
 
+    // The `$value` field of the borrow box `box`.
+    SymbolId box_value(SymbolId box) const {
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (program_.symbols[id].owner == box && program_.symbols[id].kind == SymbolKind::Field &&
+                program_.symbols[id].name == "$value")
+                return id;
+        throw std::logic_error("a mut method's borrow box has no value field");
+    }
+
+    // The record that the borrow `box` holds.
+    IrNode borrowed_value(IrNode box, SymbolId value, const IrType& type) const {
+        auto field = make_node(IrOp::Field, type, box.span);
+        field.symbol = value;
+        field.inline_site = box.inline_site;
+        field.operands.push_back(std::move(box));
+        return field;
+    }
+
+    // The receiver of a call of the `mut` method `method`: the place, which
+    // the call borrows. A record that a box already holds (an `&R`
+    // parameter, or the receiver of the `mut` method being erased) passes
+    // that box; any other place is borrowed here.
+    void borrow_receiver(IrNode& receiver, SymbolId method, SymbolId value) const {
+        const auto box = program_.symbols[program_.symbols[method].parameters.front()].type;
+        auto* place = &receiver;
+        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+        if (place->op == IrOp::Field && place->symbol != no_symbol &&
+            program_.symbols[place->symbol].name == "$value" && place->operands.size() == 1 &&
+            place->operands.front().type == box) {
+            auto held = std::move(place->operands.front());
+            *place = std::move(held);
+            receiver.type = box;
+            return;
+        }
+        (void)value;
+        auto reference = make_node(IrOp::ReferencePlace, box, receiver.span);
+        reference.symbol = place->symbol;
+        reference.operands.push_back(std::move(receiver));
+        receiver = std::move(reference);
+    }
+
     IrProgram& program_;
+    std::map<SymbolId, SymbolId> mut_;
     std::map<std::pair<SymbolId, std::string>, std::vector<SymbolId>> by_name_;
     std::set<SymbolId> records_;
     std::set<SymbolId> constructors_;

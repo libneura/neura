@@ -1,0 +1,9 @@
+error[E0402]: the 'mut' method 'bump' is called on a writable place, and this is a value, not a place
+ --> $DIR/mut-temporary-receiver.nra:7:20
+  |
+7 | const f = func() { make().bump(); };
+  |                    ^^^^^^ a temporary record
+  |
+  = help: hold the record in a 'let' binding and call the method there
+
+For more information about this error, try `neura explain E0402`.

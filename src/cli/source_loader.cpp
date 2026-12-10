@@ -1068,9 +1068,19 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
     }
     std::set<std::string> references;
     for (const auto& artifact : artifacts) {
-        for (const auto& symbol : artifact.program.symbols) {
-            if (symbol.kind == SymbolKind::Class && symbol.type.kind == TypeKind::Object &&
-                symbol.type.name.starts_with('&')) references.insert(symbol.type.name.substr(1));
+        const auto& symbols = artifact.program.symbols;
+        for (SymbolId id = 0; id < symbols.size(); ++id) {
+            const auto& symbol = symbols[id];
+            if (symbol.kind != SymbolKind::Class || symbol.type.kind != TypeKind::Object ||
+                !symbol.type.name.starts_with('&'))
+                continue;
+            // A record's borrow box belongs to the artifact that declares
+            // the record, which links it with the record.
+            const bool record = std::ranges::any_of(symbols, [&](const IrSymbol& field) {
+                return field.owner == id && field.kind == SymbolKind::Field && field.name == "$value" &&
+                       field.type.kind == TypeKind::Record;
+            });
+            if (!record) references.insert(symbol.type.name.substr(1));
         }
     }
     for (const auto& name : references) {

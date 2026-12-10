@@ -1,0 +1,5 @@
+// A deferred call saves its receiver, so a 'mut' method's call is not deferred.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+);
+const f = func() { let p = P(1, 2); defer p.bump(); };

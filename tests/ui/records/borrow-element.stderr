@@ -1,0 +1,9 @@
+error[E0428]: a borrow of an array or list element is not supported yet
+ --> $DIR/borrow-element.nra:7:34
+  |
+7 | const f = func(xs: P[list]) { g(&xs[0]); };
+  |                                  ^^^^^ &P would borrow this place in place
+  |
+  = help: copy the value into a 'let' binding, pass that, and assign the result back
+
+For more information about this error, try `neura explain E0428`.

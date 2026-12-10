@@ -1,0 +1,8 @@
+// An interface's requirement is called on a copy, so a 'mut' method does not implement one.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+);
+let Bumps = interface ( let bump = func() -> void; );
+const Q = record (let x: int) implements Bumps (
+    export mut const bump = func() { x++; };
+);

@@ -1,0 +1,6 @@
+// A borrowed record captured by an escaping closure escapes its owner (E0452).
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+);
+const watch = func(p: &P) -> func() -> int { return new func() -> int => p.x; };
+const f = func() -> int { let p = P(1, 2); return watch(&p)(); };

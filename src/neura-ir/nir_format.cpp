@@ -1222,6 +1222,9 @@ private:
                 if (has_attribute(value, AttributeId::HostEffects) &&
                     (value.has_body || !value.external || !value.host_binding))
                     fail("symbol '" + value.name + "': a host-effects contract belongs to a host binding without a body");
+                if (has_attribute(value, AttributeId::FunctionMut) && minor_ < nir_value_records_minor)
+                    fail("symbol '" + value.name + "': function.mut requires NeuraIR format 1." +
+                         std::to_string(nir_value_records_minor));
                 if (has_attribute(value, AttributeId::GeneratorResume) && minor_ < nir_lifetime_minor)
                     fail("symbol '" + value.name + "': generator.resume requires NeuraIR format 1." +
                          std::to_string(nir_lifetime_minor));

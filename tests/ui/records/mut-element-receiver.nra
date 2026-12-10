@@ -1,0 +1,6 @@
+// A 'mut' method on a list element borrows the element, which is not supported yet.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const f = func(xs: P[list]) { xs[0].bump(); };

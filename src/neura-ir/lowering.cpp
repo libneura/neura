@@ -376,6 +376,9 @@ private:
     Names library_files_;
     std::map<SymbolId, std::string> artifact_origins_;
     std::map<std::string, SymbolId, std::less<>> reference_layouts_;
+    // The borrow boxes of records (`&R`), by the record's type: two records
+    // may share a name.
+    std::vector<std::pair<IrType, SymbolId>> record_reference_layouts_;
     std::set<const Statement*> reference_field_bindings_;
     // The single assignments of deferred `last` bindings (definite_assignment.hpp).
     std::set<const Expr*> deferred_assignments_;
@@ -584,7 +587,7 @@ private:
     bool inside(SymbolId scope, SymbolId owner) const;
     IrType type(const TypeSyntax& syntax, const Context& context);
     IrType written_type(const TypeSyntax& syntax, const Context& context);
-    IrType primitive_reference(const IrType& referent, const Span& span);
+    IrType primitive_reference(IrType referent, const Span& span);
     SymbolId reference_field(const IrType& type) const;
     IrNode read_reference(IrNode handle);
     bool can_bind_reference(const IrNode& place, const IrType& type) const;
@@ -720,6 +723,14 @@ private:
     bool header_component_store(const IrNode& destination, const Context& context) const;
     void check_record_place(const IrNode& destination, const Context* context) const;
     bool mut_method(SymbolId function) const;
+    bool implements_requirement(SymbolId method) const;
+    void reject_saved_mut_call(const IrNode& call, const Span& span, const char* how) const;
+    std::optional<std::string> borrowed_place(const IrNode& place) const;
+    void check_exclusive_borrows(const IrNode& call) const;
+    void resolve_mut_method(SymbolId id, const Declaration& decl);
+    void check_mut_receiver(const IrNode& receiver, SymbolId method, const Context& context) const;
+    void declare_mut_method(SymbolId id, const Declaration& decl, SymbolId record);
+    void reject_stored_record_borrow(const IrType& type, const Span& span, const char* what) const;
     void capture_record_root(IrNode& place, std::vector<IrNode>& instructions, Context& context);
     IrNode record_place_from(const IrNode& place, const IrNode& old) const;
     IrNode rebuilt_record(const IrNode& place, IrNode replacement, const IrNode& old);
@@ -1525,6 +1536,7 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     }
     auto id = add(kind, decl.name, decl.span, owner);
     record_names(id, decl);
+    if (decl.mut_word) declare_mut_method(id, decl, lexical);
     if (const auto [earlier, added] = entries_[lexical].names.emplace(decl.name, id); !added) {
         auto error = Diagnostic(decl.name_span.value_or(decl.span), "duplicate declaration of '" + decl.name + "'")
             .with_code("E0302")
@@ -2103,22 +2115,33 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
     return syntax.reference ? primitive_reference(result, syntax.span) : result;
 }
 
-IrType Lowering::primitive_reference(const IrType& referent, const Span& span) {
-    // A `char` is one word, as a uint32 is (docs/lang/Types.md, Characters).
+IrType Lowering::primitive_reference(IrType referent, const Span& span) {
+    // A record is borrowed as a primitive is (Types.md, Records): the box
+    // holds the record's words. A `char` is one word, as a uint32 is
+    // (docs/lang/Types.md, Characters).
+    const bool record = referent.kind == TypeKind::Record;
     if (referent.kind != TypeKind::Integer && referent.kind != TypeKind::Float &&
-        referent.kind != TypeKind::Bool && referent.kind != TypeKind::String && referent.kind != TypeKind::Char)
-        throw Diagnostic(span, "a primitive reference needs a Boolean, numeric, character, or string type").with_code("E0428");
-    if (const auto found = reference_layouts_.find(referent.name); found != reference_layouts_.end())
+        referent.kind != TypeKind::Bool && referent.kind != TypeKind::String && referent.kind != TypeKind::Char &&
+        !record)
+        throw Diagnostic(span, "a primitive reference needs a Boolean, numeric, character, string or record type")
+            .with_code("E0428");
+    if (record) {
+        for (const auto& [type, layout] : record_reference_layouts_)
+            if (type == referent) return symbol(layout).type;
+    } else if (const auto found = reference_layouts_.find(referent.name); found != reference_layouts_.end()) {
         return symbol(found->second).type;
+    }
 
-    const Span built_in{"<reference:" + referent.name + ">"};
+    const auto written = record ? describe(referent) : referent.name;
+    const Span built_in{"<reference:" + written + ">"};
     const auto base = root_class();
     const auto file = add(SymbolKind::File, built_in.file, built_in);
     const auto layout = add(SymbolKind::Class, "$reference", built_in, file);
-    const IrType type{TypeKind::Object, "&" + referent.name, layout, {}};
+    const IrType type{TypeKind::Object, "&" + written, layout, {}};
     symbol(layout).type = type;
     symbol(layout).base = base;
-    reference_layouts_.emplace(referent.name, layout);
+    if (record) record_reference_layouts_.emplace_back(referent, layout);
+    else reference_layouts_.emplace(referent.name, layout);
 
     const auto field = add(SymbolKind::Field, "$value", built_in, layout);
     symbol(field).type = referent;
@@ -2158,6 +2181,7 @@ IrNode Lowering::read_reference(IrNode handle) {
 bool Lowering::can_bind_reference(const IrNode& place, const IrType& type) const {
     return place.type == symbol(reference_field(type)).type &&
         (place.op == IrOp::Load || place.op == IrOp::Field) && place.symbol != no_symbol &&
+        !record_component_place(place) &&
         !symbol(place.symbol).constant && !symbol(place.symbol).name.starts_with("$capture");
 }
 
@@ -2166,9 +2190,20 @@ IrNode Lowering::bind_reference(IrNode place, const IrType& type) {
     if (!can_bind_reference(place, type) && place.op == IrOp::VirtualCall && place.symbol != no_symbol &&
         has_attribute(symbol(place.symbol), AttributeId::AccessorOf))
         accessor_reference(place, type);
-    if (!can_bind_reference(place, type))
+    if (!can_bind_reference(place, type)) {
+        // A part of a record's words, or an element, is a place that a
+        // borrow does not reach yet (Status.md, Records).
+        const auto& referent = symbol(reference_field(type)).type;
+        if (place.type == referent && (record_component_place(place) || place.op == IrOp::Index))
+            throw Diagnostic(place.span, record_component_place(place)
+                                             ? "a borrow of a record's component is not supported yet"
+                                             : "a borrow of an array or list element is not supported yet")
+                .with_code("E0428")
+                .label(describe(type) + " would borrow this place in place")
+                .help("copy the value into a 'let' binding, pass that, and assign the result back");
         throw Diagnostic(place.span, describe(type) + " requires mutable storage of type " +
-                                     describe(symbol(reference_field(type)).type)).with_code("E0428");
+                                     describe(referent)).with_code("E0428");
+    }
     if (place.op == IrOp::Field && place.symbol == reference_field(type))
         return std::move(place.operands.front());
     auto result = node(IrOp::ReferencePlace, place.span, type);
@@ -2228,7 +2263,7 @@ IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const 
     try {
         return bind_reference(std::move(place), type);
     } catch (const Diagnostic& error) {
-        if (error.code() != "E0428") throw;
+        if (error.code() != "E0428" || std::string_view(error.what()).ends_with("is not supported yet")) throw;
         throw reference_mark_not_place(source).note(error.what());
     }
 }
@@ -2508,6 +2543,7 @@ IrNode Lowering::lambda(const Declaration& declaration, Context& context, const 
         check_tags(parameter.tags, TagTarget::Parameter, parameter.span);
     }
     signature.push_back(type(*declaration.type, context));
+    reject_stored_record_borrow(signature.back(), declaration.type->span, "a result");
     const auto callable = callable_type(std::move(signature), span);
     ClosureEnvironment environment{closure_layout(span, context), context, {}, {}};
     const auto method = closure_method(environment.layout, callable, span, names);
@@ -2701,6 +2737,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     }
     if (declared.kind == TypeKind::Void) throw Diagnostic(decl.span, "a binding cannot have type void")
         .with_code("E0416");
+    reject_stored_record_borrow(declared, decl.type->span, symbol(id).kind == SymbolKind::Field ? "a field" : "a binding");
     if (scope_bound(declared))
         throw Diagnostic(decl.type->span, "a value of type " + describe(declared) +
                                           " cannot leave its scope: it cannot be stored in a field or global")
@@ -2889,6 +2926,8 @@ void Lowering::resolve(SymbolId id) {
     } else if (decl.kind == DeclKind::Function) {
         resolve_generics(id, decl, ctx);
         symbol(id).type = type(*decl.type, ctx);
+        reject_stored_record_borrow(symbol(id).type, decl.type->span, "a result");
+        resolve_mut_method(id, decl);
         for (const auto& parameter : decl.parameters) {
             auto argument_type = parameter_type(parameter, ctx);
             if (argument_type.kind == TypeKind::Void)
@@ -4463,6 +4502,10 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     result.symbol = select_overload(target, expr, 1, replacements, context, result,
                                     wrapped_receiver ? &*wrapped_receiver : nullptr);
     result.type = substitute(symbol(result.symbol).type, replacements);
+    if (mut_method(result.symbol) && !result.operands.empty())
+        check_mut_receiver(result.operands.front().op == IrOp::ScopedValue && !result.operands.front().body.empty()
+                               ? result.operands.front().body.back() : result.operands.front(),
+                           result.symbol, context);
     if (const auto& bound = symbol(result.symbol).host_binding; bound && bound->started && !symbol(result.symbol).has_body) {
         // A starting host binding: the call starts the request and yields
         // its uint64 handle, which becomes a Started<T>, as a spawn's task
@@ -6360,7 +6403,7 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
             auto result = expression(expr, context, expected, call_argument, use);
             return bind_written_reference(expr, std::move(result), *expected);
         } catch (const Diagnostic& error) {
-            if (error.code() != "E0428") throw;
+            if (error.code() != "E0428" || std::string_view(error.what()).ends_with("is not supported yet")) throw;
             note_reference_mark(expr, true);
             throw reference_mark_not_place(expr).note(error.what());
         }
@@ -6387,6 +6430,11 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     }
     if (result.op == IrOp::Reference && result.type.kind == TypeKind::Callable && result.symbol != no_symbol &&
         symbol(result.symbol).kind == SymbolKind::Function) {
+        if (mut_method(result.symbol))
+            throw Diagnostic(expr.span, "the 'mut' method '" + symbol(result.symbol).name +
+                                            "' is called, not taken as a value").with_code("E0402")
+                .label("a function value would hold a copy of the record")
+                .help("call the method, or wrap the call in a lambda that takes the record as an '&' parameter");
         result = bind_function(std::move(result), context);
     }
     if (result.type.kind == TypeKind::Void || result.type.kind == TypeKind::Module ||
@@ -6467,6 +6515,14 @@ void Lowering::place(const IrNode& destination, const Context* context) const {
         throw Diagnostic(destination.span, "a captured binding cannot be reassigned").with_code("E0402");
     // A record's component (Types.md, Records): through a writable place,
     // and every component on the path `let`.
+    // A record that an `&R` parameter borrows is changed through its `let`
+    // components; its `last` ones never change after construction.
+    if (destination.op == IrOp::Field && destination.type.kind == TypeKind::Record &&
+        destination.operands.size() == 1 && is_primitive_reference(destination.operands.front().type) &&
+        destination.symbol == reference_field(destination.operands.front().type))
+        throw Diagnostic(destination.span, "a borrowed record is not replaced as a whole").with_code("E0402")
+            .label("this borrows the caller's record")
+            .help("assign its 'let' components one by one; the caller replaces the record by assigning its place");
     if (record_component_place(destination)) {
         if (context && header_component_store(destination, *context)) return;
         check_record_place(destination, context);
@@ -7213,6 +7269,7 @@ IrNode Lowering::spawn(const Expr& expr, Context& context, bool handle) {
     // The parent evaluates the arguments of a reordered named call in
     // written order before it starts the task (Calls030.md).
     auto prelude = named_call_prelude(invocation);
+    reject_saved_mut_call(invocation, operand.span, "spawned");
     if (invocation.op != IrOp::Call && invocation.op != IrOp::VirtualCall && invocation.op != IrOp::CallClosure)
         throw Diagnostic(operand.span, "spawn requires a call of a function, a method, or a function value")
             .with_code("E0603");
@@ -7333,6 +7390,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             auto declared = type(*declaration.type, context);
             if (declared.kind == TypeKind::Void)
                 throw Diagnostic(declaration.type->span, "a binding cannot have type void").with_code("E0416");
+            reject_stored_record_borrow(declared, declaration.type->span, "a binding");
             if (is_primitive_reference(declared))
                 throw Diagnostic(declaration.type->span, "a deferred 'last' binding cannot have a primitive reference type")
                     .with_code("E0428");
@@ -7372,6 +7430,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             if (declared->kind == TypeKind::Void) {
                 throw Diagnostic(declaration.type->span, "a binding cannot have type void").with_code("E0416");
             }
+            reject_stored_record_borrow(*declared, declaration.type->span, "a binding");
         }
         if (declared)
             expected_origin_ = ExpectedOrigin{declaration.type->span, "expected because of this type",
@@ -8538,6 +8597,7 @@ void Lowering::seed(LinkedImports linked) {
         if (item.owner == no_symbol || singleton_values.contains(id)) continue;
         if (item.kind == SymbolKind::Field && item.name == "$value" &&
             is_primitive_reference(symbol(item.owner).type)) {
+            if (item.type.kind == TypeKind::Record) record_reference_layouts_.emplace_back(item.type, item.owner);
             entries_[item.owner].names.emplace(item.name, id);
             continue;
         }

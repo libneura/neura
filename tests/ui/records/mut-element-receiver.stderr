@@ -1,0 +1,9 @@
+error[E0402]: the 'mut' method 'bump' is called on a writable place, and calling it on an array or list element is not supported yet
+ --> $DIR/mut-element-receiver.nra:6:31
+  |
+6 | const f = func(xs: P[list]) { xs[0].bump(); };
+  |                               ^^^^^ an element
+  |
+  = help: copy the element into a 'let' binding, call the method there, and assign the element back
+
+For more information about this error, try `neura explain E0402`.

@@ -1,0 +1,9 @@
+error[E0428]: a record is borrowed only by a parameter, and '&P' is the type of a binding
+ --> $DIR/borrow-local-type.nra:6:44
+  |
+6 | const f = func() { let p = P(1, 2); let a: &P = &p; };
+  |                                            ^^ a stored record borrow
+  |
+  = help: take '&P' as a parameter, or hold a copy of the record
+
+For more information about this error, try `neura explain E0428`.

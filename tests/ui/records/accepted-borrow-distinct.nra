@@ -1,0 +1,7 @@
+// Borrows of different components of one object, and of two bindings, do not overlap.
+const P = record (let x: int, y: int) (
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const H = class (export let p: P, export let q: P);
+const two = func(a: &P, b: &P) { a.x = b.x; };
+const f = func(h: H) { two(&h.p, &h.q); h.p.take(&h.q); let a = P(1, 2); let b = P(3, 4); a.take(&b); };

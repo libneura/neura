@@ -20,15 +20,14 @@ export let Name = module (
     export const MaxNameLength: int = 255;
 
     /// @brief An absolute domain name.
-    .Final
-    export let DnsName = class (
+    export const DnsName = class (
         /// @brief The labels from the leftmost; empty for the root.
         last parts: uint8[list][list];
 
         /// @brief A name of `labels` (leftmost first; empty for the root). An empty label, a label above 63
         /// bytes or a name above 255 wire bytes traps with "invalid argument: dns name"; use `from_labels` to
         /// get an error instead.
-        export let init = func(labels: uint8[list][list]) {
+        export const init = func(labels: uint8[list][list]) {
             if (problem_of(labels) != "") {
                 trap_with_message("invalid argument: dns name");
             }
@@ -41,19 +40,19 @@ export let Name = module (
 
         /// @brief The number of labels; 0 for the root.
         .NoDiscard
-        export let label_count = func -> int => parts.length;
+        export const label_count = func -> int => parts.length;
 
         /// @brief The bytes of label `index` (a copy). An index out of range traps.
         .NoDiscard
-        export let label = func(index: int) -> uint8[list] => copy_bytes(parts[index]);
+        export const label = func(index: int) -> uint8[list] => copy_bytes(parts[index]);
 
         /// @brief Label `index` as escaped text.
         .NoDiscard
-        export let label_text = func(index: int) -> string => escape_label(parts[index]);
+        export const label_text = func(index: int) -> string => escape_label(parts[index]);
 
         /// @brief The labels (copies).
         .NoDiscard
-        export let labels = func -> uint8[list][list] {
+        export const labels = func -> uint8[list][list] {
             last copy: uint8[list][list] = new;
             for (let part in parts) {
                 copy.append(copy_bytes(part));
@@ -63,11 +62,11 @@ export let Name = module (
 
         /// @brief Whether this is the root name.
         .NoDiscard
-        export let is_root = func -> bool => parts.length == 0;
+        export const is_root = func -> bool => parts.length == 0;
 
         /// @brief The length of the uncompressed wire form.
         .NoDiscard
-        export let wire_length = func -> int {
+        export const wire_length = func -> int {
             let total = 1;
             for (let part in parts) {
                 total = total + 1 + part.length;
@@ -78,7 +77,7 @@ export let Name = module (
         /// @brief The name without its leftmost `count` labels; the root when `count` is the label count. A
         /// count out of range traps with "invalid argument: count".
         .NoDiscard
-        export let suffix = func(count: int) -> DnsName {
+        export const suffix = func(count: int) -> DnsName {
             if (count < 0 || count > parts.length) {
                 trap_with_message("invalid argument: count");
             }
@@ -92,7 +91,7 @@ export let Name = module (
         /// @brief This name followed by `origin` (this name's labels, then the origin's). Err when the result is
         /// longer than 255 bytes.
         .NoDiscard
-        export let concat = func(origin: DnsName) -> Result<DnsName> {
+        export const concat = func(origin: DnsName) -> Result<DnsName> {
             last joined: uint8[list][list] = new;
             for (let part in parts) {
                 joined.append(part);
@@ -106,7 +105,7 @@ export let Name = module (
         /// @brief Whether this name is `other` or lies below it, label by label and ignoring ASCII case:
         /// `a.corp.example.` is within `corp.example.`, `notcorp.example.` is not.
         .NoDiscard
-        export let is_within = func(other: DnsName) -> bool {
+        export const is_within = func(other: DnsName) -> bool {
             last count = other.label_count();
             if (count > parts.length) {
                 return false;
@@ -120,7 +119,7 @@ export let Name = module (
 
         /// @brief The name with ASCII letters lowered.
         .NoDiscard
-        export let to_lower = func -> DnsName {
+        export const to_lower = func -> DnsName {
             last lowered: uint8[list][list] = new;
             for (let part in parts) {
                 lowered.append(lower_bytes(part));
@@ -130,10 +129,10 @@ export let Name = module (
 
         /// @brief The lowered text form: a key for maps that ignores case.
         .NoDiscard
-        export let key = func -> string => strings.to_ascii_lower(to_string());
+        export const key = func -> string => strings.to_ascii_lower(to_string());
 
         /// @brief Equal when the labels match ignoring ASCII case.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: DnsName) {
                 return false;
             }
@@ -147,7 +146,7 @@ export let Name = module (
         };
 
         /// @brief The hash of the lowered labels.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 31;
             for (let part in parts) {
                 hash = hashing.combine(hash, part.length as uint32);
@@ -159,7 +158,7 @@ export let Name = module (
         };
 
         /// @brief The master-file text with a trailing dot ("www.example.com."); "." for the root.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             if (parts.length == 0) {
                 return ".";
             }

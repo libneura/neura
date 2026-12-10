@@ -4,13 +4,11 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Node = class (
-    export last label: string;
+let Node = class (export label: string) (
     export let count: int = 0;
-    export let init = func(label: string) => set;
 );
 
-let nodes = iterator(shared: Node, count: int) -> Node {
+const nodes = iterator(shared: Node, count: int) -> Node {
     let own = new Node("own");
     for (let index in 0 .. count) {
         shared.count += 1;

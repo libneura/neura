@@ -4,7 +4,7 @@ let Counter = class (
     export let count: int = 0;
 );
 
-let total = func() -> int {
+const total = func() -> int {
     const (first, second): (Counter, Counter) = new, new;
     return first.count + second.count;
 };

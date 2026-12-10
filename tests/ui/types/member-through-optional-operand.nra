@@ -3,6 +3,6 @@
 let Box = class (
     export let size: int = 1;
 );
-let take = func(n: int) -> int => n;
-let at = func(box: Box?, xs: int[]) -> int => xs[box.size];
-let pass = func(box: Box?) -> int => take(box.size);
+const take = func(n: int) -> int => n;
+const at = func(box: Box?, xs: int[]) -> int => xs[box.size];
+const pass = func(box: Box?) -> int => take(box.size);

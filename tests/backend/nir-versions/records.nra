@@ -7,7 +7,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Records = module:program.Entry (
-    let Point = record (x: int32, y: int32);
+    const Point = record (x: int32, y: int32);
 
     let Named = interface (
         let name: string;
@@ -29,15 +29,13 @@ let Records = module:program.Entry (
     );
 
     let Additive = interface<T> (
-        static let zero = func() -> T;
-        static let add = func(left: T, right: T) -> T;
+        static const zero = func() -> T;
+        static const add = func(left: T, right: T) -> T;
     );
 
-    let Money = class implements Additive<Money> (
-        export last cents: int64;
-        export let init = func(cents: int64) => set;
-        export static let zero = func() -> Money => new Money(0);
-        export static let add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
+    let Money = class (export cents: int64) implements Additive<Money> (
+        export static const zero = func() -> Money => new Money(0);
+        export static const add = func(left: Money, right: Money) -> Money => new Money(left.cents + right.cents);
     );
 
     let twice = func<T: Additive<T>>(value: T) -> T => T.add(value, T.add(value, T.zero()));

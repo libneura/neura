@@ -154,7 +154,7 @@ check_accepted(join_twice "${work}" [=[
 # Members named with the three words keep their meaning, reached through
 # their owner (C3).
 check_accepted(words_as_names [=[
-let pick = func -> int => 2;
+const pick = func -> int => 2;
 let Names = class (
     export let scope: int = 3;
     export let spawn = func(x: int) -> int => x + instance.scope;
@@ -209,7 +209,7 @@ check_rejection(spawn_not_a_call "${work}" [=[
 ]=] "7:30" "spawn requires a call")
 
 check_rejection(spawn_constructor [=[
-let Shape = enum (Circle(int), Dot);
+const Shape = enum (Circle(int), Dot);
 ]=] [=[
         scope {
             let task = spawn Shape.Circle(2);
@@ -218,7 +218,7 @@ let Shape = enum (Circle(int), Dot);
 
 check_rejection(argument_not_transferable_map [=[
 import Std.Collections.HashMap as maps;
-let update = func(cache: maps.HashMap<string, string>) { };
+const update = func(cache: maps.HashMap<string, string>) { };
 ]=] [=[
         let cache = maps.create<string, string>();
         scope {
@@ -261,8 +261,8 @@ let Box = class (
 
 check_rejection(call_writes_global [=[
 let counter: int = 0;
-let bump = func { counter = counter + 1; };
-let audit = func(entry: int) { bump(); };
+const bump = func { counter = counter + 1; };
+const audit = func(entry: int) { bump(); };
 ]=] [=[
         scope {
             spawn audit(3);
@@ -275,7 +275,7 @@ check_labels(call_writes_global
 
 check_rejection(call_reads_mutable_global [=[
 let limit: int = 3;
-let over = func(x: int) -> bool => x > limit;
+const over = func(x: int) -> bool => x > limit;
 ]=] [=[
         scope {
             let task = spawn over(4);
@@ -295,7 +295,7 @@ let Dot = class implements Shape (
     export let init = func { };
     export let area = func -> int => 0;
 );
-let measure = func(kind: int) -> int {
+const measure = func(kind: int) -> int {
     let shape: Shape = new Dot();
     return shape.area();
 };
@@ -308,9 +308,9 @@ let measure = func(kind: int) -> int {
 
 check_rejection(function_value_reaches_global [=[
 let seen: int = 0;
-let apply = func(f: func(int) -> int, x: int) -> int => f(x);
-let pure = func(x: int) -> int => x;
-let noisy = func(x: int) -> int { seen = seen + x; return x; };
+const apply = func(f: func(int) -> int, x: int) -> int => f(x);
+const pure = func(x: int) -> int => x;
+const noisy = func(x: int) -> int { seen = seen + x; return x; };
 ]=] [=[
         let other = apply(noisy, 1);
         scope {
@@ -344,7 +344,7 @@ const Pending = enum (None, Some(tasks.Task<int>));
 check_rejection(task_type_argument [=[
 import Std.Concurrent.Task as tasks;
 import Std.Core.Cell as cells;
-let work = func(x: int) -> int => x + 1;
+const work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
             let cell = cells.of<tasks.Task<int>>(spawn work(1));
@@ -360,8 +360,8 @@ check_rejection(task_captured_by_lambda "${work}" [=[
 
 check_rejection(task_passed_to_spawn [=[
 import Std.Concurrent.Task as tasks;
-let work = func(x: int) -> int => x + 1;
-let wait = func(task: tasks.Task<int>) -> int => task.join();
+const work = func(x: int) -> int => x + 1;
+const wait = func(task: tasks.Task<int>) -> int => task.join();
 ]=] [=[
         scope {
             let first = spawn work(1);
@@ -380,7 +380,7 @@ check_rejection(task_assigned_to_outer_binding "${work}" [=[
 
 check_rejection(task_appended_to_outer_list [=[
 import Std.Concurrent.Task as tasks;
-let work = func(x: int) -> int => x + 1;
+const work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
             let pending: tasks.Task<int>[list] = new;
@@ -405,7 +405,7 @@ scope {
 
 check_rejection(spawn_with_native_bindings [=[
 import Std.DynamicForeign.Linker as foreign;
-let work = func(x: int) -> int => x + 1;
+const work = func(x: int) -> int => x + 1;
 ]=] [=[
         scope {
             let task = spawn work(1);
@@ -862,7 +862,7 @@ check_rejection(scope_handle_captured_by_lambda "" [=[
 
 check_rejection(scope_handle_passed_to_spawn [=[
 import Std.Concurrent.Scope as scopes;
-let stop = func(group: scopes.Scope) { group.cancel(); };
+const stop = func(group: scopes.Scope) { group.cancel(); };
 ]=] [=[
         scope (group) {
             spawn stop(group);

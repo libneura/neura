@@ -8,7 +8,7 @@ error[E0408]: no matching overload of 'content_equals'
 35 |     export let content_equals = func(s: string, other: string) -> bool => s == other
    |                -------------- this alternative takes (string, string)
 36 |         /// @brief Tests against a builder's current text. A nil builder compares unequal.
-37 |         or func(s: string, other: string_builder.StringBuilder) -> bool =>
-   |            ---- this alternative takes (string, StringBuilder)
+37 |         or func(s: string, other: string_builder.StringBuilder?) -> bool =>
+   |            ---- this alternative takes (string, StringBuilder?)
 
 For more information about this error, try `neura explain E0408`.

@@ -6,7 +6,7 @@ import Std.Concurrent.Parallel as parallel;
 import * from Std.Core.Result;
 import Std.Random.SecureRandom as secure_randoms;
 
-let draw = func(bound: int) -> int {
+const draw = func(bound: int) -> int {
     match (secure_randoms.create()) {
         Result.Ok(source) => {
             return source.next_int_below(bound);
@@ -17,4 +17,4 @@ let draw = func(bound: int) -> int {
     }
 };
 
-let draw_all = func(bounds: int[]) -> int[] => parallel.map<int, int>(bounds, draw, parallel.limits(1000, 1000));
+const draw_all = func(bounds: int[]) -> int[] => parallel.map<int, int>(bounds, draw, parallel.limits(1000, 1000));

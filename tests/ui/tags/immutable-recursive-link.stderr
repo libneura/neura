@@ -1,9 +1,9 @@
 error[E0919]: field 'cause' of .Immutable class 'Link' has the mutable type Chain
   --> $DIR/immutable-recursive-link.nra:11:21
    |
- 9 |     .[Final, Immutable]
-   |              --------- 'Link' is marked .Immutable here
-10 |     let Link = class (
+ 9 |     .[Immutable]
+   |       --------- 'Link' is marked .Immutable here
+10 |     const Link = class (
 11 |         export last cause: Chain;
    |                     ^^^^^ its value can change after construction
    |

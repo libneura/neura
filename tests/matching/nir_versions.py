@@ -34,16 +34,16 @@ import * from Std.Core.Error;
 
 let failure = errors.custom("E1", "bad input");
 
-let parse = func(text: string) -> Result<int> {
+const parse = func(text: string) -> Result<int> {
     if (text == "bad") {
         return Result<int>.Err(failure);
     }
     return Result<int>.Ok(1);
 };
 
-let work = func(n: int) -> int => n + 1;
+const work = func(n: int) -> int => n + 1;
 
-let scoped = func() -> Result<int> {
+const scoped = func() -> Result<int> {
     scope {
         let task = spawn work(1);
         let value = parse("bad")?;

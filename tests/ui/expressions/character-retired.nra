@@ -9,13 +9,13 @@ let mixed = 1 + 'Z';
 let negated: int32 = -'A';
 let text = 'a'.to_string(); // a postfix on a byte needs no parentheses
 let quoted = $"{'}'}{'\''}";
-let count = func() -> int32 {
+const count = func() -> int32 {
     let total: int32 = 0;
     for (let c in 'a' .. 'c') { // the bound keeps its own type, not the counter's
         total = total + (c as int32);
     }
     return total;
 };
-let same = func<T>(value: T) -> byte => 'B';
+const same = func<T>(value: T) -> byte => 'B';
 let first = same(1);
 let second = same("two");

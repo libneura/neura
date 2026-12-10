@@ -220,7 +220,7 @@ A payload enum that holds itself, directly or through tuples and other enums, is
 import Std.Core.Error as error;
 import Std.Concurrent.Channel as channels;
 
-let report = func(failure: error.Error, failures: channels.Sender<error.PortableError>) {
+const report = func(failure: error.Error, failures: channels.Sender<error.PortableError>) {
     failures.send(error.to_portable(failure));
 };
 ```
@@ -528,7 +528,7 @@ synchronized let Tally = class (
     let note = func {};
 );
 
-let contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
+const contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

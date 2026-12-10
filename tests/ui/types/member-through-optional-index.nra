@@ -5,4 +5,4 @@ let Box = class (
     export let grow = func() -> int => size + 1;
     export let items = func() -> int[list] => new([1, 2]);
 );
-let first = func(box: Box?) -> int => box.items()[0];
+const first = func(box: Box?) -> int => box.items()[0];

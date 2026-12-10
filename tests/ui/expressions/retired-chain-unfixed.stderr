@@ -35,10 +35,10 @@ error[E0292]: a comparison chain is retired; write each comparison
    = help: read the subject once: write 'const value = next();' and then 'value == 7 || value == 8'
 
 error[E0292]: a comparison chain is retired; write each comparison
-  --> $DIR/retired-chain-unfixed.nra:22:30
+  --> $DIR/retired-chain-unfixed.nra:22:32
    |
-22 | let body = func() -> bool => next() == 9 or 10;
-   |                              ^^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+22 | const body = func() -> bool => next() == 9 or 10;
+   |                                ^^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
    |
    = note: the subject is read once, and the chain is not in a statement before which its value could be kept; write the subject's value in a 'const' first
    = help: read the subject once: write 'const value = next();' and then 'value == 9 || value == 10'

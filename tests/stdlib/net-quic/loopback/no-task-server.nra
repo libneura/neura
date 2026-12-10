@@ -19,7 +19,7 @@ import Std.Net.Core.SocketAddr as socket_addr;
 import Std.Net.Quic.QuicStream as streams;
 import Std.Net.Tls.TlsConfig as tls;
 
-let server_config = func(certificate: string, key: string) -> config.QuicConfig {
+const server_config = func(certificate: string, key: string) -> config.QuicConfig {
     let builder = tls.builder();
     builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
     builder.set_alpn(new(["spike"]));
@@ -30,7 +30,7 @@ let server_config = func(certificate: string, key: string) -> config.QuicConfig 
         durations.of_seconds(10)), "config");
 };
 
-let count = func(stream: streams.QuicStream, expected: int) -> string {
+const count = func(stream: streams.QuicStream, expected: int) -> string {
     let total = 0;
     while (total < expected) {
         match (stream.read(65536)) {

@@ -150,7 +150,7 @@ import Std.Core.Error as error;
 import Std.Core.Optional as optional;
 import Std.Core.Result as result;
 
-let parse_port = func(text: string) -> result.Result<int> {
+const parse_port = func(text: string) -> result.Result<int> {
     match (int32.parse(text)) {
         result.Result.Ok(value) => {
             if (value < 1 || value > 65535) {
@@ -164,7 +164,7 @@ let parse_port = func(text: string) -> result.Result<int> {
     }
 };
 
-let find_user = func(id: int) -> string? {
+const find_user = func(id: int) -> string? {
     return if (id == 1) optional.Optional<string>.Some("ada") else optional.Optional<string>.None;
 };
 
@@ -315,7 +315,7 @@ import Std.Fs.Path as path;
 import Std.Core.Result as result;
 import Std.Core.Unit as unit;
 
-let copy_upper = func(source: string, target: string) -> result.Result<unit.Unit> {
+const copy_upper = func(source: string, target: string) -> result.Result<unit.Unit> {
     match (fs.read_text(path.of(source))) {
         result.Result.Ok(text) => {
             return fs.write_text(path.of(target), text.to_upper_case());
@@ -326,7 +326,7 @@ let copy_upper = func(source: string, target: string) -> result.Result<unit.Unit
     }
 };
 
-let list_dir = func(directory: string) {
+const list_dir = func(directory: string) {
     match (fs.list(path.of(directory))) {
         result.Result.Ok(entries) => {
             for (let entry in entries) {
@@ -339,7 +339,7 @@ let list_dir = func(directory: string) {
     }
 };
 
-let first_bytes = func(location: string) -> result.Result<uint8[list]> {
+const first_bytes = func(location: string) -> result.Result<uint8[list]> {
     return files.with_open<uint8[list]>(path.of(location), files.OpenMode.Read,
         func(file: files.File) -> result.Result<uint8[list]> => file.read(16));   // closed for you
 };
@@ -412,7 +412,7 @@ import Std.Core.Result as result;
 let timeout = durations.of_seconds(30).plus(durations.of_millis(500));
 let millis = timeout.to_millis();
 
-let wait_a_bit = func {
+const wait_a_bit = func {
     let clock = system_clocks.create();
     let started = clock.monotonic();          // Result<Duration>
     let _ = clock.sleep(durations.of_millis(10));
@@ -462,7 +462,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Log.Logger as loggers;
 
-let home = func -> string {
+const home = func -> string {
     return match (program.Environment.get("HOME")) {
         program.Environment.Lookup.Found(value) => value,
         program.Environment.Lookup.Missing => "",
@@ -472,7 +472,7 @@ let home = func -> string {
 
 let log = loggers.create("app", func(line: string) { console.error_line(line); }, loggers.LogLevel.Info);
 
-let stop = func {
+const stop = func {
     log.level = loggers.LogLevel.Debug;               // a field: no set_level
     log.info("stopping");
     program.Process.exit(program.ExitCode.Failure);   // or Process.exit(3)

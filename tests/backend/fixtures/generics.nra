@@ -3,9 +3,7 @@
 import Std.Program as program;
 
 let Generic = module (
-    let Box = class<T> (
-        export let value: T;
-        export let init = func(value: T) => set;
+    let Box = class<T> (export let value: T) (
         export let swap = func(next: T) -> T {
             let previous: T = value;
             value = next;

@@ -8,7 +8,7 @@ let Point = class (
     export let next: Point? = nil;
 );
 
-let run = func(owner: UniquePointer<Point>) -> Point {
+const run = func(owner: UniquePointer<Point>) -> Point {
     return owner.with_read<Point>(func(point: Point) -> Point {
         let alias = point;
         return alias.next as Point;

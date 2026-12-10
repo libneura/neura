@@ -51,7 +51,7 @@ let App = module:program.Entry (
 HELPER = """export let Helper = module (
     export let Sized = interface (let sides = func() -> int;);
     export let Tools = class (
-        export static let inspect = func(item: Sized) -> bool => true;
+        export static const inspect = func(item: Sized) -> bool => true;
     );
 );
 """

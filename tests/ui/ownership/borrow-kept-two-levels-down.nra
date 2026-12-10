@@ -9,7 +9,7 @@ let Point = class (
 let kept: Point? = nil;
 
 
-let run = func(first: UniquePointer<Point>, second: UniquePointer<Point>) {
+const run = func(first: UniquePointer<Point>, second: UniquePointer<Point>) {
     first.with_mut(func(point: Point) {
         second.with_mut(func(other: Point) {
             let third: UniquePointer<Point> = new(new Point());

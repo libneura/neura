@@ -83,21 +83,21 @@ export let H3 = module (
     export const ErrorVersionFallback: uint64 = 272;
 
     /// @brief A decoded value and the offset just after it.
-    .[Final, Immutable, ThreadSafe]
-    export let Decoded = class (
+    .[Immutable, ThreadSafe]
+    export const Decoded = class (
         /// @brief The value.
         export last value: uint64;
         /// @brief The offset of the first byte after the value.
         export last next: int;
 
         /// @brief Stores the value and the offset.
-        export let init = func(decoded: uint64, after: int) {
+        export const init = func(decoded: uint64, after: int) {
             value = decoded;
             next = after;
         };
 
         /// @brief Equal values and offsets.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Decoded) {
                 return false;
             }
@@ -105,17 +105,17 @@ export let H3 = module (
         };
 
         /// @brief Combines the value and the offset.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, hashing.of_int64((value & 9223372036854775807) as int64)),
                 next.hash_code());
 
         /// @brief "value@next".
-        export override let to_string = func -> string => value.to_string() + "@" + next.to_string();
+        export override const to_string = func -> string => value.to_string() + "@" + next.to_string();
     );
 
     /// @brief A frame header: the type and the payload length, and the offset of the payload.
-    .[Final, Immutable, ThreadSafe]
-    export let FrameHeader = class (
+    .[Immutable, ThreadSafe]
+    export const FrameHeader = class (
         /// @brief The frame type.
         export last frame_type: uint64;
         /// @brief The payload length in bytes.
@@ -124,14 +124,14 @@ export let H3 = module (
         export last payload_offset: int;
 
         /// @brief Stores the fields.
-        export let init = func(kind: uint64, size: uint64, offset: int) {
+        export const init = func(kind: uint64, size: uint64, offset: int) {
             frame_type = kind;
             length = size;
             payload_offset = offset;
         };
 
         /// @brief Equal fields.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: FrameHeader) {
                 return false;
             }
@@ -139,34 +139,34 @@ export let H3 = module (
         };
 
         /// @brief Combines the fields.
-        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief The fields by name.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "FrameHeader{type=" + frame_type.to_string() + ", length=" + length.to_string() + ", payload_offset="
             + payload_offset.to_string() + "}";
     );
 
     /// @brief The identifiers and values of a SETTINGS frame, in order.
-    .[Final, NotThreadSafe]
-    export let Settings = class (
+    .[NotThreadSafe]
+    export const Settings = class (
         /// @brief The identifiers.
         export last ids: uint64[list] = new;
         /// @brief The values, parallel to `ids`.
         export last values: uint64[list] = new;
 
         /// @brief An empty list.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Appends a setting.
-        export let add = func(id: uint64, value: uint64) {
+        export const add = func(id: uint64, value: uint64) {
             ids.append(id);
             values.append(value);
         };
 
         /// @brief The value of `id`, or `fallback` when absent.
-        export let get_or = func(id: uint64, fallback: uint64) -> uint64 {
+        export const get_or = func(id: uint64, fallback: uint64) -> uint64 {
             for (let i = 0; i < ids.length; i++) {
                 if (ids[i] == id) {
                     return values[i];
@@ -176,7 +176,7 @@ export let H3 = module (
         };
 
         /// @brief Equal settings in the same order.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Settings) {
                 return false;
             }
@@ -184,10 +184,10 @@ export let H3 = module (
         };
 
         /// @brief The hash of the text form.
-        export override let hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief "Settings{id=value, ...}".
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "Settings{";
             for (let i = 0; i < ids.length; i++) {
                 if (i > 0) {
@@ -314,30 +314,30 @@ export let H3 = module (
     export let is_grease = func(value: uint64) -> bool => value >= 33 && (value - 33) % 31 == 0;
 
     /// @brief An HTTP/3 connection descriptor whose transport operations currently return `Io(Unsupported)`.
-    .[Final, NotThreadSafe]
-    export let H3Connection = class (
+    .[NotThreadSafe]
+    export const H3Connection = class (
         /// @brief The authority recorded by the descriptor.
         export last authority: string;
 
         /// @brief Records an authority only; this value owns no native connection.
-        export let init = func(target: string) {
+        export const init = func(target: string) {
             authority = target;
         };
 
         /// @brief Returns `Io(Unsupported)` because general HTTP/3 QUIC stream I/O is unavailable.
         /// @stub needs general HTTP/3 QUIC stream I/O
         .[NoDiscard, Since("0.3.1")]
-        export let send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit> =>
+        export const send_frame = func(stream_id: uint64, frame_type: uint64, payload: uint8[list]) -> Result<Unit> =>
             Result<Unit>.Err(unavailable("HTTP/3 request streams are unavailable"));
 
         /// @brief Returns `Io(Unsupported)` because this value owns no native QUIC connection to close.
         /// @stub needs general QUIC connection close
         .[NoDiscard, Since("0.3.1")]
-        export let close = func(error_code: uint64) -> Result<Unit> =>
+        export const close = func(error_code: uint64) -> Result<Unit> =>
             Result<Unit>.Err(unavailable("HTTP/3 connection close is unavailable"));
 
         /// @brief The authority.
-        export override let to_string = func -> string => "H3Connection{" + authority + "}";
+        export override const to_string = func -> string => "H3Connection{" + authority + "}";
     );
 
     /// @brief Returns `Io(Unsupported)` because HTTP/3 connection establishment, control streams and QPACK

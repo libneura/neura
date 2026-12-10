@@ -1,0 +1,9 @@
+error[E0474]: 'Closeable?' may be absent, and 'using' binds a Closeable that is present
+  --> $DIR/accepted-using-immutable.nra:58:28
+   |
+58 |     using (const resource: closeable.Closeable? = new Stream(3)) {
+   |                            ^^^^^^^^^^^^^^^^^^^^ this has type 'Closeable?'; 'Closeable' implements Closeable
+   |
+   = help: test it for nil first, then bind the present value
+
+For more information about this error, try `neura explain E0474`.

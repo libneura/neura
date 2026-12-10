@@ -2,9 +2,9 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let S = enum (Empty, Borrow(&int));
+const S = enum (Empty, Borrow(&int));
 
-let peek = func(s: S) -> int => match (s) {
+const peek = func(s: S) -> int => match (s) {
     S.Borrow(value) => value,
     S.Empty => 0,
 };

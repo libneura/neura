@@ -6,4 +6,4 @@ let Box = class (
     export let grow = func() -> int => size + 1;
     export let items = func() -> int[list] => new([1, 2]);
 );
-let text = func(box: Box?) => box.name.to_string();
+const text = func(box: Box?) => box.name.to_string();

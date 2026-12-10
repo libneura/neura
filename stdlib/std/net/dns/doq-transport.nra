@@ -67,8 +67,8 @@ export let DoqTransport = module (
     const ProtocolError: int64 = 2;
 
     /// @brief A DoQ transport.
-    .[Final, NotThreadSafe]
-    export let DoqTransport = class implements transports.DnsTransport (
+    .[NotThreadSafe]
+    export const DoqTransport = class implements transports.DnsTransport (
         /// @brief The server.
         export last server: SocketAddr;
         /// @brief The TLS server name.
@@ -78,27 +78,27 @@ export let DoqTransport = module (
         last ca_file: string;
 
         /// @brief A transport to `address`, verifying `name`, using system trust unless `ca_bundle` is supplied.
-        export let init = func(address: SocketAddr, name: string, ca_bundle: string = "") {
+        export const init = func(address: SocketAddr, name: string, ca_bundle: string = "") {
             server = address;
             server_name = name;
             ca_file = ca_bundle;
         };
 
         /// @brief A stream transport.
-        export let is_stream = func -> bool => true;
+        export const is_stream = func -> bool => true;
 
         /// @brief One exchange on a new QUIC connection and stream.
-        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
+        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
             last payload = stream_payload(query)?;
             last reply = quic_exchange(payload)?;
             return restore_id(query, reply);
         };
 
         /// @brief Text such as "DoqTransport(192.0.2.53:853)".
-        export override let to_string = func -> string => "DoqTransport(" + server.to_string() + ")";
+        export override const to_string = func -> string => "DoqTransport(" + server.to_string() + ")";
 
         /// @brief Connects, exchanges `payload` on one stream, and closes the connection whatever the outcome.
-        let quic_exchange = func(payload: uint8[list]) -> Result<uint8[list]> {
+        const quic_exchange = func(payload: uint8[list]) -> Result<uint8[list]> {
             let id: int64 = 0;
             match (quic.connect(server.host_text(), server.port, HandshakeNanos, server_name, new([Alpn]), ca_file,
                 IdleNanos, MaxPayload, "", "", new)) {
@@ -122,7 +122,7 @@ export let DoqTransport = module (
         };
 
         /// @brief The exchange's outcome on `connection`, and the code to close the connection with.
-        let exchange_on = func(connection: int64, payload: uint8[list]) -> (Result<uint8[list]>, int64) {
+        const exchange_on = func(connection: int64, payload: uint8[list]) -> (Result<uint8[list]>, int64) {
             let stream: int64 = 0;
             match (quic.open_stream(connection, true)) {
                 quic.StreamOutcome.Ok(opened) => {
@@ -164,7 +164,7 @@ export let DoqTransport = module (
         /// @brief The reply without its length, or the failure, from the bytes read and how the read ended, which
         /// is when the reply is judged; and the code to close the connection with, DOQ_PROTOCOL_ERROR for a reply
         /// that breaks the protocol.
-        let judge = func(read: (uint8[list], int, int64)) -> (Result<uint8[list]>, int64) {
+        const judge = func(read: (uint8[list], int, int64)) -> (Result<uint8[list]>, int64) {
             let (bytes, ending, code) = read;
             if (bytes.length >= 2) {
                 last length = (bytes[0] as int) * 256 + (bytes[1] as int);
@@ -207,23 +207,23 @@ export let DoqTransport = module (
 
         /// @brief A failure with the kind `code` stands for, except that a stream the provider cannot open (code
         /// 17, at the server's stream limit) is `ConnectionReset`.
-        let failure = func(code: uint32, step: string) -> Result<uint8[list]> {
+        const failure = func(code: uint32, step: string) -> Result<uint8[list]> {
             last kind = if (code == 17) 11 else code;
             return Result<uint8[list]>.Err(host_error.io(kind, "DoQ exchange failed: " + step, server.to_string()));
         };
 
         /// @brief The failure of a call on the open connection: code 1 is a connection the provider no longer
         /// holds, `Closed`, as `Std.Net.Quic` reports it.
-        let on_connection = func(code: uint32, step: string) -> Result<uint8[list]> =>
+        const on_connection = func(code: uint32, step: string) -> Result<uint8[list]> =>
             if (code == 1) failure_of(errors.IoErrorKind.Closed, step + ": the connection is closed") else failure(code, step);
 
         /// @brief A failure of `kind`, which no host code stands for here.
-        let failure_of = func(kind: errors.IoErrorKind, step: string) -> Result<uint8[list]> =>
+        const failure_of = func(kind: errors.IoErrorKind, step: string) -> Result<uint8[list]> =>
             Result<uint8[list]>.Err(errors.Error.Io { kind: kind, message: "DoQ exchange failed: " + step,
                 path: server.to_string() });
 
         /// @brief The server ended the stream (1) or the connection (2, 3) with `code`: `ConnectionReset`.
-        let ended = func(ending: int, code: int64) -> Result<uint8[list]> {
+        const ended = func(ending: int, code: int64) -> Result<uint8[list]> {
             if (ending == 1) {
                 return failure(11, "the server reset the stream with application error " + code.to_string());
             }

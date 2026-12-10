@@ -1,2 +1,2 @@
 // A bare type parameter does not take a default.
-let keep = func<T>(a: T = 1) -> T => a;
+const keep = func<T>(a: T = 1) -> T => a;

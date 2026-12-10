@@ -13,7 +13,7 @@ let Blob = class (
     };
 );
 
-let make = func(size: int64) -> SharedPointer<Blob> {
+const make = func(size: int64) -> SharedPointer<Blob> {
     let made: SharedPointer<Blob> = new(new Blob(size));
     return made;
 };

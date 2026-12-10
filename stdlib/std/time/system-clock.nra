@@ -17,11 +17,11 @@ import * from Std.Core.Unit;
 .Since("0.1.0")
 export let SystemClock = module (
     /// @brief Carries the provider's UTC epoch seconds and nanosecond fraction or an error code.
-    let WallOutcome = enum (Ok((int64, int)), Error(uint32));
+    const WallOutcome = enum (Ok((int64, int)), Error(uint32));
     /// @brief Carries a monotonic nanosecond reading or a provider error code.
-    let NanosOutcome = enum (Ok(int64), Error(uint32));
+    const NanosOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
-    let DoneOutcome = enum (Ok, Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief Requests the current wall-clock reading from the provider.
     let wall_clock = func -> WallOutcome host("neura.clock.wall", 1);
     /// @brief Requests the current monotonic reading from the provider.

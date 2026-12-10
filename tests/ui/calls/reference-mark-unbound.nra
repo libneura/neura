@@ -3,14 +3,14 @@
 // and a value returned from a function that does not return '&T'. The fix
 // removes the '&', in a hole and a template hole too.
 import Std.Ui as ui;
-let shown = func(value: int) -> string => value.to_string();
+const shown = func(value: int) -> string => value.to_string();
 let total: int = 3;
-let copied = func(value: int) -> int {
+const copied = func(value: int) -> int {
     let local = value;
     return &local;
 };
-let doubled = func(value: int) -> int => & value;
-let run = func {
+const doubled = func(value: int) -> int => & value;
+const run = func {
     let count = 1;
     shown(&count);
     shown( // a comment

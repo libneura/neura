@@ -6,7 +6,7 @@ import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 
 // The number of primes in [start, start + 200), by trial division.
-let primes_from = func(start: int) -> int {
+const primes_from = func(start: int) -> int {
     let count = 0;
     let n = start;
     while (n < start + 200) {

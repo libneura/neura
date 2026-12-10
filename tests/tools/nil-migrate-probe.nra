@@ -8,7 +8,7 @@ let Probe = class (
     export let value: int = 0;
 );
 
-let probe = func -> int {
+const probe = func -> int {
     let strong: SharedPointer<Probe> = new(new Probe());
     let weak = strong.downgrade();
     let soft: SoftPointer<Probe> = new(strong);

@@ -15,9 +15,7 @@ let Attributes = module:program.Entry (
         };
     );
 
-    let Box = class<T> (
-        export let value: T;
-        export let init = func(value: T) => set;
+    let Box = class<T> (export let value: T) (
         export let get = func() -> T {
             return value;
         };

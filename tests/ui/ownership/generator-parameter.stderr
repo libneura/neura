@@ -1,8 +1,8 @@
 error[E0477]: a generator's parameter cannot be a UniquePointer
-  --> $DIR/generator-parameter.nra:15:30
+  --> $DIR/generator-parameter.nra:15:32
    |
-15 | let points = iterator(owner: UniquePointer<Point>) -> int64 {
-   |                              ^^^^^^^^^^^^^^^^^^^^ a generator keeps its parameters in its state, where the compiler cannot follow an owner
+15 | const points = iterator(owner: UniquePointer<Point>) -> int64 {
+   |                                ^^^^^^^^^^^^^^^^^^^^ a generator keeps its parameters in its state, where the compiler cannot follow an owner
    |
    = help: pass the value its with_read callback returns, or give the generator the target instead
 

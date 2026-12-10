@@ -11,11 +11,11 @@ export let StreamingDigest = module (
     .Since("0.3.0")
     export let StreamingDigest = interface<D>:CryptographicPrimitive<D> (
         /// @brief A new digest with no bytes added.
-        static let create = func() -> D;
+        static const create = func() -> D;
         /// @brief The length in bytes of `finish`'s result.
-        static let output_length = func() -> int;
+        static const output_length = func() -> int;
         /// @brief The block length in bytes, as HMAC uses it.
-        static let block_length = func() -> int;
+        static const block_length = func() -> int;
         /// @brief Adds the bytes to the message. Traps with "invalid state: digest finished" after `finish`.
         let update = func(bytes: uint8[list]);
         /// @brief Ends the digest and returns `output_length` bytes. A second call traps.

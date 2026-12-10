@@ -2,7 +2,7 @@
 // 'instance' is not init-safe, and the chain names it by its class.
 let Helper = class (
     export static let held: class? = nil;
-    export static let take = func(count: int, item: class) {
+    export static const take = func(count: int, item: class) {
         held = item;
     };
 );

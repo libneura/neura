@@ -10,14 +10,14 @@ let Item = class implements Readable (
     export let read = func() -> int => value;
 );
 
-let guard_return = func(item: Item? = nil) -> int {
+const guard_return = func(item: Item? = nil) -> int {
     if (!item) {
         return 0;
     }
     return item.value;
 };
 
-let guard_trap = func(item: Item?) -> int {
+const guard_trap = func(item: Item?) -> int {
     if (!item) {
         trap_with_message("missing item");
     }

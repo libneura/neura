@@ -1,10 +1,10 @@
 error[E0504]: 'Money' must declare 'static const add = func(left: Money, right: Money) -> Money'
-  --> $DIR/inherited.nra:12:5
+  --> $DIR/inherited.nra:10:5
    |
- 4 |     static let add = func(left: T, right: T) -> T;
-   |                --- 'add' is required here
+ 4 |     static const add = func(left: T, right: T) -> T;
+   |                  --- 'add' is required here
 ...
-12 | let Money = class : Base implements Additive<Money> (
+10 | let Money = class : Base implements Additive<Money> (
    |     ^^^^^ 'Money' implements 'Additive<Money>'
    |
    = note: 'Money' declares no static function 'add'; an inherited one does not implement it

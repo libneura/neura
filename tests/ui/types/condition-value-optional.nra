@@ -1,4 +1,4 @@
-let count = func(value: int?) -> int {
+const count = func(value: int?) -> int {
     if (value) {
         return 1;
     }

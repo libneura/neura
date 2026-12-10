@@ -9,8 +9,8 @@ let Pet = class (
     export let owner: Owner? = nil;
     export let age: int = 0;
 );
-let open = func(path: string) -> Result<Pet> => Result<Pet>.Ok(new Pet());
-let read = func(path: string) -> Result<int> {
+const open = func(path: string) -> Result<Pet> => Result<Pet>.Ok(new Pet());
+const read = func(path: string) -> Result<int> {
     let age = open(path)?.age;
     return Result<int>.Ok(0);
 };

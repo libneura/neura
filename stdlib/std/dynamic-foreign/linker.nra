@@ -18,15 +18,15 @@ import Std.Text.Strings as strings;
 .Since("0.1.0")
 export let Linker = module (
     /// @brief The platform's C calling convention.
-    .[Final, NotThreadSafe]
-    export let Linker = class (
+    .[NotThreadSafe]
+    export const Linker = class (
         /// @brief Use native_linker.
-        export let init = func {};
+        export const init = func {};
 
         /// @brief A handle that calls the function at `symbol` with the C signature `descriptor` (Java's
         /// Linker.downcallHandle).
         .Pure
-        export let downcall_handle = func(symbol: MemorySegment, descriptor: FunctionDescriptor) -> MethodHandle =>
+        export const downcall_handle = func(symbol: MemorySegment, descriptor: FunctionDescriptor) -> MethodHandle =>
             new(symbol, descriptor, -1)
             /// @brief A handle for a variadic C function such as printf. The descriptor lists every argument of the
             /// calls the handle makes; arguments from `first_variadic` on are the variadic ones and must be promoted
@@ -44,7 +44,7 @@ export let Linker = module (
         /// receives the arguments as ForeignValues and returns the result, or ForeignValue.Void for a void
         /// descriptor; a struct argument is a copy that lives until `target` returns. A trap in `target` ends the run
         /// when the downcall returns. A variadic signature cannot be an upcall.
-        export let upcall_stub = func(target: func(ForeignValue[list]) -> ForeignValue,
+        export const upcall_stub = func(target: func(ForeignValue[list]) -> ForeignValue,
             descriptor: FunctionDescriptor, arena: Arena) -> MemorySegment {
             last signature = codec.signature(descriptor, -1);
             last stub = upcalls.register(target, descriptor);
@@ -54,12 +54,12 @@ export let Linker = module (
 
         /// @brief The libraries already loaded into the process, including the C library (Java's
         /// Linker.defaultLookup); `SymbolLookup.default_lookup` gives the order on Windows.
-        export let default_lookup = func -> lookups.SymbolLookup => lookups.default_lookup();
+        export const default_lookup = func -> lookups.SymbolLookup => lookups.default_lookup();
 
         /// @brief The layout of a C type on the runner's platform (Java's Linker.canonicalLayouts): "bool",
         /// "char", "short", "int", "long", "long long", "float", "double", "void*", "size_t", or "wchar_t".
         /// None for any other name.
-        export let canonical_layout = func(name: string) -> MemoryLayout? {
+        export const canonical_layout = func(name: string) -> MemoryLayout? {
             last names = ["bool", "char", "short", "int", "long", "long long", "float", "double", "void*", "size_t",
                 "wchar_t"];
             for (let i = 0; i < names.length; i++) {
@@ -71,7 +71,7 @@ export let Linker = module (
         };
 
         /// @brief The layout of the C type at `index` in the provider's table.
-        let canonical = func(index: int) -> MemoryLayout {
+        const canonical = func(index: int) -> MemoryLayout {
             last size = native.c_size(index);
             last alignment = native.c_alignment(index);
             let carrier = signed_of(size);
@@ -93,10 +93,10 @@ export let Linker = module (
 
         /// @brief Whether wchar_t is signed: it is on Linux and macOS, and unsigned on Windows (any
         /// `*-windows-*` triple, such as `x86_64-windows-msvc`).
-        let wide_signed = func -> bool => !strings.contains(native.triple(), "-windows-");
+        const wide_signed = func -> bool => !strings.contains(native.triple(), "-windows-");
 
         /// @brief Names the linker.
-        export override let to_string = func -> string => "Linker";
+        export override const to_string = func -> string => "Linker";
     );
 
     /// @brief The signed carrier of a size in bytes.

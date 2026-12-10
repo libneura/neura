@@ -8,8 +8,8 @@ import Std.Program as program;
 let K = class (
     export static let first: int = peek();
     export static let second: int = 5 + seed();
-    static let seed = func() -> int => 1;
-    static let peek = func() -> int => K.second;
+    static const seed = func() -> int => 1;
+    static const peek = func() -> int => K.second;
 );
 
 let StaticValueReadBeforeInitializer = module:program.Entry (

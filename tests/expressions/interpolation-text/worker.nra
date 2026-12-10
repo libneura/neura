@@ -13,9 +13,9 @@ let Size = class (
     export override let to_string = func -> string => "size " + width.to_string();
 );
 
-let Light = enum (Red, Green);
+const Light = enum (Red, Green);
 
-let label = func(n: int) -> string {
+const label = func(n: int) -> string {
     last ratio: float64 = n as float64 / 4.0;
     last size = new Size(n * 2);
     return $"item {n}: {ratio} {n > 1} {Light.Green} {(n, "x")} {size}";

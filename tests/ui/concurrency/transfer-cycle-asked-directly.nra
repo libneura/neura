@@ -1,8 +1,8 @@
 // The control of transfer-cycle-asked-first.nra: the same enums, with no
 // earlier question about A. B is not transferable.
 let Cycle = module (
-    let A = enum (Nil, X(B), Y(int[list]));
-    let B = enum (Z(A), W(int));
+    const A = enum (Nil, X(B), Y(int[list]));
+    const B = enum (Z(A), W(int));
 
     let take = func(value: B) -> int => 0;
 

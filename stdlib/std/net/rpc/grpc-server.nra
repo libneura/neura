@@ -55,8 +55,8 @@ export let GrpcServer = module (
 
     /// @brief How `serve_on` and `serve_tls_on` serve: each connection's HTTP/2 settings, and how many
     /// connections are served at once.
-    .[Final, Immutable, Since("0.3.1")]
-    export let ServeSettings = class (
+    .[Immutable, Since("0.3.1")]
+    export const ServeSettings = class (
         /// @brief The HTTP/2 settings of each connection.
         export last connection: h2.H2Settings;
         /// @brief The most connections served at once, each in a task of its own (1,024 by default). At the limit
@@ -65,7 +65,7 @@ export let GrpcServer = module (
         export last max_concurrent: int;
 
         /// @brief The defaults: `H2Settings`' own and 1,024 connections.
-        export let init = func {
+        export const init = func {
             connection = new h2.H2Settings();
             max_concurrent = DefaultMaxConcurrent;
         }
@@ -79,7 +79,7 @@ export let GrpcServer = module (
         };
 
         /// @brief The fields by name.
-        export override let to_string = func -> string => "ServeSettings{connection=" + connection.to_string()
+        export override const to_string = func -> string => "ServeSettings{connection=" + connection.to_string()
             + ", max_concurrent=" + max_concurrent.to_string() + "}";
     );
 
@@ -181,17 +181,17 @@ export let GrpcServer = module (
     /// each failure in a row up to one second. 100 Other errors in a row end serving. So does any other failure: a
     /// closed listener, a cancelled wait, a denied capability, invalid input, Unsupported. An accept that succeeds
     /// starts over.
-    .[Final, NotThreadSafe, Since("0.3.1")]
-    export let AcceptBackoff = class (
+    .[NotThreadSafe, Since("0.3.1")]
+    export const AcceptBackoff = class (
         let pause: int64 = 0;
         let others: int = 0;
 
         /// @brief A backoff that has seen no failure.
-        export let init = func {};
+        export const init = func {};
 
         /// @brief The pause in milliseconds before accepting again after `problem`, or -1 when serving ends.
         .NoDiscard
-        export let next_pause = func(problem: errors.Error) -> int64 {
+        export const next_pause = func(problem: errors.Error) -> int64 {
             let base: int64 = 0;
             let other = false;
             match (problem) {
@@ -221,13 +221,13 @@ export let GrpcServer = module (
         };
 
         /// @brief Starts over after an accept that succeeded.
-        export let succeeded = func {
+        export const succeeded = func {
             pause = 0;
             others = 0;
         };
 
         /// @brief The current pause.
-        export override let to_string = func -> string => "AcceptBackoff(" + pause.to_string() + " ms)";
+        export override const to_string = func -> string => "AcceptBackoff(" + pause.to_string() + " ms)";
     );
 
     /// @brief Waits `pause` milliseconds; false when serving ends: a pause of -1, a cancelled wait, or no clock.

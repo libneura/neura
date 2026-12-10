@@ -1,8 +1,8 @@
 error[E0570]: invalid record declaration
- --> $DIR/own-name.nra:3:17
+ --> $DIR/own-name.nra:3:19
   |
-3 | let R = record (R: int);
-  |                 ^ a record component cannot be named like its record
+3 | const R = record (R: int);
+  |                   ^ a record component cannot be named like its record
   |
   = help: rename the component
 

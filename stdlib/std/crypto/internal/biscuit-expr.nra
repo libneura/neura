@@ -35,7 +35,7 @@ export let BiscuitExpr = module (
     export let fail = func<T>(code: string, message: string) -> Result<T> =>
         Result<T>.Err(errors.custom(code, message));
 
-    export let Kind = enum (Variable, Text, Integer, Date, Boolean, Bytes, Set, Null, Array, Map);
+    export const Kind = enum (Variable, Text, Integer, Date, Boolean, Bytes, Set, Null, Array, Map);
 
     /// @brief The work budget of one authorization, and the regular expressions it compiled. One unit is about one
     /// Datalog matching step; an operation whose cost grows with its operands is charged that cost, in units,
@@ -178,7 +178,7 @@ export let BiscuitExpr = module (
         export override let to_string = func -> string => "Biscuit Term";
     );
 
-    export let OperationKind = enum (Value, Unary, Binary, Closure);
+    export const OperationKind = enum (Value, Unary, Binary, Closure);
 
     // Unary and binary codes are the assigned protocol numbers.
     export let Operation = class (

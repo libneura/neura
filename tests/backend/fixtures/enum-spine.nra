@@ -4,8 +4,8 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Ints = enum (Nil, Cons(int, Ints));
-let Chain = enum (End, Link { value: int, next: Chain });
+const Ints = enum (Nil, Cons(int, Ints));
+const Chain = enum (End, Link { value: int, next: Chain });
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

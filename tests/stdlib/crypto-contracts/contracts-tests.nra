@@ -22,9 +22,9 @@ let ToySum = class implements ExtendableOutput<ToySum> (
     let total: int = 0;
     let done: bool = false;
 
-    export static let create = func() -> ToySum => new ToySum();
-    export static let output_length = func() -> int => 1;
-    export static let block_length = func() -> int => 1;
+    export static const create = func() -> ToySum => new ToySum();
+    export static const output_length = func() -> int => 1;
+    export static const block_length = func() -> int => 1;
     export let algorithm = func -> Algorithm => Algorithm.Blake3;
 
     export let update = func(bytes: uint8[list]) {
@@ -189,7 +189,7 @@ let ToyStore = class implements KeyStoreProvider<int> (
     export override let to_string = func -> string => "ToyStore";
 );
 
-let digest_of = func<D: StreamingDigest<D>>(bytes: uint8[list]) -> uint8[list] {
+const digest_of = func<D: StreamingDigest<D>>(bytes: uint8[list]) -> uint8[list] {
     let digest = D.create();
     digest.update(bytes);
     return digest.finish();

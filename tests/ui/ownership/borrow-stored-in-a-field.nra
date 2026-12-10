@@ -12,7 +12,7 @@ let Holder = class (
     export let point: Point? = nil;
 );
 
-let run = func(owner: UniquePointer<Point>, holder: Holder) {
+const run = func(owner: UniquePointer<Point>, holder: Holder) {
     owner.with_mut(func(point: Point) {
         holder.point = point;
     });

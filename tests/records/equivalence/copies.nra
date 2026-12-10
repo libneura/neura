@@ -4,22 +4,22 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Team = record (name: string);
-let User = record (id: int64, name: string, active: bool, team: Team?);
-let Node = record (value: int, next: Node?);
+const Team = record (name: string);
+const User = record (id: int64, name: string, active: bool, team: Team?);
+const Node = record (value: int, next: Node?);
 
-let trace = func(text: string) {
+const trace = func(text: string) {
     console.print_line(text);
 };
-let make = func() -> User {
+const make = func() -> User {
     trace("make");
     return new User(7, "Ada", true, new Team("core"));
 };
-let g = func() -> string {
+const g = func() -> string {
     trace("g");
     return "Grace";
 };
-let h = func() -> int64 {
+const h = func() -> int64 {
     trace("h");
     return 8;
 };

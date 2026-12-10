@@ -15,16 +15,16 @@ export let Mutator = module (
     let Interesting: int[] = [0, 1, 9, 10, 13, 32, 34, 44, 45, 48, 57, 58, 59, 61, 70, 102, 127, 128, 255];
 
     /// @brief A linear congruential generator: the same seed gives the same sequence everywhere.
-    .[Final, NotThreadSafe]
-    export let Random = class (
+    .[NotThreadSafe]
+    export const Random = class (
         let state: int64;
 
-        export let init = func(seed: int64) {
+        export const init = func(seed: int64) {
             state = seed & 2147483647;
         };
 
         /// @brief A value in [0, bound), for a positive `bound`.
-        export let below = func(bound: int) -> int {
+        export const below = func(bound: int) -> int {
             state = (state * 1103515245 + 12345) % 2147483648;
             return ((state >> 8) % (bound as int64)) as int;
         };
@@ -97,8 +97,7 @@ export let Mutator = module (
     };
 
     /// @brief A mutation campaign of a test file: a parser's check run on the inputs made from one seed.
-    .Final
-    export let Campaign = class (
+    export const Campaign = class (
         /// @brief The name that the per-input step bound reports.
         export last name: string;
         /// @brief Makes the seed; a run of one input does not need it.
@@ -113,7 +112,7 @@ export let Mutator = module (
         /// @brief The steps an input may take for each byte of its length class (tests/fuzz/README.md).
         export last steps_per_byte: int64;
 
-        export let init = func(label: string, bytes: func() -> uint8[list], flip_stride: int, random_rounds: int,
+        export const init = func(label: string, bytes: func() -> uint8[list], flip_stride: int, random_rounds: int,
             generator_seed: int64, parser: func(uint8[list]) -> bool, per_byte: int64) {
             name = label;
             seed = bytes;

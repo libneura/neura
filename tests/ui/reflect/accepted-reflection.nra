@@ -4,7 +4,7 @@ import Std.Reflect.Proxy.DynamicProxy as proxies;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 let Secret = class implements policies.Strip ( );
 let Named = interface (
     export let name = func -> string;
@@ -14,6 +14,6 @@ let Handler = class implements proxies.InvocationHandler (
     export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant => variants.of("n");
 );
 
-let describe = func -> string => types.of<int32[]>().name + types.of<Secret>().name;
-let hold = func(points: Point[list]) -> int => variants.of(points).length();
-let make = func -> Named => proxies.create<Named>(new Handler());
+const describe = func -> string => types.of<int32[]>().name + types.of<Secret>().name;
+const hold = func(points: Point[list]) -> int => variants.of(points).length();
+const make = func -> Named => proxies.create<Named>(new Handler());

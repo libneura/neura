@@ -11,11 +11,11 @@ import Std.Program as program;
 import Std.Core.Optional as optional;
 import * from Std.Core.Optional;
 
-let Node = record (value: int);
-let Holder = record (first: int?, second: Node?);
-let Wrap = enum ( Held(int?), Empty );
+const Node = record (value: int);
+const Holder = record (first: int?, second: Node?);
+const Wrap = enum ( Held(int?), Empty );
 
-let show = func<T>(value: T) -> string => value.to_string();
+const show = func<T>(value: T) -> string => value.to_string();
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

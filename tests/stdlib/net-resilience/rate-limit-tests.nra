@@ -281,21 +281,21 @@ let RateLimitTests = module (
     };
 
     // A shared store whose every key holds `value`, and that accepts every write.
-    .[Final, NotThreadSafe]
-    let Hostile = class implements stores.RateStore (
+    .[NotThreadSafe]
+    const Hostile = class implements stores.RateStore (
         last value: int64;
 
-        export let init = func(held: int64) {
+        export const init = func(held: int64) {
             value = held;
         };
 
-        export let get = func(key: string) -> result.Result<int64?> =>
+        export const get = func(key: string) -> result.Result<int64?> =>
             result.Result<int64?>.Ok(optional.Optional<int64>.Some(value));
 
-        export let compare_and_set = func(key: string, expected: int64?, value: int64,
+        export const compare_and_set = func(key: string, expected: int64?, value: int64,
             ttl: durations.Duration) -> result.Result<bool> => result.Result<bool>.Ok(true);
 
-        export override let to_string = func -> string => "Hostile";
+        export override const to_string = func -> string => "Hostile";
     );
 
     // A stored arrival time no granted request can leave, up to the largest int64, neither traps nor asks for a

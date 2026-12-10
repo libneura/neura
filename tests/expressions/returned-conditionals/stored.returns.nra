@@ -2,12 +2,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let note = func(text: string, value: int) -> int {
+const note = func(text: string, value: int) -> int {
     console.print_line(text);
     return value;
 };
 
-let sign = func(n: int) -> string {
+const sign = func(n: int) -> string {
     let text = "";
     if (n < 0) {
         text = "negative";
@@ -19,7 +19,7 @@ let sign = func(n: int) -> string {
     return text + "!";
 };
 
-let bump = func(start: int, again: bool) -> int {
+const bump = func(start: int, again: bool) -> int {
     let value = 0;
     if (start > 0) {
         value = note("start", start);
@@ -34,7 +34,7 @@ let bump = func(start: int, again: bool) -> int {
     return value;
 };
 
-let clamp = func(n: int) -> int {
+const clamp = func(n: int) -> int {
     if (n > 10) {
         n = note("high", 10);
     } else if (n < 0) {

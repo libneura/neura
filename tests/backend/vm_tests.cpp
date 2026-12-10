@@ -790,7 +790,7 @@ NEURA_TEST(vm, string_chain_heap_budget_traps_after_operands) {
     std::ofstream(path) << R"(import Std.Io.Console as console;
 import Std.Program as program;
 
-let note = func(text: string, label: string) -> string {
+const note = func(text: string, label: string) -> string {
     console.print_line(label);
     return text;
 };
@@ -1382,7 +1382,7 @@ struct ParallelProgram {
     }
 };
 
-const char* spin_worker = R"(let spin = func(start: int) -> int {
+const char* spin_worker = R"(const spin = func(start: int) -> int {
     let total = start;
     while (true) {
         total = total + 1;
@@ -1441,7 +1441,7 @@ NEURA_TEST(vm, a_parallel_items_own_smaller_limit_still_traps_as_the_item) {
 NEURA_TEST(vm, parallel_items_inside_their_clamp_but_over_the_sum_trap_at_the_join) {
     // Control: each of 20 items takes a few hundred steps, well inside what the run has left at its
     // start; together they pass the run's 20,000. The run's trap comes at the join, as before.
-    const auto path = ParallelProgram::write("parallel-sum", R"(let work = func(start: int) -> int {
+    const auto path = ParallelProgram::write("parallel-sum", R"(const work = func(start: int) -> int {
     let total = start;
     for (let i = 0; i < 300; i++) {
         total = total + i;
@@ -1470,7 +1470,7 @@ NEURA_TEST(vm, parallel_items_inside_their_clamp_but_over_the_sum_trap_at_the_jo
 // run's heap-limit trap.
 namespace {
 
-const char* build_worker = R"(let build = func(count: int) -> int {
+const char* build_worker = R"(const build = func(count: int) -> int {
     let values: int[list] = new;
     for (let i = 0; i < count; i++) {
         values.append(i);
@@ -1532,7 +1532,7 @@ NEURA_TEST(vm, parallel_items_inside_their_heap_clamp_but_over_the_run_limit_tra
     // and the trap is the run's own, as before.
     const auto path = ParallelProgram::write("parallel-heap-sum", R"(import Std.Text.Strings as strings;
 
-let make = func(count: int) -> string {
+const make = func(count: int) -> string {
     let text = "";
     for (let i = 0; i < count; i++) {
         text = text + "x";
@@ -1557,7 +1557,7 @@ let make = func(count: int) -> string {
 // Every heap limit from 1 to the unconstrained peak of a parallel program: each run equals the
 // unconstrained one or ends on the heap limit, and the answer does not depend on the worker count.
 NEURA_TEST(vm, every_heap_limit_of_a_parallel_program_ends_as_the_free_run_did_or_on_the_heap_limit) {
-    const auto path = ParallelProgram::write("parallel-heap-sweep", R"(let make = func(count: int) -> int {
+    const auto path = ParallelProgram::write("parallel-heap-sweep", R"(const make = func(count: int) -> int {
     let values: int[list] = new;
     for (let i = 0; i < count; i++) {
         values.append(i);

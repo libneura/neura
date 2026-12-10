@@ -1,6 +1,6 @@
 // A callee that stores 'instance' lets a subclass's code reach it later.
 let registry: Base[list] = new;
-let register = func(item: Base) {
+const register = func(item: Base) {
     registry.append(item);
 };
 let Base = class (

@@ -34,18 +34,18 @@ let Holder = class (
 let Shape = interface (let area = func() -> int32;);
 let Square = class implements Shape (export let area = func() -> int32 => 4;);
 
-let pick = func(first: any, second: any?, shape: Shape?) -> int32 {
+const pick = func(first: any, second: any?, shape: Shape?) -> int32 {
     if (second == nil && shape != nil) {
         return shape.area();
     }
     return 0;
 };
 
-let boxes = iterator() -> Box? {
+const boxes = iterator() -> Box? {
     yield nil;
 };
 
-let measure = func(box: Box, spare: Box?) -> Box? {
+const measure = func(box: Box, spare: Box?) -> Box? {
     if (spare != nil) {
         return spare;
     }

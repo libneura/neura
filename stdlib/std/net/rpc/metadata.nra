@@ -88,25 +88,25 @@ export let Metadata = module (
     };
 
     /// @brief Ordered gRPC metadata entries as they travel: names lower-case, binary values base64.
-    .[Final, NotThreadSafe]
-    export let Metadata = class (
+    .[NotThreadSafe]
+    export const Metadata = class (
         /// @brief The names, lower-case.
         let names: string[list] = new;
         /// @brief The values as sent; binary values are base64.
         let values: string[list] = new;
 
         /// @brief Empty metadata.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief The number of entries.
         .NoDiscard
-        export let size = func -> int => names.length;
+        export const size = func -> int => names.length;
 
         /// @brief Adds an ASCII entry. The name is lower-cased first. Fails with a Parse error for an invalid
         /// name, a reserved one (`is_reserved_name`), a `-bin` name (use `add_binary`), or an invalid value.
         .NoDiscard
-        export let add = func(name: string, value: string) -> Result<Unit> {
+        export const add = func(name: string, value: string) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
             return unless (is_valid_name(lower)) invalid("invalid metadata name '" + name + "'");
             return unless (!is_reserved_name(lower)) invalid("metadata name '" + lower + "' is reserved");
@@ -122,7 +122,7 @@ export let Metadata = module (
         /// @brief Adds a binary entry, stored as unpadded base64. The name must end in `-bin` and not be reserved
         /// (`is_reserved_name`, such as `grpc-status-details-bin`).
         .NoDiscard
-        export let add_binary = func(name: string, value: uint8[list]) -> Result<Unit> {
+        export const add_binary = func(name: string, value: uint8[list]) -> Result<Unit> {
             last lower = strings.to_ascii_lower(name);
             if (!is_valid_name(lower) || !is_binary_name(lower)) {
                 return invalid("binary metadata name '" + name + "' must be valid and end in -bin");
@@ -135,7 +135,7 @@ export let Metadata = module (
 
         /// @brief The first value of `name` as sent (base64 for a binary name).
         .NoDiscard
-        export let get = func(name: string) -> string? {
+        export const get = func(name: string) -> string? {
             last lower = strings.to_ascii_lower(name);
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == lower) {
@@ -147,7 +147,7 @@ export let Metadata = module (
 
         /// @brief Every value of `name` in order.
         .NoDiscard
-        export let get_all = func(name: string) -> string[list] {
+        export const get_all = func(name: string) -> string[list] {
             last lower = strings.to_ascii_lower(name);
             last out: string[list] = new;
             for (let i = 0; i < names.length; i++) {
@@ -160,7 +160,7 @@ export let Metadata = module (
 
         /// @brief Every decoded value of the binary header `name`, after splitting joined values on `,`.
         .NoDiscard
-        export let get_binary = func(name: string) -> Result<uint8[list][list]> {
+        export const get_binary = func(name: string) -> Result<uint8[list][list]> {
             last out: uint8[list][list] = new;
             for (let value in get_all(name)) {
                 for (let part in decode_binary(value)?) {
@@ -172,10 +172,10 @@ export let Metadata = module (
 
         /// @brief Whether an entry named `name` exists.
         .NoDiscard
-        export let contains = func(name: string) -> bool => is_some<string>(get(name));
+        export const contains = func(name: string) -> bool => is_some<string>(get(name));
 
         /// @brief Removes every entry named `name`; returns how many were removed.
-        export let remove = func(name: string) -> int {
+        export const remove = func(name: string) -> int {
             last lower = strings.to_ascii_lower(name);
             last kept_names: string[list] = new;
             last kept_values: string[list] = new;
@@ -193,13 +193,13 @@ export let Metadata = module (
 
         /// @brief Appends an entry as received, without checks: `name` must already be lower-case and a binary
         /// value must be base64 text. `from_entries` uses it.
-        export let add_raw = func(name: string, value: string) {
+        export const add_raw = func(name: string, value: string) {
             names.append(name);
             values.append(value);
         };
 
         /// @brief Appends every entry of `other`.
-        export let add_all = func(other: Metadata) {
+        export const add_all = func(other: Metadata) {
             last pairs = other.entries();
             for (let pair in pairs) {
                 names.append(pair[0]);
@@ -209,7 +209,7 @@ export let Metadata = module (
 
         /// @brief The entries as `[name, value]` pairs in order (a copy).
         .NoDiscard
-        export let entries = func -> (string, string)[list] {
+        export const entries = func -> (string, string)[list] {
             last out: (string, string)[list] = new;
             for (let i = 0; i < names.length; i++) {
                 out.append((names[i], values[i]));
@@ -219,7 +219,7 @@ export let Metadata = module (
 
         /// @brief The header list size: for each entry its name and value lengths plus 32.
         .NoDiscard
-        export let header_list_size = func -> int {
+        export const header_list_size = func -> int {
             let total = 0;
             for (let i = 0; i < names.length; i++) {
                 total += names[i].byte_length + values[i].byte_length + FieldOverhead;
@@ -228,7 +228,7 @@ export let Metadata = module (
         };
 
         /// @brief Equal when the entries are equal in order.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: Metadata) {
                 return false;
             }
@@ -245,7 +245,7 @@ export let Metadata = module (
         };
 
         /// @brief Combines every name and value.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let i = 0; i < names.length; i++) {
                 hash = hashing.combine(hashing.combine(hash, strings.hash(names[i])), strings.hash(values[i]));
@@ -254,7 +254,7 @@ export let Metadata = module (
         };
 
         /// @brief `name: value` lines joined by `, `.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last parts: string[list] = new;
             for (let i = 0; i < names.length; i++) {
                 parts.append(names[i] + ": " + values[i]);

@@ -1,21 +1,21 @@
 error[E1100]: a string chain joins only strings, but this operand is bool
- --> $DIR/chain-comparison.nra:3:68
+ --> $DIR/chain-comparison.nra:3:70
   |
-3 | let same = func(a: string, b: string, c: string) -> string => a .. b == c;
-  |                                                                    ^^^^^^ this is bool
+3 | const same = func(a: string, b: string, c: string) -> string => a .. b == c;
+  |                                                                      ^^^^^^ this is bool
   |
   = note: '..' converts nothing to text; call 'to_string()' to join a value
   = help: operators bind more tightly than '..'; parenthesize the chain to apply one to the joined text, as in '(a .. b) == c'
 help: convert it to text
   |
-3 | let same = func(a: string, b: string, c: string) -> string => a .. (b == c).to_string();
-  |                                                                    +      +++++++++++++
+3 | const same = func(a: string, b: string, c: string) -> string => a .. (b == c).to_string();
+  |                                                                      +      +++++++++++++
 
 error[E0287]: a string chain is retired; join strings with '+'
- --> $DIR/chain-comparison.nra:3:63
+ --> $DIR/chain-comparison.nra:3:65
   |
-3 | let same = func(a: string, b: string, c: string) -> string => a .. b == c;
-  |                                                               ^^^^^^^^^^^ these strings are joined with '..'
+3 | const same = func(a: string, b: string, c: string) -> string => a .. b == c;
+  |                                                                 ^^^^^^^^^^^ these strings are joined with '..'
   |
   = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
   = note: no fix: an operand is not a string (E1100), which '+' does not join either

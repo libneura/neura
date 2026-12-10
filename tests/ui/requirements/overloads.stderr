@@ -1,8 +1,8 @@
 error[E0576]: invalid static requirement
- --> $DIR/overloads.nra:3:53
+ --> $DIR/overloads.nra:3:55
   |
-3 |     static let parse = func(text: string) -> int or func(bytes: uint8[]) -> int;
-  |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ a static requirement is not an overload group
+3 |     static const parse = func(text: string) -> int or func(bytes: uint8[]) -> int;
+  |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^ a static requirement is not an overload group
   |
   = note: a static requirement is a plain signature that each implementing class declares
   = help: write it as 'static const parse = func(parameters) -> T;'

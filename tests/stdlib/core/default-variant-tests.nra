@@ -5,9 +5,9 @@ import Std.Core.Optional as optional;
 import Std.Test as test;
 
 let DefaultVariantTests = module (
-    let Maybe = enum<T> (Nothing, Just(T));
-    let Either = enum<A, B> (Neither, Left(A), Right(B));
-    let Light = enum (Red, Green);
+    const Maybe = enum<T> (Nothing, Just(T));
+    const Either = enum<A, B> (Neither, Left(A), Right(B));
+    const Light = enum (Red, Green);
 
     let library = func(value: int? = optional.Optional<int>.None) -> int => match (value) {
         optional.Optional.None => -1,
@@ -43,9 +43,7 @@ let DefaultVariantTests = module (
     let generic = func<T>(item: T, value: Maybe<int> = Maybe<int>.Nothing) -> int => declared(value);
 
     // A method of a generic class: its copy per instance keeps the default.
-    let Box = class<T> (
-        export let item: T;
-        export let init = func(item: T) => set;
+    let Box = class<T> (export let item: T) (
         export let count = func(value: Maybe<int> = Maybe<int>.Nothing) -> int => declared(value);
     );
 

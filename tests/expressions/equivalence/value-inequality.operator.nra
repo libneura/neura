@@ -4,7 +4,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Point = record (x: int, y: int);
+const Point = record (x: int, y: int);
 
 let Box = class (
     export let size: int = 0;
@@ -14,7 +14,7 @@ let Box = class (
     };
 );
 
-let differ = func(a: Point, b: Point, c: bool) -> string {
+const differ = func(a: Point, b: Point, c: bool) -> string {
     let parts = (a !== b).to_string();
     parts = parts + " " + (a !== b && c).to_string();
     parts = parts + " " + (c || a !== b).to_string();

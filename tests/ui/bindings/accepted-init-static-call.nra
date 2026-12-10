@@ -1,7 +1,7 @@
 // A static method is final: a call to it names its class, so no subclass
 // replaces it, and its body is checked like a function's.
 let Helper = class (
-    export static let take = func(item: class) -> bool => true;
+    export static const take = func(item: class) -> bool => true;
 );
 let Base = class (
     export last label: string;

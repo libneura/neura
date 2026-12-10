@@ -1,2 +1,2 @@
 // A record is final, so #Sealed conflicts (edge case 16).
-sealed let P = record (x: int);
+sealed const P = record (x: int);

@@ -1,9 +1,9 @@
 // '&' before something that is not a place is E0293 without a fix: a
 // reference reaches a variable or a field, not a computed value.
-let increment = func(value: &int) {
+const increment = func(value: &int) {
     ++value;
 };
-let run = func {
+const run = func {
     let count = 1;
     increment(&(count + 1));
 };

@@ -4,7 +4,7 @@ import Std.Core.Failure as failure;
 import Std.Program as program;
 
 let log: string = "";
-let record_ = func(line: string) {
+const record_ = func(line: string) {
     log += line + "\n";
 };
 
@@ -27,7 +27,7 @@ let Reading = class (
     };
 );
 
-let call = func(first: int64, second: int64, third: int64 = 0) {
+const call = func(first: int64, second: int64, third: int64 = 0) {
     record_("call");
 };
 

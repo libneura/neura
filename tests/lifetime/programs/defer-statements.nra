@@ -5,11 +5,11 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 
-let say = func(text: string) -> void {
+const say = func(text: string) -> void {
     console.print_line(text);
 };
 
-let Shape = enum (Dot, Line(int));
+const Shape = enum (Dot, Line(int));
 
 let DeferStatements = module:program.Entry (
     let describe = func(shape: Shape) -> void {

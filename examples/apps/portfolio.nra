@@ -33,10 +33,10 @@ let contact_view = html(name: ui.View, email: ui.View, message: ui.View, send: u
     }
 };
 
-let page = func(title: string, body: string) -> ui.Component =>
+const page = func(title: string, body: string) -> ui.Component =>
     ui.component<string>(new ui.State<string>(body), new func(text: string) -> ui.View => text_view(title, text));
 
-let contact_page = func(form: forms.Form, name: forms.Field<string>, email: forms.Field<string>,
+const contact_page = func(form: forms.Form, name: forms.Field<string>, email: forms.Field<string>,
     message: forms.Field<string>, send: func() -> void) -> ui.Component {
     last name_input = controls.text_input<string>(name, "text");
     last email_input = controls.text_input<string>(email, "email");

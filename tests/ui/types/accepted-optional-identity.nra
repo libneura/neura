@@ -2,13 +2,9 @@
 // first, and a test that proves an operand present narrows it inside them
 // (Types.md, Optional types; Narrowing).
 let Box = class ( export let n: int = 1; );
-let Node = class (
-    export let value: Box;
-    export let next: Node?;
-    export let init = func(value: Box, next: Node?) => set;
-);
-let same = func(a: Box, b: Box?) -> bool => a === b && b === a && !(a !== b);
-let find = func(head: Node?, value: Box) -> bool {
+let Node = class (export let value: Box, export let next: Node?);
+const same = func(a: Box, b: Box?) -> bool => a === b && b === a && !(a !== b);
+const find = func(head: Node?, value: Box) -> bool {
     let node = head;
     while (node != nil) {
         if (value === node.value) {
@@ -18,4 +14,4 @@ let find = func(head: Node?, value: Box) -> bool {
     }
     return false;
 };
-let either = func(a: Box?, b: Box?) -> bool => if (a == nil) b == nil else a === b;
+const either = func(a: Box?, b: Box?) -> bool => if (a == nil) b == nil else a === b;

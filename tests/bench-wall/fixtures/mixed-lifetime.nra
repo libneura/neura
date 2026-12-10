@@ -13,20 +13,12 @@ export let MixedLifetime = module:program.Entry (
     const AuditSize = 16;
     const MaxPages = 4096;
 
-    let Snapshot = class (
-        export last key: int;
-        export last value: int64;
+    let Snapshot = class (export key: int, export value: int64);
 
-        export let init = func(key: int, value: int64) => set;
-    );
-
-    let Entry = class (
-        export last key: int;
-        export let page: Snapshot;
+    let Entry = class (export key: int, export let page: Snapshot) (
         export let previous: Entry?;
         export let next: Entry?;
 
-        export let init = func(key: int, page: Snapshot) => set;
     );
 
     let unlink = func(entry: Entry?) {

@@ -28,12 +28,12 @@ let Holder = class (
         };
 );
 
-let pick = func(counter: Counter, label: string) -> Counter {
+const pick = func(counter: Counter, label: string) -> Counter {
     console.print_line("receiver " + label);
     return counter;
 };
 
-let operand = func(number: int) -> int {
+const operand = func(number: int) -> int {
     console.print_line("operand " + number.to_string());
     return number;
 };

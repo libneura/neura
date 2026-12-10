@@ -10,7 +10,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let log: string = "";
-let record_ = func(line: string) {
+const record_ = func(line: string) {
     if (log != "") {
         log += "\n";
     }
@@ -31,20 +31,20 @@ let Reading = class (
     };
 );
 
-let mark = func(label: string, value: int64) -> int64 {
+const mark = func(label: string, value: int64) -> int64 {
     record_("evaluate " + label);
     return value;
 };
 
-let call = func(first: int64, second: int64, third: int64) {
+const call = func(first: int64, second: int64, third: int64) {
     record_("call " + first.to_string() + " " + second.to_string() + " " + third.to_string());
 };
 
-let defaults = func(first: int64 = 1, written: int64, last_: string = "d") {
+const defaults = func(first: int64 = 1, written: int64, last_: string = "d") {
     record_("call defaults " + first.to_string() + " " + written.to_string() + " " + last_);
 };
 
-let accept = func(first: int64 = 5, second: int64) -> int64 => first * 10 + second;
+const accept = func(first: int64 = 5, second: int64) -> int64 => first * 10 + second;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

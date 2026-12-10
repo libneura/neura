@@ -5,9 +5,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 
-let divide = func(by: int) -> int => 100 / (by - 3);
+const divide = func(by: int) -> int => 100 / (by - 3);
 
-let count_to = func(limit: int) -> int {
+const count_to = func(limit: int) -> int {
     let total = 0;
     for (let i: int = 0; i < limit * 1000; i++) {
         total = total + 1;
@@ -15,7 +15,7 @@ let count_to = func(limit: int) -> int {
     return total;
 };
 
-let build = func(length: int) -> string {
+const build = func(length: int) -> string {
     let text = "";
     for (let i: int = 0; i < length; i++) {
         text = text + "0123456789";

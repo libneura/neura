@@ -19,15 +19,15 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let CircuitBreaker = module (
     /// @brief The three breaker states.
-    export let CircuitState = enum (Closed, Open, HalfOpen);
+    export const CircuitState = enum (Closed, Open, HalfOpen);
 
     /// @brief The window of recent outcomes the failure rate is computed over: the last `Count` calls, or the calls
     /// of the last `buckets` time buckets of length `span`.
-    export let SlidingWindow = enum (Count(int), Time { buckets: int, span: durations.Duration });
+    export const SlidingWindow = enum (Count(int), Time { buckets: int, span: durations.Duration });
 
     /// @brief A failure-rate circuit breaker over an injected clock.
-    .[Final, NotThreadSafe]
-    export let CircuitBreaker = class (
+    .[NotThreadSafe]
+    export const CircuitBreaker = class (
         /// @brief The window shape.
         last window: SlidingWindow;
         /// @brief The failure-rate threshold in percent, 1 through 100.
@@ -72,7 +72,7 @@ export let CircuitBreaker = module (
         /// @brief A closed breaker. `threshold` is a percentage from 1 through 100; `minimum_calls`,
         /// `half_open_calls`, and the window size or bucket count must be positive; `open_duration` and a bucket span
         /// must be positive. A violation traps with "invalid argument: <name>".
-        export let init = func(shape: SlidingWindow, failure_rate_threshold: int, minimum_calls: int,
+        export const init = func(shape: SlidingWindow, failure_rate_threshold: int, minimum_calls: int,
             open_duration: durations.Duration, half_open_calls: int, source: Clock) {
             if (failure_rate_threshold < 1 || failure_rate_threshold > 100) {
                 trap_with_message("invalid argument: failure_rate_threshold");
@@ -118,13 +118,13 @@ export let CircuitBreaker = module (
         };
 
         /// @brief The state as last changed; reading it does not move Open to HalfOpen (`try_acquire` does).
-        export let state = func -> CircuitState => current;
+        export const state = func -> CircuitState => current;
 
         /// @brief Asks to make a call. Closed admits it; Open rejects it until the open duration has passed and then
         /// moves to HalfOpen; HalfOpen admits up to `half_open_calls` trials. An admitted call must report with
         /// `record_success` or `record_failure`. Err only when the clock fails.
         .NoDiscard
-        export let try_acquire = func -> Result<bool> {
+        export const try_acquire = func -> Result<bool> {
             if (current == CircuitState.Open) {
                 last now = monotonic_nanos()?;
                 if (now - opened_at < open_nanos) {
@@ -145,36 +145,36 @@ export let CircuitBreaker = module (
         };
 
         /// @brief Records a call that succeeded.
-        export let record_success = func -> Result<Unit> => record_outcome(false);
+        export const record_success = func -> Result<Unit> => record_outcome(false);
 
         /// @brief Records a call that failed.
-        export let record_failure = func -> Result<Unit> => record_outcome(true);
+        export const record_failure = func -> Result<Unit> => record_outcome(true);
 
         /// @brief The calls in the closed window, after dropping expired time buckets.
         .NoDiscard
-        export let window_calls = func -> Result<int> {
+        export const window_calls = func -> Result<int> {
             expire()?;
             return Result<int>.Ok(calls_in_window());
         };
 
         /// @brief The failures in the closed window, after dropping expired time buckets.
         .NoDiscard
-        export let window_failures = func -> Result<int> {
+        export const window_failures = func -> Result<int> {
             expire()?;
             return Result<int>.Ok(failures_in_window());
         };
 
         /// @brief Closes the breaker and empties the window.
-        export let reset = func {
+        export const reset = func {
             current = CircuitState.Closed;
             clear_window();
         };
 
         /// @brief Text such as "CircuitBreaker(Closed)".
-        export override let to_string = func -> string => "CircuitBreaker(" + current.to_string() + ")";
+        export override const to_string = func -> string => "CircuitBreaker(" + current.to_string() + ")";
 
         /// @brief Records one outcome in the current state.
-        let record_outcome = func(failed: bool) -> Result<Unit> {
+        const record_outcome = func(failed: bool) -> Result<Unit> {
             match (current) {
                 CircuitState.Open => {
                     return Result<Unit>.Ok(Unit.Value);
@@ -206,7 +206,7 @@ export let CircuitBreaker = module (
         };
 
         /// @brief Moves to Open now.
-        let open = func -> Result<Unit> {
+        const open = func -> Result<Unit> {
             opened_at = monotonic_nanos()?;
             current = CircuitState.Open;
             clear_window();
@@ -214,7 +214,7 @@ export let CircuitBreaker = module (
         };
 
         /// @brief Adds an outcome to the window.
-        let add = func(failed: bool) -> Result<Unit> {
+        const add = func(failed: bool) -> Result<Unit> {
             match (window) {
                 SlidingWindow.Count(size) => {
                     if (filled == size) {
@@ -250,7 +250,7 @@ export let CircuitBreaker = module (
         };
 
         /// @brief Drops time buckets that fell out of the window.
-        let expire = func -> Result<Unit> {
+        const expire = func -> Result<Unit> {
             match (window) {
                 SlidingWindow.Time { buckets, span } => {
                     last now = monotonic_nanos()?;
@@ -263,7 +263,7 @@ export let CircuitBreaker = module (
         };
 
         /// @brief Clears every bucket whose number is at or below `epoch - buckets`.
-        let expire_at = func(epoch: int64, buckets: int) {
+        const expire_at = func(epoch: int64, buckets: int) {
             for (let i = 0; i < epochs.length; i++) {
                 if (epochs[i] >= 0 && epochs[i] <= epoch - (buckets as int64)) {
                     epochs[i] = -1;
@@ -274,13 +274,13 @@ export let CircuitBreaker = module (
         };
 
         /// @brief The calls the window holds, at most the largest int.
-        let calls_in_window = func -> int => at_most_int(window_total(bucket_calls, filled));
+        const calls_in_window = func -> int => at_most_int(window_total(bucket_calls, filled));
 
         /// @brief The failures the window holds, at most the largest int.
-        let failures_in_window = func -> int => at_most_int(window_total(bucket_failures, slot_failures));
+        const failures_in_window = func -> int => at_most_int(window_total(bucket_failures, slot_failures));
 
         /// @brief `first` plus every count of `buckets`, in 64 bits.
-        let window_total = func(buckets: int[list], first: int) -> int64 {
+        const window_total = func(buckets: int[list], first: int) -> int64 {
             let total = first as int64;
             for (let i = 0; i < buckets.length; i++) {
                 total += buckets[i] as int64;
@@ -289,10 +289,10 @@ export let CircuitBreaker = module (
         };
 
         /// @brief Whether `failures` of `calls` reach the threshold, in 64 bits.
-        let reaches_rate = func(failures: int64, calls: int64) -> bool => failures * 100 >= (threshold as int64) * calls;
+        const reaches_rate = func(failures: int64, calls: int64) -> bool => failures * 100 >= (threshold as int64) * calls;
 
         /// @brief Empties the window.
-        let clear_window = func {
+        const clear_window = func {
             for (let i = 0; i < slots.length; i++) {
                 slots[i] = false;
             }
@@ -307,7 +307,7 @@ export let CircuitBreaker = module (
         };
 
         /// @brief The clock's monotonic reading in nanoseconds.
-        let monotonic_nanos = func -> Result<int64> {
+        const monotonic_nanos = func -> Result<int64> {
             last reading = clock.monotonic()?;
             return Result<int64>.Ok(reading.to_nanos());
         };

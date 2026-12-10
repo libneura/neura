@@ -21,10 +21,10 @@ import Std.Time.SystemClock as system_clock;
 /// @see [Std.Net.Tls.Handshake](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-Handshake)
 .Since("0.3.0")
 export let Handshake = module (
-    let IdOutcome = enum (Ok(int64), Error(uint32));
-    let StepOutcome = enum (Ok((int, uint8[list], uint8[list], uint32)), Error(uint32));
-    let DoneOutcome = enum (Ok, Error(uint32));
-    let ChainOutcome = enum (Ok(uint8[list][list]), Error(uint32));
+    const IdOutcome = enum (Ok(int64), Error(uint32));
+    const StepOutcome = enum (Ok((int, uint8[list], uint8[list], uint32)), Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
+    const ChainOutcome = enum (Ok(uint8[list][list]), Error(uint32));
     let engine_open = func(server: bool, name: string, alpn: string[list], ca: string, certificate: string,
         key: string) -> IdOutcome host("neura.net.tls.engine.open", 1);
 
@@ -32,7 +32,7 @@ export let Handshake = module (
         -> StepOutcome host("neura.net.tls.engine.exchange", 1);
 
     let engine_release = func(engine: int64) -> DoneOutcome host("neura.net.tls.engine.release", 1);
-    let DatagramStepOutcome = enum (Ok((int, uint8[list][list], uint8[list], int64, uint32)), Error(uint32));
+    const DatagramStepOutcome = enum (Ok((int, uint8[list][list], uint8[list], int64, uint32)), Error(uint32));
     let datagram_open = func(server: bool, name: string, alpn: string[list], ca: string, certificate: string,
         key: string, local_host: string, local_port: int, peer_host: string, peer_port: int, timeout: int64)
         -> IdOutcome host("neura.net.dtls.engine.open", 1);
@@ -52,18 +52,18 @@ export let Handshake = module (
     const PeerClosed: int = 2;
     const RecordSize: int = 16384;
 
-    .[Final, NotThreadSafe]
-    let RecordTransport = class implements Transport<uint8[list], uint8[list]> (
+    .[NotThreadSafe]
+    const RecordTransport = class implements Transport<uint8[list], uint8[list]> (
         last id: int64;
         last wire: StreamSocket<SocketAddr>;
         let opened: bool = true;
 
-        export let init = func(handle: int64, stream: StreamSocket<SocketAddr>) {
+        export const init = func(handle: int64, stream: StreamSocket<SocketAddr>) {
             id = handle;
             wire = stream;
         };
 
-        export let handshake = func(timeout: duration.Duration) -> Result<Unit> {
+        export const handshake = func(timeout: duration.Duration) -> Result<Unit> {
             last original = wire.read_timeout();
             wire.set_read_timeout(duration.of_nanos(0));
             last outcome = process(HandshakeStep, new, timeout);
@@ -74,14 +74,14 @@ export let Handshake = module (
             };
         };
 
-        export let receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<uint8[list]?> {
             if (!opened) {
                 return Result<uint8[list]?>.Err(bytes.closed("TLS stream", ""));
             }
             return process(ReadStep, new, duration.of_nanos(0));
         };
 
-        export let send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: uint8[list]) -> Result<Unit> {
             if (!opened) {
                 return Result<Unit>.Err(bytes.closed("TLS stream", ""));
             }
@@ -99,7 +99,7 @@ export let Handshake = module (
             return bytes.ok();
         };
 
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             return unless (opened) bytes.ok();
             last notified = process(CloseStep, new, duration.of_nanos(0));
             last released = abort();
@@ -109,7 +109,7 @@ export let Handshake = module (
             };
         };
 
-        export let abort = func -> Result<Unit> {
+        export const abort = func -> Result<Unit> {
             opened = false;
             last released = engine_release(id);
             last closed = wire.close();
@@ -119,7 +119,7 @@ export let Handshake = module (
             };
         };
 
-        let process = func(operation: int, message: uint8[list], timeout: duration.Duration)
+        const process = func(operation: int, message: uint8[list], timeout: duration.Duration)
             -> Result<uint8[list]?> {
             last limit = timeout.to_nanos();
             last clock = system_clock.create();
@@ -211,27 +211,27 @@ export let Handshake = module (
         }
     };
 
-    .[Final, NotThreadSafe]
-    let DatagramTransport = class implements Transport<uint8[list], uint8[list]> (
+    .[NotThreadSafe]
+    const DatagramTransport = class implements Transport<uint8[list], uint8[list]> (
         last id: int64;
         last wire: DatagramSocket<SocketAddr>;
         last peer: SocketAddr;
         let opened: bool = true;
 
-        export let init = func(handle: int64, socket: DatagramSocket<SocketAddr>, address: SocketAddr) {
+        export const init = func(handle: int64, socket: DatagramSocket<SocketAddr>, address: SocketAddr) {
             id = handle;
             wire = socket;
             peer = address;
         };
 
-        export let handshake = func(timeout: duration.Duration) -> Result<Unit> {
+        export const handshake = func(timeout: duration.Duration) -> Result<Unit> {
             process(HandshakeStep, new, timeout)?;
             return bytes.ok();
         };
 
-        export let receive = func -> Result<uint8[list]?> => process(ReadStep, new, wire.read_timeout());
+        export const receive = func -> Result<uint8[list]?> => process(ReadStep, new, wire.read_timeout());
 
-        export let verified_chain = func -> Result<uint8[list][list]> {
+        export const verified_chain = func -> Result<uint8[list][list]> {
             return unless (opened) Result<uint8[list][list]>.Err(bytes.closed("DTLS transport", peer.to_string()));
             return match (peer_chain(id)) {
                 ChainOutcome.Ok(chain) => Result<uint8[list][list]>.Ok(chain),
@@ -240,7 +240,7 @@ export let Handshake = module (
             };
         };
 
-        export let send = func(data: uint8[list]) -> Result<Unit> {
+        export const send = func(data: uint8[list]) -> Result<Unit> {
             if (data.length > 1024) {
                 return Result<Unit>.Err(host_error.io(4, "DTLS message exceeds 1024 bytes", peer.to_string()));
             }
@@ -251,7 +251,7 @@ export let Handshake = module (
             return bytes.ok();
         };
 
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             return unless (opened) bytes.ok();
             last notified = process(CloseStep, new, duration.of_nanos(0));
             last released = abort();
@@ -261,7 +261,7 @@ export let Handshake = module (
             };
         };
 
-        export let abort = func -> Result<Unit> {
+        export const abort = func -> Result<Unit> {
             return unless (opened) bytes.ok();
             opened = false;
             last released = datagram_release(id);
@@ -272,7 +272,7 @@ export let Handshake = module (
             };
         };
 
-        let process = func(operation: int, message: uint8[list], timeout: duration.Duration)
+        const process = func(operation: int, message: uint8[list], timeout: duration.Duration)
             -> Result<uint8[list]?> {
             if (!opened) {
                 return Result<uint8[list]?>.Err(bytes.closed("DTLS transport", peer.to_string()));
@@ -291,7 +291,7 @@ export let Handshake = module (
             return outcome;
         };
 
-        let process_wire = func(operation: int, message: uint8[list], timeout: duration.Duration)
+        const process_wire = func(operation: int, message: uint8[list], timeout: duration.Duration)
             -> Result<uint8[list]?> {
             let inbound: uint8[list] = new;
             let sender_host = "";

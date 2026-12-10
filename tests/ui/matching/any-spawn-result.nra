@@ -1,8 +1,8 @@
 // Edge case 60: a spawned function that returns any.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let work = func() -> any => 1;
-let run = func() {
+const work = func() -> any => 1;
+const run = func() {
     scope {
         let task = spawn work();
     }

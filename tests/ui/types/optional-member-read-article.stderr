@@ -1,9 +1,9 @@
 error[E0592]: a member read or call through an optional
- --> $DIR/optional-member-read-article.nra:2:45
+ --> $DIR/optional-member-read-article.nra:2:47
   |
-2 | let show = func(count: int32?) -> string => count.to_string();
-  |                                             ^^^^^^^^^^^^^^^
-  |                                             ----- this has type int32?, which may be absent
+2 | const show = func(count: int32?) -> string => count.to_string();
+  |                                               ^^^^^^^^^^^^^^^
+  |                                               ----- this has type int32?, which may be absent
   |
   = help: or test it first: inside 'if (count != nil) { ... }' it is an int32
 

@@ -5,12 +5,7 @@ import Std.Test as test;
 import Std.Ui as ui;
 
 .Immutable
-let Stock = class (
-    export last name: string;
-    export last count: int32;
-
-    export let init = func(name: string, count: int32) => set;
-);
+let Stock = class (export name: string, export count: int32);
 
 let counter_view = html(count: int32, on_add: func(ui.ClickEvent) -> void) {
     <button type="button" on:click={on_add}>{count}</button>
@@ -65,7 +60,7 @@ let switching_view = html(mode: int32, a: ui.View, b: ui.View, list: ui.View) {
 };
 
 // A click as a program gets one: a model host of its own delivers it to the handler it is given.
-let click = func -> ui.ClickEvent {
+const click = func -> ui.ClickEvent {
     let host = new model.Host();
     let top = ui.component<int32>(new ui.State<int32>(0), new func(value: int32) -> ui.View =>
         counter_view(value, new func(event: ui.ClickEvent) {}));

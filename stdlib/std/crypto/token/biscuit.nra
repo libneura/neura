@@ -15,7 +15,7 @@ export let Biscuit = module (
     /// @brief Algorithm to use for a new Biscuit next key.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .Since("0.3.0")
-    export let KeyAlgorithm = enum (Ed25519, P256);
+    export const KeyAlgorithm = enum (Ed25519, P256);
 
     /// @brief An exact Datalog value delivered to an explicitly registered application function.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)

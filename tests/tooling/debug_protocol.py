@@ -240,7 +240,7 @@ let App = module:program.Entry (
         # print).
         path = self.source('records.nra', '''import Std.Io.Console as console;
 import Std.Program as program;
-let User = record (id: int64, name: string);
+const User = record (id: int64, name: string);
 let Badge = class (
     export let label: string = "stored";
         | get: {
@@ -383,9 +383,9 @@ let Box = class (
     export let item: any? = nil;
     export let last_value: int = 5;
 );
-let one32 = func -> uint32 => 1;
-let one64 = func -> uint64 => 1;
-let blank = func -> string => "";
+const one32 = func -> uint32 => 1;
+const one64 = func -> uint64 => 1;
+const blank = func -> string => "";
 let Group = module (
     export let tag: uint32 = one32();
     export let bits: uint64 = one64();
@@ -781,8 +781,8 @@ let App = module:program.Entry (
         # (docs/lang/Types.md, "Recursive enums").
         source = """import Std.Program as program;
 import Std.Io.Console as console;
-let Tree = enum (Leaf(int), Node(Tree, Tree));
-let sum = func(tree: Tree) -> int => match (tree) {
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+const sum = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(left, right) => sum(left) + sum(right),
 };
@@ -813,13 +813,13 @@ let App = module:program.Entry (
 
     VALUE_MEMBERS = """import Std.Program as program;
 import Std.Io.Console as console;
-let Tree = enum (Leaf(int), Node(Tree, Tree));
-let Flat = enum (Leaf(int), Pair(int, int));
-let sum = func(tree: Tree) -> int => match (tree) {
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+const Flat = enum (Leaf(int), Pair(int, int));
+const sum = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(left, right) => sum(left) + sum(right),
 };
-let show = func(flat: Flat) -> string => flat.to_string();
+const show = func(flat: Flat) -> string => flat.to_string();
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
@@ -975,7 +975,7 @@ let App = module:program.Entry (
         # the stack trace have no source and line 0.
         source = """import Std.Program as program;
 import Std.Io.Console as console;
-let Tree = enum (Leaf(int), Node(Tree, Tree));
+const Tree = enum (Leaf(int), Node(Tree, Tree));
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Leaf(0);
@@ -1016,7 +1016,7 @@ let Label = class (
     export let text: string = "";
     export override let to_string = func -> string => "<" + text + ">";
 );
-let Tag = enum (Plain(int), Named(Label));
+const Tag = enum (Plain(int), Named(Label));
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let label: Label = new;
@@ -1154,8 +1154,8 @@ let App = module:program.Entry (
         # no new visit.
         source = """import Std.Io.Console as console;
 import Std.Program as program;
-let first = func(n: int) -> int => n * 2;
-let add = func(a: int, b: int) -> int => a + b;
+const first = func(n: int) -> int => n * 2;
+const add = func(a: int, b: int) -> int => a + b;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let total = add(
@@ -1189,7 +1189,7 @@ import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-let Shape = enum (Dot, Line(int));
+const Shape = enum (Dot, Line(int));
 synchronized let Tally = class (
     let count: int = 0;
     export let bump = func -> int {
@@ -1198,8 +1198,8 @@ synchronized let Tally = class (
         return count;
     };
 );
-let work = func(n: int) -> int => n + 1;
-let used = func() -> Result<int> {
+const work = func(n: int) -> int => n + 1;
+const used = func() -> Result<int> {
     using (const source = new Resource()) {
         let words = ["a", "b"];
         console.print_line(words[1]);
@@ -1268,7 +1268,7 @@ let App = module:program.Entry (
         # lambda makes run on its line and are no new visits of it.
         source = """import Std.Io.Console as console;
 import Std.Program as program;
-let work = func(n: int) -> int => n + 1;
+const work = func(n: int) -> int => n + 1;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let total = 0;
@@ -1320,7 +1320,7 @@ let App = module:program.Entry (
         source = """import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 
-let wait_for = func(incoming: channels.Receiver<int>) -> int {
+const wait_for = func(incoming: channels.Receiver<int>) -> int {
     select {
         let value = incoming.receive() => {
             return 1;
@@ -1480,7 +1480,7 @@ let App = module:program.Entry (
 
     SCOPE_LOOP = """import Std.Io.Console as console;
 import Std.Program as program;
-let work = func(n: int) -> int => n + 1;
+const work = func(n: int) -> int => n + 1;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let total = 0;
@@ -1727,7 +1727,7 @@ let App = module:program.Entry (
     def test_spawned_task_has_real_threads_frames_and_values(self):
         source = """import Std.Program as program;
 import Std.Io.Console as console;
-let do_work = func(input: int32) -> int32 {
+const do_work = func(input: int32) -> int32 {
     let result = input + 1;
     return result;
 };

@@ -1,5 +1,5 @@
 // The element binding of a `for` loop hides the narrowed parameter.
-let f = func(x: int?, xs: int?[]) -> int {
+const f = func(x: int?, xs: int?[]) -> int {
     if (x == nil) {
         return 0;
     }

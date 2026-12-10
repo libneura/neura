@@ -2,7 +2,7 @@
 // binding, never the enclosing function's local.
 let Box = class (export let v: int = 1;);
 
-let f = func(b: Box?) -> int {
+const f = func(b: Box?) -> int {
     let x: Box? = b;
     let g = func() -> int {
         if (x == nil) {

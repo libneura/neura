@@ -4,22 +4,22 @@ import * from Std.Time.*;
 import * from Startup.*;
 
 let effects = 0;
-let record_ = func -> int => ++effects;
+const record_ = func -> int => ++effects;
 
 let _ = record_();
 let _ = record_();
 
-let counter = singleton (
+const counter = singleton (
     let value = initial_value();
 
-    export let next = func -> int => value++;
+    export const next = func -> int => value++;
 );
 
 let Base = class (
     export static const Max = 100;
     export static let total: int = 0;
-    export static let selected = func -> int => 1;
-    export static let note = func(number: int) {
+    export static const selected = func -> int => 1;
+    export static const note = func(number: int) {
         total = number;
     };
 
@@ -35,12 +35,12 @@ let Base = class (
 );
 
 let Derived = class:Base (
-    export static let selected = func -> int => 2;
+    export static const selected = func -> int => 2;
 );
 
 let Limits = interface (
     static let Min = -1;
-    static let lower_bound = func -> int => Min;
+    static const lower_bound = func -> int => Min;
 );
 
 let Bounded = class:Base implements Limits (
@@ -50,10 +50,12 @@ let Bounded = class:Base implements Limits (
 let Generic = class<T> (
     export static let value = 3;
     export let item: T;
-    export let init = func(item: T) => set;
+    export let init = func(item: T) {
+        instance.item = item;
+    };
 );
 
-let as_nil = func -> Base? {
+const as_nil = func -> Base? {
     let _ = record_();
     return nil;
 };

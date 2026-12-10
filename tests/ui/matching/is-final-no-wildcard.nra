@@ -2,6 +2,6 @@
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 const Leaf = class ( export let value: int = 0; );
-let classify = func(value: Leaf) -> int => match.is (value) {
+const classify = func(value: Leaf) -> int => match.is (value) {
     leaf: Leaf => leaf.value,
 };

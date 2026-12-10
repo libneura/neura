@@ -10,8 +10,8 @@ let K = class (
     export static let first: int = poke();
     export static let second: int = 9 + zero();
     export static let maybe: Box?;
-    static let zero = func() -> int => 0;
-    static let poke = func() -> int {
+    static const zero = func() -> int => 0;
+    static const poke = func() -> int {
         K.second = 1;
         return K.second;
     };

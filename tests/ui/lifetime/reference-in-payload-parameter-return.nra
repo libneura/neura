@@ -1,5 +1,5 @@
 // A function that returns the value it received, when that value holds a borrow, is E0452 at its definition, as a
 // function returning its `&T` parameter is: the borrow may be of the caller's local (review lang-m2b finding 4).
-let S = enum (Empty, Borrow(&int));
+const S = enum (Empty, Borrow(&int));
 
-let pass = func(slot: S) -> S => slot;
+const pass = func(slot: S) -> S => slot;

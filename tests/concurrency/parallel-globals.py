@@ -20,7 +20,7 @@ import Std.Core.Pointer as pointer;
 
 let writable: pointer.Pointer<int64> = new(cell.of<int64>(3));
 const view: pointer.ConstPointer<int64> = writable.as_const();
-let read_pointer = func() -> int => view.read() as int;
+const read_pointer = func() -> int => view.read() as int;
 """
 MONITOR = """
 synchronized let Counter = class (
@@ -28,13 +28,13 @@ synchronized let Counter = class (
     export let read = func() -> int => count;
 );
 const monitor = new Counter();
-let read_monitor = func() -> int => monitor.read();
+const read_monitor = func() -> int => monitor.read();
 """
 FROZEN = """
 import Std.Collections.Frozen as frozen;
 
 const list = frozen.of<int>(5);
-let read_frozen = func() -> int => list.get(0);
+const read_frozen = func() -> int => list.get(0);
 """
 
 

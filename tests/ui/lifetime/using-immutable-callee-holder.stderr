@@ -1,11 +1,7 @@
-error[E0475]: 'source' is closed at the end of its 'using' block and cannot be retained by 'keep'
-  --> $DIR/using-immutable-callee-holder.nra:26:14
+error[E0425]: nil requires an optional type
+  --> $DIR/using-immutable-callee-holder.nra:20:20
    |
-25 |     using (const source = new Resource(1)) {
-   |     ----- 'source' is bound here, and closed when this block is left
-26 |         keep(source);
-   |              ^^^^^^
-   |
-   = help: use the resource inside the block, or keep what it produced instead of the resource
+20 | let kept: Holder = nil;
+   |                    ^^^ expected Holder, which is never absent
 
-For more information about this error, try `neura explain E0475`.
+For more information about this error, try `neura explain E0425`.

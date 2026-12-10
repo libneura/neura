@@ -19,35 +19,35 @@ import * from Std.Core.Unit;
 export let HostCalls = module (
     /// @brief The proof that a QUIC handle is built by the library: the handles' constructors take it, and only
     /// library source can import this module, so a program cannot make a handle from a raw provider ID.
-    export let Seal = enum (Library);
+    export const Seal = enum (Library);
 
     /// @brief An endpoint ID and its bound port, or a host error code.
-    export let EndpointOutcome = enum (Ok((int64, int)), Error(uint32));
+    export const EndpointOutcome = enum (Ok((int64, int)), Error(uint32));
     /// @brief A connection ID, the selected ALPN protocol, whether the handshake resumed a session, and the
     /// peer's numeric address and port; or a host error code.
-    export let ConnectionOutcome = enum (Ok((int64, string, bool, string, int)), Error(uint32));
+    export const ConnectionOutcome = enum (Ok((int64, string, bool, string, int)), Error(uint32));
     /// @brief Whether a client connection holds a resumable session, its serialized bytes, the ticket lifetime
     /// in seconds, the issue time in seconds since the epoch, and the session's ALPN protocol; or a host error
     /// code.
-    export let TicketOutcome = enum (Ok((bool, uint8[list], int64, int64, string)), Error(uint32));
+    export const TicketOutcome = enum (Ok((bool, uint8[list], int64, int64, string)), Error(uint32));
     /// @brief A stream ID, or a host error code.
-    export let StreamOutcome = enum (Ok(int64), Error(uint32));
+    export const StreamOutcome = enum (Ok(int64), Error(uint32));
     /// @brief A stream ID with ending 0 and code -1, or stream -1 with how the connection ended (2 application
     /// close, 3 transport close) and its code; or a host error code.
-    export let OpenedOutcome = enum (Ok((int64, int, int64)), Error(uint32));
+    export const OpenedOutcome = enum (Ok((int64, int, int64)), Error(uint32));
     /// @brief An accepted stream ID and whether it is bidirectional, or a host error code.
-    export let AcceptedOutcome = enum (Ok((int64, bool)), Error(uint32));
+    export const AcceptedOutcome = enum (Ok((int64, bool)), Error(uint32));
     /// @brief Bytes read (empty at FIN), how the peer ended the stream or connection (0 not, 1 stream reset,
     /// 2 application close, 3 transport close) and its code (-1 when none), or a host error code.
-    export let ReadOutcome = enum (Ok((uint8[list], int, int64)), Error(uint32));
+    export const ReadOutcome = enum (Ok((uint8[list], int, int64)), Error(uint32));
     /// @brief The byte count accepted for sending, the peer's ending and its code as for reads, and, for a write
     /// with FIN, whether the peer acknowledged every byte before the timeout; or a host error code.
-    export let WriteOutcome = enum (Ok((int, int, int64, bool)), Error(uint32));
+    export const WriteOutcome = enum (Ok((int, int, int64, bool)), Error(uint32));
     /// @brief Whether a close ended in OpenSSL's terminated state before its timeout, or a host error code.
-    export let CloseOutcome = enum (Ok(bool), Error(uint32));
+    export const CloseOutcome = enum (Ok(bool), Error(uint32));
     /// @brief True for a released stream, or a host error code: 1 for a stream already released or a closed
     /// connection.
-    export let ReleaseOutcome = enum (Ok(bool), Error(uint32));
+    export const ReleaseOutcome = enum (Ok(bool), Error(uint32));
 
     /// @brief Listens on a numeric address with a certificate and key file and the ALPN protocols to accept.
     export let listen = func(host: string, port: int, certificate: string, key: string, alpn: string[list],

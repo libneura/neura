@@ -70,7 +70,7 @@ set(core "${SOURCE_DIR}/examples/guide/core.nra")
 set(types "${SOURCE_DIR}/examples/types")
 set(predicate "${TEST_DIR}/predicate.nra")
 file(WRITE "${predicate}" [=[
-let both = func(left: bool, right: bool) -> bool {
+const both = func(left: bool, right: bool) -> bool {
     return left && right;
 };
 ]=])
@@ -303,7 +303,7 @@ let View = class (
 # NeuraIR 1.1 operations; a for loop's step is a latch.
 set(loops "${TEST_DIR}/loops.nra")
 file(WRITE "${loops}" [=[
-let count = func(values: int32[list], limit: int) -> int {
+const count = func(values: int32[list], limit: int) -> int {
     let total: int = 0;
     for (let i: int = 0; i < limit; i = i + 1) {
         total = total + i % 3;
@@ -685,14 +685,14 @@ let Collection = class (
     };
 );
 let Pick = module (export let last = func(values: int[]) -> int => values[values.length - 1];);
-let tail = func(values: int[]) -> int {
+const tail = func(values: int[]) -> int {
     let pair = [0, 0];
     pair[0] = values[0];
     pair = [1, 2];
     return pair[0];
 };
-let latest = func(items: Collection) -> int => items.last() + Pick.last([1, 2]);
-let choose = func(flag: bool, other: bool) -> int {
+const latest = func(items: Collection) -> int => items.last() + Pick.last([1, 2]);
+const choose = func(flag: bool, other: bool) -> int {
     last value: int;
     if (flag && other) {
         value = 1;
@@ -705,7 +705,7 @@ let choose = func(flag: bool, other: bool) -> int {
     let read = func() -> int => doubled + value;
     return read();
 };
-let guarded = func(flag: bool) -> int {
+const guarded = func(flag: bool) -> int {
     last value: int;
     if (!flag) {
         trap_with_message("unreachable");
@@ -1055,11 +1055,11 @@ let Named = interface ( let name = func() -> string; );
 let thing: class = new Point();
 let tested = thing is class;
 let back = thing as class;
-let pick = func(c: bool, a: Point, b: class) -> class => if (c) a as class else b;
+const pick = func(c: bool, a: Point, b: class) -> class => if (c) a as class else b;
 let empty: class () = new;
 let derived: class : Point implements Named ( export let name = func() -> string => "d"; ) = new;
 let named: class implements Named ( export let name = func() -> string => "n"; ) = new;
-let generic = func<T: class>(value: T) -> T => value;
+const generic = func<T: class>(value: T) -> T => value;
 ]=])
 run_success(unused check "${TEST_DIR}/umbrella.nra")
 
@@ -1167,19 +1167,19 @@ let Box = class (
     export let items: int64[list] = new;
 );
 
-let fill = func(box: Box, value: int64) {
+const fill = func(box: Box, value: int64) {
     box.items.append(value);
 };
 
 .Pure
-let smallest = func(a: int64, b: int64) -> int64 {
+const smallest = func(a: int64, b: int64) -> int64 {
     let items: int64[list] = new([a, b]);
     sorting.sort_ascending(items);
     return items[0];
 };
 
 .Pure
-let filled = func(value: int64) -> int64 {
+const filled = func(value: int64) -> int64 {
     let box = new Box();
     fill(box, value);
     fill(box, value);
@@ -1286,11 +1286,11 @@ let Bag = class (
 );
 
 .NotThreadSafe
-let report = func(value: int64) {
+const report = func(value: int64) {
     console.print_line(value.to_string());
 };
 
-let work = func(n: int64) -> int64 {
+const work = func(n: int64) -> int64 {
     let bag = new Bag();
     bag.add(n);
     return bag.add(n);
@@ -1573,7 +1573,7 @@ if(CMAKE_HOST_WIN32)
     file(WRITE "${TEST_DIR}/vcruntime-string.nra" [=[
 import c("string.h") as cstr;
 
-let copy = func(target: string, source: string) -> void {
+const copy = func(target: string, source: string) -> void {
     cstr.memset(nil, 0, 0);
     cstr.memcpy(nil, nil, 0);
     cstr.memcmp(nil, nil, 0);

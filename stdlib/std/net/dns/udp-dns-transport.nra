@@ -29,8 +29,8 @@ export let UdpDnsTransport = module (
     export const MaxDatagram: int = 65535;
 
     /// @brief A DNS transport over UDP datagrams.
-    .[Final, NotThreadSafe]
-    export let UdpDnsTransport = class implements transports.DnsTransport (
+    .[NotThreadSafe]
+    export const UdpDnsTransport = class implements transports.DnsTransport (
         /// @brief The server.
         export last server: SocketAddr;
         /// @brief The longest an exchange may take (zero: no limit).
@@ -39,7 +39,7 @@ export let UdpDnsTransport = module (
         last clock: Clock;
 
         /// @brief A transport to `address` with a timeout, measured on the system clock.
-        export let init = func(address: SocketAddr, limit: durations.Duration) {
+        export const init = func(address: SocketAddr, limit: durations.Duration) {
             server = address;
             timeout = limit;
             clock = new system_clock.SystemClock();
@@ -52,10 +52,10 @@ export let UdpDnsTransport = module (
         };
 
         /// @brief A datagram transport.
-        export let is_stream = func -> bool => false;
+        export const is_stream = func -> bool => false;
 
         /// @brief Sends the query and waits for the matching datagram.
-        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
+        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
             last bytes = messages.encode(query)?;
             last local = if (ips.family(server.ip) == AddressFamily.Ipv6) "::" else "";
             return match (host.udp_bind(local, 0)) {
@@ -66,16 +66,16 @@ export let UdpDnsTransport = module (
         };
 
         /// @brief Text such as "UdpDnsTransport(192.0.2.53:53)".
-        export override let to_string = func -> string => "UdpDnsTransport(" + server.to_string() + ")";
+        export override const to_string = func -> string => "UdpDnsTransport(" + server.to_string() + ")";
 
         /// @brief Closes the socket and passes the outcome on.
-        let finish = func(socket: int64, outcome: Result<messages.Message>) -> Result<messages.Message> {
+        const finish = func(socket: int64, outcome: Result<messages.Message>) -> Result<messages.Message> {
             host.close(socket);
             return outcome;
         };
 
         /// @brief Sends the query and reads until a matching datagram arrives.
-        let send_and_receive = func(socket: int64, bytes: uint8[list], id: int) -> Result<messages.Message> {
+        const send_and_receive = func(socket: int64, bytes: uint8[list], id: int) -> Result<messages.Message> {
             last deadline = new transports.ExchangeDeadline(timeout, clock);
             match (host.udp_send_to(socket, server.host_text(), server.port, bytes)) {
                 host.CountOutcome.Ok(_) => {
@@ -103,7 +103,7 @@ export let UdpDnsTransport = module (
         };
 
         /// @brief Whether a datagram comes from the server and carries the query's ID.
-        let accepts = func(sender: string, port: int, data: uint8[list], id: int) -> bool {
+        const accepts = func(sender: string, port: int, data: uint8[list], id: int) -> bool {
             if (port != server.port || data.length < 2) {
                 return false;
             }

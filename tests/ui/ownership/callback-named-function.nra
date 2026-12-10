@@ -6,13 +6,13 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let x_of = func(point: Point) -> int64 => point.x;
+const x_of = func(point: Point) -> int64 => point.x;
 
-let reset = func(point: Point) {
+const reset = func(point: Point) {
     point.x = 0;
 };
 
-let run = func(owner: UniquePointer<Point>) -> int64 {
+const run = func(owner: UniquePointer<Point>) -> int64 {
     owner.with_mut(reset);
     return owner.with_read<int64>(x_of);
 };

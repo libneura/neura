@@ -29,9 +29,7 @@ let Generics = module:program.Entry (
         };
     );
 
-    let Box = class<T> (
-        export let value: T;
-        export let init = func(value: T) => set;
+    let Box = class<T> (export let value: T) (
         export let get = func() -> T {
             return value;
         };
@@ -45,11 +43,7 @@ let Generics = module:program.Entry (
         };
     );
 
-    let Pair = class<A, B> (
-        export let first: A;
-        export let second: B;
-        export let init = func(first: A, second: B) => set;
-    );
+    let Pair = class<A, B> (export let first: A, export let second: B);
 
     // A generic method of a plain class.
     let Tools = class (

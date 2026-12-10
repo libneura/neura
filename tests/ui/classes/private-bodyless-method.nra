@@ -10,4 +10,4 @@ let Derived = class : Base (
     let helper = func() -> int => 2;
 );
 
-let make = func() -> Base => new Derived();
+const make = func() -> Base => new Derived();

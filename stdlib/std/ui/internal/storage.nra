@@ -7,7 +7,9 @@ export let Storage = module (
         /// The slot evaluated before this one; the builder sets it when it links the slot.
         export let next: Slot? = nil;
 
-        export let init = func(index: uint32) => set;
+        export let init = func(index: uint32) {
+            instance.index = index;
+        };
 
         /// @brief Names the slot and its index.
         export override let to_string = func -> string => "Slot(" + index.to_string() + ")";

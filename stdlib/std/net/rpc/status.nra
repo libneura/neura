@@ -19,7 +19,7 @@ import Std.Text.Strings as strings;
 .Since("0.3.0")
 export let Status = module (
     /// @brief The canonical status codes, numbered 0 to 16 in declaration order.
-    export let Code = enum (
+    export const Code = enum (
         Ok,
         Cancelled,
         Unknown,
@@ -186,8 +186,7 @@ export let Status = module (
     };
 
     /// @brief A call's final status: a code, a message, and optional serialized `google.rpc.Status` details.
-    .Final
-    export let RpcStatus = class (
+    export const RpcStatus = class (
         /// @brief The code.
         export last code: Code;
         /// @brief The message, possibly empty.
@@ -196,7 +195,7 @@ export let Status = module (
         export last details: uint8[list];
 
         /// @brief A status with every part given.
-        export let init = func(status_code: Code, text: string, detail_bytes: uint8[list]) {
+        export const init = func(status_code: Code, text: string, detail_bytes: uint8[list]) {
             code = status_code;
             message = text;
             details = detail_bytes;
@@ -204,10 +203,10 @@ export let Status = module (
 
         /// @brief Whether the code is OK.
         .NoDiscard
-        export let is_ok = func -> bool => number(code) == 0;
+        export const is_ok = func -> bool => number(code) == 0;
 
         /// @brief Equal when the code, message and details are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: RpcStatus) {
                 return false;
             }
@@ -223,7 +222,7 @@ export let Status = module (
         };
 
         /// @brief Combines the code, message and details.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(hashing.combine(17, number(code) as uint32), strings.hash(message));
             for (let b in details) {
                 hash = hashing.combine(hash, b as uint32);
@@ -232,7 +231,7 @@ export let Status = module (
         };
 
         /// @brief `NAME: message`.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             if (message.byte_length == 0) name(code) else name(code) + ": " + message;
     );
 
@@ -308,25 +307,24 @@ export let Status = module (
     };
 
     /// @brief The error detail of a gRPC failure: the status a call ends with.
-    .Final
-    export let RpcFailure = class:errors.ErrorDetail (
+    export const RpcFailure = class:errors.ErrorDetail (
         /// @brief The status.
         export last status: RpcStatus;
 
         /// @brief Wraps `value`.
-        export let init = func(value: RpcStatus) {
+        export const init = func(value: RpcStatus) {
             super.init();
             status = value;
         };
 
         /// @brief Always `grpc.status`.
-        export override let code = func -> string => ErrorCode;
+        export override const code = func -> string => ErrorCode;
 
         /// @brief `NAME: message`.
-        export override let message = func -> string => status.to_string();
+        export override const message = func -> string => status.to_string();
 
         /// @brief Equal when the statuses are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: RpcFailure) {
                 return false;
             }
@@ -334,10 +332,10 @@ export let Status = module (
         };
 
         /// @brief The status's hash.
-        export override let hash_code = func -> uint32 => status.hash_code();
+        export override const hash_code = func -> uint32 => status.hash_code();
 
         /// @brief `grpc.status NAME: message`.
-        export override let to_string = func -> string => ErrorCode + " " + status.to_string();
+        export override const to_string = func -> string => ErrorCode + " " + status.to_string();
     );
 
     /// @brief A Custom error carrying `status`.

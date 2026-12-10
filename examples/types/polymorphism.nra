@@ -41,10 +41,7 @@ let Polymorphism = module (
     };
 
     // A generic class stores a value without erasing its type.
-    export let Box = class<T> (
-        export let value: T;
-        export let init = func(value: T) => set;
-
+    export let Box = class<T> (export let value: T) (
         export let get = func() -> T {
             return value;
         };

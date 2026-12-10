@@ -125,7 +125,7 @@ An exact integer target can encode a fixed-width value as a vector of bits and i
 
 <!-- example: check -->
 ```neura
-let both = func(left: bool, right: bool) -> bool {
+const both = func(left: bool, right: bool) -> bool {
     return left && right;
 };
 ```

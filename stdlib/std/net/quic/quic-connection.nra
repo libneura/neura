@@ -48,8 +48,8 @@ export let QuicConnection = module (
 
     /// @brief One QUIC connection.
     /// Made by `connect` of this module and `QuicEndpoint.accept`; its constructor is internal.
-    .[Final, Immutable]
-    export let QuicConnection = class implements MultiplexedTransport<int64, uint8[list]> (
+    .[Immutable]
+    export const QuicConnection = class implements MultiplexedTransport<int64, uint8[list]> (
         /// @brief The provider's connection ID.
         last id: int64;
         /// @brief The address text used in error messages.
@@ -73,7 +73,7 @@ export let QuicConnection = module (
 
         /// @brief Use `connect` or `QuicEndpoint.accept`: only the library holds the seal and the provider's ID.
         .Internal
-        export let init = func(seal: host.Seal, connection: int64, address: string, is_client: bool, protocol: string,
+        export const init = func(seal: host.Seal, connection: int64, address: string, is_client: bool, protocol: string,
             default_timeout: int64, peer_address: SocketAddr, resumed: bool, server_name: string, open_streams: int64,
             lifetime: int64) {
             id = connection;
@@ -93,17 +93,17 @@ export let QuicConnection = module (
         /// packets go, not an authenticated identity: after a resumption the server's identity is the one the
         /// ticket's original handshake verified.
         .Since("0.3.1")
-        export let peer_address = func -> SocketAddr => peer;
+        export const peer_address = func -> SocketAddr => peer;
 
         /// @brief True when the handshake resumed a session from a ticket instead of a full handshake, on either
         /// side. Never with 0-RTT early data. A resumed connection's identity facts come from the original
         /// handshake, which the ticket stands for.
         .Since("0.3.1")
-        export let resumed = func -> bool => resumed_session;
+        export const resumed = func -> bool => resumed_session;
 
         /// @brief The default timeout of waiting operations; zero waits without limit.
         .Since("0.3.1")
-        export let timeout = func -> Duration => of_nanos(timeout_nanos);
+        export const timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Opens a stream of this side, bidirectional or send-only, without waiting. Fails with
         /// `quic.busy` at the peer's stream limit; with `quic.stream_limit`, which names the limit, while this
@@ -113,7 +113,7 @@ export let QuicConnection = module (
         /// with `quic.connection_closed` once the connection has ended, as a read does: a server that refused this
         /// client's certificate after the client's handshake completed is reported here with its TLS alert.
         .[NoDiscard, Since("0.3.1")]
-        export let open = func(bidirectional: bool) -> Result<QuicStream> {
+        export const open = func(bidirectional: bool) -> Result<QuicStream> {
             return match (host.open_stream_or_ending(id, bidirectional)) {
                 host.OpenedOutcome.Ok(opened) => opened_stream(opened),
                 host.OpenedOutcome.Error(code) => Result<QuicStream>.Err(stream_error(code, true)),
@@ -127,20 +127,20 @@ export let QuicConnection = module (
         /// `quic.stream_lifetime`, also when it is waiting as the limit is reached; the peer's further streams are
         /// left unanswered, and the peer is granted no more.
         .[NoDiscard, Since("0.3.1")]
-        export let accept = func -> Result<QuicStream> => accept_within(timeout_nanos)
+        export const accept = func -> Result<QuicStream> => accept_within(timeout_nanos)
             or func(timeout: Duration) -> Result<QuicStream> => accept_within(support.timeout_nanos(timeout));
 
         /// @brief As `open`, returning the stream ID (`MultiplexedTransport`). Close the stream with `close_stream`
         /// once done with it.
         .NoDiscard
-        export let open_stream = func(bidirectional: bool) -> Result<int64> {
+        export const open_stream = func(bidirectional: bool) -> Result<int64> {
             last stream = open(bidirectional)?;
             return Result<int64>.Ok(stream.id);
         };
 
         /// @brief As `accept`, returning the stream ID (`MultiplexedTransport`).
         .NoDiscard
-        export let accept_stream = func -> Result<int64> {
+        export const accept_stream = func -> Result<int64> {
             last stream = accept_within(timeout_nanos)?;
             return Result<int64>.Ok(stream.id);
         };
@@ -148,14 +148,14 @@ export let QuicConnection = module (
         /// @brief Sends `frame` on `stream`. A stream this side cannot send on (the peer's unidirectional
         /// stream) is a `quic.stream_state` error.
         .NoDiscard
-        export let send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit> {
+        export const send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit> {
             return unless (stream_ids.may_send(stream, client)) Result<Unit>.Err(state_error(stream, "is receive-only for this side"));
             return handle(stream).write(frame);
         };
 
         /// @brief The next bytes of `stream`, or `None` once the peer finished it.
         .NoDiscard
-        export let receive_on = func(stream: int64) -> Result<uint8[list]?> {
+        export const receive_on = func(stream: int64) -> Result<uint8[list]?> {
             return unless (stream_ids.may_receive(stream, client)) Result<uint8[list]?>.Err(state_error(stream, "is send-only for this side"));
             return handle(stream).read(65536);
         };
@@ -163,11 +163,11 @@ export let QuicConnection = module (
         /// @brief Closes `stream` (`QuicStream.close`), for a program that holds stream IDs: the provider holds a
         /// stream until it is closed, at most the open-stream limit per connection.
         .[NoDiscard, Since("0.3.1")]
-        export let close_stream = func(stream: int64) -> Result<Unit> => handle(stream).close();
+        export const close_stream = func(stream: int64) -> Result<Unit> => handle(stream).close();
 
         /// @brief Finishes this side of `stream` (a STREAM frame with FIN).
         .NoDiscard
-        export let finish_stream = func(stream: int64) -> Result<Unit> {
+        export const finish_stream = func(stream: int64) -> Result<Unit> {
             return unless (stream_ids.may_send(stream, client)) Result<Unit>.Err(state_error(stream, "is receive-only for this side"));
             handle(stream).finish()?;
             return bytes.ok();
@@ -176,18 +176,18 @@ export let QuicConnection = module (
         /// @brief Unsupported: the pinned QUIC stack has no RFC 9221 datagrams.
         /// @stub the pinned QUIC stack (OpenSSL 4.1) has no RFC 9221 datagrams
         .NoDiscard
-        export let send = func(data: uint8[list]) -> Result<Unit> => Result<Unit>.Err(limited("RFC 9221 datagrams"));
+        export const send = func(data: uint8[list]) -> Result<Unit> => Result<Unit>.Err(limited("RFC 9221 datagrams"));
 
         /// @brief Unsupported: the pinned QUIC stack has no RFC 9221 datagrams.
         /// @stub the pinned QUIC stack (OpenSSL 4.1) has no RFC 9221 datagrams
         .NoDiscard
-        export let receive = func -> Result<uint8[list]?> =>
+        export const receive = func -> Result<uint8[list]?> =>
             Result<uint8[list]?>.Err(limited("RFC 9221 datagrams"));
 
         /// @brief Unsupported: the pinned QUIC stack has no application-directed migration.
         /// @stub the pinned QUIC stack (OpenSSL 4.1) has no application-directed connection migration
         .NoDiscard
-        export let migrate = func(local: SocketAddr) -> Result<Unit> =>
+        export const migrate = func(local: SocketAddr) -> Result<Unit> =>
             Result<Unit>.Err(limited("application-directed connection migration"));
 
         /// @brief The newest session ticket the server sent this client, for a later `connect` to resume with:
@@ -196,7 +196,7 @@ export let QuicConnection = module (
         /// and before the server's ticket has arrived, which a client sees after its first exchange with the
         /// server. A ticket is a secret: it lets a later connection skip the server's certificate.
         .NoDiscard
-        export let session_ticket = func -> Result<SessionTicket?> {
+        export const session_ticket = func -> Result<SessionTicket?> {
             return match (host.session_ticket(id)) {
                 host.TicketOutcome.Ok(held) => ticket_of(held),
                 host.TicketOutcome.Error(code) => Result<SessionTicket?>.Err(
@@ -205,7 +205,7 @@ export let QuicConnection = module (
         };
 
         /// @brief Closes the connection with application error 0 (CONNECTION_CLOSE).
-        export let close = func -> Result<Unit> {
+        export const close = func -> Result<Unit> {
             close_with(0, "")?;
             return bytes.ok();
         };
@@ -215,7 +215,7 @@ export let QuicConnection = module (
         /// `true` when the connection terminated within the default timeout (or two seconds without one),
         /// `false` when it was released before that.
         .Since("0.3.1")
-        export let close_with = func(code: int64, reason: string) -> Result<bool> {
+        export const close_with = func(code: int64, reason: string) -> Result<bool> {
             return match (host.close(id, code, reason, timeout_nanos)) {
                 host.CloseOutcome.Ok(terminated) => Result<bool>.Ok(terminated),
                 host.CloseOutcome.Error(failure) => Result<bool>.Err(host.error_of(failure, "QUIC close failed", label)),
@@ -223,10 +223,10 @@ export let QuicConnection = module (
         };
 
         /// @brief Text such as "QuicConnection(client, h3, 192.0.2.1:443)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "QuicConnection(" + (if (client) "client" else "server") + ", " + alpn + ", " + label + ")";
 
-        let accept_within = func(nanos: int64) -> Result<QuicStream> {
+        const accept_within = func(nanos: int64) -> Result<QuicStream> {
             return match (host.accept_stream(id, nanos)) {
                 host.AcceptedOutcome.Ok(accepted) => Result<QuicStream>.Ok(accepted_stream(accepted)),
                 host.AcceptedOutcome.Error(code) => Result<QuicStream>.Err(
@@ -236,7 +236,7 @@ export let QuicConnection = module (
 
         /// @brief The error of a failed stream open or accept: the provider's codes for this side's stream limits
         /// (26 and 27) name them, and Busy (17) of an open is the peer's stream limit.
-        let stream_error = func(code: uint32, opening: bool) -> errors.Error {
+        const stream_error = func(code: uint32, opening: bool) -> errors.Error {
             last message = if (opening) "QUIC stream open failed" else "QUIC stream accept failed";
             if (code == 26) {
                 return errors.custom("quic.stream_limit", message + ": the connection holds "
@@ -253,18 +253,18 @@ export let QuicConnection = module (
             return host.error_of(code, message, label);
         };
 
-        let opened_stream = func(opened: (int64, int, int64)) -> Result<QuicStream> {
+        const opened_stream = func(opened: (int64, int, int64)) -> Result<QuicStream> {
             let (stream, ending, code) = opened;
             return if (ending != 0) Result<QuicStream>.Err(host.connection_ended(ending, code))
                 else Result<QuicStream>.Ok(new QuicStream(host.Seal.Library, id, stream, true, timeout_nanos, label));
         };
 
-        let accepted_stream = func(accepted: (int64, bool)) -> QuicStream {
+        const accepted_stream = func(accepted: (int64, bool)) -> QuicStream {
             let (stream, bidirectional) = accepted;
             return new QuicStream(host.Seal.Library, id, stream, false, timeout_nanos, label);
         };
 
-        let ticket_of = func(held: (bool, uint8[list], int64, int64, string)) -> Result<SessionTicket?> {
+        const ticket_of = func(held: (bool, uint8[list], int64, int64, string)) -> Result<SessionTicket?> {
             let (present, serialized, lifetime, issued, protocol) = held;
             if (!present) {
                 return Result<SessionTicket?>.Ok(Optional<SessionTicket>.None);
@@ -273,26 +273,26 @@ export let QuicConnection = module (
             return Result<SessionTicket?>.Ok(Optional<SessionTicket>.Some(ticket));
         };
 
-        let handle = func(stream: int64) -> QuicStream =>
+        const handle = func(stream: int64) -> QuicStream =>
             new QuicStream(host.Seal.Library, id, stream, stream_ids.is_client_initiated(stream) == client, timeout_nanos,
                 label);
 
         /// @brief The provider's connection ID, for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
-        export let provider_id = func -> int64 => id;
+        export const provider_id = func -> int64 => id;
 
         /// @brief The default timeout in nanoseconds, for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
-        export let default_nanos = func -> int64 => timeout_nanos;
+        export const default_nanos = func -> int64 => timeout_nanos;
 
         /// @brief The stream an accept answered, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
-        export let stream_accepted = func(answer: (int64, bool)) -> Result<QuicStream> =>
+        export const stream_accepted = func(answer: (int64, bool)) -> Result<QuicStream> =>
             Result<QuicStream>.Ok(accepted_stream(answer));
 
         /// @brief The error of a failed stream accept, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
         .[Hidden, Internal]
-        export let stream_accept_failed = func(code: uint32) -> Result<QuicStream> =>
+        export const stream_accept_failed = func(code: uint32) -> Result<QuicStream> =>
             Result<QuicStream>.Err(stream_error(code, false));
     );
 

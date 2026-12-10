@@ -19,11 +19,11 @@ import * from Std.Collections.StringMap;
 .Since("0.3.0")
 export let Reconcile = module (
     /// @brief The kinds of a decoded operation; their codes in the commit encoding are 1 to 9 in this order.
-    export let OpKind = enum (Remove, Element, Text, Move, SetText, Attribute, Variable, Handler, Property);
+    export const OpKind = enum (Remove, Element, Text, Move, SetText, Attribute, Variable, Handler, Property);
 
     /// @brief One decoded operation. Fields an operation does not use hold their defaults.
-    .[Final, NotThreadSafe]
-    export let Operation = class (
+    .[NotThreadSafe]
+    export const Operation = class (
         export last kind: OpKind;
         export last id: uint32;
         export let parent: uint32 = 0;
@@ -42,10 +42,13 @@ export let Reconcile = module (
         export let flag: bool = false;
         export let boolean: bool = false;
 
-        export let init = func(kind: OpKind, id: uint32) => set;
+        export const init = func(kind: OpKind, id: uint32) {
+            instance.kind = kind;
+            instance.id = id;
+        };
 
         /// @brief The operation as the JSON object of the operation corpus (tests/apps/ui-ops/batches.json).
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             last fields: (string, json.JsonValue)[list] = new();
             last integer = func(v: uint64) -> json.JsonValue => json.JsonValue.Number(v.to_string());
             last anchor = func(v: uint32) -> json.JsonValue =>
@@ -152,11 +155,8 @@ export let Reconcile = module (
     );
 
     .NotThreadSafe
-    let Template = class (
-        export last id: int;
+    let Template = class (export id: int) (
         export let fragments: TFragment[list] = new();
-
-        export let init = func(id: int) => set;
 
         /// @brief Names the template and its identifier.
         export override let to_string = func -> string => "Template(" + id.to_string() + ")";
@@ -323,21 +323,19 @@ export let Reconcile = module (
         export let component: ui.Component? = nil;
 
         export let init = func(event: string, prevent_default: bool, stop_propagation: bool, callable: storage.Slot)
-            => set;
+            {
+            instance.event = event;
+            instance.prevent_default = prevent_default;
+            instance.stop_propagation = stop_propagation;
+            instance.callable = callable;
+        };
 
         /// @brief Names the listener and its event.
         export override let to_string = func -> string => "Listener(" + event + ")";
     );
 
     .NotThreadSafe
-    let Property = class (
-        export last name: string;
-        export last boolean: bool;
-        export last flag: bool;
-        export last text: string;
-
-        export let init = func(name: string, boolean: bool, flag: bool, text: string) => set;
-
+    let Property = class (export name: string, export boolean: bool, export flag: bool, export text: string) (
         /// @brief Names the property.
         export override let to_string = func -> string => "Property(" + name + ")";
     );
@@ -368,7 +366,13 @@ export let Reconcile = module (
         // The pass that reused this mounted node, with its whole subtree, for a component that did not render.
         export let reused: uint64 = 0;
 
-        export let init = func(element: bool, name: string, svg: bool, origin: string, key: string) => set;
+        export let init = func(element: bool, name: string, svg: bool, origin: string, key: string) {
+            instance.element = element;
+            instance.name = name;
+            instance.svg = svg;
+            instance.origin = origin;
+            instance.key = key;
+        };
 
         /// @brief Names the node.
         export override let to_string = func -> string => "VNode(" + name + ")";
@@ -405,8 +409,8 @@ export let Reconcile = module (
     );
 
     /// @brief The result of `prepare`: a refusal, or the operations of a valid commit.
-    .[Final, NotThreadSafe]
-    export let Plan = class (
+    .[NotThreadSafe]
+    export const Plan = class (
         /// @brief Why the view was refused, or nil.
         export let diagnostic: ui.Diagnostic? = nil;
         export let operations: Operation[list] = new();
@@ -419,9 +423,9 @@ export let Reconcile = module (
         export let reuse_failed: bool = false;
 
         /// @brief The operations in the commit encoding, version 1 (docs/runtime/Providers.md).
-        export let encode = func -> uint8[list] => encode_commit(operations);
+        export const encode = func -> uint8[list] => encode_commit(operations);
 
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             if (let problem = diagnostic; problem) {
                 return "Plan(invalid: " + problem.message + ")";
             }
@@ -431,11 +435,7 @@ export let Reconcile = module (
 
     // Thrown out of an expansion when the view is refused.
     .NotThreadSafe
-    let Refusal = class (
-        export last diagnostic: ui.Diagnostic;
-
-        export let init = func(diagnostic: ui.Diagnostic) => set;
-
+    let Refusal = class (export diagnostic: ui.Diagnostic) (
         /// @brief Names the refusal with its diagnostic message.
         export override let to_string = func -> string => "Refusal(" + diagnostic.message + ")";
     );
@@ -498,8 +498,8 @@ export let Reconcile = module (
         return out;
     };
 
-    .[Final, NotThreadSafe]
-    export let Reconciler = class (
+    .[NotThreadSafe]
+    export const Reconciler = class (
         let templates: StringMap<Template> = string_maps.create<Template>();
         let mounted: VNode[list] = new();
         let handlers: StringMap<storage.Slot> = string_maps.create<storage.Slot>();
@@ -512,10 +512,10 @@ export let Reconcile = module (
         let passes: uint64 = 1;
         let mounted_pass: uint64 = 0;
 
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Reconciler(" + mounted.length.to_string() + " top-level nodes)";
 
-        let template = func(descriptor: string) -> Template {
+        const template = func(descriptor: string) -> Template {
             last found = templates.get(descriptor);
             if (optional.is_some<Template>(found)) {
                 return optional.expect<Template>(found, "template");
@@ -526,21 +526,21 @@ export let Reconcile = module (
             return parsed;
         };
 
-        let refuse = func(state: Expansion, kind: ui.DiagnosticKind, message: string, slot: uint32, index: int64,
+        const refuse = func(state: Expansion, kind: ui.DiagnosticKind, message: string, slot: uint32, index: int64,
             key: string) {
             if (state.refusal == nil) {
                 state.refusal = new ui.Diagnostic(kind, message, slot, index, key);
             }
         };
 
-        let count = func(state: Expansion) {
+        const count = func(state: Expansion) {
             state.nodes += 1;
             if (state.nodes == MaxNodes + 1) {
                 refuse(state, ui.DiagnosticKind.LimitExceeded, "U-5: a root holds at most 100000 nodes", 0, -1, "");
             }
         };
 
-        let value_bytes = func(state: Expansion, text: string, slot: uint32) {
+        const value_bytes = func(state: Expansion, text: string, slot: uint32) {
             if (text.byte_length > MaxValueBytes) {
                 refuse(state, ui.DiagnosticKind.LimitExceeded, "U-6: a text or attribute value holds at most 1 MiB",
                     slot, -1, "");
@@ -551,7 +551,7 @@ export let Reconcile = module (
         // view that this root has mounted, or when it is part of the tree another root has mounted. A component that
         // did not render keeps its mounted view, which is expanded again. A view that another root only prepared (a
         // refused or unaccepted plan), or that it mounted before a reset or a later commit, is free.
-        let claim = func(view: ui.View, pass: uint64, state: Expansion) -> bool {
+        const claim = func(view: ui.View, pass: uint64, state: Expansion) -> bool {
             last here = view.owner != nil && view.owner === instance;
             if (view.owner != nil &&
                 ((here && (view.pass == pass || (view.pass == mounted_pass && state.fresh))) ||
@@ -566,12 +566,12 @@ export let Reconcile = module (
         };
 
         // The components of `state.rendered` carry this reconciler and the pass, stamped by `plan_from`.
-        let was_rendered = func(state: Expansion, component: ui.Component) -> bool =>
+        const was_rendered = func(state: Expansion, component: ui.Component) -> bool =>
             state.whole || (component.rendered_by === instance && component.rendered_pass == state.claimed_pass);
 
         // A component boundary: the embedded component's current view takes the slot's place, expanded as fresh
         // when the component rendered for this commit and as retained otherwise. Its listeners belong to it.
-        let expand_component = func(view: ui.View, key: string, pass: uint64, state: Expansion, out: VNode[list]) {
+        const expand_component = func(view: ui.View, key: string, pass: uint64, state: Expansion, out: VNode[list]) {
             if (!claim(view, pass, state)) {
                 return;
             }
@@ -608,7 +608,7 @@ export let Reconcile = module (
 
         // A component that did not render, and has no component below it that rendered, keeps the mounted nodes it
         // last expanded to: they join the new tree as they are, with their views claimed for this pass.
-        let reuse_memo = func(memo: Memo?, pass: uint64, state: Expansion, out: VNode[list]) {
+        const reuse_memo = func(memo: Memo?, pass: uint64, state: Expansion, out: VNode[list]) {
             for (let view in (memo as Memo).views) {
                 view.pass = pass;
                 state.claimed.append(view);
@@ -634,7 +634,7 @@ export let Reconcile = module (
 
         // Marks the memo of each component that rendered, or has a component below it that rendered, as touched in
         // `pass`; returns whether `component` is touched.
-        let mark_touched = func(component: ui.Component, pass: uint64, state: Expansion) -> bool {
+        const mark_touched = func(component: ui.Component, pass: uint64, state: Expansion) -> bool {
             let touched = was_rendered(state, component);
             for (let child in component.children) {
                 if (mark_touched(child, pass, state)) {
@@ -647,7 +647,7 @@ export let Reconcile = module (
             return touched;
         };
 
-        let expand_view = func(view: ui.View, key: string, pass: uint64, state: Expansion, out: VNode[list]) {
+        const expand_view = func(view: ui.View, key: string, pass: uint64, state: Expansion, out: VNode[list]) {
             if (view.descriptor == SlotDescriptor) {
                 expand_component(view, key, pass, state, out);
                 return;
@@ -672,7 +672,7 @@ export let Reconcile = module (
             expand_nodes(fragment, values, fragment.nodes, origin, key, pass, state, out);
         };
 
-        let expand_nodes = func(fragment: TFragment, values: storage.Slot?[list], nodes: TNode[list], origin: string,
+        const expand_nodes = func(fragment: TFragment, values: storage.Slot?[list], nodes: TNode[list], origin: string,
             key: string, pass: uint64, state: Expansion, out: VNode[list]) {
             let i = 0;
             while (i < nodes.length && state.refusal == nil) {
@@ -707,7 +707,7 @@ export let Reconcile = module (
             }
         };
 
-        let bind = func(slot: TSlot, index: uint32, value: storage.Slot?, element: VNode, state: Expansion) {
+        const bind = func(slot: TSlot, index: uint32, value: storage.Slot?, element: VNode, state: Expansion) {
             if (value == nil) {
                 return;
             }
@@ -751,7 +751,7 @@ export let Reconcile = module (
             }
         };
 
-        let expand_slot = func(slot: TSlot, index: uint32, value: storage.Slot?, origin: string, key: string,
+        const expand_slot = func(slot: TSlot, index: uint32, value: storage.Slot?, origin: string, key: string,
             pass: uint64, state: Expansion, out: VNode[list]) {
             if (value == nil) {
                 return;
@@ -795,13 +795,13 @@ export let Reconcile = module (
 
         /// @brief Validates `view` and computes the commit; changes nothing the root has mounted. Every view in it
         /// is new: a view that is mounted is refused (`ViewReused`).
-        export let prepare = func(view: ui.View) -> Plan => plan_from(view, new Expansion());
+        export const prepare = func(view: ui.View) -> Plan => plan_from(view, new Expansion());
 
         /// @brief Validates the tree of `top` and computes the commit of one turn, in which the components of
         /// `rendered` rendered. The tree is each component's current view, with every `ui.slot` replaced by its
         /// component's tree. A component that did not render keeps its mounted view and writes no properties, so
         /// a child that rendered alone changes only its own nodes. Changes nothing the root has mounted.
-        export let prepare_turn = func(top: ui.Component, rendered: ui.Rendered[list]) -> Plan {
+        export const prepare_turn = func(top: ui.Component, rendered: ui.Rendered[list]) -> Plan {
             last view = top.current_view();
             if (view == nil) {
                 trap_with_message("the root component has not rendered");
@@ -816,7 +816,7 @@ export let Reconcile = module (
             return plan_from(view, turn_state(top, rendered, false));
         };
 
-        let turn_state = func(top: ui.Component, rendered: ui.Rendered[list], reuse: bool) -> Expansion {
+        const turn_state = func(top: ui.Component, rendered: ui.Rendered[list], reuse: bool) -> Expansion {
             last state = new Expansion();
             state.whole = false;
             state.rendered = rendered;
@@ -825,7 +825,7 @@ export let Reconcile = module (
             return state;
         };
 
-        let plan_from = func(view: ui.View, state: Expansion) -> Plan {
+        const plan_from = func(view: ui.View, state: Expansion) -> Plan {
             last plan = new Plan();
             last pass = passes + 1;
             passes = pass;
@@ -876,7 +876,7 @@ export let Reconcile = module (
 
         // Match each new child to the old child with its key and origin, recursively, and decide which matched
         // children keep their place: the longest run of matched children whose old order is increasing.
-        let match_children = func(old: VNode[list], fresh: VNode[list], state: Expansion) {
+        const match_children = func(old: VNode[list], fresh: VNode[list], state: Expansion) {
             // Siblings whose keys are those of the old siblings in the same order, the common case, are matched by
             // position without a map.
             let in_order = old.length == fresh.length;
@@ -976,7 +976,7 @@ export let Reconcile = module (
             }
         };
 
-        let allocate = func(nodes: VNode[list], state: Expansion) {
+        const allocate = func(nodes: VNode[list], state: Expansion) {
             for (let node in nodes) {
                 if (node.reused == state.claimed_pass) {
                     state.reuse_failed = true;
@@ -990,7 +990,7 @@ export let Reconcile = module (
         };
 
         // A node reused in `pass` keeps its whole subtree, so nothing below it is removed.
-        let collect_removals = func(old: VNode[list], out: Operation[list], pass: uint64) {
+        const collect_removals = func(old: VNode[list], out: Operation[list], pass: uint64) {
             for (let node in old) {
                 if (node.removed) {
                     out.append(new Operation(OpKind.Remove, node.id));
@@ -1000,7 +1000,7 @@ export let Reconcile = module (
             }
         };
 
-        let place_children = func(parent: uint32, nodes: VNode[list], out: Operation[list], pass: uint64) {
+        const place_children = func(parent: uint32, nodes: VNode[list], out: Operation[list], pass: uint64) {
             // The anchor of each child is the next sibling that stays in place, found in one pass from the end so
             // that placing n children costs O(n).
             last anchors: uint32[list] = new();
@@ -1042,7 +1042,7 @@ export let Reconcile = module (
         };
 
         // A node reused in `pass` is its own old node, with its whole subtree: nothing in it changes.
-        let changes = func(nodes: VNode[list], contents: Operation[list], listeners: Operation[list],
+        const changes = func(nodes: VNode[list], contents: Operation[list], listeners: Operation[list],
             properties: Operation[list], pass: uint64) {
             for (let node in nodes) {
                 if (node.reused == pass) {
@@ -1180,7 +1180,7 @@ export let Reconcile = module (
             }
         };
 
-        let register = func(nodes: VNode[list]) {
+        const register = func(nodes: VNode[list]) {
             for (let node in nodes) {
                 node.old = nil;
                 for (let listener in node.listeners) {
@@ -1194,7 +1194,7 @@ export let Reconcile = module (
         };
 
         /// @brief Makes a prepared plan's tree the mounted one, after the host applied its operations.
-        export let accept = func(plan: Plan) {
+        export const accept = func(plan: Plan) {
             if (plan.diagnostic != nil) {
                 trap_with_message("an invalid plan cannot be accepted");
             }
@@ -1206,7 +1206,7 @@ export let Reconcile = module (
         };
 
         /// @brief Forgets the mounted tree and its handlers, as after the host emptied the root.
-        export let reset = func {
+        export const reset = func {
             mounted = new();
             handlers = string_maps.create<storage.Slot>();
             targets = string_maps.create<ui.Component?>();
@@ -1216,7 +1216,7 @@ export let Reconcile = module (
 
         /// @brief Calls the handler that a listener of the mounted tree holds; false when the handler is unknown or
         /// takes another record type.
-        export let deliver = func<E>(handler: uint64, event: E) -> bool {
+        export const deliver = func<E>(handler: uint64, event: E) -> bool {
             last found = handlers.get(handler.to_string());
             if (optional.is_none<storage.Slot>(found)) {
                 return false;
@@ -1230,13 +1230,13 @@ export let Reconcile = module (
         };
 
         /// @brief Whether the tree this root has mounted was placed in pass `pass`.
-        export let holds = func(pass: uint64) -> bool => pass != 0 && pass == mounted_pass;
+        export const holds = func(pass: uint64) -> bool => pass != 0 && pass == mounted_pass;
 
         /// @brief The number of handlers of the mounted tree.
-        export let handler_count = func -> int => handlers.size();
+        export const handler_count = func -> int => handlers.size();
 
         /// @brief The component whose view holds the listener `handler`, or nil.
-        export let target_of = func(handler: uint64) -> ui.Component? {
+        export const target_of = func(handler: uint64) -> ui.Component? {
             last found = targets.get(handler.to_string());
             if (optional.is_none<ui.Component?>(found)) {
                 return nil;
@@ -1245,15 +1245,15 @@ export let Reconcile = module (
         };
 
         /// @brief The number of template descriptors parsed so far.
-        export let template_count = func -> int => descriptors.length;
+        export const template_count = func -> int => descriptors.length;
 
         /// @brief The template descriptor parsed `index`-th (from 0).
-        export let template_at = func(index: int) -> string => descriptors[index];
+        export const template_at = func(index: int) -> string => descriptors[index];
 
         /// @brief The number of host nodes of the mounted tree.
-        export let node_count = func -> int => count_nodes(mounted);
+        export const node_count = func -> int => count_nodes(mounted);
 
-        let count_nodes = func(nodes: VNode[list]) -> int {
+        const count_nodes = func(nodes: VNode[list]) -> int {
             let total = 0;
             for (let node in nodes) {
                 total += 1 + count_nodes(node.children);

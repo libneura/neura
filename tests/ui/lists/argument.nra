@@ -1,8 +1,8 @@
 // A bare literal passed to a list parameter.
-let total = func(values: int[list]) -> int {
+const total = func(values: int[list]) -> int {
     return values.length;
 };
 
-let use = func() -> int {
+const use = func() -> int {
     return total([1, 2]);
 };

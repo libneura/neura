@@ -147,13 +147,13 @@ let Box = class<T> (
     };
 );
 
-let distance = func(from: Point, to: Point) -> int => (to.x - from.x) + (to.y - from.y);
+const distance = func(from: Point, to: Point) -> int => (to.x - from.x) + (to.y - from.y);
 
 let origin: Point = new;
 let corner: Point = new(3, 4);
 let label: Box<string> = new("corner");
 let far = distance(new, new(10, 10));
-let make = func() -> Point {
+const make = func() -> Point {
     return new(1, 1);
 };
 ```

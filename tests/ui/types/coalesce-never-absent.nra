@@ -1,3 +1,3 @@
 // `??` gives its right operand when the left one is absent; an `int` never
 // is.
-let pick = func(value: int) -> int => value ?? 0;
+const pick = func(value: int) -> int => value ?? 0;

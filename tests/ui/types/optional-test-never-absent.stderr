@@ -1,12 +1,12 @@
 error[E0415]: an optional type tested on a value that is never absent
- --> $DIR/optional-test-never-absent.nra:3:38
+ --> $DIR/optional-test-never-absent.nra:3:40
   |
-3 | let test = func(c: Shape) -> bool => c is Circle?;
-  |                                      ^^^^^^^^^^^^ Shape is never absent
+3 | const test = func(c: Shape) -> bool => c is Circle?;
+  |                                        ^^^^^^^^^^^^ Shape is never absent
   |
 help: test for the type itself
   |
-3 | let test = func(c: Shape) -> bool => c is Circle?;
-  |                                                 -
+3 | const test = func(c: Shape) -> bool => c is Circle?;
+  |                                                   -
 
 For more information about this error, try `neura explain E0415`.

@@ -17,23 +17,23 @@ import Std.Concurrent.Pending as pending;
 import Std.Concurrent.Timer as timers;
 import * from Std.Core.Unit;
 
-let describe = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+const describe = func(outcome: result.Result<Unit>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(errors.Error.Io { kind, message: _, path: _ }) => errors.io_kind_name(kind),
     result.Result.Err(failure) => errors.message(failure),
 };
 
-let wait_long = func -> string {
+const wait_long = func -> string {
     last sleeping = pending.start_sleep(durations.of_seconds(60));
     return "the started sleep: " + describe(sleeping.wait());
 };
 
-let start_and_return = func -> bool {
+const start_and_return = func -> bool {
     let _ = pending.start_sleep(durations.of_seconds(60));
     return true;
 };
 
-let pause = func {
+const pause = func {
     match (timers.after(durations.of_millis(1))) {
         result.Result.Ok(timer) => {
             let _ = timer.wait();

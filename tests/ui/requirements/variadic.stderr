@@ -1,8 +1,8 @@
 error[E0576]: invalid static requirement
- --> $DIR/variadic.nra:3:28
+ --> $DIR/variadic.nra:3:30
   |
-3 |     static let join = func(parts: ...string) -> string;
-  |                            ^^^^^ a static requirement is not variadic
+3 |     static const join = func(parts: ...string) -> string;
+  |                              ^^^^^ a static requirement is not variadic
   |
   = note: a static requirement is a plain signature that each implementing class declares
   = help: write it as 'static const join = func(parameters) -> T;'

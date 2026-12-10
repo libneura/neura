@@ -38,7 +38,7 @@ let Holder = class (
     export static let scope: int32 = 1;
 );
 
-let tasks = func() -> void {
+const tasks = func() -> void {
     let scope_: int32 = Holder.scope;
     scope {
         console.print_line(scope_.to_string());

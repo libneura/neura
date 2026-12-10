@@ -51,7 +51,7 @@ import Std.Text.Strings as strings;
 .Since("0.3.0")
 export let Acme = module (
     /// @brief The challenge types of RFC 8555 section 8 and RFC 8737.
-    export let ChallengeType = enum (Http01, Dns01, TlsAlpn01);
+    export const ChallengeType = enum (Http01, Dns01, TlsAlpn01);
 
     /// @brief The ALPN protocol of TLS-ALPN-01 (RFC 8737 section 6.2).
     export const AcmeTlsAlpn: string = "acme-tls/1";
@@ -134,15 +134,15 @@ export let Acme = module (
         alpn: string[list], ca_file: string) -> tls.TlsOutcome host("neura.net.tls.connect_deadline", 1);
 
     /// @brief A verified, non-redirecting HTTP/1.1 transport for ACME. An empty CA file uses system trust.
-    .[Final, Since("0.3.1")]
-    export let HttpsTransport = class implements http.Transport (
+    .[Since("0.3.1")]
+    export const HttpsTransport = class implements http.Transport (
         last ca: string;
 
-        export let init = func(ca_file: string = "") {
+        export const init = func(ca_file: string = "") {
             ca = ca_file;
         };
 
-        export let fetch = func(request: http.ClientRequest) -> Result<http.Response> {
+        export const fetch = func(request: http.ClientRequest) -> Result<http.Response> {
             checked_url(request.url, request.url)?;
             last parsed = uri.parse(request.url)?;
             last name = optional_text(parsed.host_name());
@@ -276,13 +276,13 @@ export let Acme = module (
     };
 
     /// @brief An asymmetric account signing key. `sign` returns raw JOSE signature bytes for its algorithm.
-    .[Final, Since("0.3.1")]
-    export let AccountSigner = class (
+    .[Since("0.3.1")]
+    export const AccountSigner = class (
         export last algorithm: string;
         export last public_jwk: string;
         export last sign: func(uint8[list]) -> Result<uint8[list]>;
 
-        export let init = func(alg: string, jwk: string, sign_input: func(uint8[list]) -> Result<uint8[list]>) {
+        export const init = func(alg: string, jwk: string, sign_input: func(uint8[list]) -> Result<uint8[list]>) {
             algorithm = alg;
             public_jwk = jwk;
             sign = sign_input;
@@ -291,8 +291,8 @@ export let Acme = module (
 
     /// @brief What the client knows of an order it placed: the requested names in ASCII lower case, the
     /// authorization URLs, the challenges of the authorizations it fetched, and the certificate request key.
-    .[Final, NotThreadSafe]
-    let OrderState = class (
+    .[NotThreadSafe]
+    const OrderState = class (
         export last url: string;
         export last names: string[list];
         export last authorizations: string[list];
@@ -300,7 +300,7 @@ export let Acme = module (
         export let tokens: string[list] = new;
         export let request_key: uint8[list] = new;
 
-        export let init = func(location: string, requested: string[list], authorization_urls: string[list]) {
+        export const init = func(location: string, requested: string[list], authorization_urls: string[list]) {
             url = location;
             names = requested;
             authorizations = authorization_urls;
@@ -308,20 +308,20 @@ export let Acme = module (
     );
 
     /// @brief The account key members for the JWS `jwk` header and the length of its raw signatures.
-    .[Final, NotThreadSafe]
-    let AccountKey = class (
+    .[NotThreadSafe]
+    const AccountKey = class (
         export last members: (string, json.JsonValue)[list];
         export last signature_length: int;
 
-        export let init = func(fields: (string, json.JsonValue)[list], length: int) {
+        export const init = func(fields: (string, json.JsonValue)[list], length: int) {
             members = fields;
             signature_length = length;
         };
     );
 
     /// @brief An ACME client bound to one HTTPS directory, verified transport and signing identity.
-    .[Final, NotThreadSafe]
-    export let AcmeClient = class (
+    .[NotThreadSafe]
+    export const AcmeClient = class (
         /// @brief The ACME directory URL.
         export last directory_url: string;
         /// @brief The RFC 7638 thumbprint of the account key.
@@ -337,7 +337,7 @@ export let Acme = module (
 
         /// @brief A client for `directory`. The network methods need an account signer. Set `account` to
         /// resume a prior account; orders placed by another client object are not known to this one.
-        export let init = func(directory: string, thumbprint: string, https: http.Transport? = nil,
+        export const init = func(directory: string, thumbprint: string, https: http.Transport? = nil,
             signing_key: AccountSigner? = nil, account: string = "") {
             directory_url = directory;
             account_thumbprint = thumbprint;
@@ -349,7 +349,7 @@ export let Acme = module (
         /// @brief The key authorization for `token` with this client's account key. The token must belong to a
         /// challenge of an authorization fetched with `fetch_authorization`; otherwise `acme.challenge`.
         .NoDiscard
-        export let key_authorization_for = func(token: string) -> Result<string> {
+        export const key_authorization_for = func(token: string) -> Result<string> {
             check_token(token)?;
             for (let order in orders) {
                 if (contains_text(order.tokens, token)) {
@@ -361,7 +361,7 @@ export let Acme = module (
 
         /// @brief Registers or finds the account (RFC 8555 section 7.3) and remembers and returns its URL.
         .NoDiscard
-        export let register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string> {
+        export const register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string> {
             ready()?;
             last payload = json.write(json.JsonValue.Object(new([
                 ("contact", json.JsonValue.Array(json_texts(contacts))),
@@ -379,7 +379,7 @@ export let Acme = module (
         /// must list exactly these identifiers (ASCII case ignored) and one to that many authorization URLs;
         /// otherwise `acme.order`.
         .NoDiscard
-        export let new_order = func(domains: string[list]) -> Result<string> {
+        export const new_order = func(domains: string[list]) -> Result<string> {
             if (domains.length == 0) {
                 return fail<string>("acme.order", "at least one DNS identifier is required");
             }
@@ -427,13 +427,13 @@ export let Acme = module (
         /// @brief Fetches an account-owned ACME resource using POST-as-GET, such as the state of an order. Use
         /// `fetch_authorization` for an authorization whose challenges are to be answered.
         .[NoDiscard, Since("0.3.1")]
-        export let fetch_resource = func(url: string) -> Result<string> => response_text(post(url, "", false)?);
+        export const fetch_resource = func(url: string) -> Result<string> => response_text(post(url, "", false)?);
 
         /// @brief Fetches an authorization of an order this client placed (section 7.5) and remembers its
         /// challenges. The URL must be one the order listed and the identifier, with `"*."` when `wildcard` is
         /// true, one of the order's; otherwise `acme.authorization`.
         .[NoDiscard, Since("0.3.1")]
-        export let fetch_authorization = func(authorization_url: string) -> Result<string> {
+        export const fetch_authorization = func(authorization_url: string) -> Result<string> {
             let owner: OrderState? = nil;
             for (let order in orders) {
                 if (contains_text(order.authorizations, authorization_url)) {
@@ -479,7 +479,7 @@ export let Acme = module (
         /// @brief Tells the server a challenge is ready (section 7.5.1) and returns the resource body. The URL
         /// must be a challenge of an authorization fetched with `fetch_authorization`; otherwise `acme.challenge`.
         .NoDiscard
-        export let respond_to_challenge = func(challenge_url: string) -> Result<string> {
+        export const respond_to_challenge = func(challenge_url: string) -> Result<string> {
             for (let order in orders) {
                 if (contains_text(order.challenge_urls, challenge_url)) {
                     return response_text(post(challenge_url, "{}", false)?);
@@ -493,7 +493,7 @@ export let Acme = module (
         /// otherwise `acme.order`. The request's public key is remembered for `download_certificate`
         /// before the request is sent, so a lost answer can be followed by polling and the download.
         .NoDiscard
-        export let finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string> {
+        export const finalize = func(order_url: string, csr_der: uint8[list]) -> Result<string> {
             if (csr_der.length == 0 || csr_der.length > 1048576) {
                 return fail<string>("acme.csr", "the certificate signing request must be between 1 byte and 1 MiB");
             }
@@ -523,7 +523,7 @@ export let Acme = module (
         /// the CERTIFICATE blocks, re-encoded, leaf first. Any other result is an `acme.order` or
         /// `acme.certificate` error.
         .NoDiscard
-        export let download_certificate = func(order_url: string) -> Result<string> {
+        export const download_certificate = func(order_url: string) -> Result<string> {
             last state = known_order(order_url)?;
             if (state.request_key.length == 0) {
                 return fail<string>("acme.order", "finalize the order before downloading its certificate");
@@ -535,9 +535,9 @@ export let Acme = module (
         };
 
         /// @brief Text such as "AcmeClient(https://ca.example/directory)".
-        export override let to_string = func -> string => "AcmeClient(" + directory_url + ")";
+        export override const to_string = func -> string => "AcmeClient(" + directory_url + ")";
 
-        let ready = func -> Result<bool> {
+        const ready = func -> Result<bool> {
             if (signer == nil) {
                 return fail<bool>("acme.configuration", "an account signer is required");
             }
@@ -556,7 +556,7 @@ export let Acme = module (
             return Result<bool>.Ok(true);
         };
 
-        let known_order = func(url: string) -> Result<OrderState> {
+        const known_order = func(url: string) -> Result<OrderState> {
             for (let order in orders) {
                 if (order.url == url) {
                     return Result<OrderState>.Ok(order);
@@ -566,7 +566,7 @@ export let Acme = module (
         };
 
         /// @brief The order's members, fetched again; it must still list its identifiers and have the status.
-        let current_order = func(state: OrderState, status: string) -> Result<(string, json.JsonValue)[list]> {
+        const current_order = func(state: OrderState, status: string) -> Result<(string, json.JsonValue)[list]> {
             last order = jose.parse_object(fetch_resource(state.url)?, "acme.order")?;
             same_identifiers(order, state.names)?;
             if (jose.required_text(order, "status", "acme.order")? != status) {
@@ -575,13 +575,13 @@ export let Acme = module (
             return Result<(string, json.JsonValue)[list]>.Ok(order);
         };
 
-        let exchange = func(request: http.ClientRequest) -> Result<http.Response> {
+        const exchange = func(request: http.ClientRequest) -> Result<http.Response> {
             request.set_deadline(duration.of_seconds(30));
             request.set_credentials(http.CredentialsMode.Omit);
             return transport.fetch(request);
         };
 
-        let take_nonce = func -> Result<string> {
+        const take_nonce = func -> Result<string> {
             if (nonce.byte_length == 0) {
                 last response = checked_response(exchange(new http.ClientRequest("HEAD", nonce_url))?)?;
                 nonce = get_header(response, "Replay-Nonce");
@@ -595,7 +595,7 @@ export let Acme = module (
             return Result<string>.Ok(current);
         };
 
-        let post = func(url: string, payload: string, use_jwk: bool) -> Result<http.Response> {
+        const post = func(url: string, payload: string, use_jwk: bool) -> Result<http.Response> {
             ready()?;
             checked_url(directory_url, url)?;
             last account_key = public_fields(signer, account_thumbprint)?;

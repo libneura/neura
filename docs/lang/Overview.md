@@ -25,8 +25,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 /// An account whose balance only its own methods change.
-.Final
-let Account = class (
+const Account = class (
     export last owner: string;
 
     /// The balance in cents: read-only outside the class.
@@ -34,16 +33,16 @@ let Account = class (
     export let balance: int64 = 0;
         | get: balance;
 
-    export let init = func(name: string) {
+    export const init = func(name: string) {
         owner = name;
     };
 
-    export let deposit = func(amount: int64) {
+    export const deposit = func(amount: int64) {
         balance += amount;
     };
 
     .NoDiscard(reason: "the result says whether the money moved")
-    export let withdraw = func(amount: int64) -> bool {
+    export const withdraw = func(amount: int64) -> bool {
         if (amount > balance) {
             return false;
         }

@@ -2,9 +2,9 @@
 // is not reported as unbound (E0293): no overload was chosen, so nothing
 // shows that the value was bound by value, and removing the '&' would make
 // the corrected call choose the by-value overload.
-let choose = func(value: int, other: int) -> string => "value"
+const choose = func(value: int, other: int) -> string => "value"
     or func(value: &int, other: int) -> string => "reference";
-let run = func {
+const run = func {
     let a = 1;
     let picked = choose(&a, cuont);
 };

@@ -4,19 +4,19 @@ import Std.Io.Closeable as closeable;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
-.[Final, Immutable]
-let Resource = class implements closeable.Closeable (
+.[Immutable]
+const Resource = class implements closeable.Closeable (
     export last id: int64;
-    export let init = func(value: int64) { id = value; };
-    export let size = func -> int64 => id;
-    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+    export const init = func(value: int64) { id = value; };
+    export const size = func -> int64 => id;
+    export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
 let kept: Resource = nil;
-let keep = func(r: Resource) -> void {
+const keep = func(r: Resource) -> void {
     kept = r;
 };
-let work = func() -> Result<int> {
+const work = func() -> Result<int> {
     using (const source = new Resource(1)) {
         keep(source);
     }

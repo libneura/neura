@@ -1,8 +1,8 @@
 error[E0473]: 'using' cannot carry the returned 'Result<E1>' through its close
   --> $DIR/using-deep-reference.nra:23:5
    |
-22 | let read = func<T>(make: func() -> T) -> Result<T> {
-   | ----------------------------------------------------... 'read<E1>' returns 'Result<E1>' with the type arguments it is called with
+22 | const read = func<T>(make: func() -> T) -> Result<T> {
+   | ------------------------------------------------------... 'read<E1>' returns 'Result<E1>' with the type arguments it is called with
 23 |     using (const source = new Resource()) {
    |     ^^^^^
    |

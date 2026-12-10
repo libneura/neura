@@ -2,9 +2,9 @@
 // (docs/design/Lifetime030.md, Events).
 import Std.Events.Event as events;
 
-let listen = func(event: events.Event<int>) {};
+const listen = func(event: events.Event<int>) {};
 
-let work = func() {
+const work = func() {
     last event = new events.Event<int>();
     scope {
         spawn listen(event);

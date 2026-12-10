@@ -11,15 +11,15 @@ import Std.Core.Optional as optional;
 export let Frozen = module (
     /// @brief An ordered list of deeply immutable elements in storage that no other code holds.
     /// Indexes are zero-based `int` positions; an index out of range traps as a list index does.
-    .[Final, Immutable, Frozen, NoDiscard]
-    export let FrozenList = class<T> implements Iterable<T> (
+    .[Immutable, Frozen, NoDiscard]
+    export const FrozenList = class<T> implements Iterable<T> (
         /// @brief The private copy of the elements. Only this class reads it, by index and length.
         .Frozen
         last storage: T[list];
 
         /// @brief Copies `values` into new storage.
         .Internal
-        export let init = func(values: T[list]) {
+        export const init = func(values: T[list]) {
             last copy: T[list] = new;
             last count = values.length;
             let i = 0;
@@ -31,16 +31,16 @@ export let Frozen = module (
         };
 
         /// @brief Returns the number of elements.
-        export let length = func -> int => storage.length;
+        export const length = func -> int => storage.length;
 
         /// @brief Returns true when there are no elements.
-        export let is_empty = func -> bool => storage.length == 0;
+        export const is_empty = func -> bool => storage.length == 0;
 
         /// @brief Returns the element at zero-based `index`. An index out of range traps as a list index does.
-        export let get = func(index: int) -> T => storage[index];
+        export const get = func(index: int) -> T => storage[index];
 
         /// @brief Returns the first element as `Some`, or `None` when empty.
-        export let first_or_none = func -> T? {
+        export const first_or_none = func -> T? {
             if (storage.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -48,7 +48,7 @@ export let Frozen = module (
         };
 
         /// @brief Returns the last element as `Some`, or `None` when empty.
-        export let last_or_none = func -> T? {
+        export const last_or_none = func -> T? {
             if (storage.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -56,10 +56,10 @@ export let Frozen = module (
         };
 
         /// @brief Tests membership by value equality (`===`).
-        export let contains = func(value: T) -> bool => index_of(value) >= 0;
+        export const contains = func(value: T) -> bool => index_of(value) >= 0;
 
         /// @brief Returns the lowest index of an element equal to `value` by `===`, or -1 when absent.
-        export let index_of = func(value: T) -> int {
+        export const index_of = func(value: T) -> int {
             last count = storage.length;
             let i = 0;
             while (i < count) {
@@ -72,7 +72,7 @@ export let Frozen = module (
         };
 
         /// @brief Calls `action` once for each element in index order. `action` is not retained.
-        export let for_each = func(action: func(T) -> void) {
+        export const for_each = func(action: func(T) -> void) {
             last count = storage.length;
             let i = 0;
             while (i < count) {
@@ -83,7 +83,7 @@ export let Frozen = module (
 
         /// @brief A new FrozenList with the elements from `start` inclusive to `end` exclusive.
         /// Traps with "invalid argument: range" unless 0 <= start <= end <= length().
-        export let slice = func(start: int, end: int) -> FrozenList<T> {
+        export const slice = func(start: int, end: int) -> FrozenList<T> {
             if (start < 0 || start > end || end > storage.length) {
                 trap_with_message("invalid argument: range");
             }
@@ -97,7 +97,7 @@ export let Frozen = module (
         };
 
         /// @brief A fresh built-in list with the elements in order; changing it changes nothing here.
-        export let to_list = func -> T[list] {
+        export const to_list = func -> T[list] {
             last result: T[list] = new;
             last count = storage.length;
             let i = 0;
@@ -109,28 +109,28 @@ export let Frozen = module (
         };
 
         /// @brief A new FrozenList with `value` after the last element. This list is unchanged.
-        export let appended = func(value: T) -> FrozenList<T> {
+        export const appended = func(value: T) -> FrozenList<T> {
             last next = to_list();
             next.append(value);
             return new(next);
         };
 
         /// @brief A new FrozenList with `value` at `index`. An index out of range traps as a list index does.
-        export let replaced = func(index: int, value: T) -> FrozenList<T> {
+        export const replaced = func(index: int, value: T) -> FrozenList<T> {
             last next = to_list();
             next[index] = value;
             return new(next);
         };
 
         /// @brief A new FrozenList without the element at `index`. An index out of range traps as a list index does.
-        export let removed = func(index: int) -> FrozenList<T> {
+        export const removed = func(index: int) -> FrozenList<T> {
             last next = to_list();
             next.remove_at(index);
             return new(next);
         };
 
         /// @brief A new FrozenList with this list's elements followed by `other`'s.
-        export let concat = func(other: FrozenList<T>) -> FrozenList<T> {
+        export const concat = func(other: FrozenList<T>) -> FrozenList<T> {
             last next = to_list();
             last count = other.length();
             let i = 0;
@@ -142,11 +142,11 @@ export let Frozen = module (
         };
 
         /// @brief Returns an iterator over the elements in index order.
-        export let iterator = func -> Iterator<T> => new FrozenListIterator<T>(instance);
+        export const iterator = func -> Iterator<T> => new FrozenListIterator<T>(instance);
 
         /// @brief Another FrozenList of the same element type with equal elements (`===`) at each index.
         /// `==` stays reference identity.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: FrozenList<T>) {
                 return false;
             }
@@ -165,30 +165,30 @@ export let Frozen = module (
         };
 
         /// @brief Folds the element hashes in index order, as a built-in list's `hash_code` does.
-        export override let hash_code = func -> uint32 => to_list().hash_code();
+        export override const hash_code = func -> uint32 => to_list().hash_code();
 
         /// @brief `[a, b, c]`.
-        export override let to_string = func -> string => to_list().to_string();
+        export override const to_string = func -> string => to_list().to_string();
     );
 
     /// @brief A traversal over a FrozenList in index order.
-    .[Final, NotThreadSafe]
-    let FrozenListIterator = class<T> implements Iterator<T> (
+    .[NotThreadSafe]
+    const FrozenListIterator = class<T> implements Iterator<T> (
         /// @brief The list being traversed.
         last source: FrozenList<T>;
         /// @brief The zero-based position of the next element.
         let position: int = 0;
 
         /// @brief Starts before the first element of `values`.
-        export let init = func(values: FrozenList<T>) {
+        export const init = func(values: FrozenList<T>) {
             source = values;
         };
 
         /// @brief Reports whether another element remains.
-        export let has_next = func -> bool => position < source.length();
+        export const has_next = func -> bool => position < source.length();
 
         /// @brief Returns the next element and advances. Traps with `no such element` at exhaustion.
-        export let next = func -> T {
+        export const next = func -> T {
             if (position >= source.length()) {
                 trap_with_message("no such element");
             }
@@ -198,7 +198,7 @@ export let Frozen = module (
         };
 
         /// @brief Names the traversal and its position.
-        export override let to_string = func -> string => "FrozenListIterator(" + position.to_string() + ")";
+        export override const to_string = func -> string => "FrozenListIterator(" + position.to_string() + ")";
     );
 
     /// @brief Copies the elements of `source` into a new FrozenList.

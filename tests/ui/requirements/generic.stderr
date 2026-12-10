@@ -1,8 +1,8 @@
 error[E0576]: invalid static requirement
- --> $DIR/generic.nra:3:28
+ --> $DIR/generic.nra:3:30
   |
-3 |     static let make = func<U>() -> U;
-  |                            ^ a static requirement is not generic
+3 |     static const make = func<U>() -> U;
+  |                              ^ a static requirement is not generic
   |
   = note: a static requirement is a plain signature that each implementing class declares
   = help: write it as 'static const make = func(parameters) -> T;'

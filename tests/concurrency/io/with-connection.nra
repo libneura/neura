@@ -13,7 +13,7 @@ import Std.Program as program;
 import Std.Core.Result as result;
 import Std.Net.TcpStream as streams;
 
-let describe = func(problem: errors.Error) -> string {
+const describe = func(problem: errors.Error) -> string {
     return match (problem) {
         errors.Error.Io { kind, message, path } => errors.io_kind_name(kind),
         _ => errors.message(problem),
@@ -21,7 +21,7 @@ let describe = func(problem: errors.Error) -> string {
 };
 
 // Accepts the connection and reports whether the client side closed it.
-let observe = func(label: string, listener: listeners.TcpListener) {
+const observe = func(label: string, listener: listeners.TcpListener) {
     match (listener.accept()) {
         result.Result.Err(problem) => {
             console.print_line(label + ": accept failed: " + describe(problem));
@@ -46,14 +46,14 @@ let observe = func(label: string, listener: listeners.TcpListener) {
 };
 
 // Waits for data the peer never sends, so only cancellation ends it.
-let wait_for_data = func(stream: streams.TcpStream) -> result.Result<int> {
+const wait_for_data = func(stream: streams.TcpStream) -> result.Result<int> {
     return match (stream.read(8)) {
         result.Result.Ok(chunk) => result.Result<int>.Ok(chunk.length),
         result.Result.Err(problem) => result.Result<int>.Err(problem),
     };
 };
 
-let cancelled_run = func(port: int, out: channels.Sender<string>) {
+const cancelled_run = func(port: int, out: channels.Sender<string>) {
     match (streams.with_connection<int>("127.0.0.1", port, wait_for_data)) {
         result.Result.Ok(count) => {
             out.send("cancelled: finished with " + count.to_string());
@@ -64,7 +64,7 @@ let cancelled_run = func(port: int, out: channels.Sender<string>) {
     }
 };
 
-let show = func(label: string, outcome: result.Result<int>) {
+const show = func(label: string, outcome: result.Result<int>) {
     match (outcome) {
         result.Result.Ok(value) => {
             console.print_line(label + ": Ok " + value.to_string());

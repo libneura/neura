@@ -8,13 +8,13 @@ let Named = class (
     export override let to_string = func -> string => "named";
 );
 
-let Point = record (x: int, y: int);
+const Point = record (x: int, y: int);
 
-let Light = enum (Red, Green);
+const Light = enum (Red, Green);
 
 // A zero the compiler does not see, so that the special values below are
 // computed when the program runs.
-let zero = func() -> float64 => 0.0;
+const zero = func() -> float64 => 0.0;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

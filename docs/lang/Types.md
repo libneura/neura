@@ -6,7 +6,7 @@ Bindings and function parameters put the type after the name.
 <!-- example: check -->
 ```neura
 let count: int32 = 1;
-let advance = func(count: int32) -> int32 {
+const advance = func(count: int32) -> int32 {
     return count + 1;
 };
 ```
@@ -56,7 +56,7 @@ Prefix a Boolean, integer, float, or string type with `&` to declare a non-null 
 
 <!-- example: check -->
 ```neura
-let increment = func(value: &int) {
+const increment = func(value: &int) {
     value += 1;
 };
 
@@ -104,7 +104,7 @@ with the fix that writes parentheses (0.3.1).
 
 <!-- example: check -->
 ```neura
-let measure = func() -> (int, float) {
+const measure = func() -> (int, float) {
     return (42, 0.5);
 };
 
@@ -311,7 +311,7 @@ let Limits = class (
     export static const Max = 100;
     export static let calls: int = 0;
 
-    export static let record = func -> int => ++calls;
+    export static const record = func -> int => ++calls;
 
     export static let Label = class (
         export let text = "limits";
@@ -401,10 +401,10 @@ state.
 
 <!-- example: check -->
 ```neura
-export let counter = singleton (
+export const counter = singleton (
     let index = 0;
 
-    export let next = func -> int => index++;
+    export const next = func -> int => index++;
 );
 ```
 
@@ -455,7 +455,7 @@ A literal that fits a parameter's type matches it contextually, which ranks abov
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let describe = func(value: uint8) -> string => "uint8 " + value.to_string()
+const describe = func(value: uint8) -> string => "uint8 " + value.to_string()
     or func(value: int?) -> string => "int? " + (value ?? 0).to_string();
 
 let Main = module:program.Entry (
@@ -478,9 +478,9 @@ Inference takes a parameter's optional layer from the argument: a parameter `T?`
 <!-- example: check -->
 ```neura
 let Box = class ( export let size: int = 1; );
-let wrap = func<T>(value: T?) -> T? => value;
-let first_or = func<T>(value: T?, fallback: T) -> T => value ?? fallback;
-let size = func(box: Box, maybe: Box?) -> int => first_or(maybe, box).size + (wrap(box) ?? box).size;
+const wrap = func<T>(value: T?) -> T? => value;
+const first_or = func<T>(value: T?, fallback: T) -> T => value ?? fallback;
+const size = func(box: Box, maybe: Box?) -> int => first_or(maybe, box).size + (wrap(box) ?? box).size;
 ```
 
 `nil` has no type of its own. In the same places, where an optional type is expected, it is that type's absent value; anywhere else it is [E0425](../diagnostics/E0425.md).
@@ -491,7 +491,7 @@ A member of an optional is not read with `.` ([E0592](../diagnostics/E0592.md)):
 
 <!-- example: check -->
 ```neura
-let take = func(value: int?) -> int? => value;
+const take = func(value: int?) -> int? => value;
 let given = take(7);
 let missing: string? = nil;
 let items: int?[] = [1, nil, 3];
@@ -504,7 +504,7 @@ In a `match` on an optional, `nil` is the pattern of the absent value of the out
 ```neura
 import * from Std.Core.Optional;
 let Box = class ( export let size: int = 1; );
-let describe = func(box: Box??) -> int => match (box) {
+const describe = func(box: Box??) -> int => match (box) {
     nil => 0,
     Optional.Some(nil) => 1,
     Optional.Some(Optional.Some(present)) => present.size + 1,
@@ -523,7 +523,7 @@ A field is narrowed when it is `last` or `const` and is read through a path that
 ```neura
 let Endpoint = class ( export let port: int = 443; );
 let Config = class ( export last endpoint: Endpoint? = nil; );
-let port = func(config: Config) -> int {
+const port = func(config: Config) -> int {
     if (config.endpoint == nil) {
         return 0;
     }
@@ -551,8 +551,8 @@ Bind the value to a local and test the local; the local stays narrowed until it 
 ```neura
 let Endpoint = class ( export let port: int = 443; );
 let Config = class ( export let endpoint: Endpoint? = nil; );
-let refresh = func(config: Config) {};
-let port = func(config: Config) -> int {
+const refresh = func(config: Config) {};
+const port = func(config: Config) -> int {
     const endpoint = config.endpoint;
     if (endpoint != nil) {
         refresh(config);
@@ -568,7 +568,7 @@ let Node = class (
     export let value: int = 0;
     export let next: Node? = nil;
 );
-let sum = func(first: Node?) -> int {
+const sum = func(first: Node?) -> int {
     let total = 0;
     let node = first;
     while (node != nil) {
@@ -603,9 +603,9 @@ Any other cast through an optional layer is [E0403](../diagnostics/E0403.md): `C
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let radius = func(shape: Shape?) -> int => (shape as Circle).radius;
-let circle = func(shape: Shape?) -> Circle? => shape as Circle?;
-let describe = func(shape: Shape?) -> string => match.is (shape) {
+const radius = func(shape: Shape?) -> int => (shape as Circle).radius;
+const circle = func(shape: Shape?) -> Circle? => shape as Circle?;
+const describe = func(shape: Shape?) -> string => match.is (shape) {
     Circle => "a circle",
     nil => "nothing",
     _ => "another shape",
@@ -629,7 +629,7 @@ let Reading = class (
         or as int64 = func -> int64 => value as int64;
 );
 
-let accept = func(value: int64) -> int64 => value;
+const accept = func(value: int64) -> int64 => value;
 let reading = new Reading(7);
 let explicit = reading as int64;
 let implicit = accept(reading);
@@ -648,7 +648,7 @@ Function arguments can use one visible conversion when their type is otherwise i
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let describe = func(value: class?) -> string => match.is (value) {
+const describe = func(value: class?) -> string => match.is (value) {
     Circle => "a circle",
     shape: Shape if shape.sides > 4 => "a large shape",
     Shape => "a shape",
@@ -668,14 +668,14 @@ let describe = func(value: class?) -> string => match.is (value) {
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let describe = func(shape: Shape) -> string {
+const describe = func(shape: Shape) -> string {
     if (shape is circle: Circle && circle.radius > 0) {
         return "circle of radius " + circle.radius.to_string();
     }
     return "a shape";
 };
 
-let radius = func(shape: Shape) -> int {
+const radius = func(shape: Shape) -> int {
     if (shape !is circle: Circle) {
         return 0;
     }
@@ -768,7 +768,7 @@ The members use the grammar of a class declaration's body, and each ends with `;
 
 <!-- example: check -->
 ```neura
-let describe = func(point: class (export let x: int; export let y: int;)) -> string {
+const describe = func(point: class (export let x: int; export let y: int;)) -> string {
     return point.x.to_string() + "," + point.y.to_string();
 };
 
@@ -852,8 +852,8 @@ Field equality, hashing and text are those of [the standard library](Stdlib.md#5
 
 <!-- example: check -->
 ```neura
-let Point = record (x: int, y: int);
-let Path = record (start: Point, end: Point, label: string);
+const Point = record (x: int, y: int);
+const Path = record (start: Point, end: Point, label: string);
 
 let a = new Path(new Point(1, 2), new Point(3, 4), "diagonal");
 let b = new Path(new Point(1, 2), new Point(3, 4), "diagonal");
@@ -872,7 +872,7 @@ The source is evaluated once. A nil source traps as a field read through nil doe
 
 <!-- example: check -->
 ```neura
-let User = record (id: int64, name: string, active: bool);
+const User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
 let renamed = with(user) { name: "Grace" };
 let unchanged = with(user) { };
@@ -884,9 +884,9 @@ An enum declares a closed set of named variants. Variants are written qualified 
 
 <!-- example: check -->
 ```neura
-export let Light = enum (Red, Yellow, Green);
+export const Light = enum (Red, Yellow, Green);
 
-let next = func(current: Light) -> Light {
+const next = func(current: Light) -> Light {
     if (current == Light.Red) {
         return Light.Green;
     }
@@ -900,7 +900,7 @@ Generic enums declare parameters after `enum`. Qualify a value constructor with 
 
 <!-- example: check -->
 ```neura
-let Optional = enum<T> (None, Some(T));
+const Optional = enum<T> (None, Some(T));
 let IntOptional = Optional<int>;
 let value: IntOptional = IntOptional.Some(4);
 ```
@@ -920,9 +920,9 @@ enums, so a tree needs no link class:
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Tree = enum (Empty, Leaf(int), Branch { left: Tree, right: Tree });
+const Tree = enum (Empty, Leaf(int), Branch { left: Tree, right: Tree });
 
-let sum = func(tree: Tree) -> int => match (tree) {
+const sum = func(tree: Tree) -> int => match (tree) {
     Tree.Empty => 0,
     Tree.Leaf(value) => value,
     Tree.Branch { left, right } => sum(left) + sum(right),
@@ -967,16 +967,16 @@ Coverage is computed over variants and tuples. A guarded arm covers nothing, so 
 
 <!-- example: check -->
 ```neura
-let Light = enum (Red, Yellow, Green);
-let Tree = enum (Leaf(int), Node(Tree, Tree));
+const Light = enum (Red, Yellow, Green);
+const Tree = enum (Leaf(int), Node(Tree, Tree));
 
-let leftmost = func(tree: Tree) -> int => match (tree) {
+const leftmost = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(Tree.Leaf(value), _) if value >= 0 => value,
     Tree.Node(left, _) => leftmost(left),
 };
 
-let pair = func(a: Light, b: Light) -> int => match ((a, b)) {
+const pair = func(a: Light, b: Light) -> int => match ((a, b)) {
     (Light.Red, _) => 1,
     (_, Light.Red) => 2,
     _ => 3,
@@ -1051,7 +1051,7 @@ The only operations on an `any` are to copy, pass, return and store it, `is`, an
 
 <!-- example: check -->
 ```neura
-let count_integers = func(values: ...any) -> int {
+const count_integers = func(values: ...any) -> int {
     let integers = 0;
     for (let value: any in values) {
         if (value is int64) {
@@ -1077,7 +1077,7 @@ A file or module can declare a JSON codec for an acyclic record or enum. The res
 <!-- example: check -->
 ```neura
 import Std.Encoding.Json as json;
-let Account = record (id: uint64, label: string);
+const Account = record (id: uint64, label: string);
 let AccountJson = derive json.Codec<Account> {
     field Account.label: "display_name";
 };
@@ -1124,7 +1124,7 @@ A value given to another task through `spawn` (the callee value, a method's rece
 
 <!-- example: check -->
 ```neura
-let total = func(items: int[]) -> int => items.length;
+const total = func(items: int[]) -> int => items.length;
 ```
 
 `spawn total(items)` is rejected at `items` with `a value of type int32[] is not transferable, so it cannot be given to a spawned task`. A channel opened as `channels.open<result.Result<int>>(1)` is rejected with `a value of type Result<int32> is not transferable, so it cannot be a channel's element type`. An error is sent as its transferable copy, `Std.Core.Error.PortableError` ([Standard library](StandardLibrary.md)). A task returns its result to the task that joins it whatever the result's type, because nothing else can reach what the finished task built.

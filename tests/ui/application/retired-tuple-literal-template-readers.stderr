@@ -1,3 +1,15 @@
+error[E0582]: a function at file level must be declared 'const'
+ --> $DIR/retired-tuple-literal-template-readers.nra:4:1
+  |
+4 | let take = func(pair: (int32, int32), n: int64) -> string => "tuple"
+  | ^^^ 'let' would leave it open
+  |
+  = note: a function at file level is never overridden
+help: declare it 'const'
+  |
+4 | const take = func(pair: (int32, int32), n: int64) -> string => "tuple"
+  | ~~~~~
+
 error[E0288]: a tuple literal in square brackets is retired; write parentheses
  --> $DIR/view.html:1:10
   |
@@ -7,4 +19,5 @@ error[E0288]: a tuple literal in square brackets is retired; write parentheses
   = note: lowering also makes this literal an array, so no one text replaces it
   = help: write it in parentheses where it is a tuple, as in '(a, b)'
 
-For more information about this error, try `neura explain E0288`.
+Some errors have detailed explanations: E0288, E0582.
+For more information about an error, try `neura explain E0288`.

@@ -4,16 +4,16 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let User = record (id: int64, name: string, active: bool);
+const User = record (id: int64, name: string, active: bool);
 
-let rename = func(user: User, name: string) -> User {
+const rename = func(user: User, name: string) -> User {
     const source = user;
     const check = source.id;
     const replacement = name;
     return new User(check, replacement, source.active);
 };
 
-let reorder = func(user: User, id: int64, active: bool) -> User {
+const reorder = func(user: User, id: int64, active: bool) -> User {
     const source = user;
     const check = source.id;
     const first = active;

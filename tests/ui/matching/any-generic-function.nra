@@ -1,7 +1,7 @@
 // Edge case 59 with a function value: the instantiation is checked before function values become objects.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let wrap = func<T>(value: T) -> any => value as any;
+const wrap = func<T>(value: T) -> any => value as any;
 import Std.Program as program;
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

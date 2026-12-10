@@ -1,7 +1,7 @@
 error[E0226]: parameter 'v' takes no default
- --> $DIR/any-default.nra:4:24
+ --> $DIR/any-default.nra:4:26
   |
-4 | let show = func(v: any = 1) => 1;
-  |                        ^^^ a parameter of type any takes no default
+4 | const show = func(v: any = 1) => 1;
+  |                          ^^^ a parameter of type any takes no default
 
 For more information about this error, try `neura explain E0226`.

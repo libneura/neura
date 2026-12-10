@@ -8,11 +8,11 @@ import * from Std.Core.Optional;
 
 let Box = class (export let v: int = 1;);
 
-let use = func(b: Box) -> int => b.v;
-let call = func(g: func() -> int) -> int => g();
-let note = func(text: string) { console.print_line(text); };
+const use = func(b: Box) -> int => b.v;
+const call = func(g: func() -> int) -> int => g();
+const note = func(text: string) { console.print_line(text); };
 
-let across = func(b: Box?, items: Box?[], o: Box?) -> int {
+const across = func(b: Box?, items: Box?[], o: Box?) -> int {
     let x: Box? = b;
     if (x == nil) { return 0; }
     defer note("deferred");
@@ -26,7 +26,7 @@ let across = func(b: Box?, items: Box?[], o: Box?) -> int {
     return total;
 };
 
-let rebound = func(b: Box?, c: Box?) -> int {
+const rebound = func(b: Box?, c: Box?) -> int {
     let x: Box? = b;
     if (x == nil) { return 0; }
     let first = x.v;

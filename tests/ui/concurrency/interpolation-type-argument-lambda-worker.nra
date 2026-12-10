@@ -17,7 +17,7 @@ let Loud = class (
     };
 );
 
-let shown = func<T>(items: T[]) -> string[] =>
+const shown = func<T>(items: T[]) -> string[] =>
     parallel.map<T, string>(items, func(y: T) -> string => $"[{y}]", parallel.limits(100000000, 100000));
 
 export let Main = module : program.Entry (

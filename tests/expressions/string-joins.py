@@ -34,7 +34,7 @@ TIERS = [['--tier=0'], ['--tier=1'], ['--tier=2'], ['--jit=on' if os.name != 'nt
 HEADER = """import Std.Io.Console as console;
 import Std.Program as program;
 
-let note = func(text: string) -> string {
+const note = func(text: string) -> string {
     console.print_line("eval " + text);
     return text;
 };
@@ -136,7 +136,7 @@ xyvw
 # `text` is 200 bytes. The join of `text + text + note("c")` needs one block
 # of 401 bytes after `note("c")` has run.
 HEAP = HEADER + """
-let grow = func(count: int) -> string {
+const grow = func(count: int) -> string {
     let text = "";
     let i = 0;
     while (i < count) {
@@ -153,11 +153,11 @@ let grow = func(count: int) -> string {
 STEPS = """import Std.Io.Console as console;
 import Std.Program as program;
 
-let join = func(a: string, b: string) -> string => a + (b + a);
+const join = func(a: string, b: string) -> string => a + (b + a);
 """ + MAIN.replace('BODY', """        console.print_line(if (join(LEFT, RIGHT) == "") "empty" else "joined");""")
 
-IR = """let joined = func(a: string, b: string, c: string) -> string => (a + b) + ("x" + "y") + (c + "z");
-let literal = func() -> string => "x" + "y";
+IR = """const joined = func(a: string, b: string, c: string) -> string => (a + b) + ("x" + "y") + (c + "z");
+const literal = func() -> string => "x" + "y";
 """
 
 STATIC = """import Std.Io.Console as console;

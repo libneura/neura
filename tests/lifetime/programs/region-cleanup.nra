@@ -1,7 +1,7 @@
 // Case 22: the block's array remains live through its deferred call.
 import Std.Io.Console as console;
 import Std.Program as program;
-let show = func(values: int[]) {
+const show = func(values: int[]) {
     console.println("deferred {}", values[0]);
 };
 let App = module:program.Entry (

@@ -11,14 +11,14 @@ let Holder = class (
 let mutable_global: Entry? = nil;
 last stable_global: Entry? = new;
 
-let when_true = func(entry: Entry?) -> bool {
+const when_true = func(entry: Entry?) -> bool {
     if (entry) {
         return entry.ready;  // non-nil entry
     }
     return false;
 };
 
-let when_bang_false = func(entry: Entry?) -> bool {
+const when_bang_false = func(entry: Entry?) -> bool {
     if (!entry) {
         return false;
     } else {
@@ -26,7 +26,7 @@ let when_bang_false = func(entry: Entry?) -> bool {
     }
 };
 
-let when_not_false = func(entry: Entry?) -> bool {
+const when_not_false = func(entry: Entry?) -> bool {
     if (!entry) {
         return false;
     } else {
@@ -34,21 +34,21 @@ let when_not_false = func(entry: Entry?) -> bool {
     }
 };
 
-let after_return = func(entry: Entry?) -> bool {
+const after_return = func(entry: Entry?) -> bool {
     if (!entry) {
         return false;
     }
     return entry.ready;  // non-nil entry
 };
 
-let after_trap = func(entry: Entry?) -> bool {
+const after_trap = func(entry: Entry?) -> bool {
     if (!entry) {
         trap_with_message("entry required");
     }
     return entry.ready;  // non-nil entry
 };
 
-let after_break = func(entry: Entry?, keep: bool) -> bool {
+const after_break = func(entry: Entry?, keep: bool) -> bool {
     while (keep) {
         if (!entry) {
             break;
@@ -58,7 +58,7 @@ let after_break = func(entry: Entry?, keep: bool) -> bool {
     return (entry as Entry).ready;  // maybe-nil entry
 };
 
-let after_continue = func(entry: Entry?, keep: bool) -> bool {
+const after_continue = func(entry: Entry?, keep: bool) -> bool {
     while (keep) {
         if (!entry) {
             continue;
@@ -68,7 +68,7 @@ let after_continue = func(entry: Entry?, keep: bool) -> bool {
     return false;
 };
 
-let while_guarded = func(entry: Entry) -> bool {
+const while_guarded = func(entry: Entry) -> bool {
     let current: Entry? = entry;
     while (current) {
         let ready = current.ready;  // non-nil current
@@ -81,7 +81,7 @@ let while_guarded = func(entry: Entry) -> bool {
     return false;
 };
 
-let while_exhausted = func(fallback: Entry) -> bool {
+const while_exhausted = func(fallback: Entry) -> bool {
     let current: Entry? = nil;
     while (!current) {
         current = fallback;
@@ -89,7 +89,7 @@ let while_exhausted = func(fallback: Entry) -> bool {
     return current.ready;  // non-nil current
 };
 
-let do_first_iteration = func(entry: Entry, fallback: Entry) -> bool {
+const do_first_iteration = func(entry: Entry, fallback: Entry) -> bool {
     let current: Entry? = entry;
     do {
         let observed = (current as Entry).ready;  // maybe-nil current
@@ -98,7 +98,7 @@ let do_first_iteration = func(entry: Entry, fallback: Entry) -> bool {
     return current.ready;  // non-nil current
 };
 
-let latch_overwrites = func(entry: Entry?, keep: bool) -> bool {
+const latch_overwrites = func(entry: Entry?, keep: bool) -> bool {
     if (!entry) {
         return false;
     }
@@ -116,35 +116,35 @@ let latch_overwrites = func(entry: Entry?, keep: bool) -> bool {
     return false;
 };
 
-let both_necessary = func(entry: Entry?) -> bool {
+const both_necessary = func(entry: Entry?) -> bool {
     if (entry != nil && entry.ready) {  // non-nil entry
         return entry.ready;  // non-nil entry
     }
     return (entry as Entry).ready;  // maybe-nil entry
 };
 
-let either_sufficient = func(entry: Entry?) -> bool {
+const either_sufficient = func(entry: Entry?) -> bool {
     if (entry == nil || entry.ready) {  // non-nil entry
         return (entry as Entry).ready;  // maybe-nil entry
     }
     return entry.ready;  // non-nil entry
 };
 
-let comparison_chain = func(entry: Entry?, distinct_from: Entry) -> bool {
+const comparison_chain = func(entry: Entry?, distinct_from: Entry) -> bool {
     if (entry != nil && entry != distinct_from) {
         return entry.ready;  // non-nil entry
     }
     return false;
 };
 
-let initializes = func(entry: Entry) -> bool {
+const initializes = func(entry: Entry) -> bool {
     if (let local: Entry? = entry; local) {
         return local.ready;  // non-nil local
     }
     return false;
 };
 
-let modified = func(entry: Entry) -> bool {
+const modified = func(entry: Entry) -> bool {
     let current: Entry? = entry;
     if (current) {
         let before = current.ready;  // non-nil current
@@ -154,7 +154,7 @@ let modified = func(entry: Entry) -> bool {
     return false;
 };
 
-let shadows = func(entry: Entry?) -> bool {
+const shadows = func(entry: Entry?) -> bool {
     if (entry) {
         let entry: Entry? = nil;
         return (entry as Entry).ready;  // maybe-nil entry
@@ -162,7 +162,7 @@ let shadows = func(entry: Entry?) -> bool {
     return false;
 };
 
-let external_reads = func(holder: Holder) -> bool {
+const external_reads = func(holder: Holder) -> bool {
     if (holder.item) {
         return (holder.item as Entry).ready;  // maybe-nil item
     }
@@ -175,7 +175,7 @@ let external_reads = func(holder: Holder) -> bool {
     return false;
 };
 
-let captured = func(entry: Entry?) -> bool {
+const captured = func(entry: Entry?) -> bool {
     let check = func() -> bool {
         if (entry) {
             return (entry as Entry).ready;  // maybe-nil entry
@@ -185,7 +185,7 @@ let captured = func(entry: Entry?) -> bool {
     return check();
 };
 
-let selected = func(entry: Entry?, skip_nil: bool) -> bool {
+const selected = func(entry: Entry?, skip_nil: bool) -> bool {
     match.is (entry) {
         nil if skip_nil => {
             return false;
@@ -199,12 +199,12 @@ let selected = func(entry: Entry?, skip_nil: bool) -> bool {
     }
 };
 
-let exhaustive = func(entry: Entry?) -> bool => match.is (entry) {
+const exhaustive = func(entry: Entry?) -> bool => match.is (entry) {
     nil => false,
     _ => entry.ready,  // non-nil entry
 };
 
-let rejects_nil_pattern = func(entry: Entry) -> bool => match.is (entry) {
+const rejects_nil_pattern = func(entry: Entry) -> bool => match.is (entry) {
     Entry => entry.ready,  // non-nil entry
     _ => false,
 };

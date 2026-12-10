@@ -1,11 +1,9 @@
-error[E0475]: 'source' is closed at the end of its 'using' block and cannot be retained by 'remember'
-  --> $DIR/using-immutable-method-stores-instance.nra:18:9
-   |
-17 |     using (const source = new Resource(1)) {
-   |     ----- 'source' is bound here, and closed when this block is left
-18 |         source.remember();
-   |         ^^^^^^
-   |
-   = help: use the resource inside the block, or keep what it produced instead of the resource
+error[E0425]: nil requires an optional type
+ --> $DIR/using-immutable-method-stores-instance.nra:6:17
+  |
+6 | let kept: any = nil;
+  |                 ^^^ an any is never absent
+  |
+  = help: expect 'any?' where the value may be absent
 
-For more information about this error, try `neura explain E0475`.
+For more information about this error, try `neura explain E0425`.

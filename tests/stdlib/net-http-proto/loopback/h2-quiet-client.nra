@@ -17,7 +17,7 @@ import Std.Text.Strings as strings;
 import Std.Time.SystemClock as system_clock;
 import Std.Net.TcpStream as tcp_streams;
 
-let connect = func(mode: string, address: string, read_ms: int64, ca: string) -> result.Result<h2.H2Client> {
+const connect = func(mode: string, address: string, read_ms: int64, ca: string) -> result.Result<h2.H2Client> {
     if (mode == "tls") {
         last builder = config.builder();
         builder.set_alpn(new(["h2"]));
@@ -35,7 +35,7 @@ let connect = func(mode: string, address: string, read_ms: int64, ca: string) ->
     return h2.client_over(new h2.TcpTransport(stream), address, "http", new h2.H2Settings());
 };
 
-let wait = func(client: h2.H2Client) -> result.Result<string> {
+const wait = func(client: h2.H2Client) -> result.Result<string> {
     last fields: (string, string)[list] = new([(":method", "GET"), (":scheme", "https"), (":authority", "localhost"),
         (":path", "/")]);
     last stream = client.open_streaming(fields, true)?;

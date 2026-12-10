@@ -2,7 +2,7 @@
 let Node = class (
     export let next: Node? = nil;
 );
-let f = func(node: Node) -> Node {
+const f = func(node: Node) -> Node {
     if (node.next != nil) { return node.next; }
     return node;
 };

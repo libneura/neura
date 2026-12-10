@@ -10,9 +10,9 @@ import Std.Collections.LinkedList as linked;
 import Std.Core.Cell as cell;
 import Std.Core.Optional as optional;
 
-let S = enum (Empty, Borrow(&int));
+const S = enum (Empty, Borrow(&int));
 
-let peek = func(s: S) -> int => match (s) {
+const peek = func(s: S) -> int => match (s) {
     S.Borrow(value) => value,
     S.Empty => 0,
 };

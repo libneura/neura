@@ -13,7 +13,7 @@ export let ReflectPolicy = module (
 
     /// @brief The retention levels, as descriptors report them.
     .Since("0.3.0")
-    export let Level = enum (Strip, Layout, Full);
+    export const Level = enum (Strip, Layout, Full);
 
     /// @brief The level a descriptor reports in its text form (`strip`, `layout` or `full`).
     .Since("0.3.0")

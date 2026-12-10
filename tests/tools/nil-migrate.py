@@ -298,11 +298,11 @@ let f = func() -> Held { let b: Box? = nil; return Held.One(b as Box); };
 # is a place the instance is written: the nil `put` stores makes it
 # `create<Box?>`, though no declaration names `Holder<Box>`.
 case("type-argument-of-a-generic-call", """
-let Holder = class<T> ( export let value: T; export let init = func(value: T) => set; export let put = func(v: T) { value = v; }; );
+let Holder = class<T> ( export let value: T; export let init = func(value: T) { instance.value = value; }; export let put = func(v: T) { value = v; }; );
 let create = func<T>(value: T) -> Holder<T> => new Holder<T>(value);
 let f = func() { let h = create<Box>(new Box()); h.put(nil); };
 """, """
-let Holder = class<T> ( export let value: T; export let init = func(value: T) => set; export let put = func(v: T) { value = v; }; );
+let Holder = class<T> ( export let value: T; export let init = func(value: T) { instance.value = value; }; export let put = func(v: T) { value = v; }; );
 let create = func<T>(value: T) -> Holder<T> => new Holder<T>(value);
 let f = func() { let h = create<Box?>(new Box()); h.put(nil); };
 """, contains=["type arguments made optional: 1"])
@@ -501,12 +501,12 @@ let EventJson = derive json.Codec<Event>;
 let first = func(entry: Entry) -> int => entry.key.id;
 """, """
 import Std.Encoding.Json as json;
-let Key = record (id: int);
-let Entry = record (key: Key?, note: Key??, low: int);
-let Event = enum (Idle, Named { key: Key });
+const Key = record (id: int);
+const Entry = record (key: Key?, note: Key??, low: int);
+const Event = enum (Idle, Named { key: Key });
 let EntryJson = derive json.Codec<Entry>;
 let EventJson = derive json.Codec<Event>;
-let first = func(entry: Entry) -> int => (entry.key as Key).id;
+const first = func(entry: Entry) -> int => (entry.key as Key).id;
 """, header=OPTIONAL, contains=["Optional<R> fields written R?? 1, payloads and elements listed 1"])
 
 # Single-file mode rewrites the one program it is given and no other file.

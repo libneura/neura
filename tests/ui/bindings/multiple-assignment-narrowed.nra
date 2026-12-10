@@ -1,0 +1,16 @@
+// A tested optional holds field places as a single assignment's place
+// would, and storing a value of the class into an optional place is
+// accepted; a nil store needs no test.
+let Gauge = class (
+    export let level: int = 0;
+    export let inner: Gauge? = nil;
+);
+
+const f = func(a: Gauge?, b: Gauge) -> int {
+    if (a != nil) {
+        a.level, b.inner = 3, a;
+        a.inner, b.level = nil, a.level + 1;
+        return a.level + b.level;
+    }
+    return 0;
+};

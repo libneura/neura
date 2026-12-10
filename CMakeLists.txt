@@ -2138,6 +2138,16 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME calls-private-members COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/calls/private-members.py" "$<TARGET_FILE:neura>")
     set_tests_properties(calls-private-members PROPERTIES TIMEOUT 300)
+    # Multiple declarations and multiple assignment: the order of their
+    # phases and stores, in every build and tier (CoreLanguage.md).
+    add_test(NAME expressions-multiple-assignment COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/multiple-assignment.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-multiple-assignment PROPERTIES TIMEOUT 600)
+    # Multiple declarations and assignments at scale: thousands of names and
+    # places, nesting limits, and every prefix of the forms.
+    add_test(NAME expressions-multiple-assignment-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/multiple-assignment-scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-multiple-assignment-scale PROPERTIES TIMEOUT 600)
     add_test(NAME records-boundary COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/records.py" "$<TARGET_FILE:neura>")
     set_tests_properties(records-boundary PROPERTIES TIMEOUT 300)

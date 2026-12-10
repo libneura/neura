@@ -1,0 +1,9 @@
+error[E0444]: a deferred 'last' binding needs a type
+ --> $DIR/multiple-declaration-deferred-untyped.nra:3:10
+  |
+3 |     last a, b;
+  |          ^ 'a' has neither a type nor a value
+  |
+  = help: write the type after the names it belongs to, as in 'last a, b: int;', or give the names their values now
+
+For more information about this error, try `neura explain E0444`.

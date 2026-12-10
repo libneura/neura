@@ -1,5 +1,8 @@
-// `last` declares one name, so `last (a, b) = ...` is E0536, as `last [a, b]` is.
-const f = func() {
-    const (low,
-          high) = 1, 2;
+// `last` does not take a tuple apart, so `last (a, b) = ...` is E0536, as
+// `last [a, b]` is. With one value per name, the fix writes the multiple
+// declaration `last a, b = 1, 2;`, as E0224's does for `let`.
+const f = func() -> int {
+    last low,
+          high = 1, 2;
+    return low + high;
 };

@@ -1,14 +1,16 @@
 error[E0536]: a destructuring declaration cannot use 'last'
- --> $DIR/last-destructuring-parentheses.nra:3:5
+ --> $DIR/last-destructuring-parentheses.nra:5:5
   |
-3 |     last (low,
-  |     ^^^^ 'last' declares a single name
+5 |     last (low,
+  |     ^^^^ 'last' does not take a tuple apart
   |     ----------... these names are destructured
   |
   = note: 'last' is a contextual word: followed by '(' it is a call of a binding named 'last'
-help: declare the names with 'const', which binds each of them once
+help: declare the names without parentheses
   |
-3 |     const (low,
-  |     ~~~~~
+5 |     last (low,
+  |          -
+6 |           high) = 1, 2;
+  |               -
 
 For more information about this error, try `neura explain E0536`.

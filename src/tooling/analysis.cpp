@@ -1945,6 +1945,12 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             put(s.keyword, 14, 0, 2);
         if (s.binding_type)
             type(*s.binding_type);
+        // A multiple declaration's group shares one written type, copied to
+        // each of its names: highlighted once.
+        for (std::size_t i = 0; i < s.binding_types.size(); ++i)
+            if (s.binding_types[i] && (i == 0 || !s.binding_types[i - 1] ||
+                                       s.binding_types[i - 1]->span.offset != s.binding_types[i]->span.offset))
+                type(*s.binding_types[i]);
         for (const auto &e : s.expressions)
             expression(e);
         for (const auto *body : {&s.body, &s.alternative, &s.initializer, &s.step})

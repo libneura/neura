@@ -133,30 +133,27 @@ flattened into the run. A tuple of more than 64 value words is
 reference stored in it keeps the identity of the object it names. See
 [Backend](../Backend.md#tuples-and-enums-are-words).
 
-### Typed and listed destructuring
+### Typed destructuring
 
-A destructuring declaration can annotate its names with a tuple type, and it
-can give each name its own value:
+A destructuring declaration can annotate its names with a tuple type:
 
 ```text
-destructuring := ("let" | "const") "(" names ")" [":" tuple-type] "=" values ";"
+destructuring := ("let" | "const") "(" names ")" [":" tuple-type] "=" expression ";"
 names         := name ("," name)* [","]
-values        := expression ("," expression)*
 ```
 
-With one value, that value is the tuple to destructure, as above; an
-annotation checks it, and a tuple literal takes the annotation as its
-expected type. With two or more values, there is one value for each name, in
-order, and each value is lowered with its element of the annotation as its
-expected type, so a value that needs a type, such as `new` without a class
-([Object lifecycle](ObjectLifecycle.md#target-typed-new)), takes it from the
-annotation. Without an annotation each name has its value's type. The values
-are evaluated from left to right before any name is bound, so no name is in
-scope in the values. A count that differs from the number of names is
-[E0436](../diagnostics/E0436.md), and an annotation that is not a tuple type is
-[E0437](../diagnostics/E0437.md). The declaration is a statement in a block or
-at file level, where destructuring is allowed; a module or class body declares
-its members one at a time.
+The annotation checks the value, and a tuple literal takes it as its
+expected type. A count of types that differs from the number of names is
+[E0436](../diagnostics/E0436.md), and an annotation that is not a tuple type
+is [E0437](../diagnostics/E0437.md). The declaration is a statement in a block
+or at file level; a module or class body declares its members one at a time.
+
+Names in parentheses take a single tuple. Several names with one value each
+are a [multiple declaration](CoreLanguage.md#multiple-declarations), `let a, b
+= x, y;`, without parentheses; it can also take a single tuple apart, and
+gives each name its own type, as in `let a, b: int = pair;`. The 0.3.0
+spelling with parentheses, `let (a, b) = x, y;`, is
+[E0224](../diagnostics/E0224.md), whose fix writes the multiple declaration.
 
 <!-- example: check -->
 ```neura
@@ -168,9 +165,9 @@ let Point = class (
     };
 );
 
-let (width, height) = 640, 480;
-const (origin, corner): (Point, Point) = new, new(width);
-let (label, scale): (string, float64) = "zoom", 2.0;
+let (width, height): (int, int) = (640, 480);
+const origin, corner: Point = new, new(width);
+let label: string, scale: float64 = "zoom", 2.0;
 ```
 
 ## Type overlays

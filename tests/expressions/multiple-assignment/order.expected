@@ -1,0 +1,12 @@
+index
+value one
+value two
+dropped
+value four
+set level 1
+set level 4
+1 2 4
+tuple
+set level 5
+set level 6
+5 6

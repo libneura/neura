@@ -1,0 +1,8 @@
+error[E0301]: duplicate local binding 'a'
+ --> $DIR/multiple-declaration-duplicate.nra:3:12
+  |
+3 |     let a, a = 1, 2;
+  |            ^ bound again here
+  |         - first bound here
+
+For more information about this error, try `neura explain E0301`.

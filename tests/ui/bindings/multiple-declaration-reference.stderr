@@ -1,0 +1,9 @@
+error[E0428]: a declaration of several names cannot bind a primitive reference
+ --> $DIR/multiple-declaration-reference.nra:3:15
+  |
+3 |     let a, b: &int = x, y;
+  |               ^^^^ a reference is bound by a declaration of its own
+  |
+  = help: declare the reference in a declaration of its own, as in 'let r: &int = &x;'
+
+For more information about this error, try `neura explain E0428`.

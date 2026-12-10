@@ -1,0 +1,13 @@
+// The fix that writes `last (a, b) = x, y;` as a multiple declaration is
+// declined as E0224's is: where it would drop a comment, and where the
+// number of values differs from the number of names.
+let f = func() -> int {
+    last ( // the names
+          c, d) = 3, 4;
+    return c + d;
+};
+
+let g = func() -> int {
+    last (c, d) = 1, 2, 3;
+    return c + d;
+};

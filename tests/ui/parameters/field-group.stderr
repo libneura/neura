@@ -1,9 +1,9 @@
-error[E0205]: expected a type annotation or an initializer
+error[E0202]: a declaration of several names is not allowed here
  --> $DIR/field-group.nra:3:17
   |
 3 |     export let x, y: int;
-  |                 ^ 'x' needs a type, a value, or both
+  |                 ^ a member declares one name
   |
-  = help: write ': T' after the name for its type, and '= value' for its value
+  = help: declare each member in a declaration of its own
 
-For more information about this error, try `neura explain E0205`.
+For more information about this error, try `neura explain E0202`.

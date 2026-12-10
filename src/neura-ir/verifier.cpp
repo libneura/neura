@@ -1960,6 +1960,17 @@ private:
         }
         switch (node.op) {
         case IrOp::ReferencePlace: {
+            // `&instance` in a `mut` method passes on the box the method
+            // received (Types.md, Records); erasure makes it that box.
+            if (node.operands.size() == 1 && unscoped(node.operands.front()).op == IrOp::Receiver) {
+                const auto* box = valid(context.function)
+                    ? find_attribute(symbol(context.function), AttributeId::FunctionMut) : nullptr;
+                const auto& place = unscoped(node.operands.front());
+                if (program_.records_erased || !box || box->value.type != node.type || node.symbol != no_symbol ||
+                    place.type.kind != TypeKind::Record || record_box_value(node.type.symbol) != place.type)
+                    report(node.span, "a borrow of 'instance' is the box of a 'mut' method's own receiver");
+                break;
+            }
             if (node.operands.size() == 1 && record_view(node)) {
                 check_record_view(node, context.function);
                 break;

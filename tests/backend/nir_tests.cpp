@@ -7913,6 +7913,55 @@ export const run = func() -> int {
           }),
           "p.bump() was found");
     refused(temporary, "a mut call on a construction", "is not a writable place", true);
+}
+
+// `&instance` in a `mut` method passes on the box the method received. In
+// .nir it is a borrow of the receiver, which the verifier accepts only in a
+// `mut` method of the record with that box.
+NEURA_TEST(nir, instance_borrow_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-instance-borrow";
+    fs::create_directories(directory);
+    const auto source = directory / "instance.nra";
+    std::ofstream(source) << R"(const P = record (let x: int) (
+    export mut const reset = func() { one(&instance); };
+);
+const Q = record (let n: int) (
+    export mut const touch = func() { n++; };
+);
+const one = func(p: &P) { p.x = 0; };
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "instance.nir")).empty(), "the honest program verifies after .nir");
+    const auto function = [](const IrProgram& program, std::string_view name) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == SymbolKind::Function) return id;
+        return no_symbol;
+    };
+    const auto refused = [&](IrProgram forged, std::string_view label) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+            return issue.message.find("a borrow of 'instance' is the box of a 'mut' method's own receiver") !=
+                   std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier refuses the borrow" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    const auto reset = function(honest, "reset");
+    const auto touch = function(honest, "touch");
+    check(reset != no_symbol && touch != no_symbol, "the methods were found");
+    // The method is not `mut`: its receiver is a copy, which no box holds.
+    auto plain = honest;
+    std::erase_if(plain.symbols[reset].attributes,
+                  [](const IrAttribute& item) { return item.id == AttributeId::FunctionMut; });
+    refused(plain, "a borrow of a copied receiver");
+    // The method borrows another record's box.
+    auto other = honest;
+    set_attribute(other.symbols[reset], AttributeId::FunctionMut,
+                  find_attribute(other.symbols[touch], AttributeId::FunctionMut)->value);
+    refused(other, "a borrow through another record's box");
+    fs::remove_all(directory);
+}
+
 // A record is borrowed only by a parameter, for one call: a field of a class,
 // a record's component or a closure's capture whose type is the borrow box
 // would keep the borrow past that call. Source refuses each (E0428); in .nir

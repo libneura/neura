@@ -2234,6 +2234,16 @@ IrNode Lowering::bind_reference(IrNode place, const IrType& written, const Conte
     const auto type = canonical_borrow(written, place.span);
     if (place.type == type) return place;
     if (record_view_place(place, type)) return bind_record_view(std::move(place), type, context);
+    // `&instance` in a `mut` method: the caller's place, which the method
+    // already borrows, passed on for the call (Types.md, Records). A lambda
+    // does not reach the receiver (E0452).
+    if (place.op == IrOp::Receiver && place.type.kind == TypeKind::Record && context && !context->closure &&
+        mut_method(context->function) && place.type == borrowed_type(type) &&
+        find_attribute(symbol(context->function), AttributeId::FunctionMut)->value.type == type) {
+        auto result = node(IrOp::ReferencePlace, place.span, type);
+        result.operands.push_back(std::move(place));
+        return result;
+    }
     if (!can_bind_reference(place, type) && place.op == IrOp::VirtualCall && place.symbol != no_symbol &&
         has_attribute(symbol(place.symbol), AttributeId::AccessorOf))
         accessor_reference(place, type);

@@ -170,6 +170,16 @@ private:
             item.text = std::to_string(record_component_index(program_, item.symbol));
             item.symbol = no_symbol;
             break;
+        case IrOp::ReferencePlace:
+            // `&instance` in a `mut` method: the box the method received.
+            if (item.symbol == no_symbol && item.operands.size() == 1 && item.operands.front().op == IrOp::Field &&
+                item.operands.front().operands.size() == 1 && mut_.contains(owner_) &&
+                item.operands.front().symbol == mut_.at(owner_) &&
+                item.operands.front().operands.front().type == item.type) {
+                auto box = std::move(item.operands.front().operands.front());
+                item = std::move(box);
+            }
+            break;
         case IrOp::Allocate:
             if (!constructors_.contains(item.symbol)) break;
             item.op = IrOp::Tuple;

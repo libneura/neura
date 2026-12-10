@@ -1,0 +1,6 @@
+// In a 'mut' method, '&instance.q' is the component of the place that '&instance' borrows.
+const Q = record (let n: int);
+const P = record (let x: int, let q: Q) (
+    export mut const split = func() { flipped(&instance.q, &instance); };
+);
+const flipped = func(b: &Q, a: &P) { };

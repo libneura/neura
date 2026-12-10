@@ -1,0 +1,5 @@
+// A 'mut' call on 'instance' borrows it, so an '&instance' argument of the same call overlaps it.
+const P = record (let x: int) (
+    export mut const take = func(o: &P) { x += o.x; };
+    export mut const self = func() { instance.take(&instance); };
+);

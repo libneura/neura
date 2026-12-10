@@ -406,6 +406,9 @@ private:
     // The record of `words`, in its descriptor's word order after the tag
     // word of a `T?`, as its descriptor gives it, or nil for an absent `T?`.
     InspectedValue record_value(DebugWords words, std::uint32_t record, bool optional) const;
+    // The record that `element`, an element of an array or list, holds
+    // inline, through its element placement; nothing for any other value.
+    std::optional<InspectedValue> element_record(const nvm::DebugValue& element) const;
     fs::path cwd_;
     std::map<std::string, Source> sources_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, const nvr::SourceLocation*> locations_;
@@ -951,6 +954,17 @@ InspectedValue Adapter::record_value(DebugWords words, std::uint32_t record, boo
     result.raw.text = shown + ")";
     result.raw.children = result.members.size();
     return result;
+}
+
+std::optional<InspectedValue> Adapter::element_record(const nvm::DebugValue& element) const {
+    if (!records_ || !element.initialized || element.type >= image_->types.size() ||
+        image_->types[element.type].kind != nvr::TypeKind::Aggregate)
+        return std::nullopt;
+    const auto* record = record_at(nvr::RecordPlace::Element, element.type, 0);
+    if (!record) return std::nullopt;
+    const auto listed = record_words(element.components, *record);
+    if (!listed) return std::nullopt;
+    return record_value(*listed, record->record, record->optional);
 }
 
 Json Adapter::variable(std::string name, const InspectedValue& inspected) {
@@ -1670,6 +1684,11 @@ Json Adapter::variables(const Json& arguments) {
                 displayed = reference.kind == Variables::Kind::Globals ? "global " + std::to_string(i)
                             : "[" + std::to_string(index_offset + i) + "]";
             }
+            if (names.empty())
+                if (auto element = element_record(raw[i])) {
+                    result.push_back(variable(std::move(displayed), *element));
+                    return;
+                }
             const auto tail = i < names.size() ? names.subspan(i) : WordNames{};
             auto value = inspect(raw.subspan(i), tail, width);
             if (reference.kind == Variables::Kind::Children && name.empty())
@@ -2222,7 +2241,8 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     const auto index = integer_index(index_value, result.raw.children);
                     const auto values = adapter.execution_->debug_children(result.raw.type, result.raw.bits, static_cast<std::size_t>(index), 1);
                     if (values.empty() || !values.front().initialized) throw std::runtime_error("element is not initialized");
-                    result = adapter.element(values.front(), result.characters);
+                    if (auto element = adapter.element_record(values.front())) result = std::move(*element);
+                    else result = adapter.element(values.front(), result.characters);
                 } else break;
             }
             --depth;

@@ -115,7 +115,7 @@ export let LogAnalytics = module:program.Entry (
         };
     );
 
-    let two_digits = func(value: int) -> string => value < 10 ? "0" + value.to_string() : value.to_string();
+    let two_digits = func(value: int) -> string => if (value < 10) "0" + value.to_string() else value.to_string();
 
     let generate_batch = func(random: Random, first, count: int) -> string {
         last lines: string[list] = new;
@@ -139,7 +139,7 @@ export let LogAnalytics = module:program.Entry (
                     continue;
                 }
                 line.append(piece);
-                if (piece.byte_at(piece.byte_length - 1) == '/') {
+                if (piece.byte_at(piece.byte_length - 1) == b'/') {
                     line.append_int((1 + random.next(99999)) as int64);
                 }
             }
@@ -162,7 +162,7 @@ export let LogAnalytics = module:program.Entry (
         }
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            if (c < '0' || c > '9') {
+            if (c < b'0' || c > b'9') {
                 return false;
             }
         }

@@ -25,7 +25,7 @@ import Std.Internal.Helper as helper;
 
 export let Services = module (
     export let Outcome = enum (Ok, Error(uint32));
-    let Lookup = enum (Ok([bool, string]), Error(uint32));
+    let Lookup = enum (Ok((bool, string)), Error(uint32));
     export let write = func(message: string) -> Outcome host("neura.console.write_line", 1);
     // The test runs the image with --deny-env, so the call takes its
     // error continuation with code 14 (CapabilityDenied).
@@ -158,7 +158,7 @@ file(WRITE "${library}/kernel-bindings.nra" [=[
 export let KernelBindings = module (
     export let crc32 = func(bytes: uint8[list]) -> uint32 kernel("neura.digest.crc32", 1);
     export let hex = func(bytes: uint8[list]) -> string kernel("neura.encoding.hex_encode", 1);
-    export let unhex = func(text: string) -> [uint32, int64, uint8[list]] kernel("neura.encoding.hex_decode", 1);
+    export let unhex = func(text: string) -> (uint32, int64, uint8[list]) kernel("neura.encoding.hex_decode", 1);
     export let sort = func(items: int64[list]) kernel("neura.sort.i64", 1);
     export let format = func(value: int64, radix: int64) -> string kernel("neura.integer.format_i64", 1);
     export let compare = func(a: string, b: string) -> int32 kernel("neura.text.compare", 1);

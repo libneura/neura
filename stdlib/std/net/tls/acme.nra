@@ -46,8 +46,8 @@ export let Acme = module (
 
     /// @brief The wire name of a challenge type: "http-01", "dns-01" or "tls-alpn-01".
     .Pure
-    export let type_name = func(challenge: ChallengeType) -> string => challenge == ChallengeType.Http01 ? "http-01"
-        : challenge == ChallengeType.Dns01 ? "dns-01" : "tls-alpn-01";
+    export let type_name = func(challenge: ChallengeType) -> string => if (challenge == ChallengeType.Http01) "http-01"
+        else if (challenge == ChallengeType.Dns01) "dns-01" else "tls-alpn-01";
 
     /// @brief The RFC 7638 thumbprint of an RSA public key given as the base64url `n` and `e` members:
     /// base64url(SHA-256 of `{"e":..,"kty":"RSA","n":..}`).
@@ -125,7 +125,7 @@ export let Acme = module (
                     return Result<http.Response>.Err(host_error.io(code, "HTTPS connection failed", name));
                 },
                 tls.TlsOutcome.Ok(opened) => {
-                    let [id, alpn] = opened;
+                    let (id, alpn) = opened;
                     last stream = new tls_stream.TlsStream(new socket.Handle(id, name), Optional<addresses.SocketAddr>.None, alpn);
                     last response = send_request(stream, request, parsed, content);
                     let _ = stream.close();
@@ -150,7 +150,7 @@ export let Acme = module (
         if (request.method == "POST") {
             fields.set("Content-Length", content.length.to_string());
         }
-        let target = parsed.path == "" ? "/" : parsed.path;
+        let target = if (parsed.path == "") "/" else parsed.path;
         match (parsed.query) {
             Optional.Some(query) => {
                 target ..= "?" .. query;
@@ -163,7 +163,7 @@ export let Acme = module (
         }
         last limits = new wire.Limits(16384, 100, 1048576, 4096, 16384, false, ["GET", "HEAD", "POST"]);
         last reader = new wire.HeadReader(limits);
-        while (not reader.is_complete()) {
+        while (!reader.is_complete()) {
             reader.feed(read_more(stream)?)?;
         }
         last head = reader.response_head()?;
@@ -172,7 +172,7 @@ export let Acme = module (
         }
         if (head.headers.contains("Transfer-Encoding")) {
             last encodings = head.headers.list_elements("Transfer-Encoding");
-            if (encodings.length != 1 || not strings.equals_ignore_ascii_case(encodings[0], "chunked")
+            if (encodings.length != 1 || !strings.equals_ignore_ascii_case(encodings[0], "chunked")
                 || head.headers.contains("Content-Length")) {
                 return fail<http.Response>("acme.transport", "ambiguous or unsupported HTTP body encoding");
             }
@@ -202,7 +202,7 @@ export let Acme = module (
             wire.BodyFraming.Chunked => {
                 last decoder = new chunked.ChunkedDecoder(limits);
                 last output = decoder.feed(first)?;
-                while (not decoder.is_done()) {
+                while (!decoder.is_done()) {
                     append_body(output, decoder.feed(read_more(stream)?)?, limits.max_body_bytes)?;
                 }
                 if (decoder.remainder().length != 0) {
@@ -275,7 +275,7 @@ export let Acme = module (
             signing_key: AccountSigner = nil, account: string = "") {
             directory_url = directory;
             account_thumbprint = thumbprint;
-            transport = https == nil ? new HttpsTransport() : https;
+            transport = if (https == nil) new HttpsTransport() else https;
             signer = signing_key;
             account_url = account;
         };
@@ -290,8 +290,8 @@ export let Acme = module (
         export let register_account = func(contacts: string[list], terms_agreed: bool) -> Result<string> {
             ready()?;
             last payload = json.write(json.JsonValue.Object(new([
-                ["contact", json.JsonValue.Array(json_texts(contacts))],
-                ["termsOfServiceAgreed", json.JsonValue.Boolean(terms_agreed)]
+                ("contact", json.JsonValue.Array(json_texts(contacts))),
+                ("termsOfServiceAgreed", json.JsonValue.Boolean(terms_agreed))
             ])));
             last response = post(register_url, payload, true)?;
             last location = location_of(response)?;
@@ -312,11 +312,11 @@ export let Acme = module (
                     return fail<string>("acme.order", "a DNS identifier must not be empty");
                 }
                 identifiers.append(json.JsonValue.Object(new([
-                    ["type", json.JsonValue.Text("dns")], ["value", json.JsonValue.Text(domain)]
+                    ("type", json.JsonValue.Text("dns")), ("value", json.JsonValue.Text(domain))
                 ])));
             }
             ready()?;
-            last payload = json.write(json.JsonValue.Object(new([["identifiers", json.JsonValue.Array(identifiers)]])));
+            last payload = json.write(json.JsonValue.Object(new([("identifiers", json.JsonValue.Array(identifiers))])));
             last location = location_of(post(order_url, payload, false)?)?;
             return checked_url(directory_url, location);
         };
@@ -344,7 +344,7 @@ export let Acme = module (
             }
             last order = jose.parse_object(fetch_resource(order_url)?, "acme.order")?;
             last target = jose.required_text(order, "finalize", "acme.order")?;
-            last payload = json.write(json.JsonValue.Object(new([["csr", json.JsonValue.Text(jose.encode(csr_der))]])));
+            last payload = json.write(json.JsonValue.Object(new([("csr", json.JsonValue.Text(jose.encode(csr_der)))])));
             return response_text(post(target, payload, false)?);
         };
 
@@ -409,21 +409,21 @@ export let Acme = module (
             ready()?;
             checked_url(directory_url, url)?;
             last account_key = public_fields(signer, account_thumbprint)?;
-            if (not use_jwk) {
+            if (!use_jwk) {
                 if (account_url.byte_length == 0) {
                     return fail<http.Response>("acme.account", "register an account or supply a registered account URL");
                 }
                 checked_url(directory_url, account_url)?;
             }
             for (let attempt in 0 .. 2) {
-                last protected_fields: [string, json.JsonValue][list] = new([
-                    ["alg", json.JsonValue.Text(signer.algorithm)], ["nonce", json.JsonValue.Text(take_nonce()?)],
-                    ["url", json.JsonValue.Text(url)]
+                last protected_fields: (string, json.JsonValue)[list] = new([
+                    ("alg", json.JsonValue.Text(signer.algorithm)), ("nonce", json.JsonValue.Text(take_nonce()?)),
+                    ("url", json.JsonValue.Text(url))
                 ]);
                 if (use_jwk) {
-                    protected_fields.append(["jwk", json.JsonValue.Object(account_key)]);
+                    protected_fields.append(("jwk", json.JsonValue.Object(account_key)));
                 } else {
-                    protected_fields.append(["kid", json.JsonValue.Text(account_url)]);
+                    protected_fields.append(("kid", json.JsonValue.Text(account_url)));
                 }
                 last encoded_header = jose.encode(strings.to_bytes(json.write(json.JsonValue.Object(protected_fields))));
                 last encoded_body = jose.encode(strings.to_bytes(payload));
@@ -432,8 +432,8 @@ export let Acme = module (
                     return fail<http.Response>("acme.signature", "the account signer returned an empty signature");
                 }
                 last envelope = json.write(json.JsonValue.Object(new([
-                    ["protected", json.JsonValue.Text(encoded_header)], ["payload", json.JsonValue.Text(encoded_body)],
-                    ["signature", json.JsonValue.Text(jose.encode(signature))]
+                    ("protected", json.JsonValue.Text(encoded_header)), ("payload", json.JsonValue.Text(encoded_body)),
+                    ("signature", json.JsonValue.Text(jose.encode(signature)))
                 ])));
                 last request = new http.ClientRequest("POST", url);
                 request.headers.add("Content-Type", "application/jose+json");
@@ -458,7 +458,7 @@ export let Acme = module (
         last base_host = optional_text(base.host);
         last target_host = optional_text(target.host);
         if (optional_text(base.scheme) != "https" || optional_text(target.scheme) != "https" || base_host == ""
-            || not strings.equals_ignore_ascii_case(base_host, target_host) || https_port(base.port) != https_port(target.port)
+            || !strings.equals_ignore_ascii_case(base_host, target_host) || https_port(base.port) != https_port(target.port)
             || https_port(target.port) < 1 || https_port(target.port) > 65535 || present(target.userinfo) || present(target.fragment)) {
             return fail<string>("acme.url", "ACME resources must be HTTPS URLs under the directory's origin without userinfo or fragments");
         }
@@ -488,39 +488,39 @@ export let Acme = module (
         return values;
     };
 
-    let public_fields = func(signer: AccountSigner, thumbprint: string) -> Result<[string, json.JsonValue][list]> {
+    let public_fields = func(signer: AccountSigner, thumbprint: string) -> Result<(string, json.JsonValue)[list]> {
         last fields = jose.parse_object(signer.public_jwk, "acme.key")?;
         last kind = jose.required_text(fields, "kty", "acme.key")?;
-        let result_fields: [string, json.JsonValue][list] = new([["kty", json.JsonValue.Text(kind)]]);
+        let result_fields: (string, json.JsonValue)[list] = new([("kty", json.JsonValue.Text(kind))]);
         let actual = "";
         if (kind == "RSA" && (signer.algorithm == "RS256" || signer.algorithm == "RS384" || signer.algorithm == "RS512")) {
             last n = key_part(fields, "n")?;
             last e = key_part(fields, "e")?;
-            result_fields.append(["n", json.JsonValue.Text(n)]);
-            result_fields.append(["e", json.JsonValue.Text(e)]);
+            result_fields.append(("n", json.JsonValue.Text(n)));
+            result_fields.append(("e", json.JsonValue.Text(e)));
             actual = rsa_thumbprint(n, e);
         } else if (kind == "EC") {
             last curve = jose.required_text(fields, "crv", "acme.key")?;
-            if (not ((curve == "P-256" && signer.algorithm == "ES256") || (curve == "P-384" && signer.algorithm == "ES384")
+            if (!((curve == "P-256" && signer.algorithm == "ES256") || (curve == "P-384" && signer.algorithm == "ES384")
                 || (curve == "P-521" && signer.algorithm == "ES512"))) {
-                return fail<[string, json.JsonValue][list]>("acme.key", "the account algorithm must match the public key curve");
+                return fail<(string, json.JsonValue)[list]>("acme.key", "the account algorithm must match the public key curve");
             }
             last x = key_part(fields, "x")?;
             last y = key_part(fields, "y")?;
-            result_fields.append(["crv", json.JsonValue.Text(curve)]);
-            result_fields.append(["x", json.JsonValue.Text(x)]);
-            result_fields.append(["y", json.JsonValue.Text(y)]);
+            result_fields.append(("crv", json.JsonValue.Text(curve)));
+            result_fields.append(("x", json.JsonValue.Text(x)));
+            result_fields.append(("y", json.JsonValue.Text(y)));
             actual = ec_thumbprint(curve, x, y);
         } else {
-            return fail<[string, json.JsonValue][list]>("acme.key", "an RSA or EC account signing key is required");
+            return fail<(string, json.JsonValue)[list]>("acme.key", "an RSA or EC account signing key is required");
         }
         if (actual != thumbprint) {
-            return fail<[string, json.JsonValue][list]>("acme.key", "the supplied account thumbprint does not match the signer");
+            return fail<(string, json.JsonValue)[list]>("acme.key", "the supplied account thumbprint does not match the signer");
         }
-        return Result<[string, json.JsonValue][list]>.Ok(result_fields);
+        return Result<(string, json.JsonValue)[list]>.Ok(result_fields);
     };
 
-    let key_part = func(fields: [string, json.JsonValue][list], name: string) -> Result<string> {
+    let key_part = func(fields: (string, json.JsonValue)[list], name: string) -> Result<string> {
         last value = jose.required_text(fields, name, "acme.key")?;
         if (value.byte_length == 0) {
             return fail<string>("acme.key", "empty public key parameter " .. name);
@@ -531,7 +531,7 @@ export let Acme = module (
 
     let get_header = func(response: http.Response, name: string) -> string {
         last values = response.headers.get_all(name);
-        return values.length == 1 ? values[0] : "";
+        return if (values.length == 1) values[0] else "";
     };
 
     let response_text = func(response: http.Response) -> Result<string> => strings.from_bytes(response.body());
@@ -585,7 +585,7 @@ export let Acme = module (
         while (i < token.byte_length) {
             last c = token.byte_at(i);
             last valid = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95;
-            return Result<bool>.Err(errors.custom("acme.token", "the token is not base64url text")) unless valid;
+            return unless (valid) Result<bool>.Err(errors.custom("acme.token", "the token is not base64url text"));
             i++;
         }
         return Result<bool>.Ok(true);

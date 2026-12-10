@@ -12,7 +12,7 @@ let B = record (value: int);
 let Node = record (value: int, next: Node);
 let F = record (f: float64);
 let Mode = enum (Fast, Slow);
-let Mixed = record (pair: [int, string], mode: Mode, node: Node, wide: int64, small: uint8, ok: bool);
+let Mixed = record (pair: (int, string), mode: Mode, node: Node, wide: int64, small: uint8, ok: bool);
 
 let App = module (
     export let User = record (id: int64, name: string, active: bool);
@@ -54,12 +54,12 @@ export let Main = module : program.Entry (
         // Case 34.
         console.print_line(chain.to_string());
         console.print_line(new App.User(7, "Ada", true).to_string());
-        let mixed = new Mixed([3, "three"], Mode.Slow, chain, -9000000000, 255, false);
+        let mixed = new Mixed((3, "three"), Mode.Slow, chain, -9000000000, 255, false);
         console.print_line(mixed.to_string());
         console.print_line(mixed.hash_code().to_string());
-        say("mixed === copy:", mixed === new Mixed([3, "three"], Mode.Slow, new Node(1, new Node(2, nil)),
+        say("mixed === copy:", mixed === new Mixed((3, "three"), Mode.Slow, new Node(1, new Node(2, nil)),
                                                    -9000000000, 255, false));
-        say("mixed === other mode:", mixed === new Mixed([3, "three"], Mode.Fast, chain, -9000000000, 255, false));
+        say("mixed === other mode:", mixed === new Mixed((3, "three"), Mode.Fast, chain, -9000000000, 255, false));
         // Case 35: two equal records are one key.
         let map = hash_map.create<P, string>();
         map.set(new P(1, 2), "first");

@@ -18,9 +18,9 @@ let fallback = func(name: Optional<string>, owner: Owner, other: Owner) -> strin
 };
 let amount = func(value: Optional<int64>) -> int64 => value ?? 0;
 let conditionals = func(ok: bool, a: int, b: int) -> int {
-    let first = ok ? a : b;
-    let second = ok ? -1 : 2;
-    let third = ok ? (a) : [b][0];
-    let fourth = ok ? ok ? 1 : 2 : 3;
+    let first = if (ok) a else b;
+    let second = if (ok) -1 else 2;
+    let third = if (ok) (a) else [b][0];
+    let fourth = if (ok) if (ok) 1 else 2 else 3;
     return first + second + third + fourth;
 };

@@ -60,7 +60,7 @@ Everything here needs T1 except the `Json` value type itself.
 | `Number` | `string`: the number's JSON text |
 | `Text` | `string` |
 | `Array` | A built-in list of `JsonValue` |
-| `Object` | A built-in list of `[string, JsonValue]`, in member order |
+| `Object` | A built-in list of `(string, JsonValue)`, in member order |
 
 - **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `StringMap<JsonValue>` when callers need repeated lookups.
 - **Numbers keep their text**, so no precision is lost in a round trip. The payload must be valid JSON number text; the writer checks it and traps with `invalid argument: number text` otherwise.

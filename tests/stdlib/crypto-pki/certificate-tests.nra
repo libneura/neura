@@ -57,7 +57,7 @@ let CertificateTests = module (
     let names_text = func(items: GeneralName[list]) -> string {
         let text = "";
         for (let item in items) {
-            text += (text.byte_length > 0 ? "|" : "") + item.to_string();
+            text += (if (text.byte_length > 0) "|" else "") + item.to_string();
         }
         return text;
     };
@@ -157,20 +157,20 @@ let CertificateTests = module (
         if (field == "extensions") {
             let text = "";
             for (let e in c.extensions) {
-                text += (text.byte_length > 0 ? "|" : "") + e.oid.dotted + (e.critical ? ":c" : ":n");
+                text += (if (text.byte_length > 0) "|" else "") + e.oid.dotted + (if (e.critical) ":c" else ":n");
             }
             return text;
         }
         if (field == "basic_constraints") {
             last b = test.assert_some(c.basic_constraints);
-            return (b.ca ? "true" : "false") + "," + b.path_length.to_string();
+            return (if (b.ca) "true" else "false") + "," + b.path_length.to_string();
         }
         if (field == "key_usage") {
             last k = test.assert_some(c.key_usage);
             let text = "";
             for (let i = 0; i < 9; i++) {
                 if (k.has(i)) {
-                    text += (text.byte_length > 0 ? "," : "") + i.to_string();
+                    text += (if (text.byte_length > 0) "," else "") + i.to_string();
                 }
             }
             return text;
@@ -178,7 +178,7 @@ let CertificateTests = module (
         if (field == "extended_key_usage") {
             let text = "";
             for (let p in test.assert_some(c.extended_key_usage).purposes) {
-                text += (text.byte_length > 0 ? "," : "") + p.dotted;
+                text += (if (text.byte_length > 0) "," else "") + p.dotted;
             }
             return text;
         }
@@ -188,8 +188,8 @@ let CertificateTests = module (
         if (field == "permitted" || field == "excluded") {
             last nc = test.assert_some(c.name_constraints);
             let text = "";
-            for (let s in field == "permitted" ? nc.permitted : nc.excluded) {
-                text += (text.byte_length > 0 ? "|" : "") + s.base.to_string();
+            for (let s in if (field == "permitted") nc.permitted else nc.excluded) {
+                text += (if (text.byte_length > 0) "|" else "") + s.base.to_string();
             }
             return text;
         }
@@ -204,16 +204,16 @@ let CertificateTests = module (
             for (let info in test.assert_some(c.policies)) {
                 let part = info.policy.dotted + ";";
                 for (let i = 0; i < info.qualifiers.length; i++) {
-                    part += (i > 0 ? ";" : "") + info.qualifiers[i].text;
+                    part += (if (i > 0) ";" else "") + info.qualifiers[i].text;
                 }
-                text += (text.byte_length > 0 ? "|" : "") + part;
+                text += (if (text.byte_length > 0) "|" else "") + part;
             }
             return text;
         }
         if (field == "policy_mappings") {
             let text = "";
             for (let m in test.assert_some(c.policy_mappings)) {
-                text += (text.byte_length > 0 ? "|" : "") + m.issuer_domain.dotted + "->" + m.subject_domain.dotted;
+                text += (if (text.byte_length > 0) "|" else "") + m.issuer_domain.dotted + "->" + m.subject_domain.dotted;
             }
             return text;
         }
@@ -228,7 +228,7 @@ let CertificateTests = module (
             let text = "";
             for (let point in test.assert_some(c.crl_distribution_points)) {
                 for (let n in point.full_name) {
-                    text += (text.byte_length > 0 ? "|" : "") + n.to_string();
+                    text += (if (text.byte_length > 0) "|" else "") + n.to_string();
                 }
             }
             return text;
@@ -236,7 +236,7 @@ let CertificateTests = module (
         if (field == "authority_info_access") {
             let text = "";
             for (let a in test.assert_some(c.authority_info_access)) {
-                text += (text.byte_length > 0 ? "|" : "") + a.method.dotted + "=" + a.location.to_string();
+                text += (if (text.byte_length > 0) "|" else "") + a.method.dotted + "=" + a.location.to_string();
             }
             return text;
         }

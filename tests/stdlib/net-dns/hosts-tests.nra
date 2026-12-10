@@ -23,7 +23,7 @@ let HostsTests = module (
     let texts = func(found: ips.IpAddr[list]) -> string {
         let out = "";
         for (let ip in found) {
-            out += (out == "" ? "" : ",") + ips.to_string(ip);
+            out += (if (out == "") "" else ",") + ips.to_string(ip);
         }
         return out;
     };

@@ -39,7 +39,7 @@ let chain = new Node(1, new Node(2, nil));
 
 // Case 22, in part: tuples and fieldless enums of eligible types.
 let Mode = enum (Fast, Slow);
-let Parts = record (pair: [int, string], mode: Mode, node: Node);
+let Parts = record (pair: (int, string), mode: Mode, node: Node);
 
 // Case 25: positional, target-typed and named construction.
 let p = new P(1, 2);

@@ -16,7 +16,7 @@ let Tasks = module (
     };
 
     export let sent = func(source: int[]) {
-        const [sender, receiver, closer] = channels.open<int[]>(1);
+        const (sender, receiver, closer) = channels.open<int[]>(1);
         sender.send(source);
     };
 );

@@ -1,7 +1,7 @@
 error[E0473]: 'using' needs a function that returns 'Result<T>'
  --> $DIR/generator-using.nra:9:5
   |
-9 |     using (source = new Resource()) {
+9 |     using (const source = new Resource()) {
   |     ^^^^^ a generator returns its values through 'yield'
   |
   = note: a failed close returns its error from the function

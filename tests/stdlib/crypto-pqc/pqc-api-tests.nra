@@ -165,7 +165,7 @@ let PqcApiTests = module (
             bytes(16, n + 2));
         last hashed = new slh_dsa.SlhDsaSigner(hashed_key).sign_deterministic(signature, new);
         last hashed_ok = new slh_dsa.SlhDsaVerifier(hashed_key.public_key()).verify(signature, hashed);
-        return ok && hashed_ok ? sent.ciphertext.length + signature.length + hashed.length : 0;
+        return if (ok && hashed_ok) sent.ciphertext.length + signature.length + hashed.length else 0;
     };
 
     export let test_schemes_in_tasks = func {

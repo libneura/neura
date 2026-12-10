@@ -84,9 +84,6 @@ std::vector<Item> with_trivia(std::string_view source, const std::vector<Token>&
 struct Hints {
     std::set<std::size_t> tag_sigils;
     std::set<std::size_t> bodies;
-    // The word `unless` of a return guard (docs/design/Expressions030.md),
-    // which stays on the line of a '}' before it.
-    std::set<std::size_t> guards;
     std::set<std::size_t> inline_braces;
     // Braced propositions can be followed by a motive delimiter or a proof.
     std::set<std::size_t> proposition_closes;
@@ -138,6 +135,14 @@ struct Hints {
     std::set<std::size_t> control_parens;
     // The '(' of a keyword operand or clause group, which keeps its space.
     std::set<std::size_t> keyword_operands;
+    // The first token of an `if` expression's first arm, after the
+    // condition's ')': spaced like an operand after a keyword.
+    std::set<std::size_t> if_arms;
+    // The `else` of an arm of a returned `if` expression, `return if (c) a
+    // else b;`, that begins a line at the column of its `return`: it stays
+    // at the statement's indent, where the retired `else -> b;` stood. One
+    // written further in is a wrapped line, as any other.
+    std::set<std::size_t> return_elses;
     // The first token of a `defer` statement's call, which never begins a
     // wrapped line: `defer` and its call are joined when split.
     std::set<std::size_t> deferred_calls;
@@ -254,13 +259,27 @@ private:
             for (const auto& parameter : value.html_factory->parameters) type(parameter.type);
             for (const auto& overload : value.html_factory->overloads) expression(overload);
         }
-        // A braced range, `{0 .. n}`, is an expression, not a block.
+        // A braced range, `{0 .. n}`, is an expression, not a block; so is
+        // one in parentheses, `({0 .. n})`.
         if (value.kind == Expr::Kind::Collection || value.kind == Expr::Kind::Range) {
-            const auto first = index_at(value.span.offset);
-            if (first < tokens_.size() && tokens_[first].span.offset == value.span.offset && tokens_[first].text == "{") {
-                hints_.inline_braces.insert(value.span.offset);
-                hints_.tight_braces.insert(value.span.offset);
+            auto first = index_at(value.span.offset);
+            const auto end = value.span.offset + value.span.length;
+            while (value.grouped && first < tokens_.size() && tokens_[first].text == "(" &&
+                   tokens_[first].span.offset < end)
+                ++first;
+            if (first < tokens_.size() && tokens_[first].span.offset < end && tokens_[first].text == "{" &&
+                (tokens_[first].span.offset == value.span.offset || value.grouped)) {
+                hints_.inline_braces.insert(tokens_[first].span.offset);
+                hints_.tight_braces.insert(tokens_[first].span.offset);
             }
+        }
+        // `if (c) a else b`: the first arm follows the condition's ')',
+        // also when the arm is in parentheses.
+        if (spelled_if(value)) {
+            const auto& test = value.operands[0];
+            auto close = index_at(test.span.offset + test.span.length);
+            while (close < tokens_.size() && tokens_[close].text != ")") ++close;
+            if (close + 1 < tokens_.size()) hints_.if_arms.insert(tokens_[close + 1].span.offset);
         }
         if (value.type) type(*value.type);
         types(value.type_arguments);
@@ -273,8 +292,12 @@ private:
         // '(' around it, as in `(-scale) as int`. `not` is a word and keeps
         // the space after it, and the negation a `return ... unless` implies
         // has no token (docs/design/Expressions030.md).
-        if ((value.kind == Expr::Kind::Unary && !value.spelled_not && !value.implicit) ||
-            value.kind == Expr::Kind::PrefixUpdate) {
+        // `!is` is one operator, written against nothing but its two
+        // tokens: `x !is T` (Expressions.md, Type tests).
+        if (value.kind == Expr::Kind::Unary && value.is_not && !value.spelled_not && value.operator_span)
+            hints_.glued.insert(value.operator_span->offset + 1);
+        else if ((value.kind == Expr::Kind::Unary && !value.spelled_not && !value.implicit) ||
+                 value.kind == Expr::Kind::PrefixUpdate) {
             bool found = false;
             in_span(value.span, [&](const Token& token) {
                 if (!found && token.text == value.text) {
@@ -328,7 +351,7 @@ private:
         for (const auto& operand : value.operands) expression(operand);
     }
 
-    // `new with(source) { a: x }` stays on one line when it is written on one
+    // `with(source) { a: x }` stays on one line when it is written on one
     // line; written over several, it has one replacement per line and a
     // trailing comma (docs/design/Records030.md, Formatter).
     void copy(const Expr& value) {
@@ -425,6 +448,9 @@ private:
                                value.kind == Declaration::Kind::Interface || value.kind == Declaration::Kind::Enum;
         bool head = false;
         bool found_body = false;
+        // A '(' inside the head's angle brackets, as in
+        // `implements Iterator<(K, V)>`, is a tuple type, not the body.
+        int angle_depth = 0;
         const Token* previous_token = nullptr;
         const bool single_line = source_.substr(value.span.offset, value.span.length).find_first_of("\r\n") ==
                                  std::string_view::npos;
@@ -435,11 +461,13 @@ private:
                           (value.generator && token.text == "iterator"))) head = true;
             else if (head && !found_body) {
                 if (token.text == "<" || token.text == ">") hints_.angles.insert(token.span.offset);
+                if (token.text == "<") ++angle_depth;
+                if (token.text == ">" && angle_depth > 0) --angle_depth;
                 // `class:Base (`, `module:Base (` and `interface<T>:Base<T> (`.
                 if (container && token.text == ":" && previous_token &&
                     (previous_token->kind == TokenKind::Keyword || previous_token->text == ">"))
                     hints_.base_colons.insert(token.span.offset);
-                if (token.text == "(") {
+                if (token.text == "(" && angle_depth == 0) {
                     found_body = true;
                     if (container) hints_.container_opens.insert(token.span.offset);
                     // An enum or a record written on one line stays on one line.
@@ -603,7 +631,29 @@ private:
         for (const auto& element : value.elements) pattern(element);
     }
 
+    // Whether `value` is a conditional written `if (c) a else b`.
+    bool spelled_if(const Expr& value) const {
+        if (value.kind != Expr::Kind::Conditional || value.operands.size() != 3) return false;
+        auto first = index_at(value.span.offset);
+        while (value.grouped && first < tokens_.size() && tokens_[first].text == "(") ++first;
+        return first < tokens_.size() && tokens_[first].text == "if";
+    }
+
     void statement(const Statement& value, bool inline_tags = false) {
+        if (value.kind == Statement::Kind::Return && !value.expressions.empty()) {
+            const auto keyword = index_at(value.span.offset);
+            for (const Expr* arm = &value.expressions.front(); keyword < tokens_.size() &&
+                                                               tokens_[keyword].text == "return" && spelled_if(*arm) &&
+                                                               !arm->grouped; arm = &arm->operands[2]) {
+                const auto from = arm->operands[1].span.offset + arm->operands[1].span.length;
+                for (auto i = index_at(from); i > 0 && i < tokens_.size() && tokens_[i].span.offset <
+                                                                                 arm->operands[2].span.offset; ++i) {
+                    if (tokens_[i].text == "else" && tokens_[i].span.line != tokens_[i - 1].span.line &&
+                        tokens_[i].span.column == tokens_[keyword].span.column)
+                        hints_.return_elses.insert(tokens_[i].span.offset);
+                }
+            }
+        }
         if (value.kind == Statement::Kind::Yield && !value.expressions.empty())
             hints_.keyword_operands.insert(value.expressions.front().span.offset);
         if (value.kind == Statement::Kind::Defer && !value.expressions.empty())
@@ -625,11 +675,25 @@ private:
             const auto index = index_at(value.keyword.offset + value.keyword.length);
             if (index < tokens_.size() && tokens_[index].text == "(") hints_.scope_parens.insert(tokens_[index].span.offset);
         }
-        if (value.kind == Statement::Kind::Do) {
+        // A `do` block's '}' keeps its `while`; a `loop` (its keyword set)
+        // has none.
+        if (value.kind == Statement::Kind::Do && value.keyword.length == 0) {
             const auto [open, close] = delimited(value.span.offset, "{", "}");
             if (close) hints_.do_closes.insert(close->span.offset);
         }
-        if (value.kind == Statement::Kind::If && value.keyword.length != 0) hints_.guards.insert(value.keyword.offset);
+        if (value.kind == Statement::Kind::If && value.keyword.length != 0) {
+            // `return unless (c) v;`: the guard's '(' is spaced as an `if`'s
+            // is, and so is a value after its ')', as in `unless (c) (v)`.
+            // The retired `return v unless g;` keeps its layout.
+            const auto word = index_at(value.keyword.offset);
+            const auto index = word + 1;
+            if (word > 0 && tokens_[word - 1].text == "return" && index < tokens_.size() && tokens_[index].text == "(") {
+                hints_.control_parens.insert(tokens_[index].span.offset);
+                const auto [open, close] = delimited(tokens_[index].span.offset, "(", ")");
+                const auto after = close ? index_at(close->span.offset + 1) : tokens_.size();
+                if (after < tokens_.size() && tokens_[after].text != ";") hints_.if_arms.insert(tokens_[after].span.offset);
+            }
+        }
         if (value.declaration) declaration(*value.declaration, inline_tags);
         if (value.binding_type) type(*value.binding_type);
         for (const auto& item : value.expressions) expression(item);
@@ -1114,7 +1178,8 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
         else if (hints.before.contains(item.offset)) { out.line(); structural = true; }
         // Tokens that never begin a wrapped line: they join the line before.
         const bool joins = text == "{" || text == ";" || text == "," || text == ")" || text == "]" || text == "}" ||
-                           (before == "}" && (text == "else" || text == "or" || text == "while")) ||
+                           (before == "}" && (text == "else" || text == "or" || text == "while") &&
+                            !(item.lines_before > 0 && hints.return_elses.contains(item.offset))) ||
                            (before == "}" && previous && hints.import_closes.contains(previous->offset)) ||
                            hints.deferred_calls.contains(item.offset);
         bool continuation = false;
@@ -1129,6 +1194,11 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
         const bool own_line = closer && item.lines_before > 0 && !delimiters.empty() &&
                               !delimiters.back().multiline && delimiters.back().broken && !in_tags();
         if (own_line) {
+            out.line();
+        } else if (item.lines_before > 0 && hints.return_elses.contains(item.offset)) {
+            // `return if (c) a` then `else b` on a line of its own, at the
+            // statement's indent, as the retired `return if (c) -> a;` and
+            // `else -> b;` were written.
             out.line();
         } else if (item.lines_before > 0 && before == "," && !delimiters.empty() && delimiters.back().multiline &&
                    delimiters.back().packed) {
@@ -1180,7 +1250,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
              keyword_of(*previous, "typeof")) &&
             // `not` is an operator word: `not (a)`, `not [x]` (Expressions030.md).
             before != "not";
-        if ((text == "(" || text == "[") && after_operand) space = false;
+        if ((text == "(" || text == "[") && after_operand && !hints.if_arms.contains(item.offset)) space = false;
         if (!space && previous && !previous->comment && previous->kind == TokenKind::Symbol &&
             item.kind == TokenKind::Symbol && would_merge(before, text))
             space = true;
@@ -1202,7 +1272,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
             if (control || body || hints.record_bodies.contains(item.offset) || hints.container_opens.contains(item.offset) ||
                 before == "module" ||
                 before == "class" || before == "interface" || before == "enum" || before == "singleton" ||
-                hints.keyword_operands.contains(item.offset) || before == "not" || before == ".." || before == "..=" ||
+                hints.keyword_operands.contains(item.offset) || hints.if_arms.contains(item.offset) || before == "not" || before == ".." || before == "..=" ||
                 before == "!==")
                 space = true;
             emit(text, continuation, space, anchor);
@@ -1249,8 +1319,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
             if (text == "}" && !hints.proposition_closes.contains(item.offset) && next != ";" && next != "," && next != ")" && next != "]" && !next_is_member &&
                 next != "(" && next != "}" && next != "else" && !(next == "while" && do_close) && next != "or" && next != "callback" &&
                 !hints.import_closes.contains(item.offset) &&
-                next != "=>" && next != "+" && next != "-" && next != "*" && next != "/" && next != "==" && next != "?" && next != ":" &&
-                !(i + 1 < items.size() && hints.guards.contains(items[i + 1].offset))) out.line();
+                next != "=>" && next != "+" && next != "-" && next != "*" && next != "/" && next != "==" && next != "?" && next != ":") out.line();
         } else {
             // Retain the lexical distinction between a binary operator and
             // a unary operator, and between adjacent operator tokens.

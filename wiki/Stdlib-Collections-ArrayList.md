@@ -156,7 +156,7 @@ The loop form depends on the source value.
 | For-each directly over the collection | Yes | Lowers to the iterator protocol when the source implements `Iterable<T>`. Every public collection, `Sequence`, and `IntRange` implement it; `tests/stdlib/for-each` loops over each one. |
 
 - **Iteration does not allocate per element.** `has_next` and `next` stay two calls. A single `next` returning `Optional<T>` would read well with `match`, but it would allocate an enum value for every element.
-- **Map iteration yields tuples.** A map's iterator returns `[K, V]`. The tuple is an immutable snapshot of the entry, which is an immutable snapshot of one association.
+- **Map iteration yields tuples.** A map's iterator returns `(K, V)`. The tuple is an immutable snapshot of the entry, which is an immutable snapshot of one association.
 - **No removal through iterators.** Collections remove in bulk with `remove_if` and `retain_if`.
 - **Fail-fast iterator objects.** A wrapper over a single built-in list uses that list's `uint64` structural version. Other mutable collections use a `uint64` modification count and increment it after each structural change. An iterator records its version when created. `has_next` and `next` compare first and trap on a difference. Replacing an element by index or replacing the value for an existing key is not structural.
 - The iteration order of every collection is specified in section 9.
@@ -184,7 +184,7 @@ These are the intended source-module contracts. Compiler support for the operati
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
 | `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -200,7 +200,7 @@ These are the intended source-module contracts. Compiler support for the operati
 
 The [`Std.Core.Pointer` module](https://github.com/Kayyo321/neura/blob/main/docs/lang/Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
 
-`Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `[A, B]` (`partition` returns `[ArrayList<T>, ArrayList<T>]`, `divide_and_remainder` returns `[BigInteger, BigInteger]`, `enumerate` yields `[int, T]`, and `zip` yields `[T, U]`), and a map entry is the tuple `[K, V]`. No API on this page takes an `Object`.
+`Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `(A, B)` (`partition` returns `(ArrayList<T>, ArrayList<T>)`, `divide_and_remainder` returns `(BigInteger, BigInteger)`, `enumerate` yields `(int, T)`, and `zip` yields `(T, U)`), and a map entry is the tuple `(K, V)`. No API on this page takes an `Object`.
 
 Named types are kept where the name carries a contract a tuple cannot: `RegexMatch` (group lookup by name), `FileMetadata` (three fields of unrelated types that will grow), and the value classes of `Std.Time`.
 
@@ -217,7 +217,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `scalar_at(s, offset) → uint32` | Decodes the character starting at `offset`. |
 | `is_boundary(s, offset) → bool` | True for 0, for the byte length, and for any offset whose byte is not a continuation byte. False out of range. |
 | `scalars(s)` | A built-in list of `uint32`: the scalar values in order. For-each works on it directly. |
-| `scalar_offsets(s)` | A built-in list of `[int, uint32]`: each starting offset with its scalar value. |
+| `scalar_offsets(s)` | A built-in list of `(int, uint32)`: each starting offset with its scalar value. |
 | `slice(s, start, end) → string`, `slice_from(s, start) → string` | Both ends on boundaries, `start` not above `end`. |
 | `equals(a, b) → bool`, `hash(s) → uint32`, `compare(a, b) → Ordering` | [Sections 5.2](Stdlib-Design#52-equality-hashing-and-text) and [5.3](Stdlib-Design#53-ordering). |
 | `starts_with(s, prefix)`, `ends_with(s, suffix)`, `contains(s, needle)` `→ bool` | The empty string is a prefix, suffix, and substring of every string. |
@@ -294,8 +294,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -389,8 +389,8 @@ A sequence is two native function values, and each operation is a closure over t
 | --- | --- |
 | `map<U>(f)`, `filter(keep)`, `flat_map<U>(f: (T) → U[list])` | |
 | `take(n)`, `skip(n)`, `take_while(test)`, `skip_while(test)` | A negative `n` traps. `take` stops pulling after `n` elements. |
-| `enumerate() → Sequence<[int, T]>` | Each element with its position from 0. |
-| `zip<U>(other: Sequence<U>) → Sequence<[T, U]>` | Ends with the shorter input. |
+| `enumerate() → Sequence<(int, T)>` | Each element with its position from 0. |
+| `zip<U>(other: Sequence<U>) → Sequence<(T, U)>` | Ends with the shorter input. |
 | `chain(other: Sequence<T>)`, `peek(action)` | |
 | `chunked(n)`, `windowed(n)` | Sequences of built-in lists, each list new. `n` below 1 traps. |
 | `sorted(c)`, `reversed()` | Buffer the whole input when first pulled. `sorted` is stable. |
@@ -399,7 +399,7 @@ A sequence is two native function values, and each operation is a closure over t
 | Terminal | Behavior |
 | --- | --- |
 | `to_list()`, `to_array_list()` | A built-in list; an `ArrayList<T>`. |
-| `partition(test) → [ArrayList<T>, ArrayList<T>]` | Matching elements first. |
+| `partition(test) → (ArrayList<T>, ArrayList<T>)` | Matching elements first. |
 | `fold<A>(initial: A, f: (A, T) → A) → A` | Left to right. |
 | `count() → int`, `for_each(action)` | `count` traps (reason 1) beyond the `int` range. |
 | `any(test)`, `all(test)`, `none(test)` `→ bool` | Stop at the first deciding element. |

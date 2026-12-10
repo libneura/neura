@@ -1,8 +1,8 @@
-error[E0572]: 'new with' copies a record, and this is the type parameter 'T'
- --> $DIR/type-parameter-source.nra:2:50
+error[E0572]: 'with' copies a record, and this is the type parameter 'T'
+ --> $DIR/type-parameter-source.nra:2:46
   |
-2 | let copy = func<T: class>(t: T) -> T => new with(t) { };
-  |                                                  ^ not a value of a record type
+2 | let copy = func<T: class>(t: T) -> T => with(t) { };
+  |                                              ^ not a value of a record type
   |
   = help: copy a value whose static type is a record
 

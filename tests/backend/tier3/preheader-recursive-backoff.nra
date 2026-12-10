@@ -15,7 +15,7 @@ let visit = func(values: int[list], bound: int, leaf_bound: int, depth: int, lat
         sum += value as int64;
     }
     if (depth > 0) {
-        last child_bound = depth == 1 ? leaf_bound : bound;
+        last child_bound = if (depth == 1) leaf_bound else bound;
         last subtotal = visit(values, child_bound, leaf_bound, depth - 1, late);
         return sum + subtotal + visit(values, bound, bound, 0, false);
     }

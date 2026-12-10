@@ -35,7 +35,7 @@ let DcapTests = module (
             test.assert(!signed.debug());
             test.assert_equal_int32(384, signed.qe_report().length);
             test.assert_equal_int32(5, signed.certification_type);
-            test.assert(signed.platform == (rows[i] == "sgx" ? dcap.Platform.Sgx : dcap.Platform.Tdx));
+            test.assert(signed.platform == (if (rows[i] == "sgx") dcap.Platform.Sgx else dcap.Platform.Tdx));
         }
     };
 

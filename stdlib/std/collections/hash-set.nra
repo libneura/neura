@@ -133,7 +133,7 @@ export let HashSet = module (
             last length = live.length;
             let entry = 0;
             while (entry < length) {
-                if (live[entry] && not other.contains(elements[entry])) {
+                if (live[entry] && !other.contains(elements[entry])) {
                     return false;
                 }
                 entry += 1;
@@ -195,7 +195,7 @@ export let HashSet = module (
         /// @brief Another HashSet of the same size whose elements this set all
         /// contains.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HashSet<T>) {
+            if (other !is that: HashSet<T>) {
                 return false;
             }
             if (that.size() != core.count) {
@@ -205,7 +205,7 @@ export let HashSet = module (
             last count = items.length;
             let i = 0;
             while (i < count) {
-                return false unless contains(items[i]);
+                return unless (contains(items[i])) false;
                 i += 1;
             }
             return true;
@@ -295,7 +295,7 @@ export let HashSet = module (
             last mask = core.mask;
             let slot = (hash & (mask as uint32)) as int;
             let free = -1;
-            do {
+            loop {
                 last entry = slots[slot];
                 if (entry == -1) {
                     if (free < 0) {
@@ -373,7 +373,7 @@ export let HashSet = module (
                 trap_with_message("collection modified during iteration");
             }
             last live = core.live;
-            while (position < live.length && not live[position]) {
+            while (position < live.length && !live[position]) {
                 position += 1;
             }
             return position < live.length;
@@ -381,7 +381,7 @@ export let HashSet = module (
 
         /// @brief Returns the next element and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
         export let next = func -> T {
-            if (not has_next()) {
+            if (!has_next()) {
                 trap_with_message("no such element");
             }
             last value = source[position];

@@ -16,8 +16,8 @@ let Point = class (
 
 let run = func(owner: UniquePointer<Point>, other: Point) -> bool {
     return owner.with_read<bool>(func(point: Point) -> bool {
-        let pair: [Point, int] = [point, 1];
-        let same: [Point, int] = [other, 1];
+        let pair: (Point, int) = (point, 1);
+        let same: (Point, int) = (other, 1);
         return pair.equals(same);
     });
 };

@@ -326,7 +326,7 @@ endif()
 
 check_rejection(float-remainder "let r: float64 = 1.5 % 2.0;" "2:[1-9][0-9]*" "operator '%' is not defined for float64")
 check_rejection(do-condition "do {} while (1);" "2:14" "expected bool or a class or interface reference, got int32")
-check_rejection(conditional-arm "let result: int = true ? 1 : false;" "2:30" "expected int32, got bool")
+check_rejection(conditional-arm "let result: int = if (true) 1 else false;" "2:36" "expected int32, got bool")
 check_rejection(const-update [=[
 const Fixed = 1;
 Fixed++;
@@ -477,8 +477,8 @@ let Option = enum (None, Some(int));
 let result = Option.Some(true);
 ]=] "3:[1-9][0-9]*" "expected int32, got bool")
 check_rejection(wrong-tuple-arity [=[
-let f = func() -> [int, bool] { return [1, true]; };
-let [value] = f();
+let f = func() -> (int, bool) { return [1, true]; };
+let (value,) = f();
 ]=] "3:1" "destructuring requires a tuple with one element per binding")
 
 check_rejection(chain-with-comparison [=[
@@ -946,20 +946,20 @@ let a: Locked = new;
 check_rejection(new-in-untyped-list "let items = [new];" "2:14" "E0420")
 
 # Typed multi-binding (Types.md, Tuples).
-check_rejection(multi-binding-value-count "let [a, b] = 1, 2, 3;" "2:14" "E0436.*3 values for 2 names")
-check_rejection(multi-binding-type-count "let [a, b]: [int] = 1, 2;" "2:13" "E0436.*1 type for 2 names")
-check_rejection(multi-binding-annotation "let [a, b]: int[] = 1, 2;" "2:13" "E0437")
-check_rejection(multi-binding-element-type "let [a, b]: [int, string] = 1, 2;" "2:32" "E0403.*expected string, got int32")
-check_rejection(multi-binding-tuple-type "let [a, b]: [int, string] = [1, 2];" "2:33" "E0403.*expected string, got int32")
+check_rejection(multi-binding-value-count "let (a, b) = 1, 2, 3;" "2:14" "E0436.*3 values for 2 names")
+check_rejection(multi-binding-type-count "let (a, b): (int,) = 1, 2;" "2:13" "E0436.*1 type for 2 names")
+check_rejection(multi-binding-annotation "let (a, b): int[] = 1, 2;" "2:13" "E0437")
+check_rejection(multi-binding-element-type "let (a, b): (int, string) = 1, 2;" "2:32" "E0403.*expected string, got int32")
+check_rejection(multi-binding-tuple-type "let (a, b): (int, string) = (1, 2);" "2:33" "E0403.*expected string, got int32")
 check_rejection(multi-binding-names-not-in-scope [=[
 let f = func() -> int {
-    let [a, b] = 1, a;
+    let (a, b) = 1, a;
     return b;
 };
 ]=] "3:21" "E0304.*unknown name 'a'")
 check_rejection(multi-binding-duplicate [=[
 let f = func() -> int {
-    let [a, a] = 1, 2;
+    let (a, a) = 1, 2;
     return a;
 };
 ]=] "3:13" "E0301.*duplicate local binding 'a'")
@@ -1008,7 +1008,7 @@ let p: class (
 ) = new;
 let f = func() { p.id = 3; };
 ]=] "8:18" "E0445")
-check_rejection(anonymous-last-destructuring "let f = func() { last [a, b] = 1, 2; };" "2:18" "E0536")
+check_rejection(anonymous-last-destructuring "let f = func() { last (a, b) = 1, 2; };" "2:18" "E0536")
 file(WRITE "${TEST_DIR}/anonymous-behaviour.nra" [=[
 let p: class ( export last id: int = 1; ) = new;
 let limits: class (
@@ -1055,7 +1055,7 @@ let Named = interface ( let name = func() -> string; );
 let thing: class = new Point();
 let tested = thing is class;
 let back = thing as class;
-let pick = func(c: bool, a: Point, b: class) -> class => c ? a as class : b;
+let pick = func(c: bool, a: Point, b: class) -> class => if (c) a as class else b;
 let empty: class () = new;
 let derived: class : Point implements Named ( export let name = func() -> string => "d"; ) = new;
 let named: class implements Named ( export let name = func() -> string => "n"; ) = new;
@@ -1243,7 +1243,7 @@ let Lib = module (
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let plain = Lib.text<int32>(3);
-        let pair = Lib.text<[int32, string]>([1, "a"]);
+        let pair = Lib.text<(int32, string)>((1, "a"));
         return program.ExitCode.Ok;
     };
 );

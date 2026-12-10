@@ -1480,10 +1480,11 @@ std::string type_display(const IrProgram& program, const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
         return type_display(program, type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
     if (type.kind == TypeKind::Tuple) {
-        std::string text = "[";
+        // Types.md, Tuples: `(A, B)`, or `(A,)` for one element.
+        std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i)
             text += (i ? ", " : "") + type_display(program, type.arguments[i]);
-        return text + "]";
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     std::string text = valid(program, type.symbol) && (type.kind == TypeKind::Enum || type.kind == TypeKind::Object)
                            ? program.symbols[type.symbol].name

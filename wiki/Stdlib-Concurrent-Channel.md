@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
   Closes the channel. Closing again does nothing. Afterwards a send reports Closed; parked senders wake with Closed and their values are not delivered; receivers see Closed once the buffer is empty.
 - **Channel.Closer** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L130)
   Names the closing end.
-- **Channel** · [`export let open = func<T>(capacity: int) -> [Sender<T>, Receiver<T>, Closer<T>]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L136)
+- **Channel** · [`export let open = func<T>(capacity: int) -> (Sender<T>, Receiver<T>, Closer<T>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/concurrent/channel.nra#L136)
   Opens a channel that buffers `capacity` values of the transferable type T. Capacity 0 is a rendezvous: each send waits for its receive. A negative capacity traps. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

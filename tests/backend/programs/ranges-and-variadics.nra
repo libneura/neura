@@ -38,7 +38,7 @@ let Main = module:program.Entry (
         test.assert(dynamic.version == 0);
         test.assert((5 .. -2 : -3) === [5, 2, -1]);
         test.assert_equal_int32(0, (0 .. 5 : -1).length);
-        test.assert_equal_int32(0, (true ? 3 .. 3 : 0 .. 8 : 2).length);
+        test.assert_equal_int32(0, (if (true) 3 .. 3 else 0 .. 8 : 2).length);
 
         let extremes: int64[] = {-9223372036854775808 .. 9223372036854775807 : 9223372036854775807};
         test.assert(extremes === [-9223372036854775808, -1, 9223372036854775806]);

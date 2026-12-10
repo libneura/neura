@@ -57,7 +57,7 @@ export let Main = module:program.Entry (
             let started = spawn start_and_return();
             console.print_line("started and returned: " + started.join().to_string());
         }
-        let [never, waiting, closer] = channels.open<int>(0);
+        let (never, waiting, closer) = channels.open<int>(0);
         let _ = waiting.receive();
         return program.ExitCode.Ok;
     };

@@ -103,8 +103,8 @@ export let Jwe = module (
         WrapAlgorithm.A256Kw => 32,
     };
 
-    let iv_length = func(enc: ContentEncryption) -> int => cbc_mode(enc) ? 16 : 12;
-    let tag_length = func(enc: ContentEncryption) -> int => cbc_mode(enc) ? cek_length(enc) / 2 : 16;
+    let iv_length = func(enc: ContentEncryption) -> int => if (cbc_mode(enc)) 16 else 12;
+    let tag_length = func(enc: ContentEncryption) -> int => if (cbc_mode(enc)) cek_length(enc) / 2 else 16;
 
     let require_encryption = func(enc: ContentEncryption) {
         crypto_policy.require(match (enc) {
@@ -437,7 +437,7 @@ export let Jwe = module (
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not right: RsaWrappingKey) {
+            if (other !is right: RsaWrappingKey) {
                 return false;
             }
             return encryption == right.encryption && public_key.equals(right.public_key);
@@ -519,7 +519,7 @@ export let Jwe = module (
             }
             last result = open_and_inflate(encryption, cek, fields);
             words.wipe(cek);
-            return accepted ? result : auth_error<uint8[list]>();
+            return if (accepted) result else auth_error<uint8[list]>();
         };
 
         /// @brief A fixed placeholder for the key.
@@ -543,7 +543,7 @@ export let Jwe = module (
     };
 
     let ecdh_id = func(alg: EcdhAlgorithm, enc: ContentEncryption) -> string =>
-        alg == EcdhAlgorithm.Es ? content_name(enc) : ecdh_name(alg);
+        if (alg == EcdhAlgorithm.Es) content_name(enc) else ecdh_name(alg);
 
     let require_ecdh = func(curve: ecdsa.Curve, alg: EcdhAlgorithm, enc: ContentEncryption) {
         if (curve == ecdsa.Curve.Secp256k1) {
@@ -599,7 +599,7 @@ export let Jwe = module (
         /// @see [Std.Crypto.Token.Jwe](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not right: EcdhEncryptionKey) {
+            if (other !is right: EcdhEncryptionKey) {
                 return false;
             }
             return algorithm == right.algorithm && encryption == right.encryption && public_key.equals(right.public_key);
@@ -666,7 +666,7 @@ export let Jwe = module (
             }
         };
 
-        let wrapped_length = func -> int => algorithm == EcdhAlgorithm.Es ? 0 : cek_length(encryption) + 8;
+        let wrapped_length = func -> int => if (algorithm == EcdhAlgorithm.Es) 0 else cek_length(encryption) + 8;
 
         let open_fields = func(fields: OpenFields, parameters: jwe_ecdh.Parameters) -> Result<uint8[list]> {
             let agreed = jwe_ecdh.derive(key, parameters.public_key, ecdh_id(algorithm, encryption),
@@ -735,7 +735,7 @@ export let Jwe = module (
                 words.wipe(block);
             }
         }
-        if (not constant_time.ct_eq(words.slice(data, 0, 8), wrap_iv())) {
+        if (!constant_time.ct_eq(words.slice(data, 0, 8), wrap_iv())) {
             words.wipe(data);
             return auth_error<uint8[list]>();
         }
@@ -765,7 +765,7 @@ export let Jwe = module (
     let seal_content = func(enc: ContentEncryption, cek: uint8[list], iv: uint8[list], plaintext: uint8[list],
         aad: uint8[list]) -> uint8[list] {
         require_encryption(enc);
-        if (not cbc_mode(enc)) {
+        if (!cbc_mode(enc)) {
             return new aes_gcm.AesGcm(cek).seal(iv, plaintext, aad);
         }
         let aes_key = words.slice(cek, tag_length(enc), cek.length);
@@ -778,7 +778,7 @@ export let Jwe = module (
     let open_content = func(enc: ContentEncryption, cek: uint8[list], iv: uint8[list], ciphertext: uint8[list],
         tag: uint8[list], aad: uint8[list]) -> Result<uint8[list]> {
         require_encryption(enc);
-        if (not cbc_mode(enc)) {
+        if (!cbc_mode(enc)) {
             match (new aes_gcm.AesGcm(cek).open(iv, words.concat(ciphertext, tag), aad)) {
                 Result.Ok(plaintext) => {
                     return Result<uint8[list]>.Ok(plaintext);
@@ -788,7 +788,7 @@ export let Jwe = module (
                 },
             }
         }
-        if (not constant_time.ct_eq(cbc_tag(enc, cek, aad, iv, ciphertext), tag)) {
+        if (!constant_time.ct_eq(cbc_tag(enc, cek, aad, iv, ciphertext), tag)) {
             return auth_error<uint8[list]>();
         }
         let aes_key = words.slice(cek, tag_length(enc), cek.length);
@@ -803,7 +803,7 @@ export let Jwe = module (
     let validate_header = func(bytes: uint8[list], expected_alg: string, expected_enc: ContentEncryption)
         -> Result<Unit> => validate_header_members(jose.parse_object_bytes(bytes, InvalidJwe)?, expected_alg, expected_enc);
 
-    let validate_header_members = func(members: [string, json.JsonValue][list], expected_alg: string,
+    let validate_header_members = func(members: (string, json.JsonValue)[list], expected_alg: string,
         expected_enc: ContentEncryption) -> Result<Unit> {
         last alg = jose.required_text(members, "alg", InvalidJwe)?;
         last enc = jose.required_text(members, "enc", InvalidJwe)?;
@@ -827,7 +827,7 @@ export let Jwe = module (
         last header_part = jose.encode(protected);
         // RFC 7516 section 5.1, step 13: compress before encrypting when the header asks for it.
         last zipped = zip_requested(protected);
-        last content = zipped ? core.compress_raw(plaintext) : plaintext;
+        last content = if (zipped) core.compress_raw(plaintext) else plaintext;
         last sealed_bytes = seal_content(enc, cek, iv, content, words.utf8(header_part));
         if (zipped) {
             words.wipe(content);
@@ -839,14 +839,14 @@ export let Jwe = module (
 
     let OpenFields = class (
         export last protected_bytes: uint8[list];
-        export last members: [string, json.JsonValue][list];
+        export last members: (string, json.JsonValue)[list];
         export last aad: uint8[list];
         export last wrapped: uint8[list];
         export last iv: uint8[list];
         export last ciphertext: uint8[list];
         export last tag: uint8[list];
 
-        export let init = func(protected: uint8[list], header_members: [string, json.JsonValue][list],
+        export let init = func(protected: uint8[list], header_members: (string, json.JsonValue)[list],
             content_aad, encrypted_key, nonce, body, authentication_tag: uint8[list]) {
             protected_bytes = protected;
             members = header_members;
@@ -865,8 +865,8 @@ export let Jwe = module (
 
     let decode_encrypted_key = func(part: string, expected_length: int) -> Result<uint8[list]> {
         if (expected_length == 0) {
-            return part == "" ? Result<uint8[list]>.Ok(new)
-                : jose.fail<uint8[list]>(InvalidJwe, "a direct JWE must have an empty encrypted-key segment");
+            return if (part == "") Result<uint8[list]>.Ok(new)
+                else jose.fail<uint8[list]>(InvalidJwe, "a direct JWE must have an empty encrypted-key segment");
         }
         // RFC 7516 section 11.5 requires one failure for an invalid encrypted key.
         return match (decode_part(part, "invalid encrypted key")) {
@@ -892,14 +892,14 @@ export let Jwe = module (
         expected_enc: ContentEncryption, wrapped_length: int) -> Result<OpenFields> {
         last envelope = jwe_json.parse(serialized, recipient_index, content_name(expected_enc))?;
         validate_header_members(envelope.members, expected_alg, expected_enc)?;
-        if (not constant_time.ct_eq(envelope.external_aad, aad)) {
+        if (!constant_time.ct_eq(envelope.external_aad, aad)) {
             return auth_error<OpenFields>();
         }
         return decode_fields(new, envelope.members, envelope.aad, envelope.encrypted_key, envelope.iv, envelope.ciphertext,
             envelope.tag, expected_enc, wrapped_length);
     };
 
-    let decode_fields = func(protected: uint8[list], members: [string, json.JsonValue][list], aad: uint8[list],
+    let decode_fields = func(protected: uint8[list], members: (string, json.JsonValue)[list], aad: uint8[list],
         key_segment, iv_segment, body_segment, tag_segment: string, expected_enc: ContentEncryption, wrapped_length: int)
         -> Result<OpenFields> {
         last wrapped = decode_encrypted_key(key_segment, wrapped_length)?;
@@ -922,13 +922,13 @@ export let Jwe = module (
         }
     };
 
-    let gcm_parameters = func(members: [string, json.JsonValue][list]) -> Result<[uint8[list], uint8[list]]> {
+    let gcm_parameters = func(members: (string, json.JsonValue)[list]) -> Result<(uint8[list], uint8[list])> {
         last iv = jose.required_bytes(members, "iv", InvalidJwe)?;
         last tag = jose.required_bytes(members, "tag", InvalidJwe)?;
         if (iv.length != 12 || tag.length != 16) {
-            return jose.fail<[uint8[list], uint8[list]]>(InvalidJwe, "incorrect JWE AES-GCM wrapping IV or tag length");
+            return jose.fail<(uint8[list], uint8[list])>(InvalidJwe, "incorrect JWE AES-GCM wrapping IV or tag length");
         }
-        return Result<[uint8[list], uint8[list]]>.Ok([iv, tag]);
+        return Result<(uint8[list], uint8[list])>.Ok((iv, tag));
     };
 
     let check_gcm_material = func(enc: ContentEncryption, cek, content_iv, wrapping_iv: uint8[list]) {
@@ -938,7 +938,7 @@ export let Jwe = module (
         }
     };
 
-    let wrap_gcm = func(key: GcmWrappingKey, cek, wrapping_iv: uint8[list]) -> [uint8[list], uint8[list]] {
+    let wrap_gcm = func(key: GcmWrappingKey, cek, wrapping_iv: uint8[list]) -> (uint8[list], uint8[list]) {
         let kek = key.expose();
         if (constant_time.ct_eq(cek, kek)) {
             words.wipe(kek);
@@ -946,12 +946,12 @@ export let Jwe = module (
         }
         defer words.wipe(kek);
         last sealed_bytes = new aes_gcm.AesGcm(kek).seal(wrapping_iv, cek, new);
-        return [words.slice(sealed_bytes, 0, cek.length), words.slice(sealed_bytes, cek.length, sealed_bytes.length)];
+        return (words.slice(sealed_bytes, 0, cek.length), words.slice(sealed_bytes, cek.length, sealed_bytes.length));
     };
 
     let seal_gcm = func(key: GcmWrappingKey, plaintext, cek, content_iv, wrapping_iv: uint8[list]) -> Result<string> {
         check_gcm_material(key.encryption, cek, content_iv, wrapping_iv);
-        let [encrypted_key, tag] = wrap_gcm(key, cek, wrapping_iv);
+        let (encrypted_key, tag) = wrap_gcm(key, cek, wrapping_iv);
         last protected = words.utf8("{\"alg\":" .. jose.quote(gcm_wrap_name(key.algorithm))
             .. ",\"enc\":" .. jose.quote(content_name(key.encryption)) .. ",\"iv\":" .. jose.quote(jose.encode(wrapping_iv))
             .. ",\"tag\":" .. jose.quote(jose.encode(tag)) .. "}");
@@ -963,12 +963,12 @@ export let Jwe = module (
         check_gcm_material(key.encryption, cek, content_iv, wrapping_iv);
         last protected = words.utf8(header_text);
         validate_header(protected, gcm_wrap_name(key.algorithm), key.encryption)?;
-        let [header_iv, header_tag] = gcm_parameters(jose.parse_object_bytes(protected, InvalidJwe)?)?;
-        if (not constant_time.ct_eq(wrapping_iv, header_iv)) {
+        let (header_iv, header_tag) = gcm_parameters(jose.parse_object_bytes(protected, InvalidJwe)?)?;
+        if (!constant_time.ct_eq(wrapping_iv, header_iv)) {
             return jose.fail<string>(InvalidJwe, "protected JWE AES-GCM wrapping IV differs from the supplied IV");
         }
-        let [encrypted_key, tag] = wrap_gcm(key, cek, wrapping_iv);
-        if (not constant_time.ct_eq(tag, header_tag)) {
+        let (encrypted_key, tag) = wrap_gcm(key, cek, wrapping_iv);
+        if (!constant_time.ct_eq(tag, header_tag)) {
             return jose.fail<string>(InvalidJwe, "protected JWE AES-GCM wrapping tag differs from the generated tag");
         }
         return Result<string>.Ok(encode(protected, key.encryption, cek, encrypted_key, content_iv, plaintext));
@@ -986,7 +986,7 @@ export let Jwe = module (
     };
 
     let open_gcm = func(key: GcmWrappingKey, fields: OpenFields) -> Result<uint8[list]> {
-        let [wrapping_iv, wrapping_tag] = gcm_parameters(fields.members)?;
+        let (wrapping_iv, wrapping_tag) = gcm_parameters(fields.members)?;
         let kek = key.expose();
         defer words.wipe(kek);
         last unwrapped = new aes_gcm.AesGcm(kek).open(wrapping_iv, words.concat(fields.wrapped, wrapping_tag), new);
@@ -1001,7 +1001,7 @@ export let Jwe = module (
         }
     };
 
-    let pbes2_iterations = func(members: [string, json.JsonValue][list], limit: int) -> Result<int> {
+    let pbes2_iterations = func(members: (string, json.JsonValue)[list], limit: int) -> Result<int> {
         match (json.member(members, "p2c")) {
             Optional.Some(json.JsonValue.Number(text)) => {
                 match (json.number_to_int64(text)) {
@@ -1019,13 +1019,13 @@ export let Jwe = module (
         return jose.fail<int>(InvalidJwe, "JWE PBES2 p2c must be a positive JSON integer");
     };
 
-    let pbes2_parameters = func(members: [string, json.JsonValue][list], limit: int) -> Result<[uint8[list], int]> {
+    let pbes2_parameters = func(members: (string, json.JsonValue)[list], limit: int) -> Result<(uint8[list], int)> {
         last iterations = pbes2_iterations(members, limit)?;
         last salt = jose.required_bytes(members, "p2s", InvalidJwe)?;
         if (salt.length < 8) {
-            return jose.fail<[uint8[list], int]>(InvalidJwe, "JWE PBES2 salt input must be at least 8 bytes");
+            return jose.fail<(uint8[list], int)>(InvalidJwe, "JWE PBES2 salt input must be at least 8 bytes");
         }
-        return Result<[uint8[list], int]>.Ok([salt, iterations]);
+        return Result<(uint8[list], int)>.Ok((salt, iterations));
     };
 
     let derive_pbes2 = func(key: Pbes2Key, salt_input: uint8[list], iterations: int) -> uint8[list] {
@@ -1056,8 +1056,8 @@ export let Jwe = module (
         }
         last protected = words.utf8(header_text);
         validate_header(protected, pbes2_name(key.algorithm), key.encryption)?;
-        let [header_salt, header_count] = pbes2_parameters(jose.parse_object_bytes(protected, InvalidJwe)?, key.iteration_limit)?;
-        if (iterations != header_count || not constant_time.ct_eq(salt, header_salt)) {
+        let (header_salt, header_count) = pbes2_parameters(jose.parse_object_bytes(protected, InvalidJwe)?, key.iteration_limit)?;
+        if (iterations != header_count || !constant_time.ct_eq(salt, header_salt)) {
             return jose.fail<string>(InvalidJwe, "protected JWE PBES2 parameters differ from the supplied parameters");
         }
         let kek = derive_pbes2(key, salt, iterations);
@@ -1087,7 +1087,7 @@ export let Jwe = module (
     };
 
     let open_pbes2 = func(key: Pbes2Key, fields: OpenFields) -> Result<uint8[list]> {
-        let [salt, iterations] = pbes2_parameters(fields.members, key.iteration_limit)?;
+        let (salt, iterations) = pbes2_parameters(fields.members, key.iteration_limit)?;
         let kek = derive_pbes2(key, salt, iterations);
         defer words.wipe(kek);
         let cek = unwrap(new aes_block.AesBlock(kek), fields.wrapped)?;
@@ -1105,16 +1105,16 @@ export let Jwe = module (
     /// inflates the plaintext to at most MaxDecompressedSize bytes (RFC 7516 section 5.2, step 17).
     let open_and_inflate = func(enc: ContentEncryption, cek: uint8[list], fields: OpenFields) -> Result<uint8[list]> {
         last opened = open_content(enc, cek, fields.iv, fields.ciphertext, fields.tag, fields.aad)?;
-        if (not jose.has(fields.members, "zip")) {
+        if (!jose.has(fields.members, "zip")) {
             return Result<uint8[list]>.Ok(opened);
         }
         last inflated = core.decompress_raw(opened, MaxDecompressedSize);
         words.wipe(opened);
         return match (inflated) {
             Result.Ok(bytes) => Result<uint8[list]>.Ok(bytes),
-            Result.Err(problem) => jose.fail<uint8[list]>(InvalidJwe, is_output_limit(problem)
-                ? "decompressed JWE plaintext exceeds " .. MaxDecompressedSize.to_string() .. " bytes"
-                : "invalid compressed JWE plaintext"),
+            Result.Err(problem) => jose.fail<uint8[list]>(InvalidJwe, if (is_output_limit(problem))
+                "decompressed JWE plaintext exceeds " .. MaxDecompressedSize.to_string() .. " bytes"
+                else "invalid compressed JWE plaintext"),
         };
     };
 
@@ -1133,7 +1133,7 @@ export let Jwe = module (
         ecdh_cek_input_length(key) + iv_length(key.encryption);
 
     let ecdh_cek_input_length = func(key: EcdhEncryptionKey) -> int =>
-        key.algorithm == EcdhAlgorithm.Es ? 0 : cek_length(key.encryption);
+        if (key.algorithm == EcdhAlgorithm.Es) 0 else cek_length(key.encryption);
 
     let check_ephemeral = func(key: EcdhEncryptionKey, ephemeral: ecdsa.EcPrivateKey, cek, iv: uint8[list]) {
         if (ephemeral.is_wiped()) {
@@ -1177,7 +1177,7 @@ export let Jwe = module (
         last bytes = words.utf8(protected);
         validate_header(bytes, ecdh_name(key.algorithm), key.encryption)?;
         last parameters = jwe_ecdh.parse(bytes, key.public_key.curve)?;
-        if (not constant_time.ct_eq(parameters.public_key.to_sec1(false), ephemeral.public_key_bytes())) {
+        if (!constant_time.ct_eq(parameters.public_key.to_sec1(false), ephemeral.public_key_bytes())) {
             return jose.fail<string>(InvalidJwe, "JWE epk does not match the supplied ephemeral key");
         }
         return seal_ecdh_body(key, plaintext, ephemeral, cek, iv, bytes, parameters.apu, parameters.apv);

@@ -31,7 +31,7 @@ export let Json = module (
         Number(string),
         Text(string),
         Array(JsonValue[list]),
-        Object([string, JsonValue][list])
+        Object((string, JsonValue)[list])
     );
 
     /// @brief The deepest nesting of arrays and objects that parse accepts.
@@ -55,7 +55,7 @@ export let Json = module (
 
     /// @brief The value of the first member with the name.
     .[NoDiscard, Pure, ThreadSafe]
-    export let member = func(members: [string, JsonValue][list], name: string) -> Optional<JsonValue> {
+    export let member = func(members: (string, JsonValue)[list], name: string) -> Optional<JsonValue> {
         for (let entry in members) {
             if (entry[0] == name) {
                 return Optional<JsonValue>.Some(entry[1]);
@@ -247,7 +247,7 @@ export let Json = module (
     /// @brief A StringMap from each member name to its value, in member order. For a repeated name the last
     /// value wins and the name keeps its first position, as in parse.
     .ThreadSafe
-    export let index = func(members: [string, JsonValue][list]) -> StringMap<JsonValue> {
+    export let index = func(members: (string, JsonValue)[list]) -> StringMap<JsonValue> {
         last map = string_maps.create<JsonValue>();
         for (let entry in members) {
             map.set(entry[0], entry[1]);
@@ -302,7 +302,7 @@ export let Json = module (
 
         /// @brief Records only the first parse failure and returns the failure sentinel.
         let fail = func(kind: ParseErrorKind, offset: int, message: string) -> int {
-            if (not failed) {
+            if (!failed) {
                 failed = true;
                 failure_kind = kind;
                 failure_offset = offset;
@@ -411,7 +411,7 @@ export let Json = module (
                 value = JsonValue.Array(items);
                 return p + 1;
             }
-            do {
+            loop {
                 p = value_at(text, count, p, depth);
                 if (p < 0) {
                     return p;
@@ -444,7 +444,7 @@ export let Json = module (
             if (depth > MaxDepth) {
                 return fail(ParseErrorKind.OutOfRange, start, "nesting deeper than 512");
             }
-            last members: [string, JsonValue][list] = new;
+            last members: (string, JsonValue)[list] = new;
             // The member names, read without unpacking the tuples, and the
             // member positions by name once the object is large enough
             // that scanning for a repeated name would cost more.
@@ -455,7 +455,7 @@ export let Json = module (
                 value = JsonValue.Object(members);
                 return p + 1;
             }
-            do {
+            loop {
                 p = skip_whitespace(text, count, p);
                 if (p == count) {
                     return end_of_input(count);
@@ -510,9 +510,9 @@ export let Json = module (
                     }
                 }
                 if (existing >= 0) {
-                    members[existing] = [names[existing], member_value];
+                    members[existing] = (names[existing], member_value);
                 } else {
-                    members.append([name, member_value]);
+                    members.append((name, member_value));
                     names.append(name);
                 }
                 if (p == count) {
@@ -656,7 +656,7 @@ export let Json = module (
         };
 
         /// @brief Names the parser and whether it has failed.
-        export override let to_string = func -> string => "Parser(" .. (failed ? "failed" : "ok") .. ")";
+        export override let to_string = func -> string => "Parser(" .. (if (failed) "failed" else "ok") .. ")";
     );
 
     /// @brief The first offset at or after `start` that is not JSON whitespace (space, tab, LF, CR), or
@@ -743,7 +743,7 @@ export let Json = module (
         }
         if (i < count && text.byte_at(i) == 46) {
             i++;
-            if (i == count || not is_digit(text.byte_at(i))) {
+            if (i == count || !is_digit(text.byte_at(i))) {
                 return -1 - i;
             }
             i = digits_end(text, i + 1);
@@ -753,7 +753,7 @@ export let Json = module (
             if (i < count && (text.byte_at(i) == 43 || text.byte_at(i) == 45)) {
                 i++;
             }
-            if (i == count || not is_digit(text.byte_at(i))) {
+            if (i == count || !is_digit(text.byte_at(i))) {
                 return -1 - i;
             }
             i = digits_end(text, i + 1);
@@ -851,7 +851,7 @@ export let Json = module (
                         out.append(44);
                     }
                     new_line(out, indent, level + 1);
-                    let [name, member_value] = members[i];
+                    let (name, member_value) = members[i];
                     append_string(out, name);
                     out.append(58);
                     if (indent >= 0) {
@@ -954,8 +954,8 @@ export let Json = module (
 
     /// @brief Text from bytes this module built from whole characters.
     let text_of = func(bytes: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(bytes);
-        if (not valid) {
+        let (valid, text) = string.from_utf8(bytes);
+        if (!valid) {
             trap_with_message("invalid state: built text is not UTF-8");
         }
         return text;
@@ -979,13 +979,13 @@ export let Json = module (
             return false;
         }
         for (let i = 0; i < count; i++) {
-            return false unless equals(a[i], b[i]);
+            return unless (equals(a[i], b[i])) false;
         }
         return true;
     };
 
     /// @brief Compares object members without regard to order, with a fast path for matching order.
-    let objects_equal = func(a: [string, JsonValue][list], b: [string, JsonValue][list]) -> bool {
+    let objects_equal = func(a: (string, JsonValue)[list], b: (string, JsonValue)[list]) -> bool {
         last count = a.length;
         if (count != b.length) {
             return false;
@@ -995,11 +995,11 @@ export let Json = module (
         while (i < count && a[i][0] == b[i][0] && equals(a[i][1], b[i][1])) {
             i++;
         }
-        return if (i == count) -> true else -> each_matched(a, b) && each_matched(b, a);
+        return if (i == count) true else each_matched(a, b) && each_matched(b, a);
     };
 
     /// @brief Whether each member of `a` has a member of `b` with the same name and an equal value.
-    let each_matched = func(a: [string, JsonValue][list], b: [string, JsonValue][list]) -> bool {
+    let each_matched = func(a: (string, JsonValue)[list], b: (string, JsonValue)[list]) -> bool {
         for (let entry in a) {
             let found = false;
             for (let other in b) {
@@ -1008,7 +1008,7 @@ export let Json = module (
                     break;
                 }
             }
-            return false unless found;
+            return unless (found) false;
         }
         return true;
     };
@@ -1023,7 +1023,7 @@ export let Json = module (
     };
 
     /// @brief Combines distinct member-pair hashes without regard to member order.
-    let object_hash = func(members: [string, JsonValue][list]) -> uint32 {
+    let object_hash = func(members: (string, JsonValue)[list]) -> uint32 {
         last pairs: uint32[list] = new;
         for (let entry in members) {
             pairs.append(hashing.combine(entry[0].hash_code(), hash(entry[1])));
@@ -1044,7 +1044,7 @@ export let Json = module (
         if (a < b) {
             return Ordering.Less;
         }
-        return if (a > b) -> Ordering.Greater else -> Ordering.Equal;
+        return if (a > b) Ordering.Greater else Ordering.Equal;
     };
 
     /// @brief The canonical text of a JSON number: "0" for zero; otherwise an optional "-", the digits without
@@ -1085,7 +1085,7 @@ export let Json = module (
                 digits.append(b);
             }
         }
-        return "0" unless started;
+        return unless (started) "0";
         // value = digits * 10^(exponent - fraction digits); strip the
         // trailing zeros into the adjustment.
         let adjustment = (fraction_start - fraction_end) as int64;
@@ -1112,7 +1112,7 @@ export let Json = module (
         if (negative) {
             prefix = "-";
         }
-        let [_, significand] = string.from_utf8(digits);
+        let (_, significand) = string.from_utf8(digits);
         return prefix .. significand .. "e" .. exponent_sum(exponent, exponent_negative, adjustment);
     };
 
@@ -1170,7 +1170,7 @@ export let Json = module (
         for (let m = first; m < length; m++) {
             kept.append(bytes[m]);
         }
-        let [_, sum] = string.from_utf8(kept);
+        let (_, sum) = string.from_utf8(kept);
         return sum;
     };
 
@@ -1313,7 +1313,7 @@ export let Json = module (
             if (depth > MaxDepth) {
                 return -1;
             }
-            last members: [string, JsonValue][list] = new;
+            last members: (string, JsonValue)[list] = new;
             let p = skip_whitespace(text, count, start + 1);
             if (p < count && text.byte_at(p) == 125) {
                 value = JsonValue.Object(members);
@@ -1333,7 +1333,7 @@ export let Json = module (
                 if (p < 0) {
                     return p;
                 }
-                members.append([name, value]);
+                members.append((name, value));
                 p = skip_whitespace(text, count, p);
                 if (p == count) {
                     return -1;
@@ -1367,7 +1367,7 @@ export let Json = module (
                 return -1;
             }
             let decoder = escaped_string;
-            if (not decoder) {
+            if (!decoder) {
                 decoder = new Parser();
                 escaped_string = decoder;
             }

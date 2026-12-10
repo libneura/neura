@@ -1,0 +1,9 @@
+// A member named `last` called with two arguments stays a call, which
+// lowering reports as the reserved name it is (E0284), not E0536.
+let Pair = class (
+    export let last = func(a: int32, b: int32) -> int32 => a + b;
+    export let both = func() -> bool {
+        last(1, 2);
+        return last(3, 4) == 7;
+    };
+);

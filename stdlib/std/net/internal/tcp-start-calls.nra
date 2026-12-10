@@ -15,9 +15,9 @@ export let TcpStartCalls = module (
     /// limit): one request that the host continues until the socket has taken all of it, the timeout passes, or a
     /// cancel reaches it, answering the count taken and a code (0, 12 or 15).
     export let start_write = func(socket: int64, data: uint8[list], timeout_nanos: int64)
-        -> started.Started<[int, uint32]> host("neura.net.write", 4);
+        -> started.Started<(int, uint32)> host("neura.net.write", 4);
 
     /// @brief Starts the accept of `TcpListener.accept`.
-    export let start_accept = func(listener: int64) -> started.Started<[int64, string, int]>
+    export let start_accept = func(listener: int64) -> started.Started<(int64, string, int)>
         host("neura.net.accept", 3);
 );

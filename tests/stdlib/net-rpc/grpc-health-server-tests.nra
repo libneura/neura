@@ -31,7 +31,7 @@ let GrpcHealthServerTests = module (
         last registry = new health_server.HealthRegistry();
         test.assert_equal<int>(1, health.number(test.assert_ok<health.ServingStatus>(registry.check(""))));
         test.assert_equal<int>(5, code_of(test.assert_err<health.ServingStatus>(registry.check("db"))));
-        const [sender, receiver, closer] = channels.open<health.ServingStatus>(8);
+        const (sender, receiver, closer) = channels.open<health.ServingStatus>(8);
         last id = registry.subscribe("db", sender);
         test.assert_equal<int>(3, next_status(receiver));
         registry.set_status("db", health.ServingStatus.Serving);
@@ -46,15 +46,15 @@ let GrpcHealthServerTests = module (
         test.assert_equal<int>(3, next_status(receiver));
         test.assert_equal<int>(5, code_of(test.assert_err<health.ServingStatus>(registry.check("db"))));
         test.assert(registry.unsubscribe(id));
-        test.assert(not registry.unsubscribe(id));
+        test.assert(!registry.unsubscribe(id));
         registry.set_status("db", health.ServingStatus.Serving);
         test.assert_equal<int>(-1, next_status(receiver));
         // A subscriber whose channel is closed is dropped at the next change it would get.
-        const [other, other_receiver, other_closer] = channels.open<health.ServingStatus>(1);
+        const (other, other_receiver, other_closer) = channels.open<health.ServingStatus>(1);
         last other_id = registry.subscribe("db", other);
         other_closer.close();
         registry.set_status("db", health.ServingStatus.NotServing);
-        test.assert(not registry.unsubscribe(other_id));
+        test.assert(!registry.unsubscribe(other_id));
         closer.close();
     };
 

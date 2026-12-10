@@ -22,12 +22,14 @@ error[E0269]: Unicode escape is not a Unicode scalar value
   |
   = note: a Unicode escape names a scalar value: U+0000 to U+D7FF or U+E000 to U+10FFFF
 
-error[E0269]: Unicode escape is not a Unicode scalar value
- --> $DIR/escape-not-scalar.nra:7:18
+error[E0261]: unknown escape in byte literal
+ --> $DIR/escape-not-scalar.nra:7:19
   |
-7 | let character = '\u{D83D}';
-  |                  ^^^^^^^^ U+D83D is a surrogate code point
+7 | let character = b'\u{D83D}';
+  |                   ^^^^^^^^ a byte literal has no \u escape
   |
-  = note: a Unicode escape names a scalar value: U+0000 to U+D7FF or U+E000 to U+10FFFF
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
+  = help: a byte literal writes a byte as \xHH, with two hexadecimal digits up to FF
 
-For more information about this error, try `neura explain E0269`.
+Some errors have detailed explanations: E0261, E0269.
+For more information about an error, try `neura explain E0261`.

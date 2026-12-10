@@ -69,7 +69,7 @@ let References = module:program.Entry(
         list[1].id();
         print_log();
 
-        let pair: [Session, int] = [item, 3];
+        let pair: (Session, int) = (item, 3);
         let selected = pair[0];
         let stored = Stored.Some(item);
         match (stored) {

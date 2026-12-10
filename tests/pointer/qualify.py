@@ -435,7 +435,7 @@ let use = func(a: UniquePointer<Mutable>, b: SharedPointer<int[]>, c: WeakPointe
             ("unique value", "E0418", "UniquePointer needs a class or interface type", "UniquePointer<string>"),
             ("shared value", "E0418", "SharedPointer needs a managed object type", "SharedPointer<int>"),
             ("weak value", "E0418", "WeakPointer needs a managed object type", "WeakPointer<bool>"),
-            ("soft tuple", "E0418", "SoftPointer needs a managed object type", "SoftPointer<[int, int]>"),
+            ("soft tuple", "E0418", "SoftPointer needs a managed object type", "SoftPointer<(int, int)>"),
             ("atomic interface", "E0418", "AtomicPointer needs an .Immutable class type", "AtomicPointer<Shape>"),
             ("atomic mutable", "E0580", "an AtomicPointer can hold only a deeply immutable value",
              "AtomicPointer<Mutable>"),
@@ -563,7 +563,7 @@ let alive = func(weak: WeakPointer<Node>) -> string {
 };
 
 let scoped = func(owner: SharedPointer<Node>) -> Result<Unit> {
-    using (copy = owner.clone()) {
+    using (const copy = owner.clone()) {
         console.println("scoped {}", copy.read().value);
     }
     return Result<Unit>.Ok(Unit.Value);
@@ -1408,7 +1408,7 @@ let reject = func {
 ''', "spawn consume"),
             ("channel", "a channel's element type", '''
 let reject = func {
-    let [out, incoming, closer] = channels.open<ConstPointer<int64>>(1);
+    let (out, incoming, closer) = channels.open<ConstPointer<int64>>(1);
 };
 ''', "channels.open"),
             ("item", "given to a parallel item", '''

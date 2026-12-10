@@ -6,7 +6,7 @@ export let HttpServer = module (
     /// fields as alternating lowercase names and values, body length, peer address, scheme, and deadline in
     /// Unix nanoseconds. Header and log fields cross the host boundary as one flat list of names and values.
     export let RequestOutcome = enum (
-        Ok([uint32, string, string, string, string[list], int64, string, string, int64]),
+        Ok((uint32, string, string, string, string[list], int64, string, string, int64)),
         Error(uint32)
     );
 
@@ -15,7 +15,7 @@ export let HttpServer = module (
     /// @brief Host success without a value or an unsigned host error code.
     export let DoneOutcome = enum (Ok, Error(uint32));
     /// @brief A configuration lookup: found flag and value, or an unsigned host error code.
-    export let ConfigOutcome = enum (Ok([bool, string]), Error(uint32));
+    export let ConfigOutcome = enum (Ok((bool, string)), Error(uint32));
 
     /// @brief The request the host assigned to this execution. A second call fails with InvalidInput.
     export let next_request = func() -> RequestOutcome host("neura.http.server.next", 1);

@@ -1,7 +1,7 @@
 error[E0808]: generic specialization does not terminate: the type arguments of 'W<...>' grow past 4096 parts
  --> $DIR/polymorphic-wrapper-tuple.nra:4:27
   |
-4 | let E = enum<T> (Leaf(T), Node(E<W<[T, T]>>));
+4 | let E = enum<T> (Leaf(T), Node(E<W<(T, T)>>));
   |                           ^^^^^^^^^^^^^^^^^^ instantiates 'W<...>' with larger type arguments
 5 | let x = E<int>.Leaf(1);
   | ----------------------- in this instantiation of 'E<int32>'

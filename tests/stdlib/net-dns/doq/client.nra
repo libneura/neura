@@ -17,7 +17,7 @@ import Std.Net.Core.SocketAddr as socket_addr;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let port = result.expect<int>(int.parse(args[0]), "port");
-        let ca_file = args.length > 2 ? args[2] : "";
+        let ca_file = if (args.length > 2) args[2] else "";
         let transport = new doq.DoqTransport(socket_addr.of_v4(ipv4.localhost(), port), args[1], ca_file);
         let name = result.expect<names.DnsName>(names.parse("www.example.com"), "name");
         match (transport.exchange(messages.query(4660, name, messages.TypeA))) {

@@ -104,11 +104,11 @@ let JweJsonTests = module (
         last parts = strings.split(compact, ".");
         test.assert_equal_int32(5, parts.length);
         return json.write(json.JsonValue.Object(new([
-            ["protected", json.JsonValue.Text(parts[0])],
-            ["encrypted_key", json.JsonValue.Text(parts[1])],
-            ["iv", json.JsonValue.Text(parts[2])],
-            ["ciphertext", json.JsonValue.Text(parts[3])],
-            ["tag", json.JsonValue.Text(parts[4])]
+            ("protected", json.JsonValue.Text(parts[0])),
+            ("encrypted_key", json.JsonValue.Text(parts[1])),
+            ("iv", json.JsonValue.Text(parts[2])),
+            ("ciphertext", json.JsonValue.Text(parts[3])),
+            ("tag", json.JsonValue.Text(parts[4]))
         ])));
     };
 

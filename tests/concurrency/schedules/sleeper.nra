@@ -36,7 +36,7 @@ export let Main = module : program.Entry (
         let before = nanos(clock.monotonic());
         clock.sleep(durations.of_hours(2));
         let slept = nanos(clock.monotonic()) - before;
-        let [done, incoming, closer] = channels.open<string>(2);
+        let (done, incoming, closer) = channels.open<string>(2);
         let order = "";
         scope {
             spawn after(3, "long", done);

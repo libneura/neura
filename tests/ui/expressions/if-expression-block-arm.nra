@@ -1,0 +1,2 @@
+// An arm that begins with '{' is a block arm, which is not available yet.
+let f = func(c: bool) -> int32 => if (c) { 1 } else 2;

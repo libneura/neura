@@ -67,7 +67,7 @@ export let Client = module (
 
         /// @brief Equal when the URL, cursor and attempt number are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not request: SseRequest) {
+            if (other !is request: SseRequest) {
                 return false;
             }
             return url == request.url && last_event_id == request.last_event_id && attempt == request.attempt;
@@ -177,7 +177,7 @@ export let Client = module (
                 if (state == ReadyState.Closed) {
                     return Result<Optional<SseEvent>>.Ok(Optional<SseEvent>.None);
                 }
-                if (not has_body) {
+                if (!has_body) {
                     match (open()) {
                         Result.Ok(_) => {},
                         Result.Err(e) => {
@@ -254,7 +254,7 @@ export let Client = module (
                     if (response.status != 200) {
                         return fail("the response status is " .. response.status.to_string() .. ", not 200");
                     }
-                    return fail("the response media type is \"" .. response.content_type .. "\", not text/event-stream") unless is_event_stream(response.content_type);
+                    return unless (is_event_stream(response.content_type)) fail("the response media type is \"" .. response.content_type .. "\", not text/event-stream");
                     failures = 0;
                     state = ReadyState.Open;
                     body = response.body;
@@ -370,7 +370,7 @@ export let Client = module (
     .[NoDiscard, Pure]
     export let is_event_stream = func(content_type: string) -> bool {
         last semicolon = strings.index_of(content_type, ";");
-        last media = semicolon < 0 ? content_type : content_type.slice(0, semicolon);
+        last media = if (semicolon < 0) content_type else content_type.slice(0, semicolon);
         return strings.equals_ignore_ascii_case(strings.trim(media), EventStreamType);
     };
 

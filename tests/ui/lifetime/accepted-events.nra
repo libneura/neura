@@ -10,11 +10,11 @@ let update = func(state: guards.Guarded<int>, event: events.Event<int>) {
 
 let Counter = class (
     let count: int = 0;
-    let changed = new events.Event<[int, int]>();
+    let changed = new events.Event<(int, int)>();
     export let increment = func {
         last before = count;
         count = count + 1;
-        changed.emit([before, count]);
+        changed.emit((before, count));
     };
-    export let on_change = func -> events.EventView<[int, int]> => changed.view();
+    export let on_change = func -> events.EventView<(int, int)> => changed.view();
 );

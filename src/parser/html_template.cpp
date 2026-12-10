@@ -56,7 +56,18 @@ public:
     TemplateParser(std::string_view source, Span origin, std::vector<std::size_t>* tag_sigils)
         : source_(source), positions_(source, std::move(origin)), tag_sigils_(tag_sigils) {}
 
-    TemplateSyntax parse() { return {span(0, source_.size()), nodes(false, false, 0)}; }
+    // A template whose holes and heads hold only retired forms parses whole;
+    // then each retired form is reported with its own code and fix, in
+    // source order, as one error with the others attached.
+    TemplateSyntax parse() {
+        TemplateSyntax result{span(0, source_.size()), nodes(false, false, 0)};
+        if (!retired_.empty()) {
+            auto first = retired_.front();
+            for (std::size_t i = 1; i < retired_.size(); ++i) first.also(retired_[i]);
+            throw first;
+        }
+        return result;
+    }
 
 private:
     std::string_view source_;
@@ -64,6 +75,7 @@ private:
     std::vector<std::size_t>* tag_sigils_;
     std::size_t offset_{};
     std::vector<const TemplateElement*> ancestors_;
+    std::vector<Diagnostic> retired_;
 
     bool done() const { return offset_ == source_.size(); }
 
@@ -135,6 +147,8 @@ private:
             throw error;
         }
         for (auto& token : tokens) relocate(token, begin);
+        // Its character literals are the file's (E0290).
+        note_character_literals(tokens);
         return tokens;
     }
 
@@ -147,9 +161,10 @@ private:
         offset_ = *closing + 1;
         try {
             auto tokens = neura_tokens(start + 1, *closing);
-            return {span(start, offset_), TemplateHole{parse_template_expression(tokens, tag_sigils_)}};
+            return {span(start, offset_), TemplateHole{parse_template_expression(tokens, tag_sigils_, &retired_)}};
         } catch (const Diagnostic& error) {
-            // The retired tag sigil keeps its own code and its fix.
+            // The retired tag sigil keeps its own code and its fix; the other
+            // retired forms are collected in `retired_` and do not throw.
             if (error.code() == "E0272") throw;
             throw Diagnostic(span(start, offset_), "malformed template hole").with_code("E0247")
                 .label("write one Neura expression inside the braces").label(error.span, error.what());
@@ -474,7 +489,7 @@ private:
         if (word == "for") {
             auto head = [&]() {
                 try {
-                    return parse_template_for_head(control_header(start), tag_sigils_);
+                    return parse_template_for_head(control_header(start), tag_sigils_, &retired_);
                 } catch (const Diagnostic& error) {
                     if (error.code() == "E0249" || error.code() == "E0272") throw;
                     bad_control_head(start, error, "write '@for (let item in items; key: expression)'");
@@ -492,7 +507,7 @@ private:
             std::optional<Expr> condition;
             if (conditional) {
                 try {
-                    condition = parse_template_expression(control_header(branch), tag_sigils_);
+                    condition = parse_template_expression(control_header(branch), tag_sigils_, &retired_);
                 } catch (const Diagnostic& error) {
                     if (error.code() == "E0249" || error.code() == "E0272") throw;
                     bad_control_head(branch, error, "write one Neura expression in the condition");

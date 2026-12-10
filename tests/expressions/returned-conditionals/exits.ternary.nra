@@ -33,15 +33,15 @@ let parse = func(text: string) -> Result<int> {
 let deferred = func(n: int) -> int {
     defer console.print_line("defer one");
     defer console.print_line("defer two");
-    return n > 0 ? note("yes", 1) : note("no", 2);
+    return if (n > 0) note("yes", 1) else note("no", 2);
 };
 
 let used = func(flag: bool, text: string) -> Result<int> {
     defer console.print_line("outer defer");
-    using (outer = new Resource("outer")) {
+    using (const outer = new Resource("outer")) {
         defer console.print_line("inner defer");
-        using (inner = new Resource("inner")) {
-            return flag ? Result<int>.Ok(parse(text)? + 1) : Result<int>.Ok(note("plain", 0));
+        using (const inner = new Resource("inner")) {
+            return if (flag) Result<int>.Ok(parse(text)? + 1) else Result<int>.Ok(note("plain", 0));
         }
     }
 };
@@ -51,7 +51,7 @@ let work = func(n: int) -> int => n * 2;
 let scoped = func(n: int) -> int {
     scope {
         let task = spawn work(n);
-        return n > 0 ? note("yes", n) : note("no", 0);
+        return if (n > 0) note("yes", n) else note("no", 0);
     }
 };
 

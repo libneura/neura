@@ -22,16 +22,16 @@ let Expressions = module (
     /// @param value The shape to describe, or nil.
     /// @return A short description.
     export let describe = func(value: Shape) -> string {
-        return "nothing" unless present(value);
+        return unless (present(value)) "nothing";
         if (value is Circle) {
             return "circle of radius " .. (value as Circle).radius.to_string();
         }
-        return if (value.sides > 4) -> "polygon";
-        else -> typeof(value).name;
+        return if (value.sides > 4) "polygon"
+        else typeof(value).name;
     };
 
     /// @brief Whether the value is not a circle, written with `is not`.
-    export let is_plain = func(value: Shape) -> bool => value is not Circle;
+    export let is_plain = func(value: Shape) -> bool => value !is Circle;
 
     /// @brief Appends an exclamation mark with one allocation.
     export let shout = func(text: string) -> string {
@@ -44,7 +44,7 @@ let Expressions = module (
     export let digits = func(text: string) -> int32 {
         let count = 0;
         for (let value: byte in text.to_bytes()) {
-            if (not (value < '0' || value > '9')) {
+            if (!(value < b'0' || value > b'9')) {
                 count += 1;
             }
         }

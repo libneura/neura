@@ -259,7 +259,7 @@ let AppChild = module:program.Entry (
                                 Result.Err(problem) => errors.message(problem),
                             };
                             file.close();
-                            let [valid, content] = string.from_utf8(content_bytes);
+                            let (valid, content) = string.from_utf8(content_bytes);
                             return reply(file.name + ": " + content + "; " + refused);
                         },
                     }

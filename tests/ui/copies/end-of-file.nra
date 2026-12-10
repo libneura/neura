@@ -1,4 +1,4 @@
 // An unclosed copy at the end of the file (edge case 57).
 let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
-let copy = new with(user) {
+let copy = with(user) {

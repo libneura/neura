@@ -73,8 +73,8 @@ export let RsaOaep = module (
         .NoDiscard
         export let encrypt = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list]) -> Result<uint8[list]> {
             last h_len = asym_hash.output_length(hash);
-            last seed: Result<uint8[list]> = has_generator ? Result<uint8[list]>.Ok(generator.fill(h_len))
-                : entropy.os_bytes(h_len);
+            last seed: Result<uint8[list]> = if (has_generator) Result<uint8[list]>.Ok(generator.fill(h_len))
+                else entropy.os_bytes(h_len);
             match (seed) {
                 Result.Ok(bytes) => {
                     return Result<uint8[list]>.Ok(encrypt_with_seed(key, message, label, bytes));

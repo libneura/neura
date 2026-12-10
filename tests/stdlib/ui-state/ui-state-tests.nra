@@ -61,7 +61,7 @@ let article_view = html(inner: ui.View) {
 };
 
 let switching_view = html(mode: int32, a: ui.View, b: ui.View, list: ui.View) {
-    <main>{mode % 2 == 0 ? a : b}{list}</main>
+    <main>{if (mode % 2 == 0) a else b}{list}</main>
 };
 
 // A click as a program gets one: a model host of its own delivers it to the handler it is given.
@@ -103,9 +103,9 @@ let UiStateTests = module (
         let stock = new ui.State<Stock>(new Stock("bolt", 0));
         stock.update(func(current: Stock) -> Stock => new Stock(current.name, current.count + 12));
         test.assert_equal_int32(12, stock.get().count);
-        let pair = new ui.State<[string, string]>(["a", "b"]);
-        pair.set(["c", "d"]);
-        let [first, second] = pair.get();
+        let pair = new ui.State<(string, string)>(("a", "b"));
+        pair.set(("c", "d"));
+        let (first, second) = pair.get();
         test.assert_equal_string("cd", first + second);
         test.assert_equal_string("State(5)", number.to_string());
     };

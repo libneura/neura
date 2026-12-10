@@ -1,0 +1,26 @@
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-parse-error.nra:3:14
+  |
+3 | let before = 'A';
+  |              ^^^ write b'A', with 'as' where the literal stands for another integer type
+  |
+  = note: the fix comes from lowering, which knows the literal's type; it did not run on this file
+  = help: write b'A' where the literal is a 'byte', and b'A' as T where it stands for another integer type T, as in b'A' as int32
+
+error[E0204]: expected an expression
+ --> $DIR/character-retired-parse-error.nra:4:14
+  |
+4 | let broken = ;
+  |              ^ expected an expression, found ';'
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-parse-error.nra:5:13
+  |
+5 | let after = '\u{41}';
+  |             ^^^^^^^^ write b'\x41', with 'as' where the literal stands for another integer type
+  |
+  = note: the fix comes from lowering, which knows the literal's type; it did not run on this file
+  = help: write b'\x41' where the literal is a 'byte', and b'\x41' as T where it stands for another integer type T, as in b'\x41' as int32
+
+Some errors have detailed explanations: E0204, E0290.
+For more information about an error, try `neura explain E0204`.

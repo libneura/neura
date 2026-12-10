@@ -10,7 +10,7 @@ export let InputSource = module:program.Entry (
     let show = func(read: result.Result<uint8[list]>) -> void {
         match (read) {
             result.Result.Ok(chunk) => {
-                let [valid, text] = string.from_utf8(chunk);
+                let (valid, text) = string.from_utf8(chunk);
                 console.print_line(chunk.length.to_string() + " <" + text + ">");
             },
             result.Result.Err(_) => {

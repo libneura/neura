@@ -71,7 +71,7 @@ export let Frame = module (
 
         /// @brief Equal when every field and every payload byte are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Frame) {
+            if (other !is that: Frame) {
                 return false;
             }
             if (fin != that.fin || rsv1 != that.rsv1 || rsv2 != that.rsv2 || rsv3 != that.rsv3
@@ -88,8 +88,8 @@ export let Frame = module (
 
         /// @brief Combines the header bits, the opcode and the payload bytes.
         export override let hash_code = func -> uint32 {
-            let hash = hashing.combine(17, (opcode as uint32) + (fin ? 16 : 0) + (rsv1 ? 32 : 0) + (rsv2 ? 64 : 0)
-                + (rsv3 ? 128 : 0));
+            let hash = hashing.combine(17, (opcode as uint32) + (if (fin) 16 else 0) + (if (rsv1) 32 else 0) + (if (rsv2) 64 else 0)
+                + (if (rsv3) 128 else 0));
             for (let b in payload) {
                 hash = hashing.combine(hash, b as uint32);
             }
@@ -98,7 +98,7 @@ export let Frame = module (
 
         /// @brief The opcode, flags and payload length.
         export override let to_string = func -> string {
-            let flags = fin ? "FIN" : "";
+            let flags = if (fin) "FIN" else "";
             if (rsv1) {
                 flags ..= " RSV1";
             }
@@ -130,7 +130,7 @@ export let Frame = module (
             return Result<uint8[list]>.Err(close_status.failure(close_status.ProtocolError,
                 "reserved opcode " .. code.to_string()));
         }
-        if (code >= 8 && (not frame.fin || frame.payload.length > MaxControlPayload)) {
+        if (code >= 8 && (!frame.fin || frame.payload.length > MaxControlPayload)) {
             return Result<uint8[list]>.Err(close_status.failure(close_status.ProtocolError,
                 "a control frame must be final and at most 125 bytes"));
         }
@@ -150,7 +150,7 @@ export let Frame = module (
         }
         out.append(first as uint8);
         last masked = is_some<uint8[list]>(mask);
-        last mask_bit = masked ? 128 : 0;
+        last mask_bit = if (masked) 128 else 0;
         last length = frame.payload.length;
         if (length < 126) {
             out.append((mask_bit + length) as uint8);
@@ -263,12 +263,12 @@ export let Frame = module (
             if ((code >= 3 && code <= 7) || code >= 11) {
                 return fail("reserved opcode " .. code.to_string(), close_status.ProtocolError);
             }
-            if (code >= 8 && (not fin || short_length > MaxControlPayload)) {
+            if (code >= 8 && (!fin || short_length > MaxControlPayload)) {
                 return fail("a control frame must be final and at most 125 bytes", close_status.ProtocolError);
             }
             match (receiver) {
                 Role.Server => {
-                    return fail("a client frame must be masked", close_status.ProtocolError) unless masked;
+                    return unless (masked) fail("a client frame must be masked", close_status.ProtocolError);
                 },
                 Role.Client => {
                     if (masked) {
@@ -309,7 +309,7 @@ export let Frame = module (
             }
             last size = length as int;
             last key_start = offset + header;
-            last data_start = masked ? key_start + 4 : key_start;
+            last data_start = if (masked) key_start + 4 else key_start;
             if (buffer.length - data_start < size) {
                 return Result<Optional<Frame>>.Ok(Optional<Frame>.None);
             }
@@ -321,7 +321,7 @@ export let Frame = module (
                 last k3 = buffer[key_start + 3];
                 for (let i = 0; i < size; i++) {
                     last phase = i % 4;
-                    last key = phase == 0 ? k0 : (phase == 1 ? k1 : (phase == 2 ? k2 : k3));
+                    last key = if (phase == 0) k0 else (if (phase == 1) k1 else (if (phase == 2) k2 else k3));
                     payload.append(buffer[data_start + i] ^ key);
                 }
             } else {

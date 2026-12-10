@@ -10,11 +10,11 @@ import JwsVectors as vectors;
 import * from Std.Core.Result;
 
 let JwsTests = module (
-    let example = func(source: string) -> [string, string, string, string] {
+    let example = func(source: string) -> (string, string, string, string) {
         last rows = vectors.examples;
         for (let i = 0; i < rows.length; i += 5) {
             if (rows[i] == source) {
-                return [rows[i + 1], rows[i + 2], rows[i + 3], rows[i + 4]];
+                return (rows[i + 1], rows[i + 2], rows[i + 3], rows[i + 4]);
             }
         }
         test.fail("missing JWS vector " + source);
@@ -30,7 +30,7 @@ let JwsTests = module (
 
     export let test_hs256_examples = func {
         for (let source in ["RFC 7515 A.1", "RFC 7520 4.4"]) {
-            let [_, key, compact, expected] = example(source);
+            let (_, key, compact, expected) = example(source);
             last hmac = test.assert_ok(jwk.parse_hmac(key_text(key), jwk.HmacAlgorithm.Hs256));
             payload(expected, jws.verify<jwk.HmacKey>(compact, hmac));
         }
@@ -38,8 +38,8 @@ let JwsTests = module (
 
     export let test_rsa_examples = func {
         for (let source in ["RFC 7515 A.2", "RFC 7520 4.1", "RFC 7520 4.2"]) {
-            let [algorithm, key, compact, expected] = example(source);
-            last selected = algorithm == "RS256" ? jwk.RsaAlgorithm.Rs256 : jwk.RsaAlgorithm.Ps384;
+            let (algorithm, key, compact, expected) = example(source);
+            last selected = if (algorithm == "RS256") jwk.RsaAlgorithm.Rs256 else jwk.RsaAlgorithm.Ps384;
             last rsa = test.assert_ok(jwk.parse_rsa(key_text(key), selected));
             payload(expected, jws.verify<jwk.RsaKey>(compact, rsa));
         }
@@ -47,15 +47,15 @@ let JwsTests = module (
 
     export let test_ecdsa_examples = func {
         for (let source in ["RFC 7515 A.3", "RFC 7515 A.4", "RFC 7520 4.3"]) {
-            let [algorithm, key, compact, expected] = example(source);
-            last curve = algorithm == "ES256" ? ecdsa.Curve.P256 : ecdsa.Curve.P521;
+            let (algorithm, key, compact, expected) = example(source);
+            last curve = if (algorithm == "ES256") ecdsa.Curve.P256 else ecdsa.Curve.P521;
             last ec = test.assert_ok(jwk.parse_ec(key_text(key), curve));
             payload(expected, jws.verify<jwk.EcKey>(compact, ec));
         }
     };
 
     export let test_ed25519_example = func {
-        let [_, key, compact, expected] = example("RFC 8037 A.2/A.4");
+        let (_, key, compact, expected) = example("RFC 8037 A.2/A.4");
         last ed = test.assert_ok(jwk.parse_ed25519(key_text(key)));
         payload(expected, jws.verify<jwk.Ed25519Key>(compact, ed));
         test.assert_equal_string(vectors.ed25519[1], hex.encode(ed.thumbprint()));
@@ -66,9 +66,9 @@ let JwsTests = module (
     };
 
     export let test_algorithm_bound_to_key = func {
-        let [_, mac_key, mac_token, expected] = example("RFC 7515 A.1");
-        let [_, rsa_key, rsa_token, _] = example("RFC 7515 A.2");
-        let [_, _, none_token, _] = example("RFC 7515 A.5");
+        let (_, mac_key, mac_token, expected) = example("RFC 7515 A.1");
+        let (_, rsa_key, rsa_token, _) = example("RFC 7515 A.2");
+        let (_, _, none_token, _) = example("RFC 7515 A.5");
         last hmac = test.assert_ok(jwk.parse_hmac(key_text(mac_key), jwk.HmacAlgorithm.Hs256));
         last rsa = test.assert_ok(jwk.parse_rsa(key_text(rsa_key), jwk.RsaAlgorithm.Rs256));
         let _ = test.assert_err(jws.verify<jwk.HmacKey>(none_token, hmac));
@@ -86,9 +86,9 @@ let JwsTests = module (
     };
 
     export let test_jwk_type_and_curve_mismatches = func {
-        let [_, hmac, _, _] = example("RFC 7515 A.1");
-        let [_, rsa, _, _] = example("RFC 7515 A.2");
-        let [_, ec, _, _] = example("RFC 7515 A.3");
+        let (_, hmac, _, _) = example("RFC 7515 A.1");
+        let (_, rsa, _, _) = example("RFC 7515 A.2");
+        let (_, ec, _, _) = example("RFC 7515 A.3");
         let _ = test.assert_err(jwk.parse_hmac(key_text(rsa), jwk.HmacAlgorithm.Hs256));
         let _ = test.assert_err(jwk.parse_rsa(key_text(hmac), jwk.RsaAlgorithm.Rs256));
         let _ = test.assert_err(jwk.parse_ec(key_text(ec), ecdsa.Curve.P521));
@@ -109,7 +109,7 @@ let JwsTests = module (
     };
 
     export let test_header_validation_and_altered_tag = func {
-        let [_, key, _, expected] = example("RFC 7515 A.1");
+        let (_, key, _, expected) = example("RFC 7515 A.1");
         last hmac = test.assert_ok(jwk.parse_hmac(key_text(key), jwk.HmacAlgorithm.Hs256));
         last rejected = vectors.negative;
         for (let i = 0; i < rejected.length; i += 2) {

@@ -18,7 +18,7 @@ export let Aead = module (
 
     /// @brief Traps with "invalid argument: <name> key must be <lengths> bytes" unless `ok`.
     export let check_key = func(ok: bool, name: string, lengths: string) {
-        if (not ok) {
+        if (!ok) {
             trap_with_message("invalid argument: " .. name .. " key must be " .. lengths .. " bytes");
         }
     };

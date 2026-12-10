@@ -1,0 +1,9 @@
+// A conditional used as a whole statement (E0278) has no fix when a comment
+// lies inside it, or when an arm is itself a conditional, whose own fix
+// applies first.
+let say = func(n: int32) -> void {};
+let run = func(flag: bool, other: bool) -> void {
+    flag ? say(1) // the first
+        : say(2);
+    flag ? say(3) : other ? say(4) : say(5);
+};

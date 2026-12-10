@@ -84,7 +84,7 @@ let read_destroyed = func -> int {
     last saved = holder;
     if (saved) {
         destroy holder;
-        return saved.item == nil ? 0 : 1;  // trap: destroyed
+        return if (saved.item == nil) 0 else 1;  // trap: destroyed
     }
     return 0;
 };
@@ -124,7 +124,7 @@ let require_item = func(item: Node = nil) -> int {
 
 let read_generic = func<T: Node>(item: T) -> int => item.value;  // trap: generic
 
-let choose = func(present: bool) -> Node => present ? new Node() : nil;
+let choose = func(present: bool) -> Node => if (present) new Node() else nil;
 
 let read_contract = func(item: Node) -> int => item.value;  // trap: task-argument
 

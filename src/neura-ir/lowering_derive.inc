@@ -258,12 +258,13 @@ void Lowering::expand_derivation(SymbolId id) {
     std::map<SymbolId, std::string> type_names;
     const auto spell = [&](const auto& self, const IrType& value) -> std::string {
         if (value.kind == TypeKind::Tuple) {
-            std::string name = "[";
+            // Types.md, Tuples: `(A, B)`, or `(A,)` for one element.
+            std::string name = "(";
             for (const auto& arg : value.arguments) {
                 if (name.size() > 1) name += ", ";
                 name += self(self, arg);
             }
-            return name + "]";
+            return name + (value.arguments.size() == 1 ? ",)" : ")");
         }
         if (value.symbol == no_symbol) return value.name;
         const auto [it, added] = type_names.try_emplace(value.symbol, "CodecType" + std::to_string(type_names.size()));

@@ -45,7 +45,7 @@ export let PrefixTrie = module (
             let node = root(block.network);
             for (let depth = 0; depth < block.prefix_length; depth++) {
                 last bit = bit_at(block.network, depth);
-                let next = bit ? one[node] : zero[node];
+                let next = if (bit) one[node] else zero[node];
                 if (next < 0) {
                     next = zero.length;
                     zero.append(-1);
@@ -82,24 +82,24 @@ export let PrefixTrie = module (
         .NoDiscard
         export let longest_match = func(ip: ips.IpAddr) -> Optional<V> {
             last depth = longest_depth(ip);
-            return if (depth < 0) -> Optional<V>.None
-                else -> exact(cidr.of(ip, depth));
+            return if (depth < 0) Optional<V>.None
+                else exact(cidr.of(ip, depth));
         };
 
         /// @brief The longest stored block that contains `ip`, or None.
         .NoDiscard
         export let longest_match_block = func(ip: ips.IpAddr) -> Optional<cidr.CidrBlock> {
             last depth = longest_depth(ip);
-            return if (depth < 0) -> Optional<cidr.CidrBlock>.None
-                else -> Optional<cidr.CidrBlock>.Some(cidr.of(ip, depth));
+            return if (depth < 0) Optional<cidr.CidrBlock>.None
+                else Optional<cidr.CidrBlock>.Some(cidr.of(ip, depth));
         };
 
         /// @brief The value stored for exactly `block`, or None.
         .NoDiscard
         export let exact = func(block: cidr.CidrBlock) -> Optional<V> {
             last node = find(block);
-            return if (node < 0) -> Optional<V>.None
-                else -> values[node];
+            return if (node < 0) Optional<V>.None
+                else values[node];
         };
 
         /// @brief The number of stored blocks.
@@ -112,7 +112,7 @@ export let PrefixTrie = module (
         let find = func(block: cidr.CidrBlock) -> int {
             let node = root(block.network);
             for (let depth = 0; depth < block.prefix_length && node >= 0; depth++) {
-                node = bit_at(block.network, depth) ? one[node] : zero[node];
+                node = if (bit_at(block.network, depth)) one[node] else zero[node];
             }
             return node;
         };
@@ -130,7 +130,7 @@ export let PrefixTrie = module (
                 if (depth == limit) {
                     break;
                 }
-                node = bit_at(ip, depth) ? one[node] : zero[node];
+                node = if (bit_at(ip, depth)) one[node] else zero[node];
                 depth++;
             }
             return best;
@@ -146,8 +146,8 @@ export let PrefixTrie = module (
     /// @brief Bit `index` of the address, 0 being the most significant.
     let bit_at = func(ip: ips.IpAddr, index: int) -> bool => match (ip) {
         ips.IpAddr.V4(a) => ((a.bits >> ((31 - index) as uint32)) & 1) == 1,
-        ips.IpAddr.V6(a) => index < 64 ? ((a.high >> ((63 - index) as uint64)) & 1) == 1
-            : ((a.low >> ((127 - index) as uint64)) & 1) == 1,
+        ips.IpAddr.V6(a) => if (index < 64) ((a.high >> ((63 - index) as uint64)) & 1) == 1
+            else ((a.low >> ((127 - index) as uint64)) & 1) == 1,
     };
 
     /// @brief The address width in bits: 32 or 128.

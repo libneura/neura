@@ -25,9 +25,9 @@ let maybe_grid = func(present: bool) -> Outcome {
     return Outcome.Grid(grid(4));
 };
 
-let pair_of_arrays = func() -> [int[], int[]] {
+let pair_of_arrays = func() -> (int[], int[]) {
     last row = [3, 4];
-    return [row, row];
+    return (row, row);
 };
 
 let Main = module:program.Entry (
@@ -43,7 +43,7 @@ let Main = module:program.Entry (
         test.assert(match (maybe_grid(true)) { Outcome.Grid(value) => value[2][3] == 3, _ => false });
 
         last pair = pair_of_arrays();
-        let [left, right]: [int[], int[]] = pair;
+        let (left, right): (int[], int[]) = pair;
         left[0] = 11;
         test.assert_equal_int32(11, right[0]);
 

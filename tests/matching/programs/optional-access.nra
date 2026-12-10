@@ -48,7 +48,7 @@ export let Main = module : program.Entry (
         console.print_line(show(pet?.rename(next("b"))));
         console.print_line(match (pet?.owner) {
             Optional.None => "None",
-            Optional.Some(owner) => owner == nil ? "Some(nil)" : "Some(owner)",
+            Optional.Some(owner) => if (owner == nil) "Some(nil)" else "Some(owner)",
         });
         console.print_line(show(none?.owner?.name) + " " + show(pet?.owner?.name) + " " + show(owned?.owner?.name));
         console.print_line(owner_name(none) + " " + owner_name(pet) + " " + owner_name(owned));
@@ -60,14 +60,14 @@ export let Main = module : program.Entry (
         console.print_line(present ?? fallback("two"));
         let empty = Optional<Owner>.Some(nil);
         let other = new Owner();
-        console.print_line((empty ?? other) == nil ? "nil" : "owner");
+        console.print_line(if ((empty ?? other) == nil) "nil" else "owner");
         let amount = Optional<int64>.None;
         let total: int64 = amount ?? 0;
         console.println("{}", total + 1);
         let a: Owner = nil;
         let b: Owner = nil;
         last first = a ?? b ?? owned.owner;
-        if (not first) {
+        if (!first) {
             trap_with_message("expected an owner");
         }
         console.print_line(first.name);

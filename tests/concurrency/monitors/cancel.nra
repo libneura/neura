@@ -36,8 +36,8 @@ let check = func(mailbox: Mailbox, entered: channels.Sender<int64>, letters: cha
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let mailbox = new Mailbox();
-        let [entered, inside, entered_closer] = channels.open<int64>(3);
-        let [sender, letters, closer] = channels.open<int64>(0);
+        let (entered, inside, entered_closer) = channels.open<int64>(3);
+        let (sender, letters, closer) = channels.open<int64>(0);
         scope (waiting) {
             spawn check(mailbox, entered, letters, "first");
             spawn check(mailbox, entered, letters, "second");

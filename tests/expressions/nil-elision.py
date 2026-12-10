@@ -268,7 +268,7 @@ def qualify(neura, native, work):
     count += exercise(neura, native, work, "existing-nil-receiver", receiver,
                       [trap(receiver, "reference.to_string()")])
     count += exercise(neura, native, work, "existing-using-nil", acquire,
-                      [trap(acquire, "using (source", stdout="body\nclosed\nfirst done\n")])
+                      [trap(acquire, "using (const source", stdout="body\nclosed\nfirst done\n")])
     return count
 
 

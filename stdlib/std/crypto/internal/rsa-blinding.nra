@@ -72,14 +72,14 @@ export let RsaBlinding = module (
 
     // The odd operand b stays odd. Reduce the even a or subtract the smaller odd operand before halving.
     // Each step decreases the sum of the two bit lengths until a is zero, then subsequent steps do nothing.
-    let reduce_once = func(a: uint32[list], b: uint32[list], difference: uint32[list]) -> [uint32, uint32] {
+    let reduce_once = func(a: uint32[list], b: uint32[list], difference: uint32[list]) -> (uint32, uint32) {
         last odd = a[0] & 1;
         last swap = odd & mp.less(a, b);
         mp.cswap(swap, a, b);
         let _ = mp.sub_into(difference, a, b);
         mp.assign_if(odd, a, difference);
         shift_down(a, 0);
-        return [odd, swap];
+        return (odd, swap);
     };
 
     let shift_down = func(number: uint32[list], top: uint32) {
@@ -113,7 +113,7 @@ export let RsaBlinding = module (
         last x = mp.small(1, a.length);
         last y = mp.zeros(a.length);
         for (let i = 0; i < 2 * key.bits; i++) {
-            const [odd, swap] = reduce_once(a, b, difference);
+            const (odd, swap) = reduce_once(a, b, difference);
             mp.cswap(swap, x, y);
             last subtracted = key.modulus.sub(x, y);
             mp.assign_if(odd, x, subtracted);
@@ -125,7 +125,7 @@ export let RsaBlinding = module (
         wipe_limbs(b);
         wipe_limbs(difference);
         wipe_limbs(x);
-        if (not valid) {
+        if (!valid) {
             wipe_limbs(y);
             return new;
         }

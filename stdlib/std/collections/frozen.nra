@@ -147,7 +147,7 @@ export let Frozen = module (
         /// @brief Another FrozenList of the same element type with equal elements (`===`) at each index.
         /// `==` stays reference identity.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FrozenList<T>) {
+            if (other !is that: FrozenList<T>) {
                 return false;
             }
             last count = storage.length;
@@ -156,7 +156,7 @@ export let Frozen = module (
             }
             let i = 0;
             while (i < count) {
-                if (not (storage[i] === that.get(i))) {
+                if (!(storage[i] === that.get(i))) {
                     return false;
                 }
                 i += 1;

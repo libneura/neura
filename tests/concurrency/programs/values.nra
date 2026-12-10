@@ -15,7 +15,7 @@ let area = func(shape: Shape) -> int => match (shape) {
     Shape.Box { width, height } => width * height,
 };
 
-let describe = func(pair: [string, int]) -> string => pair[0] + "=" + pair[1].to_string();
+let describe = func(pair: (string, int)) -> string => pair[0] + "=" + pair[1].to_string();
 
 let build = func(count: int) -> lists.ArrayList<int> {
     let items = lists.create<int>();
@@ -43,7 +43,7 @@ export let Main = module : program.Entry (
         scope {
             let box = spawn area(Shape.Box { width: 3, height: 4 });
             let circle = spawn area(Shape.Circle(2));
-            let text = spawn describe(["answer", 42]);
+            let text = spawn describe(("answer", 42));
             let built = spawn build(4);
             let good = spawn checked(21);
             let bad = spawn checked(-1);

@@ -170,7 +170,7 @@ export let ShadowFilter = module (
 
         /// @brief Equal when both counts are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: WorkerReport) {
+            if (other !is that: WorkerReport) {
                 return false;
             }
             return handled == that.handled

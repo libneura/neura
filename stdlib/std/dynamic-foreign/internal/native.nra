@@ -8,7 +8,7 @@ import Std.Core.UInt64 as uint64s;
 /// expected outcome. Loading a library is the exception; its caller reports a missing library as a Result.
 export let Native = module (
     /// @brief The provider's target triple and layout bytes, or an error code.
-    let AbiOutcome = enum (Ok([string, uint8[list]]), Error(uint32));
+    let AbiOutcome = enum (Ok((string, uint8[list])), Error(uint32));
     /// @brief A host identifier, address, or length, or an error code.
     let IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Bytes from the host, or an error code.
@@ -140,7 +140,7 @@ export let Native = module (
     export let open_library = func(arena: int64, path: string) -> int64 {
         return match (library_open(arena, path)) {
             IdOutcome.Ok(id) => id,
-            IdOutcome.Error(code) => (code == 14) ? failed_id("library load", code) : 0,
+            IdOutcome.Error(code) => if (code == 14) failed_id("library load", code) else 0,
         };
     };
 
@@ -164,7 +164,7 @@ export let Native = module (
     export let find_symbol = func(library: int64, name: string) -> int64 {
         return match (symbol(library, name)) {
             IdOutcome.Ok(address) => address,
-            IdOutcome.Error(code) => (code == 1) ? 0 : failed_id("symbol lookup", code),
+            IdOutcome.Error(code) => if (code == 1) 0 else failed_id("symbol lookup", code),
         };
     };
 
@@ -215,7 +215,7 @@ export let Native = module (
     export let put = func(bytes: uint8[list], bits: uint64, size: int) {
         let little = little_endian();
         for (let i = 0; i < size; i++) {
-            let shift = little ? i * 8 : (size - 1 - i) * 8;
+            let shift = if (little) i * 8 else (size - 1 - i) * 8;
             bytes.append(((bits >> shift) & 255) as uint8);
         }
     };
@@ -225,7 +225,7 @@ export let Native = module (
         let little = little_endian();
         let bits: uint64 = 0;
         for (let i = 0; i < size; i++) {
-            let shift = little ? i * 8 : (size - 1 - i) * 8;
+            let shift = if (little) i * 8 else (size - 1 - i) * 8;
             bits = bits | ((bytes[offset + i] as uint64) << shift);
         }
         return bits;
@@ -243,7 +243,7 @@ export let Native = module (
         }
         last width = size * 8;
         last limit: uint64 = (1 as uint64) << width;
-        return if (bits < (limit >> 1)) -> bits as int64 else -> (bits as int64) - (limit as int64);
+        return if (bits < (limit >> 1)) bits as int64 else (bits as int64) - (limit as int64);
     };
 
     /// @brief Traps through fail and satisfies an int64 result.

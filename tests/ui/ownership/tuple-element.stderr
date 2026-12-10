@@ -1,7 +1,7 @@
 error[E0466]: a UniquePointer cannot be an element of an array, a list or a tuple
   --> $DIR/tuple-element.nra:16:5
    |
-16 |     let pair: [UniquePointer<Point>, int64] = [make(), 1];
+16 |     let pair: (UniquePointer<Point>, int64) = (make(), 1);
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ '[UniquePointer<Point>, int64]' would hold an owner the compiler cannot follow
    |
    = note: a container, a tuple or an enum value can be copied with what it holds; a UniquePointer is a local, a parameter, a result, a field or a global, and nil stands for no owner

@@ -48,7 +48,7 @@ let consume = func(incoming: channels.Receiver<int>, total: int, delay: int) -> 
 };
 
 let run = func(label: string, delay: int) -> void {
-    let [out, incoming, closer] = channels.open<int>(Capacity);
+    let (out, incoming, closer) = channels.open<int>(Capacity);
     let sum = 0;
     let waits: int[list] = new;
     scope {

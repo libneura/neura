@@ -10,13 +10,13 @@ import Std.Concurrent.Parallel as parallel;
 import Std.Text.Strings as strings;
 import Std.Core.Result as result;
 
-let weigh = func(item: [int, string]) -> [int, [string, bool]] => [item[0] * 2, [item[1] + "!", item[0] > 2]];
+let weigh = func(item: (int, string)) -> (int, (string, bool)) => (item[0] * 2, (item[1] + "!", item[0] > 2));
 
-let carry = func(base: [int, [string, bool]]) -> [string, int] => [base[1][0], base[0]];
+let carry = func(base: (int, (string, bool))) -> (string, int) => (base[1][0], base[0]);
 
-let checked = func(bytes: uint8[list]) -> [bool, string] {
-    let [valid, text] = string.from_utf8(bytes);
-    return [valid, text];
+let checked = func(bytes: uint8[list]) -> (bool, string) {
+    let (valid, text) = string.from_utf8(bytes);
+    return (valid, text);
 };
 
 let decoded = func(bytes: uint8[list]) -> string => match (strings.from_bytes(bytes)) {
@@ -27,9 +27,9 @@ let decoded = func(bytes: uint8[list]) -> string => match (strings.from_bytes(by
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         // A task that returns a tuple, and a task that captures one.
-        let seed: [int, [string, bool]] = [4, ["seed", true]];
+        let seed: (int, (string, bool)) = (4, ("seed", true));
         scope {
-            let task = spawn weigh([seed[0], seed[1][0]]);
+            let task = spawn weigh((seed[0], seed[1][0]));
             let from_capture = spawn carry(seed);
             let result = task.join();
             console.print_line(result[0].to_string() + result[1][0] + result[1][1].to_string());
@@ -38,10 +38,10 @@ let Main = module:program.Entry (
         }
 
         // Channel messages of a tuple, a nested tuple and a tuple of several words.
-        let [out, inbox, closer] = channels.open<[int, [string, bool]]>(4);
-        out.send([1, ["one", true]]);
-        out.send([2, ["two", false]]);
-        console.print_line(out.try_send([3, ["three", true]]).to_string());
+        let (out, inbox, closer) = channels.open<(int, (string, bool))>(4);
+        out.send((1, ("one", true)));
+        out.send((2, ("two", false)));
+        console.print_line(out.try_send((3, ("three", true))).to_string());
         for (let i: int = 0; i < 3; i++) {
             match (inbox.receive()) {
                 channels.Received.Value(message) => {
@@ -56,22 +56,22 @@ let Main = module:program.Entry (
             channels.TryReceived.Empty => { console.print_line("empty"); },
             channels.TryReceived.Closed => { console.print_line("closed"); },
         }
-        out.send([9, ["nine", true]]);
+        out.send((9, ("nine", true)));
         select {
             let message = inbox.receive() => {
                 console.print_line(selected(message));
             },
         }
         // A select send arm boxes its value, and a select join arm takes the task's boxed result.
-        let [pass_out, pass_in, pass_closer] = channels.open<[int, [string, bool]]>(1);
+        let (pass_out, pass_in, pass_closer) = channels.open<(int, (string, bool))>(1);
         select {
-            let sent = pass_out.send([5, ["five", false]]) => {
+            let sent = pass_out.send((5, ("five", false))) => {
                 console.print_line("sent " + sent.to_string());
             },
         }
         console.print_line(selected(pass_in.receive()));
         scope {
-            let finisher = spawn weigh([6, "six"]);
+            let finisher = spawn weigh((6, "six"));
             select {
                 let joined = finisher.join() => {
                     console.print_line("joined " + joined[1][0] + joined[0].to_string());
@@ -82,18 +82,18 @@ let Main = module:program.Entry (
         closer.close();
 
         // A guard whose state is a tuple.
-        let guard = guarded.create<[int, [string, int]]>(func() -> [int, [string, int]] => [1, ["guard", 2]]);
-        let summary = guard.with<string>(func(state: [int, [string, int]]) -> string => state[1][0] + state[0].to_string());
+        let guard = guarded.create<(int, (string, int))>(func() -> (int, (string, int)) => (1, ("guard", 2)));
+        let summary = guard.with<string>(func(state: (int, (string, int))) -> string => state[1][0] + state[0].to_string());
         console.print_line(summary);
 
         // Parallel items: the argument is a function value, the result a tuple.
-        let items: [int, string][] = [[1, "a"], [2, "b"], [3, "c"]];
-        let weighed = parallel.map<[int, string], [int, [string, bool]]>(items, weigh, parallel.limits(100000, 100000));
-        for (let item: [int, [string, bool]] in weighed) {
+        let items: (int, string)[] = [(1, "a"), (2, "b"), (3, "c")];
+        let weighed = parallel.map<(int, string), (int, (string, bool))>(items, weigh, parallel.limits(100000, 100000));
+        for (let item: (int, (string, bool)) in weighed) {
             console.print_line(item[0].to_string() + item[1][0] + item[1][1].to_string());
         }
-        let nothing: [int, string][] = [];
-        console.print_line(parallel.map<[int, string], [int, [string, bool]]>(nothing, weigh, parallel.limits(1000, 1000)).length.to_string());
+        let nothing: (int, string)[] = [];
+        console.print_line(parallel.map<(int, string), (int, (string, bool))>(nothing, weigh, parallel.limits(1000, 1000)).length.to_string());
 
         // string.from_utf8 and a kernel outcome are tuples that the runtime builds.
         let good = checked(new([72, 105]));
@@ -103,7 +103,7 @@ let Main = module:program.Entry (
         return program.ExitCode.Ok;
     };
 
-    let selected = func(message: channels.Received<[int, [string, bool]]>) -> string => match (message) {
+    let selected = func(message: channels.Received<(int, (string, bool))>) -> string => match (message) {
         channels.Received.Value(value) => "selected " + value[1][0] + value[0].to_string(),
         channels.Received.Closed => "closed",
         channels.Received.Cancelled => "cancelled",

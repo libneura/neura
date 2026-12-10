@@ -1,0 +1,15 @@
+// The end of a hole is not the end of the file: `with(3)` at the end of a
+// template hole, an '@if' head or an interpolated string's hole is a call
+// of a function named `with`, so it is E0284 with its rename, not a copy
+// without braces.
+import Std.Ui as ui;
+let with_ = func(x: int32) -> bool => x > 0;
+let view = html(on: bool) {
+    <section>
+        <p hidden={with_(3)}>x</p>
+        @if (with_(3)) {
+            <p>y</p>
+        }
+    </section>
+};
+let text = $"{with_(3)}";

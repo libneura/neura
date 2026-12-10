@@ -38,7 +38,7 @@ export let Main = module : program.Entry (
         console.print_line(segment.to_string());
         console.print_line(segment.hash_code().to_string());
         console.print_line((segment === same).to_string() + " " + (segment == same).to_string());
-        let moved = new with(segment) {{ label: "t", start: new shapes.Point(0, 0) }};
+        let moved = with(segment) {{ label: "t", start: new shapes.Point(0, 0) }};
         console.print_line(moved.to_string() + " " + (moved.end == segment.end).to_string());
         return program.ExitCode.Ok;
     }};
@@ -180,7 +180,7 @@ let Main = module:program.Entry (
         let color = palette.Color.Rgb {{ blue: 4, red: 3 }};
         let red = match (color) {{ palette.Color.None => 0, palette.Color.Rgb {{ blue: _, red: value }} => value, }};
         console.print_line(color.to_string());
-        return red == 3 ? program.ExitCode.Ok : program.ExitCode.Failure;
+        return if (red == 3) program.ExitCode.Ok else program.ExitCode.Failure;
     }};
 );"""
         app.write_text(app_text.format(source='"palette.nir".Palette'))

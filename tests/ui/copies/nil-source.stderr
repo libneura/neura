@@ -1,8 +1,8 @@
-error[E0572]: 'new with' copies a record, and this is nil
- --> $DIR/nil-source.nra:2:21
+error[E0572]: 'with' copies a record, and this is nil
+ --> $DIR/nil-source.nra:2:17
   |
-2 | let copy = new with(nil) { };
-  |                     ^^^ not a value of a record type
+2 | let copy = with(nil) { };
+  |                 ^^^ not a value of a record type
   |
   = help: copy a value whose static type is a record
 

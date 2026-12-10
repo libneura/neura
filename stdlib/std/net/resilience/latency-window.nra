@@ -29,7 +29,7 @@ export let LatencyWindow = module (
 
         /// @brief Adds a sample, replacing the oldest when the window is full. A negative latency counts as zero.
         export let record = func(latency: durations.Duration) {
-            last nanos = latency.is_negative() ? 0 as int64 : latency.to_nanos();
+            last nanos = if (latency.is_negative()) 0 as int64 else latency.to_nanos();
             if (samples.length < capacity) {
                 samples.append(nanos);
                 return;

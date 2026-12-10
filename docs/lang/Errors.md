@@ -23,7 +23,7 @@ let check = func(words: string[], limit: int) -> Parse {
 
 Propagation is explicit, and never implicit ([design](../design/Matching030.md), implemented, proposed). `operand?` takes a `Std.Core.Result<T>`, evaluated once: `Ok(v)` gives `v`, and `Err(e)` returns `Err(e)`, the same error value, from the innermost enclosing function or lambda, as an ordinary `return`: task scopes are joined and regions released first. That function's result type is a `Result`, written or given by a lambda's expected type, and never inferred from a body that contains `?` ([E0497](../diagnostics/E0497.md)). `?` applies only to a `Result` ([E0496](../diagnostics/E0496.md)); convert an `Optional` with `to_result(error)` first. A trap stays a trap.
 
-A `?` is decided by the token after it: one that can begin an expression makes it the conditional operator's, so every conditional keeps its meaning, `.` is [E0232](../diagnostics/E0232.md), and anything else makes it propagation. `r?.name` is [optional access](CoreLanguage.md#optional-access-and-coalescing); read a member of the success value with `(r?).name`, and subtract with `(r?) - 1`.
+A `?` is decided by the token after it: one that can begin an expression makes it the retired conditional operator's ([E0278](../diagnostics/E0278.md)), as it was, `.` is [E0232](../diagnostics/E0232.md), and anything else makes it propagation. `r?.name` is [optional access](CoreLanguage.md#optional-access-and-coalescing); read a member of the success value with `(r?).name`, and subtract with `(r?) - 1`.
 
 <!-- example: check -->
 ```neura

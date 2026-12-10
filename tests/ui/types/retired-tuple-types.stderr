@@ -1,0 +1,108 @@
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+ --> $DIR/retired-tuple-types.nra:7:23
+  |
+7 | let swap = func(pair: [int32,
+  |                       ^^^^^^^... a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+7 | let swap = func(pair: (int32,
+  |                       ~
+9 |                        string)) -> [string, int32] => (pair[1], pair[0]);
+  |                              ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+ --> $DIR/retired-tuple-types.nra:9:36
+  |
+9 |                        string]) -> [string, int32] => (pair[1], pair[0]);
+  |                                    ^^^^^^^^^^^^^^^ a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+9 |                        string]) -> (string, int32) => (pair[1], pair[0]);
+  |                                    ~             ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+  --> $DIR/retired-tuple-types.nra:10:17
+   |
+10 | let apply: func([int32, string]) -> [string, int32] = swap;
+   |                 ^^^^^^^^^^^^^^^ a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+10 | let apply: func((int32, string)) -> [string, int32] = swap;
+   |                 ~             ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+  --> $DIR/retired-tuple-types.nra:10:37
+   |
+10 | let apply: func([int32, string]) -> [string, int32] = swap;
+   |                                     ^^^^^^^^^^^^^^^ a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+10 | let apply: func([int32, string]) -> (string, int32) = swap;
+   |                                     ~             ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+  --> $DIR/retired-tuple-types.nra:13:11
+   |
+13 | let rows: [int32, string][] = [(1, "a")];
+   |           ^^^^^^^^^^^^^^^ a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+13 | let rows: (int32, string)[] = [(1, "a")];
+   |           ~             ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+  --> $DIR/retired-tuple-types.nra:14:11
+   |
+14 | let more: [int32,
+   |           ^^^^^^^... a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+14 | let more: (int32,
+   |           ~
+15 |            string)[list] = new;
+   |                  ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+  --> $DIR/retired-tuple-types.nra:16:10
+   |
+16 | let one: [int32] = (1,);
+   |          ^^^^^^^ a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+16 | let one: (int32,) = (1,);
+   |          ~     ~~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+  --> $DIR/retired-tuple-types.nra:19:25
+   |
+19 | let nested = id<[int32, [bool,
+   |                         ^^^^^^... a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+19 | let nested = id<[int32, (bool,
+   |                         ~
+21 |                          string)]>((1, (true, "x")));
+   |                                ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+  --> $DIR/retired-tuple-types.nra:19:17
+   |
+19 | let nested = id<[int32, [bool,
+   |                 ^^^^^^^^^^^^^^... a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+19 | let nested = id<(int32, [bool,
+   |                 ~
+21 |                          string])>((1, (true, "x")));
+   |                                 ~
+
+For more information about this error, try `neura explain E0276`.

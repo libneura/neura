@@ -22,23 +22,23 @@ let Circle = class implements Shape (
 let Point = record (x: int, y: int);
 
 let label = func(n: int) -> string {
-    return n > 0 ? "positive " + n.to_string() : n < 0 ? "negative" : "zero";
+    return if (n > 0) "positive " + n.to_string() else if (n < 0) "negative" else "zero";
 };
 
 let scale = func(x: float64) -> float64 {
-    return x > 1.0 ? x / 2.0 : x * 3.0;
+    return if (x > 1.0) x / 2.0 else x * 3.0;
 };
 
 let make = func(wide: bool) -> Shape {
-    return wide ? new Square(2) : new Circle(3);
+    return if (wide) new Square(2) else new Circle(3);
 };
 
 let corner = func(n: int) -> Point {
-    return n > 0 ? new Point(n, n + 1) : new Point(-n, 0);
+    return if (n > 0) new Point(n, n + 1) else new Point(-n, 0);
 };
 
 let pair = func(n: int) -> int[] {
-    return n > 0 ? [n, n + 1] : [7];
+    return if (n > 0) [n, n + 1] else [7];
 };
 
 export let Main = module : program.Entry (

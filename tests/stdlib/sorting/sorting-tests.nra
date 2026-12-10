@@ -16,7 +16,7 @@ let SortingTests = module (
     };
 
     // Orders [key, position] pairs by key only.
-    let by_key = func(a: [int, int], b: [int, int]) -> ordering.Ordering {
+    let by_key = func(a: (int, int), b: (int, int)) -> ordering.Ordering {
         return compare(a[0], b[0]);
     };
 
@@ -96,13 +96,13 @@ let SortingTests = module (
 
     export let test_stability = func() -> void {
         let random = model_random.seeded(3);
-        let items: [int, int][list] = new;
+        let items: (int, int)[list] = new;
         let i = 0;
         while (i < 1000) {
-            items.append([random.below(10), i]);
+            items.append((random.below(10), i));
             i = i + 1;
         }
-        sorting.sort<[int, int]>(items, by_key);
+        sorting.sort<(int, int)>(items, by_key);
         i = 1;
         while (i < 1000) {
             let before = items[i - 1];

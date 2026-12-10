@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
   True for 0, for the byte length, and for every offset whose byte is not a continuation byte; false outside 0 through the byte length. Tagged `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let scalars = func(s: string) -> uint32[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/strings.nra#L64)
   The scalar values in order. Tagged `.Pure`, `.ThreadSafe`.
-- **Strings** · [`export let scalar_offsets = func(s: string) -> [int, uint32][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/strings.nra#L78)
+- **Strings** · [`export let scalar_offsets = func(s: string) -> (int, uint32)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/strings.nra#L78)
   Each character's starting offset with its scalar value. Tagged `.Pure`, `.ThreadSafe`.
 - **Strings** · [`export let slice = func(s: string, start: int, end: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/text/strings.nra#L92)
   The built-in slice: both ends on boundaries and start not above end. Tagged `.Pure`, `.ThreadSafe`.
@@ -168,7 +168,7 @@ These are the intended source-module contracts. Compiler support for the operati
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
 | `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -187,7 +187,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `scalar_at(s, offset) → uint32` | Decodes the character starting at `offset`. |
 | `is_boundary(s, offset) → bool` | True for 0, for the byte length, and for any offset whose byte is not a continuation byte. False out of range. |
 | `scalars(s)` | A built-in list of `uint32`: the scalar values in order. For-each works on it directly. |
-| `scalar_offsets(s)` | A built-in list of `[int, uint32]`: each starting offset with its scalar value. |
+| `scalar_offsets(s)` | A built-in list of `(int, uint32)`: each starting offset with its scalar value. |
 | `slice(s, start, end) → string`, `slice_from(s, start) → string` | Both ends on boundaries, `start` not above `end`. |
 | `equals(a, b) → bool`, `hash(s) → uint32`, `compare(a, b) → Ordering` | [Sections 5.2](Stdlib-Design#52-equality-hashing-and-text) and [5.3](Stdlib-Design#53-ordering). |
 | `starts_with(s, prefix)`, `ends_with(s, suffix)`, `contains(s, needle)` `→ bool` | The empty string is a prefix, suffix, and substring of every string. |
@@ -328,7 +328,7 @@ Everything here needs T1 except the `Json` value type itself.
 | `Number` | `string`: the number's JSON text |
 | `Text` | `string` |
 | `Array` | A built-in list of `JsonValue` |
-| `Object` | A built-in list of `[string, JsonValue]`, in member order |
+| `Object` | A built-in list of `(string, JsonValue)`, in member order |
 
 - **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `StringMap<JsonValue>` when callers need repeated lookups.
 - **Numbers keep their text**, so no precision is lost in a round trip. The payload must be valid JSON number text; the writer checks it and traps with `invalid argument: number text` otherwise.

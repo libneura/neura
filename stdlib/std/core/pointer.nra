@@ -391,7 +391,7 @@ export let Pointer = module (
 
         /// @brief Releases this owner claim if it is held, for `using`. Closing again does nothing.
         export let close = func -> Result<Unit> {
-            if (not released) {
+            if (!released) {
                 released = true;
                 group.owners = group.owners - 1;
                 if (group.owners == 0) {
@@ -453,7 +453,7 @@ export let Pointer = module (
                             revived = true;
                         }
                     }
-                    if (not revived) {
+                    if (!revived) {
                         current.slot = Slot<T>.Expired;
                         current.soft = 0;
                         current.kept = nil;
@@ -540,7 +540,7 @@ export let Pointer = module (
                             revived = true;
                         }
                     }
-                    if (not revived) {
+                    if (!revived) {
                         current.slot = Slot<T>.Expired;
                         current.soft = 0;
                         current.kept = nil;
@@ -595,7 +595,7 @@ export let Pointer = module (
                     if (let cell = current.kept; cell) {
                         kept = cell.present;
                     }
-                    if (current.soft == 0 || not kept) {
+                    if (current.soft == 0 || !kept) {
                         current.slot = Slot<T>.Expired;
                         current.soft = 0;
                         current.kept = nil;

@@ -9,5 +9,5 @@ let current_limit = func() -> int32 {
 .ThreadSafe
 let clamp = func(value: int32) -> int32 {
     let most = current_limit();
-    return value > most ? most : value;
+    return if (value > most) most else value;
 };

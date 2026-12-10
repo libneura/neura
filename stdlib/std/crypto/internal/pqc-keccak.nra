@@ -57,7 +57,7 @@ export let PqcKeccak = module (
 
         /// @brief Appends the next `count` output bytes to `out`.
         export let squeeze_into = func(out: uint8[list], count: int) {
-            if (not squeezing) {
+            if (!squeezing) {
                 squeezing = true;
                 lanes[at >> 3] = lanes[at >> 3] ^ (domain << ((at & 7) * 8));
                 last end = rate - 1;

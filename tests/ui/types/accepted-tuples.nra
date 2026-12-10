@@ -1,0 +1,63 @@
+// Tuples in parentheses (Types.md, Tuples), each form with a comment and a
+// line break inside its parentheses.
+let Light = enum (Red, Green);
+
+let id = func<T>(value: T) -> T => value;
+
+// A function type's parameter and result; a result type directly before a body.
+let swap = func(pair: (int32,
+                       // the label
+                       string)) -> (string, int32) {
+    return (pair[1],
+            // the number
+            pair[0]);
+};
+let apply: func((int32, string)) -> (string, int32) = swap;
+
+// Before the suffixes [] and [list].
+let rows: (int32, string)[] = [(1, "a"), (2, "b")];
+let more: (int32, string)[list] = new;
+
+// One-tuples in a type, an expression and a pattern; a group in each.
+let one = func(value: (int32,)) -> (int32) => match (value) {
+    (only,) => only,
+};
+let grouped: (int32) = (7);
+
+let sum = func(a: int32, b: int32) -> int32 {
+    // A generic argument, and an argument.
+    let pair = id<(int32,
+                   // the second
+                   string)>((a, "x"));
+    // The annotation of a destructuring.
+    let (first, text): (int32,
+                        string) = pair;
+    const (left, right) = (a,
+                           // b
+                           b);
+    // A subject with a comma, a nested pattern and a group.
+    let total = match (left,
+                       right) {
+        (x, (y)) => x + y,
+    };
+    let nested = match ((left, (right, Light.Red))) {
+        (x, (y, Light.Red)) => x - y,
+        (_, (_, (Light.Green))) => 0,
+    };
+    // An if initializer, and postfixes directly after a tuple.
+    if (let (p, q) = (first, text); p > 0) { }
+    let picked = (first, text)[0];
+    let shown = (first, text).to_string();
+    // A tuple in an interpolated hole, which ends on its line.
+    let message = $"{(first, text)} {one((first,))}";
+    return total + nested + picked + one((1,));
+};
+
+// A tuple in a template hole and an @if head.
+let view = html(count: int32) {
+    <p>{((count, // the count
+          "x"))[0]}</p>
+    @if ((count,
+          // a one-tuple
+          )[0] > 0) { <b>{count}</b> }
+};

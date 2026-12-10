@@ -55,7 +55,7 @@ export let App = module (
         /// @brief The target after its first `?`, without it; empty when there is none.
         export last query: string;
         /// @brief Header fields in arrival order, with lowercase names.
-        export last headers: [string, string][list];
+        export last headers: (string, string)[list];
         /// @brief The body bytes; empty when the request has no body.
         export last body: uint8[list];
         /// @brief The numeric address of the client, from the connection.
@@ -66,7 +66,7 @@ export let App = module (
         export last request_id: string;
 
         /// @brief Builds a request; the server host's values arrive through `Context.serve`.
-        export let init = func(method_value: string, target_value: string, header_list: [string, string][list],
+        export let init = func(method_value: string, target_value: string, header_list: (string, string)[list],
             body_bytes: uint8[list], client_value: string, scheme_value: string,
             id: string) {
             method = method_value;
@@ -125,7 +125,7 @@ export let App = module (
                 last none: uint8[list] = new;
                 return Result<uint8[list]>.Ok(none);
             }
-            match (server.read_body(max < 1 ? 1 : max)) {
+            match (server.read_body(if (max < 1) 1 else max)) {
                 server.BytesOutcome.Error(code) => {
                     return Result<uint8[list]>.Err(host_error.io(code, "request body read failed", ""));
                 },
@@ -200,7 +200,7 @@ export let App = module (
         /// @brief The status code.
         export last status: int;
         /// @brief Header fields in the order they are sent.
-        export last headers: [string, string][list];
+        export last headers: (string, string)[list];
         /// @brief The body bytes, within the host's response limit (S-7); empty for a streamed response.
         export last body: uint8[list];
         /// @brief Whether the body is written by `producer` instead of `body`.
@@ -209,7 +209,7 @@ export let App = module (
         let producer: func(BodyWriter) -> Result<Unit> = no_stream;
 
         /// @brief Builds a response from its parts.
-        export let init = func(code: int, fields: [string, string][list], content: uint8[list]) {
+        export let init = func(code: int, fields: (string, string)[list], content: uint8[list]) {
             status = code;
             headers = fields;
             body = content;
@@ -218,13 +218,13 @@ export let App = module (
         /// @brief A copy with one more header field.
         .NoDiscard
         export let with_header = func(name: string, value: string) -> Response {
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             for (let field in headers) {
                 fields.append(field);
             }
-            fields.append([name, value]);
+            fields.append((name, value));
             last copy = new Response(status, fields, body);
-            return streamed ? copy.with_stream(producer) : copy;
+            return if (streamed) copy.with_stream(producer) else copy;
         };
 
         /// @brief A copy whose body is written by `function` while the client receives it, instead of `body`;
@@ -261,7 +261,7 @@ export let App = module (
     /// When `producer` fails, the connection is closed without the end of the body, so the client sees it
     /// truncated.
     .NoDiscard
-    export let stream = func(status: int, fields: [string, string][list], producer: func(BodyWriter) -> Result<Unit>)
+    export let stream = func(status: int, fields: (string, string)[list], producer: func(BodyWriter) -> Result<Unit>)
         -> Response {
         last content: uint8[list] = new;
         return new Response(status, fields, content).with_stream(producer);
@@ -344,15 +344,15 @@ export let App = module (
     /// @brief A response with no body, such as 204 or a redirect with a Location field added.
     .NoDiscard
     export let empty = func(status: int) -> Response {
-        last fields: [string, string][list] = new;
+        last fields: (string, string)[list] = new;
         last content: uint8[list] = new;
         return new Response(status, fields, content);
     };
 
     /// @brief A response with the given content type and text body.
     let typed = func(status: int, content_type: string, content: string) -> Response {
-        last fields: [string, string][list] = new;
-        fields.append(["Content-Type", content_type]);
+        last fields: (string, string)[list] = new;
+        fields.append(("Content-Type", content_type));
         return new Response(status, fields, strings.to_bytes(content));
     };
 
@@ -371,7 +371,7 @@ export let App = module (
         .NoDiscard
         export let config = func(key: string) -> Optional<string> {
             return match (server.config(key)) {
-                server.ConfigOutcome.Ok(found) => found[0] ? Optional<string>.Some(found[1]) : Optional<string>.None,
+                server.ConfigOutcome.Ok(found) => if (found[0]) Optional<string>.Some(found[1]) else Optional<string>.None,
                 server.ConfigOutcome.Error(_) => Optional<string>.None,
             };
         };
@@ -457,7 +457,7 @@ export let App = module (
 
         /// @brief Answers a startup check or reads the body, calls the handler and responds.
         let dispatch = func(handler: Handler,
-            assigned: [uint32, string, string, string, string[list], int64, string, string, int64])
+            assigned: (uint32, string, string, string, string[list], int64, string, string, int64))
             -> Result<Unit> {
             if (assigned[0] == 2 as uint32) {
                 return send(empty(204));
@@ -552,16 +552,16 @@ export let App = module (
     );
 
     /// @brief Pairs of a flat list of alternating names and values.
-    let pairs_of = func(flat: string[list]) -> [string, string][list] {
-        last pairs: [string, string][list] = new;
+    let pairs_of = func(flat: string[list]) -> (string, string)[list] {
+        last pairs: (string, string)[list] = new;
         for (let i = 0; i + 1 < flat.length; i += 2) {
-            pairs.append([flat[i], flat[i + 1]]);
+            pairs.append((flat[i], flat[i + 1]));
         }
         return pairs;
     };
 
     /// @brief The flat list of alternating names and values of `pairs`.
-    let flatten = func(pairs: [string, string][list]) -> string[list] {
+    let flatten = func(pairs: (string, string)[list]) -> string[list] {
         last flat: string[list] = new;
         for (let pair in pairs) {
             flat.append(pair[0]);

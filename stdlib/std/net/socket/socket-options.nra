@@ -58,10 +58,10 @@ export let SocketOptions = module (
         /// @brief True when the socket is created with Multipath TCP (`IPPROTO_MPTCP`).
         export last multipath: bool;
         /// @brief The pairs of option number and value.
-        last pairs: [int, int64][list];
+        last pairs: (int, int64)[list];
 
         /// @brief Use `SocketOptionsBuilder.build` or `none`.
-        export let init = func(for_kind: SocketKind, settings: [int, int64][list], uses_multipath: bool) {
+        export let init = func(for_kind: SocketKind, settings: (int, int64)[list], uses_multipath: bool) {
             kind = for_kind;
             pairs = settings;
             multipath = uses_multipath;
@@ -71,8 +71,8 @@ export let SocketOptions = module (
         /// `neura.net.option.set`: 1 `SO_REUSEADDR` through 12 `SO_BROADCAST`; booleans are 0 or 1, the user
         /// timeout is in milliseconds and the keepalive timers in seconds). A copy.
         .NoDiscard
-        export let settings = func -> [int, int64][list] {
-            let copy: [int, int64][list] = new;
+        export let settings = func -> (int, int64)[list] {
+            let copy: (int, int64)[list] = new;
             for (let pair in pairs) {
                 copy.append(pair);
             }
@@ -81,13 +81,13 @@ export let SocketOptions = module (
 
         /// @brief True when no option is set and multipath is off, so applying needs no host call.
         .Pure
-        export let is_empty = func -> bool => pairs.length == 0 && not multipath;
+        export let is_empty = func -> bool => pairs.length == 0 && !multipath;
 
         /// @brief The value set for option number `option`, or -1 when it is not set.
         .Pure
         export let value_of = func(option: int) -> int64 {
             for (let pair in pairs) {
-                let [number, value] = pair;
+                let (number, value) = pair;
                 if (number == option) {
                     return value;
                 }
@@ -97,7 +97,7 @@ export let SocketOptions = module (
 
         /// @brief Equal when the kind, the settings and the multipath flag are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SocketOptions) {
+            if (other !is that: SocketOptions) {
                 return false;
             }
             if (kind != that.kind || multipath != that.multipath || pairs.length != that.pairs.length) {
@@ -105,8 +105,8 @@ export let SocketOptions = module (
             }
             let i = 0;
             while (i < pairs.length) {
-                let [a, x] = pairs[i];
-                let [b, y] = that.pairs[i];
+                let (a, x) = pairs[i];
+                let (b, y) = that.pairs[i];
                 if (a != b || x != y) {
                     return false;
                 }
@@ -119,7 +119,7 @@ export let SocketOptions = module (
         export override let hash_code = func -> uint32 {
             let h = hashing.combine(hashing.of_bool(multipath), kind.to_string().hash_code());
             for (let pair in pairs) {
-                let [number, value] = pair;
+                let (number, value) = pair;
                 h = hashing.combine(h, number.hash_code());
                 h = hashing.combine(h, value.hash_code());
             }
@@ -131,12 +131,12 @@ export let SocketOptions = module (
             let text = "SocketOptions(" .. kind.to_string() .. ":";
             let first = true;
             for (let pair in pairs) {
-                let [number, value] = pair;
-                text ..= (first ? " " : ", ") .. name_of(number) .. "=" .. value.to_string();
+                let (number, value) = pair;
+                text ..= (if (first) " " else ", ") .. name_of(number) .. "=" .. value.to_string();
                 first = false;
             }
             if (multipath) {
-                text ..= (first ? " " : ", ") .. "multipath";
+                text ..= (if (first) " " else ", ") .. "multipath";
             }
             return text .. ")";
         };
@@ -235,12 +235,12 @@ export let SocketOptions = module (
         export let build = func(kind: SocketKind) -> Result<SocketOptions> {
             let option = 1;
             while (option <= MultipathSlot) {
-                if (present[option] && not applies(option, kind)) {
+                if (present[option] && !applies(option, kind)) {
                     return invalid(name_of(option) .. " does not apply to a " .. kind.to_string() .. " socket");
                 }
                 option++;
             }
-            let pairs: [int, int64][list] = new;
+            let pairs: (int, int64)[list] = new;
             for (let number in [1, 2, 3]) {
                 add(pairs, number);
             }
@@ -248,40 +248,40 @@ export let SocketOptions = module (
                 if (values[4] < 1) {
                     return invalid("fast_open needs a queue length of at least 1");
                 }
-                pairs.append([4, values[4]]);
+                pairs.append((4, values[4]));
             }
             if (present[5]) {
                 last nanos = values[5];
                 if (nanos < 0 || nanos % 1000000 != 0 || nanos / 1000000 > MaxUserTimeoutMillis) {
                     return invalid("user_timeout must be whole milliseconds from 0 through 2147483647");
                 }
-                pairs.append([5, nanos / 1000000]);
+                pairs.append((5, nanos / 1000000));
             }
             add(pairs, 6);
             last keep_alive_on = present[6] && values[6] == 1;
             for (let number in [7, 8]) {
                 if (present[number]) {
-                    return invalid(name_of(number) .. " needs keep_alive enabled") unless keep_alive_on;
+                    return unless (keep_alive_on) invalid(name_of(number) .. " needs keep_alive enabled");
                     last nanos = values[number];
                     if (nanos % 1000000000 != 0 || nanos < 1000000000 || nanos / 1000000000 > MaxKeepSeconds) {
                         return invalid(name_of(number) .. " must be whole seconds from 1 through 32767");
                     }
-                    pairs.append([number, nanos / 1000000000]);
+                    pairs.append((number, nanos / 1000000000));
                 }
             }
             if (present[9]) {
-                return invalid("keep_alive_count needs keep_alive enabled") unless keep_alive_on;
+                return unless (keep_alive_on) invalid("keep_alive_count needs keep_alive enabled");
                 if (values[9] < 1 || values[9] > MaxKeepCount) {
                     return invalid("keep_alive_count must be from 1 through 127");
                 }
-                pairs.append([9, values[9]]);
+                pairs.append((9, values[9]));
             }
             for (let number in [10, 11]) {
                 if (present[number]) {
                     if (values[number] < 1) {
                         return invalid(name_of(number) .. " must be at least 1 byte");
                     }
-                    pairs.append([number, values[number]]);
+                    pairs.append((number, values[number]));
                 }
             }
             add(pairs, 12);
@@ -299,9 +299,9 @@ export let SocketOptions = module (
         };
 
         /// @brief Appends a set value that needs no conversion.
-        let add = func(pairs: [int, int64][list], number: int) {
+        let add = func(pairs: (int, int64)[list], number: int) {
             if (present[number]) {
-                pairs.append([number, values[number]]);
+                pairs.append((number, values[number]));
             }
         };
     );
@@ -331,12 +331,12 @@ export let SocketOptions = module (
         if (option == 10 || option == 11) {
             return true;
         }
-        return if (option == 12) -> kind == SocketKind.Udp
-            else -> tcp;
+        return if (option == 12) kind == SocketKind.Udp
+            else tcp;
     };
 
     /// @brief 1 for true, 0 for false.
-    let flag = func(enabled: bool) -> int64 => enabled ? 1 : 0;
+    let flag = func(enabled: bool) -> int64 => if (enabled) 1 else 0;
 
     /// @brief A `socket.options` failure.
     let invalid = func(text: string) -> Result<SocketOptions> =>

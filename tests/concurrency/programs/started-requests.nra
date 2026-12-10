@@ -20,7 +20,7 @@ let text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
 let rotation = func -> string {
     last sleeping = pending.start_sleep(durations.of_millis(0));
     last first = text_of(sleeping.wait());
-    const [sender, receiver, _] = channels.open<int>(4);
+    const (sender, receiver, _) = channels.open<int>(4);
     let order = "rotation (" + first + "):";
     let round = 0;
     while (round < 4) {
@@ -41,7 +41,7 @@ let rotation = func -> string {
 // A select parked on a request arm and an empty channel: the answer commits it.
 let parked = func -> string {
     last sleeping = pending.start_sleep(durations.of_millis(3));
-    const [_, receiver, _] = channels.open<int>(1);
+    const (_, receiver, _) = channels.open<int>(1);
     select {
         let outcome = sleeping.wait() => {
             return "parked: request " + text_of(outcome);
@@ -79,7 +79,7 @@ let cancelling = func -> string {
 
 // close() through `using` abandons the request at the end of the block.
 let abandon_by_using = func -> result.Result<Unit> {
-    using (scoped = pending.start_sleep(durations.of_seconds(60))) {
+    using (const scoped = pending.start_sleep(durations.of_seconds(60))) {
     }
     return result.Result<Unit>.Ok(Unit.Value);
 };
@@ -99,7 +99,7 @@ let abandoning = func -> string {
 // select over the request alone waits for its answer.
 let in_cancelled_context = func -> string {
     last sleeping = pending.start_sleep(durations.of_seconds(60));
-    const [_, receiver, _] = channels.open<int>(1);
+    const (_, receiver, _) = channels.open<int>(1);
     let text = "cancelled context:";
     select {
         let outcome = sleeping.wait() => {

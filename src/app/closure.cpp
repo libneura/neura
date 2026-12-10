@@ -56,6 +56,13 @@ std::vector<Import> imports_of(const std::string& text, const std::string& file)
             ++i;
             while (i < text.size() && text[i] != '"' && text[i] != '\n') i += text[i] == '\\' ? 2 : 1;
             if (i < text.size()) ++i;
+        } else if (text[i] == '\'' && (i == 0 || !(text[i - 1] >= '0' && text[i - 1] <= '9'))) {
+            // A byte literal, b'"', or a character literal: one character or
+            // escape on its line, so a quote inside it opens no string. A
+            // quote after a digit separates digits, as in 1'000.
+            ++i;
+            while (i < text.size() && text[i] != '\'' && text[i] != '\n') i += text[i] == '\\' ? 2 : 1;
+            if (i < text.size() && text[i] == '\'') ++i;
         } else if (text.compare(i, 6, "import") == 0 && (i == 0 || !name_char(text[i - 1])) &&
                    (i + 6 == text.size() || !name_char(text[i + 6]))) {
             // The module path's start: after `import:`, or after `import`

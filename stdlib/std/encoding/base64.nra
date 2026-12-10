@@ -64,7 +64,7 @@ export let Base64 = module (
     /// @brief Decodes with the selected alphabet and padding policy and turns a kernel failure into its
     /// Encoding error.
     let decode_with = func(text: string, url: bool, padded: bool) -> Result<uint8[list]> {
-        let [status, offset, bytes] = kernels.base64_decode(text, url, padded);
+        let (status, offset, bytes) = kernels.base64_decode(text, url, padded);
         if (status != kernel_status.Ok) {
             return Result<uint8[list]>.Err(kernel_status.encoding_error(status, offset));
         }

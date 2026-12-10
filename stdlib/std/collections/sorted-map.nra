@@ -9,14 +9,14 @@ export let SortedMap = module (
     /// @brief Read-only key navigation and range queries in comparator order.
     export let SortedMap = interface<K, V>:Map<K, V> (
         /// @brief Returns the entry with the least key. Traps with `no such element` when empty.
-        let first = func -> [K, V];
+        let first = func -> (K, V);
         /// @brief Returns the entry with the greatest key. Traps with `no such element` when empty.
-        let last = func -> [K, V];
+        let last = func -> (K, V);
         /// @brief Returns a new list of entries in ascending key order from `from` inclusive to `to` exclusive.
         /// Returns an empty list when `to` is at or below `from`.
-        let range = func(from: K, to: K) -> [K, V][list];
+        let range = func(from: K, to: K) -> (K, V)[list];
         /// @brief Copies entries into a new list in descending key order.
-        let descending = func -> [K, V][list];
+        let descending = func -> (K, V)[list];
         /// @brief Returns the greatest key at most `key` as `Some`, or `None` when absent.
         .NoDiscard
         let floor = func(key: K) -> optional.Optional<K>;
@@ -31,15 +31,15 @@ export let SortedMap = module (
         let higher = func(key: K) -> optional.Optional<K>;
         /// @brief Returns the entry with the greatest key at most `key`, or `None` when absent.
         .NoDiscard
-        let floor_entry = func(key: K) -> optional.Optional<[K, V]>;
+        let floor_entry = func(key: K) -> optional.Optional<(K, V)>;
         /// @brief Returns the entry with the least key at least `key`, or `None` when absent.
         .NoDiscard
-        let ceiling_entry = func(key: K) -> optional.Optional<[K, V]>;
+        let ceiling_entry = func(key: K) -> optional.Optional<(K, V)>;
         /// @brief Returns the entry with the greatest key strictly below `key`, or `None` when absent.
         .NoDiscard
-        let lower_entry = func(key: K) -> optional.Optional<[K, V]>;
+        let lower_entry = func(key: K) -> optional.Optional<(K, V)>;
         /// @brief Returns the entry with the least key strictly above `key`, or `None` when absent.
         .NoDiscard
-        let higher_entry = func(key: K) -> optional.Optional<[K, V]>;
+        let higher_entry = func(key: K) -> optional.Optional<(K, V)>;
     );
 );

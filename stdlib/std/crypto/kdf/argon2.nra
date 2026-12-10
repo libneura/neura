@@ -44,7 +44,7 @@ export let Argon2 = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not params: Argon2Params) {
+            if (other !is params: Argon2Params) {
                 return false;
             }
             return memory_kib == params.memory_kib && iterations == params.iterations
@@ -190,14 +190,14 @@ export let Argon2 = module (
                 input[4] = passes as uint64;
                 input[5] = 2;
             }
-            last start = pass == 0 && slice == 0 ? 2 : 0;
+            last start = if (pass == 0 && slice == 0) 2 else 0;
             if (independent && start == 2) {
                 next_addresses();
             }
             let current = lane * lane_length + slice * segment + start;
             for (let index = start; index < segment; index++) {
-                last previous = current % lane_length == 0 ? current + lane_length - 1 : current - 1;
-                last pseudo: uint64 = independent ? next_pseudo(index) : memory[previous * 128];
+                last previous = if (current % lane_length == 0) current + lane_length - 1 else current - 1;
+                last pseudo: uint64 = if (independent) next_pseudo(index) else memory[previous * 128];
                 let ref_lane = ((pseudo >> 32) % (lanes as uint64)) as int;
                 if (pass == 0 && slice == 0) {
                     ref_lane = lane;
@@ -246,19 +246,19 @@ export let Argon2 = module (
                 } else if (same_lane) {
                     area = slice * segment + index - 1;
                 } else {
-                    area = slice * segment + (index == 0 ? -1 : 0);
+                    area = slice * segment + (if (index == 0) -1 else 0);
                 }
             } else {
                 if (same_lane) {
                     area = lane_length - segment + index - 1;
                 } else {
-                    area = lane_length - segment + (index == 0 ? -1 : 0);
+                    area = lane_length - segment + (if (index == 0) -1 else 0);
                 }
             }
             last size = area as uint64;
             last x = (j1 * j1) >> 32;
             last relative = size - 1 - ((size * x) >> 32);
-            last start = pass == 0 || slice == 3 ? 0 : (slice + 1) * segment;
+            last start = if (pass == 0 || slice == 3) 0 else (slice + 1) * segment;
             return (((start as uint64) + relative) % (lane_length as uint64)) as int;
         };
 

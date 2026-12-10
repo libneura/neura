@@ -16,7 +16,7 @@ let BulletproofsTests = module (
         for (let i = 0; i < 20; i += 10) {
             last value = test.assert_ok(uint64s.parse(rows[i + 1]));
             let transcript: merlin.Transcript = new(decode(rows[i + 3]));
-            let [commitment, proof] = test.assert_ok(bulletproofs.prove_with(transcript, 8, value,
+            let (commitment, proof) = test.assert_ok(bulletproofs.prove_with(transcript, 8, value,
                 decode(rows[i + 2]), decode(rows[i + 4])));
             test.assert_equal_string(rows[i + 5], hex.encode(commitment));
             test.assert_equal_string(rows[i + 6], hex.encode(proof));

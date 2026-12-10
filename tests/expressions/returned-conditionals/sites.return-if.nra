@@ -32,13 +32,13 @@ let parse = func(text: string) -> Result<int> {
 };
 
 let encode = func(version: int, text: string) -> Result<string> {
-    return if (version == 1) -> Result<string>.Ok("v1 " + (parse(text)?).to_string())
-        else -> Result<string>.Ok("v2");
+    return if (version == 1) Result<string>.Ok("v1 " + (parse(text)?).to_string())
+        else Result<string>.Ok("v2");
 };
 
 let make = func(wide: bool) -> Shape {
-    return if (wide) -> new Square(2)
-        else -> new Circle(3);
+    return if (wide) new Square(2)
+        else new Circle(3);
 };
 
 let show = func(result: Result<string>) -> void {

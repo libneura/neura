@@ -177,9 +177,9 @@ let EngineTests = module (
 
     export let test_server_wire_rules = func {
         last server = make_server();
-        last plain: [string, string][list] = new;
-        plain.append([":path", "/test.v1.Echo/Say"]);
-        plain.append(["content-type", "text/plain"]);
+        last plain: (string, string)[list] = new;
+        plain.append((":path", "/test.v1.Echo/Say"));
+        plain.append(("content-type", "text/plain"));
         test.assert_equal<int>(415, server.handle(new calls.WireRequest(plain, new)).http_status);
         // Two messages to a unary method: UNIMPLEMENTED, Trailers-Only.
         last request = new calls.RpcRequest(echo_path(), meta.empty(), new, no_timeout());
@@ -192,7 +192,7 @@ let EngineTests = module (
         // An unsupported grpc-encoding: UNIMPLEMENTED, with grpc-accept-encoding (doc/compression.md).
         last wire = calls.encode_request(calls.unary_request(echo_path(), strings.to_bytes("a"), meta.empty(),
             no_timeout()), "h", "http", "proto");
-        wire.headers.append(["grpc-encoding", "snappy"]);
+        wire.headers.append(("grpc-encoding", "snappy"));
         last refused = server.handle(wire);
         test.assert_equal_string("12", test.assert_some<string>(refused.header("grpc-status")));
         test.assert_equal_string(calls.AcceptEncoding, test.assert_some<string>(refused.header("grpc-accept-encoding")));
@@ -221,11 +221,11 @@ let EngineTests = module (
         test.assert_equal<int>(13, statuses.number(statuses.of_error(
             test.assert_err<calls.RpcRequest>(calls.decode_request(flagged, 100))).code));
         // A client answer in an encoding it does not know: INTERNAL (doc/compression.md).
-        last odd_headers: [string, string][list] = new;
-        odd_headers.append(["content-type", "application/grpc"]);
-        odd_headers.append(["grpc-encoding", "snappy"]);
-        last odd_trailers: [string, string][list] = new;
-        odd_trailers.append(["grpc-status", "0"]);
+        last odd_headers: (string, string)[list] = new;
+        odd_headers.append(("content-type", "application/grpc"));
+        odd_headers.append(("grpc-encoding", "snappy"));
+        last odd_trailers: (string, string)[list] = new;
+        odd_trailers.append(("grpc-status", "0"));
         test.assert_equal<int>(13, statuses.number(statuses.of_error(test.assert_err<calls.RpcResponse>(
             calls.decode_response(new calls.WireResponse(200, odd_headers, framing.encode_message(new, true),
                 odd_trailers), 100))).code));
@@ -234,11 +234,11 @@ let EngineTests = module (
             new calls.WireResponse(503, new, new, new), 100));
         test.assert_equal<int>(14, statuses.number(proxy_error.status.code));
         // A grpc-message with a raw non-ASCII byte is kept, not dropped.
-        last raw_trailers: [string, string][list] = new;
-        raw_trailers.append(["grpc-status", "13"]);
-        raw_trailers.append(["grpc-message", "café"]);
-        last grpc_headers: [string, string][list] = new;
-        grpc_headers.append(["content-type", "application/grpc"]);
+        last raw_trailers: (string, string)[list] = new;
+        raw_trailers.append(("grpc-status", "13"));
+        raw_trailers.append(("grpc-message", "café"));
+        last grpc_headers: (string, string)[list] = new;
+        grpc_headers.append(("content-type", "application/grpc"));
         last kept = test.assert_ok<calls.RpcResponse>(calls.decode_response(new calls.WireResponse(200,
             grpc_headers, new, raw_trailers), 100));
         test.assert_equal<int>(13, statuses.number(kept.status.code));
@@ -295,18 +295,18 @@ let EngineTests = module (
         last server = make_server();
         last request = calls.encode_request(calls.unary_request(echo_path(), strings.to_bytes("hi"), meta.empty(),
             no_timeout()), "h", "http", "proto");
-        last headers: [string, string][list] = new;
-        headers.append([":path", "/test.v1.Echo/Say"]);
-        headers.append(["content-type", "application/grpc-web+proto"]);
+        last headers: (string, string)[list] = new;
+        headers.append((":path", "/test.v1.Echo/Say"));
+        headers.append(("content-type", "application/grpc-web+proto"));
         last answer = server.handle_web(new calls.WireRequest(headers, request.body));
         test.assert_equal_string("application/grpc-web+proto", test.assert_some<string>(answer.header("content-type")));
         last body = test.assert_ok<web.WebBody>(web.decode_body(answer.body, 100));
         test.assert_equal_string("4849", hex.encode(body.messages[0].payload));
         test.assert_equal_string("0", test.assert_some<string>(body.trailers.get("grpc-status")));
         // Text variant: base64 in, base64 out.
-        last text_headers: [string, string][list] = new;
-        text_headers.append([":path", "/test.v1.Echo/Say"]);
-        text_headers.append(["content-type", "application/grpc-web-text"]);
+        last text_headers: (string, string)[list] = new;
+        text_headers.append((":path", "/test.v1.Echo/Say"));
+        text_headers.append(("content-type", "application/grpc-web-text"));
         last text_answer = server.handle_web(new calls.WireRequest(text_headers,
             strings.to_bytes(web.encode_text(request.body))));
         last decoded = test.assert_ok<uint8[list]>(web.decode_text(test.assert_ok<string>(

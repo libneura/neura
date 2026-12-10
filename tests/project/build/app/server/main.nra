@@ -24,15 +24,15 @@ let HelloServer = module:program.Entry (
     /// @brief Answers GET /hello, POST /echo, /fail and /trap; everything else is 404.
     let route = func(greeting: string, request: app.Request) -> Result<app.Response> {
         if (request.path == "/hello" && (request.method == "GET" || request.method == "HEAD")) {
-            last name = strings.starts_with(request.query, "name=")
-                ? request.query.slice(5, request.query.byte_length) : "world";
+            last name = if (strings.starts_with(request.query, "name="))
+                request.query.slice(5, request.query.byte_length) else "world";
             return Result<app.Response>.Ok(app.text(200, greeting + ", " + name + "\n"));
         }
         if (request.path == "/echo" && request.method == "POST") {
             last kind = optional.value_or<string>(request.header("Content-Type"), "application/octet-stream");
-            last fields: [string, string][list] = new;
-            fields.append(["Content-Type", kind]);
-            fields.append(["X-Request-Id", request.request_id]);
+            last fields: (string, string)[list] = new;
+            fields.append(("Content-Type", kind));
+            fields.append(("X-Request-Id", request.request_id));
             return Result<app.Response>.Ok(new app.Response(200, fields, request.body));
         }
         if (request.path == "/fail") {

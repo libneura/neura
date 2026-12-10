@@ -222,7 +222,7 @@ let TransparencyTests = module (
         last cell = vectors.sth[0];
         let bytes: uint8[list] = new;
         for (let b in utf8.encode(cell)) {
-            bytes.append(b == 39 ? 34 : (b == 60 ? 123 : (b == 62 ? 125 : b)));
+            bytes.append(if (b == 39) 34 else (if (b == 60) 123 else (if (b == 62) 125 else b)));
         }
         last sth = test.assert_ok(transparency.parse_sth_json(utf8.decode_lossy(bytes)));
         test.assert_equal_string(vectors.sth[1], sth.tree_size.to_string());

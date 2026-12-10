@@ -1,5 +1,5 @@
 // A doubling tuple inside a one-argument wrapper, E<W<[T, T]>> inside E<T>: E0808 from the size bound, not the
 // nesting limit, with a short message.
 let W = enum<A> (P(A), Q(A));
-let E = enum<T> (Leaf(T), Node(E<W<[T, T]>>));
+let E = enum<T> (Leaf(T), Node(E<W<(T, T)>>));
 let x = E<int>.Leaf(1);

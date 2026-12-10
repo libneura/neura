@@ -108,7 +108,7 @@ struct Expr {
         // its two operands. `operand?` is a Propagate. `operator_span` is
         // the `?.`, `??` or `?` token.
         OptionalMember, Coalesce, Propagate,
-        // `new with(source) { name: value, ... }` (docs/design/Records030.md,
+        // `with(source) { name: value, ... }` (docs/design/Records030.md,
         // Copy construction): operand 0 is the source and each later operand
         // a replacement, whose field name is in `labels` and `label_spans`
         // ("" for the source). The span starts at `new`.
@@ -175,6 +175,14 @@ struct Expr {
     // as a character literal, whose text is its value in decimal; its type
     // without an expected integer type is `byte`.
     bool character{};
+    // docs/lang/CoreLanguage.md, Byte literals. An Integer written as a byte
+    // literal, b'A', whose text is its value in decimal and whose
+    // literal_type is `byte`, whatever the context.
+    bool byte_literal{};
+    // A character literal that a prefix operator applies to, or that a
+    // member access, index, call, `?` or postfix update follows: its typed
+    // fix `b'A' as T` is written in parentheses (E0290).
+    bool character_wrapped{};
     // docs/design/Expressions030.md, Ranges with `..=` and String chains. A
     // Range holds two or more bounds and then, when `step_colon` is set, the
     // step written after that colon. `range_operators` are the `..` and `..=`
@@ -188,6 +196,9 @@ struct Expr {
     // operand, and a range written in braces, `{a .. b}`.
     bool grouped{};
     bool braced{};
+    // docs/lang/Types.md, Tuples. A Collection written in parentheses,
+    // `(a, b)` or `(a,)`: always a tuple, whatever the expected type.
+    bool parenthesized_tuple{};
     // A numeric suffix fixes this literal's primitive type.
     std::string_view literal_type{};
 };
@@ -228,7 +239,7 @@ struct Statement {
         // select { arms }. `keyword` is the contextual word.
         Select,
         // docs/design/Lifetime030.md. `defer call;`: the call is
-        // expressions[0]. `using (name = value) { body }`: `bindings` holds
+        // expressions[0]. `using (const name = value) { body }`: `bindings` holds
         // the name and expressions[0] the acquisition. `yield value;` in a
         // generator body: the value is expressions[0]. `keyword` is the
         // contextual word.
@@ -264,7 +275,7 @@ struct Statement {
     // narrowing, `if (x is not y: T)`, in `alternative` instead (and after
     // the `if` when `body` cannot complete normally).
     bool negated_narrowing{};
-    // A destructuring declaration's tuple annotation, `let [a, b]: [A, B]`.
+    // A destructuring declaration's tuple annotation, `let (a, b): (A, B)`.
     // Its `expressions` hold one initializer, or one per name.
     std::optional<TypeSyntax> binding_type{};
     // A Block written `static scope { ... }` (Modules.md, Startup blocks).
@@ -611,7 +622,23 @@ struct ParsedFile {
     std::vector<ResolvedImport> imports;
     std::string library_path{};
     std::optional<Span> untyped_variadic{};
+    // The retired character literals of the file (E0290), in source order:
+    // every character-literal token, those of interpolated strings' and
+    // templates' holes included. Lowering reports each one, with a fix
+    // where it typed the literal.
+    std::vector<Span> character_literals{};
 };
+
+// Records the character literals among `tokens` (their holes' tokens
+// included) for the file that the parser is reading, if any: the template
+// parser calls it for the tokens of each hole and head.
+void note_character_literals(const std::vector<Token>& tokens);
+// E0290 without a fix for each character literal of `files`, each attached
+// to `error` (an error that stops the load before lowering, which would
+// have reported them).
+void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files);
+// The same for the character literals at `sites`, each once.
+void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites);
 
 // When requested, records the byte offsets of tag sigils for source tools.
 // A speculative parse may record an offset more than once.

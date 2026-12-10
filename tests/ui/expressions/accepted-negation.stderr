@@ -1,0 +1,92 @@
+error[E0277]: the operator 'not' is retired; write '!'
+ --> $DIR/accepted-negation.nra:9:47
+  |
+9 | let first = func(a: bool, b: bool) -> bool => not a || not (a && b) || not not a || !not b;
+  |                                               ^^^ write '!' here
+  |
+help: replace 'not' with '!'
+  |
+9 | let first = func(a: bool, b: bool) -> bool => !a || not (a && b) || not not a || !not b;
+  |                                               ~
+
+error[E0277]: the operator 'not' is retired; write '!'
+ --> $DIR/accepted-negation.nra:9:56
+  |
+9 | let first = func(a: bool, b: bool) -> bool => not a || not (a && b) || not not a || !not b;
+  |                                                        ^^^ write '!' here
+  |
+help: replace 'not' with '!'
+  |
+9 | let first = func(a: bool, b: bool) -> bool => not a || !(a && b) || not not a || !not b;
+  |                                                        ~
+
+error[E0277]: the operator 'not' is retired; write '!'
+ --> $DIR/accepted-negation.nra:9:72
+  |
+9 | let first = func(a: bool, b: bool) -> bool => not a || not (a && b) || not not a || !not b;
+  |                                                                        ^^^ write '!' here
+  |
+help: replace 'not' with '!'
+  |
+9 | let first = func(a: bool, b: bool) -> bool => not a || not (a && b) || !not a || !not b;
+  |                                                                        ~
+
+error[E0277]: the operator 'not' is retired; write '!'
+ --> $DIR/accepted-negation.nra:9:76
+  |
+9 | let first = func(a: bool, b: bool) -> bool => not a || not (a && b) || not not a || !not b;
+  |                                                                            ^^^ write '!' here
+  |
+help: replace 'not' with '!'
+  |
+9 | let first = func(a: bool, b: bool) -> bool => not a || not (a && b) || not !a || !not b;
+  |                                                                            ~
+
+error[E0277]: the operator 'not' is retired; write '!'
+ --> $DIR/accepted-negation.nra:9:86
+  |
+9 | let first = func(a: bool, b: bool) -> bool => not a || not (a && b) || not not a || !not b;
+  |                                                                                      ^^^ write '!' here
+  |
+help: replace 'not' with '!'
+  |
+9 | let first = func(a: bool, b: bool) -> bool => not a || not (a && b) || not not a || !!b;
+  |                                                                                      ~
+
+error[E0291]: 'is not' is retired; write '!is'
+  --> $DIR/accepted-negation.nra:10:59
+   |
+10 | let second = func(shape: Shape, a: bool) -> bool => shape is not Circle && a;
+   |                                                           ^^^^^^ write '!is' here
+   |
+help: replace 'is not' with '!is'
+   |
+10 | let second = func(shape: Shape, a: bool) -> bool => shape !is Circle && a;
+   |                                                           ~~~
+
+error[E0291]: 'is not' is retired; write '!is'
+  --> $DIR/accepted-negation.nra:11:49
+   |
+11 | let third = func(shape: Shape) -> bool => shape is
+   |                                                 ^^... write '!is' here
+   |
+help: replace 'is not' with '!is'
+   |
+11 | let third = func(shape: Shape) -> bool => shape !is
+   |                                                 ~~~
+13 |     not Circle;
+   |     ----
+
+error[E0277]: the operator 'not' is retired; write '!'
+  --> $DIR/accepted-negation.nra:14:55
+   |
+14 | let fourth = func(a: bool, b: bool) -> bool => if (a) not b else b;
+   |                                                       ^^^ write '!' here
+   |
+help: replace 'not' with '!'
+   |
+14 | let fourth = func(a: bool, b: bool) -> bool => if (a) !b else b;
+   |                                                       ~
+
+Some errors have detailed explanations: E0277, E0291.
+For more information about an error, try `neura explain E0277`.

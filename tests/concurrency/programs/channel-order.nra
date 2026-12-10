@@ -37,7 +37,7 @@ let receive_and_report = func(label: string, incoming: channels.Receiver<int>) -
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("== rendezvous");
-        let [out, incoming, closer] = channels.open<int>(0);
+        let (out, incoming, closer) = channels.open<int>(0);
         // Nobody is waiting, so a send that never parks cannot commit.
         console.print_line("try_send -> " + out.try_send(1).to_string());
         console.print_line("try_receive -> " + tried(incoming.try_receive()));
@@ -51,7 +51,7 @@ export let Main = module : program.Entry (
         }
 
         console.print_line("== parked senders are served in the order they parked");
-        let [out_a, incoming_a, closer_a] = channels.open<int>(0);
+        let (out_a, incoming_a, closer_a) = channels.open<int>(0);
         scope {
             spawn send_and_report("a", out_a, 1);
             spawn send_and_report("b", out_a, 2);
@@ -63,7 +63,7 @@ export let Main = module : program.Entry (
         }
 
         console.print_line("== parked receivers are served in the order they parked");
-        let [out_b, incoming_b, closer_b] = channels.open<int>(0);
+        let (out_b, incoming_b, closer_b) = channels.open<int>(0);
         scope {
             spawn receive_and_report("x", incoming_b);
             spawn receive_and_report("y", incoming_b);
@@ -75,7 +75,7 @@ export let Main = module : program.Entry (
         }
 
         console.print_line("== a buffer keeps the order sends committed");
-        let [out_c, incoming_c, closer_c] = channels.open<int>(3);
+        let (out_c, incoming_c, closer_c) = channels.open<int>(3);
         console.print_line("try_send 1 -> " + out_c.try_send(1).to_string());
         console.print_line("try_send 2 -> " + out_c.try_send(2).to_string());
         console.print_line("send 3 -> " + out_c.send(3).to_string());
@@ -88,7 +88,7 @@ export let Main = module : program.Entry (
         console.print_line("try_receive -> " + tried(incoming_c.try_receive()));
 
         console.print_line("== close with parked senders");
-        let [out_d, incoming_d, closer_d] = channels.open<int>(1);
+        let (out_d, incoming_d, closer_d) = channels.open<int>(1);
         console.print_line("send 1 -> " + out_d.send(1).to_string());
         scope {
             spawn send_and_report("s1", out_d, 2);

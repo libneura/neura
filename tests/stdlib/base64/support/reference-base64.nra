@@ -129,7 +129,7 @@ export let ReferenceBase64 = module (
                 chars.append(61);
             }
         }
-        let [_, text] = string.from_utf8(chars);
+        let (_, text) = string.from_utf8(chars);
         return text;
     };
 

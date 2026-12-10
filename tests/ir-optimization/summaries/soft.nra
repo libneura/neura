@@ -23,6 +23,6 @@ let App = module:program.Entry (
         let strong: SharedPointer<int64[list]> = new(new([1, 2]));
         let cache: SoftPointer<int64[list]> = new(strong);
         let total = Soft.allocating(2) + Soft.arithmetic(3);
-        return if (Soft.available(cache) && total > 0) -> program.ExitCode.Ok else -> program.ExitCode.Ok;
+        return if (Soft.available(cache) && total > 0) program.ExitCode.Ok else program.ExitCode.Ok;
     };
 );

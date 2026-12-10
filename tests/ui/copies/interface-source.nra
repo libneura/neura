@@ -4,4 +4,4 @@ let Named = interface (
 );
 let Tag = record implements Named (text: string);
 let named: Named = new Tag("t");
-let copy = new with(named) { };
+let copy = with(named) { };

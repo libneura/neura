@@ -98,7 +98,7 @@ let AcmeTests = module (
         return result.Result<uint8[list]>.Ok(signer.sign_raw(input));
     };
 
-    let member = func(object: [string, json.JsonValue][list], name: string) -> string {
+    let member = func(object: (string, json.JsonValue)[list], name: string) -> string {
         match (json.member(object, name)) {
             optional.Optional.Some(value) => {
                 match (value) {
@@ -114,7 +114,7 @@ let AcmeTests = module (
         return "";
     };
 
-    let fields = func(text: string) -> [string, json.JsonValue][list] {
+    let fields = func(text: string) -> (string, json.JsonValue)[list] {
         match (test.assert_ok<json.JsonValue>(json.parse(text))) {
             json.JsonValue.Object(members) => {
                 return members;
@@ -202,7 +202,7 @@ let AcmeTests = module (
             }
             test.assert_equal_string(Origin .. "/cert/1", request.url);
             test.assert_equal_string("", body);
-            return response(200, "", nonce, wrong_chain ? "unexpected text" : vectors.Leaf);
+            return response(200, "", nonce, if (wrong_chain) "unexpected text" else vectors.Leaf);
         };
     );
 

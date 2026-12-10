@@ -16,7 +16,7 @@ import Std.Text.Strings as strings;
 
 let describe = func(response: messages.HttpResponse<uint8[list]>) -> string {
     last length = optional.value_or<string>(response.headers.get("x-body-length"), "-");
-    last first = response.body.length > 0 ? strings.from_bytes_lossy(new([response.body[0]])) : "";
+    last first = if (response.body.length > 0) strings.from_bytes_lossy(new([response.body[0]])) else "";
     return response.status.to_string() + " " + response.body.length.to_string() + " " + length + " " + first;
 };
 
@@ -26,7 +26,7 @@ let run = func(client: h2.H2Client) -> result.Result<int> {
     console.print_line("hello " + describe(client.exchange(get, 1000000)?));
     last payload: uint8[list] = new;
     for (let i = 0; i < 100000; i++) {
-        payload.append('y');
+        payload.append(b'y');
     }
     last fields = new headers.Headers();
     fields.add("content-type", "application/octet-stream");

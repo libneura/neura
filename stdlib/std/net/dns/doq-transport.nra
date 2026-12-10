@@ -103,7 +103,7 @@ export let DoqTransport = module (
             match (quic.connect(server.host_text(), server.port, HandshakeNanos, server_name, new([Alpn]), ca_file,
                 IdleNanos, MaxPayload, "", "", new)) {
                 quic.ConnectionOutcome.Ok(opened) => {
-                    let [connection, protocol, resumed, peer_host, peer_port] = opened;
+                    let (connection, protocol, resumed, peer_host, peer_port) = opened;
                     id = connection;
                     if (protocol != Alpn) {
                         let _ = quic.close(id, 0, "", 1);
@@ -111,111 +111,111 @@ export let DoqTransport = module (
                     }
                 },
                 quic.ConnectionOutcome.Error(code) => {
-                    return failure(code, code == 12 ? "the handshake did not complete within 5 s"
-                        : code == 2 ? "the CA bundle, or the server's certificate or name, was refused" : "connecting");
+                    return failure(code, if (code == 12) "the handshake did not complete within 5 s"
+                        else if (code == 2) "the CA bundle, or the server's certificate or name, was refused" else "connecting");
                 },
             }
-            let [outcome, close_code] = exchange_on(id, payload);
+            let (outcome, close_code) = exchange_on(id, payload);
             // One nanosecond: CONNECTION_CLOSE is sent, and nothing is awaited.
             let _ = quic.close(id, close_code, "", 1);
             return outcome;
         };
 
         /// @brief The exchange's outcome on `connection`, and the code to close the connection with.
-        let exchange_on = func(connection: int64, payload: uint8[list]) -> [Result<uint8[list]>, int64] {
+        let exchange_on = func(connection: int64, payload: uint8[list]) -> (Result<uint8[list]>, int64) {
             let stream: int64 = 0;
             match (quic.open_stream(connection, true)) {
                 quic.StreamOutcome.Ok(opened) => {
                     stream = opened;
                 },
                 quic.StreamOutcome.Error(code) => {
-                    return [on_connection(code, "opening a stream"), NoError];
+                    return (on_connection(code, "opening a stream"), NoError);
                 },
             }
             match (quic.stream_write(connection, stream, payload, true, QueryNanos)) {
                 quic.WriteOutcome.Ok(written) => {
-                    let [count, ending, code, acknowledged] = written;
+                    let (count, ending, code, acknowledged) = written;
                     if (ending != 0) {
-                        return [ended(ending, code), NoError];
+                        return (ended(ending, code), NoError);
                     }
                     // A count the query cannot have is the host's error, never trusted.
                     if (count < 0 || count > payload.length) {
-                        return [failure_of(errors.IoErrorKind.Other, "the query write reported " .. count.to_string()
-                            .. " of " .. payload.length.to_string() .. " bytes sent"), NoError];
+                        return (failure_of(errors.IoErrorKind.Other, "the query write reported " .. count.to_string()
+                            .. " of " .. payload.length.to_string() .. " bytes sent"), NoError);
                     }
                     // A write ends short only when its limit or a cancel stopped it.
                     if (count != payload.length) {
-                        return [failure(12, "sent " .. count.to_string() .. " of " .. payload.length.to_string()
-                            .. " query bytes within 0.5 s"), NoError];
+                        return (failure(12, "sent " .. count.to_string() .. " of " .. payload.length.to_string()
+                            .. " query bytes within 0.5 s"), NoError);
                     }
                 },
                 quic.WriteOutcome.Error(code) => {
-                    return [on_connection(code, code == 12 ? "the query was not sent within 0.5 s" : "sending the query"),
-                        NoError];
+                    return (on_connection(code, if (code == 12) "the query was not sent within 0.5 s" else "sending the query"),
+                        NoError);
                 },
             }
             return match (quic.stream_fill(connection, stream, ReplyLimit, ReplyNanos, true)) {
                 quic.ReadOutcome.Ok(read) => judge(read),
-                quic.ReadOutcome.Error(code) => [on_connection(code, code == 12 ? "no reply within 5 s"
-                    : "reading the reply"), NoError],
+                quic.ReadOutcome.Error(code) => (on_connection(code, if (code == 12) "no reply within 5 s"
+                    else "reading the reply"), NoError),
             };
         };
 
         /// @brief The reply without its length, or the failure, from the bytes read and how the read ended, which
         /// is when the reply is judged; and the code to close the connection with, DOQ_PROTOCOL_ERROR for a reply
         /// that breaks the protocol.
-        let judge = func(read: [uint8[list], int, int64]) -> [Result<uint8[list]>, int64] {
-            let [bytes, ending, code] = read;
+        let judge = func(read: (uint8[list], int, int64)) -> (Result<uint8[list]>, int64) {
+            let (bytes, ending, code) = read;
             if (bytes.length >= 2) {
                 last length = (bytes[0] as int) * 256 + (bytes[1] as int);
                 if (length < messages.HeaderLength) {
-                    return [failure(4, "the reply is shorter than a DNS header"), ProtocolError];
+                    return (failure(4, "the reply is shorter than a DNS header"), ProtocolError);
                 }
                 if (bytes.length >= 2 + length) {
                     if (bytes[2] != 0 as uint8 || bytes[3] != 0 as uint8) {
-                        return [failure(4, "the reply's DNS ID is not 0"), ProtocolError];
+                        return (failure(4, "the reply's DNS ID is not 0"), ProtocolError);
                     }
                     if ((bytes[4] as int) < 128) {
-                        return [failure(4, "the reply is not a response"), ProtocolError];
+                        return (failure(4, "the reply is not a response"), ProtocolError);
                     }
                     if (bytes.length > 2 + length) {
-                        return [failure(4, "bytes follow the reply"), ProtocolError];
+                        return (failure(4, "bytes follow the reply"), ProtocolError);
                     }
                     if (ending == 4) {
                         let message: uint8[list] = new;
                         for (let index = 2; index < bytes.length; index = index + 1) {
                             message.append(bytes[index]);
                         }
-                        return [Result<uint8[list]>.Ok(message), NoError];
+                        return (Result<uint8[list]>.Ok(message), NoError);
                     }
                 }
             }
             if (ending == 4) {
-                return [failure(6, "the stream ended inside the reply"), ProtocolError];
+                return (failure(6, "the stream ended inside the reply"), ProtocolError);
             }
             if (ending == 5) {
                 // An error code outside uint32 is no host error, and never trusted.
                 if (code < 0 || code > 4294967295) {
-                    return [failure_of(errors.IoErrorKind.Other, "reading the reply: the host answered error code "
-                        .. code.to_string()), NoError];
+                    return (failure_of(errors.IoErrorKind.Other, "reading the reply: the host answered error code "
+                        .. code.to_string()), NoError);
                 }
-                return [failure(code as uint32, code == 12 ? "no complete reply within 5 s" : "reading the reply"),
-                    NoError];
+                return (failure(code as uint32, if (code == 12) "no complete reply within 5 s" else "reading the reply"),
+                    NoError);
             }
-            return [ended(ending, code), NoError];
+            return (ended(ending, code), NoError);
         };
 
         /// @brief A failure with the kind `code` stands for, except that a stream the provider cannot open (code
         /// 17, at the server's stream limit) is `ConnectionReset`.
         let failure = func(code: uint32, step: string) -> Result<uint8[list]> {
-            last kind = code == 17 ? 11 : code;
+            last kind = if (code == 17) 11 else code;
             return Result<uint8[list]>.Err(host_error.io(kind, "DoQ exchange failed: " .. step, server.to_string()));
         };
 
         /// @brief The failure of a call on the open connection: code 1 is a connection the provider no longer
         /// holds, `Closed`, as `Std.Net.Quic` reports it.
         let on_connection = func(code: uint32, step: string) -> Result<uint8[list]> =>
-            code == 1 ? failure_of(errors.IoErrorKind.Closed, step .. ": the connection is closed") : failure(code, step);
+            if (code == 1) failure_of(errors.IoErrorKind.Closed, step .. ": the connection is closed") else failure(code, step);
 
         /// @brief A failure of `kind`, which no host code stands for here.
         let failure_of = func(kind: errors.IoErrorKind, step: string) -> Result<uint8[list]> =>

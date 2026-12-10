@@ -28,7 +28,7 @@ let PendingTests = module (
     };
 
     let text_of = func(data: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(data);
+        let (valid, text) = string.from_utf8(data);
         test.assert(valid);
         return text;
     };
@@ -58,7 +58,7 @@ let PendingTests = module (
         let client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
             duration.of_seconds(5)));
         let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
-        let [notices, noticed, _] = channels.open<int>(200);
+        let (notices, noticed, _) = channels.open<int>(200);
         let sent = 0;
         for (let i: int = 0; i < 200; i++) {
             test.assert_ok<unit.Unit>(client.write(bytes_of("0123456789")));

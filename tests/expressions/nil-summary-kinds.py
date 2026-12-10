@@ -34,7 +34,7 @@ let Holder = class ( export let required: Entry = new; );
 let identity = func(e: Entry) -> Entry => e;
 let field = func(h: Holder) -> Entry => h.required;
 let promised_call = func(e: Entry) -> Entry => identity(e);
-let joined = func(e: Entry, b: bool) -> Entry => b ? e : new Entry();
+let joined = func(e: Entry, b: bool) -> Entry => if (b) e else new Entry();
 let allocated = func() -> Entry => new Entry();
 let proved_call = func() -> Entry => allocated();
 let guarded = func(e: Entry = nil) -> Entry {

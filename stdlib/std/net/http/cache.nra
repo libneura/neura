@@ -63,11 +63,11 @@ export let Cache = module (
 
         /// @brief Equal status, fields, content and times.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: StoredResponse) {
+            if (other !is that: StoredResponse) {
                 return false;
             }
-            if (status != that.status || not fields.equals(that.fields) || body.length != that.body.length
-                || not request_time.equals(that.request_time) || not response_time.equals(that.response_time)) {
+            if (status != that.status || !fields.equals(that.fields) || body.length != that.body.length
+                || !request_time.equals(that.request_time) || !response_time.equals(that.response_time)) {
                 return false;
             }
             for (let i = 0; i < body.length; i++) {
@@ -131,7 +131,7 @@ export let Cache = module (
 
         /// @brief Equal terms.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: AgeTerms) {
+            if (other !is that: AgeTerms) {
                 return false;
             }
             return to_string() == that.to_string();
@@ -213,10 +213,10 @@ export let Cache = module (
             },
             Optional.None => {},
         }
-        if (not heuristic || not (statuses.is_heuristically_cacheable(stored.status) || directives.is_public())) {
+        if (!heuristic || !(statuses.is_heuristically_cacheable(stored.status) || directives.is_public())) {
             return Lifetime.Unknown;
         }
-        return Lifetime.Unknown unless stored.fields.contains("Last-Modified");
+        return unless (stored.fields.contains("Last-Modified")) Lifetime.Unknown;
         last date_value = date_field(stored, "Date", response_time);
         // An invalid Last-Modified counts as the Date value, which gives a lifetime of 0.
         last modified = date_field(stored, "Last-Modified", date_value);
@@ -267,18 +267,18 @@ export let Cache = module (
         }
         last response = cc.of_headers(response_fields);
         last understood = status != 206 && status != 304;
-        return "status not understood" unless understood;
+        return unless (understood) "status not understood";
         if (cc.of_headers(request_fields).no_store()) {
             return "request no-store";
         }
-        if (response.no_store() && not response.must_understand()) {
+        if (response.no_store() && !response.must_understand()) {
             return "no-store";
         }
         if (shared && response.is_private()) {
             return "private";
         }
-        if (shared && request_fields.contains("Authorization") && not response.must_revalidate() && not response.is_public()
-            && not response.has("s-maxage")) {
+        if (shared && request_fields.contains("Authorization") && !response.must_revalidate() && !response.is_public()
+            && !response.has("s-maxage")) {
             return "authorization";
         }
         for (let name in response_fields.list_elements("Vary")) {
@@ -286,10 +286,10 @@ export let Cache = module (
                 return "vary *";
             }
         }
-        last explicit = response.is_public() || (not shared && response.is_private())
+        last explicit = response.is_public() || (!shared && response.is_private())
             || response_fields.contains("Expires") || response.has("max-age") || (shared && response.has("s-maxage"))
             || statuses.is_heuristically_cacheable(status);
-        return "no freshness information" unless explicit;
+        return unless (explicit) "no freshness information";
         return "";
     };
 
@@ -339,9 +339,9 @@ export let Cache = module (
             for (let i = 0; i < vary_names.length; i++) {
                 last matched = match (request_fields.joined(vary_names[i])) {
                     Optional.Some(value) => vary_present[i] && value == vary_values[i],
-                    Optional.None => not vary_present[i],
+                    Optional.None => !vary_present[i],
                 };
-                return false unless matched;
+                return unless (matched) false;
             }
             return true;
         };
@@ -424,7 +424,7 @@ export let Cache = module (
                 return Lookup.Miss;
             }
             last entry = entries[at];
-            return Lookup.Miss unless entry.vary_matches(request_fields);
+            return unless (entry.vary_matches(request_fields)) Lookup.Miss;
             tick++;
             entry.used = tick;
             last stored = entry.stored;
@@ -448,15 +448,15 @@ export let Cache = module (
                     Optional.Some(margin) => life - age >= margin,
                     Optional.None => true,
                 };
-                return enough ? Lookup.Fresh(stored) : Lookup.Stale(stored);
+                return if (enough) Lookup.Fresh(stored) else Lookup.Stale(stored);
             }
             last forbidden = response.must_revalidate()
                 || (shared && (response.proxy_revalidate() || response.has("s-maxage")));
             last tolerated = match (request.max_stale()) {
-                Optional.Some(limit) => not forbidden && age - life <= limit,
+                Optional.Some(limit) => !forbidden && age - life <= limit,
                 Optional.None => false,
             };
-            return tolerated ? Lookup.Fresh(stored) : Lookup.Stale(stored);
+            return if (tolerated) Lookup.Fresh(stored) else Lookup.Stale(stored);
         };
 
         /// @brief `lookup` at the clock's current time; the clock's error, if any, is returned.
@@ -484,8 +484,8 @@ export let Cache = module (
         /// @brief Section 4.4: after a non-error (2xx or 3xx) response to a request whose method is not safe
         /// (unknown methods included), invalidates `uri`; returns how many responses were removed.
         export let record_response = func(method: string, uri: string, status: int) -> int {
-            return if (methods.is_safe_name(method) || status < 200 || status > 399) -> 0
-                else -> invalidate(uri);
+            return if (methods.is_safe_name(method) || status < 200 || status > 399) 0
+                else invalidate(uri);
         };
 
         /// @brief Removes the response stored for `method` and `uri`; returns whether one was stored.
@@ -507,7 +507,7 @@ export let Cache = module (
 
         /// @brief The kind of cache, the number of entries and the capacity.
         export override let to_string = func -> string =>
-            "ResponseCache{" .. (shared ? "shared" : "private") .. ", " .. entries.length.to_string() .. "/"
+            "ResponseCache{" .. (if (shared) "shared" else "private") .. ", " .. entries.length.to_string() .. "/"
             .. capacity.to_string() .. "}";
 
         /// @brief The index of the entry for `method` and `uri`, or -1.
@@ -572,13 +572,13 @@ export let Cache = module (
         if (value > bound) {
             return bound;
         }
-        return if (value < -bound) -> -bound
-            else -> value;
+        return if (value < -bound) -bound
+            else value;
     };
 
     /// @brief `value` limited to plus or minus 2147483648 (section 1.2.2).
     let saturate = func(value: int64) -> int64 => clamp(value, Infinity);
 
     /// @brief The larger of two values.
-    let maximum = func(a: int64, b: int64) -> int64 => a > b ? a : b;
+    let maximum = func(a: int64, b: int64) -> int64 => if (a > b) a else b;
 );

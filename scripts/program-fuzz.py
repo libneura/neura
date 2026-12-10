@@ -277,7 +277,7 @@ def section_loops(p, k):
     let steps: int32 = 0;
     let x: int64 = (n as int64) + $b;
     while (x != 1 && steps < n * $a + 20) {
-        x = x % 2 == 0 ? x / 2 : 3 * x + 1;
+        x = if (x % 2 == 0) x / 2 else 3 * x + 1;
         total = (total * 5 + x) & Mask;
         steps += 1;
     }
@@ -612,7 +612,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     }
     let flags: int64 = 0;
     for (let flag in marks) {
-        flags = flags * 2 + (flag ? 1 : 0);
+        flags = flags * 2 + (if (flag) 1 else 0);
     }
     let words: string[list] = new;
     for (let i: int32 = 0; i < size % 6 + 2; i++) {
@@ -666,7 +666,7 @@ def section_text(p, k):
     }
     let joined = strings.join(rebuilt, "/");
     let first = strings.index_of(joined, "/");
-    let head = first > 0 ? joined.slice(0, first) : joined;
+    let head = if (first > 0) joined.slice(0, first) else joined;
     let tail = joined.slice(joined.byte_length - 1, joined.byte_length);
     console.println("s$k text {} {} {} {}", parts.length, head, tail, joined.byte_length);
     let greeting = "été " + head;
@@ -816,7 +816,7 @@ let s${k}_work = func(id: int32, n: int32) -> int64 {
 };
 
 let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let [out, incoming, closer] = channels.open<int32>($cap);
+    let (out, incoming, closer) = channels.open<int32>($cap);
     let total: int64 = 0;
     scope {
         let producer = spawn s${k}_produce(out, closer, size + $b, $fault);
@@ -920,34 +920,34 @@ def section_tuples(p, k):
     p.feature("tuples", "classes", "lists", "arrays", "closures")
     a, b, c = p.between(2, 7), p.between(3, 9), p.between(5, 40)
     shapes = [
-        ("[int32, [int64, string]]", "[i, [(i as int64) * $a, \"t\" + i.to_string()]]",
+        ("(int32, (int64, string))", "(i, ((i as int64) * $a, \"t\" + i.to_string()))",
          "(t[0] as int64) + t[1][0] + (t[1][1].byte_length as int64)"),
-        ("[bool, int32, string]", "[i % 2 == 0, i * $b, \"u\" + (i % 4).to_string()]",
-         "(t[1] as int64) + (t[2].byte_length as int64) + (t[0] ? 7 : 3)"),
-        ("[uint8, [int16, bool], int64]", "[(i % 200) as uint8, [(i * 3) as int16, i % 3 == 0], (i as int64) * $c]",
-         "(t[0] as int64) + (t[1][0] as int64) + t[2] + (t[1][1] ? 1 : 0)"),
+        ("(bool, int32, string)", "(i % 2 == 0, i * $b, \"u\" + (i % 4).to_string())",
+         "(t[1] as int64) + (t[2].byte_length as int64) + (if (t[0]) 7 else 3)"),
+        ("(uint8, (int16, bool), int64)", "((i % 200) as uint8, ((i * 3) as int16, i % 3 == 0), (i as int64) * $c)",
+         "(t[0] as int64) + (t[1][0] as int64) + t[2] + (if (t[1][1]) 1 else 0)"),
     ]
     shape, make, read = p.pick(shapes)
-    pair = p.pick(["[int32, int32]", "[int64, bool]", "[string, int32]"])
-    pair_make = {"[int32, int32]": "[i, i * $a]", "[int64, bool]": "[(i as int64) * $b, i % 2 == 0]",
-                 "[string, int32]": "[\"p\" + i.to_string(), i + $a]"}[pair]
-    pair_read = {"[int32, int32]": "(x[0] + x[1]) as int64", "[int64, bool]": "x[0] + (x[1] ? 5 : 2)",
-                 "[string, int32]": "(x[0].byte_length + x[1]) as int64"}[pair]
-    p.declarations.append(fill("""let s${k}_global: [int32, int64] = [1, 2];
+    pair = p.pick(["(int32, int32)", "(int64, bool)", "(string, int32)"])
+    pair_make = {"(int32, int32)": "(i, i * $a)", "(int64, bool)": "((i as int64) * $b, i % 2 == 0)",
+                 "(string, int32)": "(\"p\" + i.to_string(), i + $a)"}[pair]
+    pair_read = {"(int32, int32)": "(x[0] + x[1]) as int64", "(int64, bool)": "x[0] + (if (x[1]) 5 else 2)",
+                 "(string, int32)": "(x[0].byte_length + x[1]) as int64"}[pair]
+    p.declarations.append(fill("""let s${k}_global: (int32, int64) = (1, 2);
 
 let s${k}_make = func(i: int32) -> $S => $make;
 
 let s${k}_read = func(t: $S, acc: int64) -> int64 => mix(acc, $read);
 
-let s${k}_swap = func(x: [int32, int64]) -> [int64, int32] => [x[1], x[0]];
+let s${k}_swap = func(x: (int32, int64)) -> (int64, int32) => (x[1], x[0]);
 
 let S${k}Holder = class (
     export let cursor: $S;
-    export let marks: [int32, bool] = [0, false];
+    export let marks: (int32, bool) = (0, false);
     export let rows: $S[list] = new;
     export let put = func(next: $S, index: int32) {
         cursor = next;
-        marks = [index, index % 3 == 0];
+        marks = (index, index % 3 == 0);
         rows.append(next);
     };
 );
@@ -964,7 +964,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
         if (i % 3 == 0) {
             holder.rows[i / 3] = s${k}_make(i * 2);
         }
-        acc = mix(acc, (holder.marks[0] as int64) + (holder.marks[1] ? 11 : 1));
+        acc = mix(acc, (holder.marks[0] as int64) + (if (holder.marks[1]) 11 else 1));
     }
     let table: $P[] = [$pm0, $pm1, $pm2];
     let sums: $P[list] = new;
@@ -977,10 +977,10 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     for (let x in sums) {
         acc = mix(acc, $pr);
     }
-    let captured: [int32, string] = [size, "cap"];
-    let probe = func(x: int32) -> [int32, int32] => [captured[0] + x, x * $a];
+    let captured: (int32, string) = (size, "cap");
+    let probe = func(x: int32) -> (int32, int32) => (captured[0] + x, x * $a);
     let probed = probe(size);
-    s${k}_global = [probed[0], (probed[1] as int64) + s${k}_global[1]];
+    s${k}_global = (probed[0], (probed[1] as int64) + s${k}_global[1]);
     let swapped = s${k}_swap(s${k}_global);
     acc = mix(acc, swapped[0] + (swapped[1] as int64));
     let last_row = holder.rows[holder.rows.length - 1];
@@ -1008,9 +1008,9 @@ def section_enums(p, k):
     p.use("optional")
     a, b, c = p.between(2, 9), p.between(3, 11), p.between(1, 6)
     E = f"S{k}Shape"
-    pair = p.pick([("[int32, string]", "[i, \"p\" + i.to_string()]", "(x[0] + x[1].byte_length) as int64",
+    pair = p.pick([("(int32, string)", "(i, \"p\" + i.to_string())", "(x[0] + x[1].byte_length) as int64",
                     "x[1]"),
-                   ("[int64, bool]", "[(i as int64) * $b, i % 2 == 0]", "x[0] + (x[1] ? 5 : 2)",
+                   ("(int64, bool)", "((i as int64) * $b, i % 2 == 0)", "x[0] + (if (x[1]) 5 else 2)",
                     "x[1].to_string()")])
     variants = [
         ("Dot", "Dot", f"{E}.Dot", "1", "\"dot\""),
@@ -1021,7 +1021,7 @@ def section_enums(p, k):
          "(text.byte_length + v) as int64", "\"name \" + text"),
         ("Pair", f"Pair({pair[0]})", f"{E}.Pair({pair[1]})", pair[2], "\"pair \" + " + pair[3]),
         ("Maybe", "Maybe(optional.Optional<int32>)",
-         f"{E}.Maybe(i % 2 == 0 ? optional.Optional<int32>.Some(i) : optional.Optional<int32>.None)",
+         f"{E}.Maybe(if (i % 2 == 0) optional.Optional<int32>.Some(i) else optional.Optional<int32>.None)",
          "optional.value_or<int32>(o, 13) as int64", "\"maybe \" + optional.value_or<int32>(o, -1).to_string()"),
         ("Rows", "Rows(int32[list])", f"{E}.Rows(new([i, i + 1, i * $c]))", "(rows.length + rows[0]) as int64",
          "\"rows \" + rows.length.to_string()"),
@@ -1057,10 +1057,10 @@ $texts
 
 let S${k}Holder = class (
     export let cursor: $E = $first;
-    export let marks: [int32, $E] = [0, $first];
+    export let marks: (int32, $E) = (0, $first);
     export let rows: $E[list] = new;
     export let put = func(next: $E, index: int32) {
-        marks = [index, cursor];
+        marks = (index, cursor);
         cursor = next;
         rows.append(next);
     };
@@ -1148,13 +1148,13 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     last saved: S${k}Item[list] = new;
     last owned: S${k}Item[list] = new;
     for (let i = 0; i < size; i++) {
-        last value: S${k}Item = i % 3 == 0 ? new S${k}Item() : new S${k}Alternate();
+        last value: S${k}Item = if (i % 3 == 0) new S${k}Item() else new S${k}Alternate();
         owned.append(value);
         last row: S${k}Item[] = [value, previous];
         previous = s${k}_pass(row[i % 2]);
-        last pair: [S${k}Item, int32] = [previous, i];
+        last pair: (S${k}Item, int32) = (previous, i);
         saved.append(pair[0]);
-        saved[i] = i % 2 == 0 ? (nil as S${k}Item) : row[0];
+        saved[i] = if (i % 2 == 0) (nil as S${k}Item) else row[0];
     }
     let total: int64 = 0;
     for (let value in saved) {
@@ -1201,7 +1201,7 @@ def section_any(p, k):
     wide: int64 => wide,
     half: float16 => half.to_bits() as int64,
     brain: bfloat16 => brain.to_bits() as int64,
-    flag: bool => flag ? 1 : 0,
+    flag: bool => if (flag) 1 else 0,
     text: string => text.byte_length as int64,
     nil => 7,
     _ => -1,
@@ -1223,8 +1223,8 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
 
 def section_expressions(p, k):
     """The 0.3.0 expression forms (docs/design/Expressions030.md): string chains and `..=` over runtime text,
-    escapes and a character literal, a stepped inclusive range, `not`, `is not`, a narrowing `if`, `!==`,
-    `typeof`, `return if` and `return ... unless`; on the fault path, a chain whose middle operand indexes past
+    escapes and a byte literal, a stepped inclusive range, `!`, `!is`, a narrowing `if`, `!==`,
+    `typeof`, `return if` and `return unless`; on the fault path, a chain whose middle operand indexes past
     its array, so the operands after it never run."""
     p.feature("expressions", "text")
     bit = p.fault("chain-operand")
@@ -1238,15 +1238,15 @@ let S${k}Leaf = class : S${k}Base (
 );
 
 let s${k}_grade = func(value: int32) -> string {
-    return "low" unless value > $mid;
-    return if (value > $top) -> "top"; else -> "mid";
+    return unless (value > $mid) "low";
+    return if (value > $top) "top" else "mid";
 };
 
 let s${k}_level = func(item: S${k}Base) -> int32 {
     if (item is leaf: S${k}Leaf && leaf.extra > 0) {
         return leaf.level + leaf.extra;
     }
-    return item is not S${k}Leaf ? item.level : -1;
+    return if (item !is S${k}Leaf) item.level else -1;
 };
 
 let s${k}_run = func(size: int32, faults: int32) -> int64 {
@@ -1257,7 +1257,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
         text ..= names[i % 4] .. "-" .. s${k}_grade(i + size);
         check = mix(check, i as int64);
     }
-    let marker: byte = '$letter';
+    let marker: byte = b'$letter';
     let items: S${k}Base[list] = new();
     items.append(new S${k}Base());
     items.append(new S${k}Leaf());
@@ -1265,7 +1265,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
         check = mix(check, s${k}_level(item) as int64);
         text = text .. "|" .. typeof(item).name;
     }
-    if (not (text.byte_length == 0) && typeof(items[0]) !== typeof(items[1])) {
+    if (!(text.byte_length == 0) && typeof(items[0]) !== typeof(items[1])) {
         check = mix(check, marker as int64);
     }
     if ($fault) {

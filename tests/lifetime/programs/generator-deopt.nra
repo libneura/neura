@@ -43,7 +43,7 @@ let GeneratorDeopt = module:program.Entry (
     let areas = iterator(count: int, square: Shape, strip: Shape) -> int {
         let total = 0;
         for (let index = 0; index < count; index++) {
-            let shape = index < count * 3 / 4 || index % 2 == 0 ? square : strip;
+            let shape = if (index < count * 3 / 4 || index % 2 == 0) square else strip;
             total = total + index % 5;
             yield shape.area() + total % 3;
         }

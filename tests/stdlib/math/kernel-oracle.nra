@@ -89,7 +89,7 @@ let MathKernelOracle = module (
             bits.append(source.next_uint64());
             let mantissa = source.next_uint64() & 4503599627370495;
             let exponent = (1023 - 40 + source.next_int_below(81)) as uint64;
-            let sign: uint64 = source.next_bool() ? 9223372036854775808 : 0;
+            let sign: uint64 = if (source.next_bool()) 9223372036854775808 else 0;
             bits.append(sign | (exponent << 52) | mantissa);
         }
         return bits;
@@ -111,7 +111,7 @@ let MathKernelOracle = module (
                             oracle: func(float64, float64) -> float64, seed: uint64) {
         for (let x in edge_bits) {
             for (let y in second_bits) {
-                let [a, b] = float64.from_bits(x), float64.from_bits(y);
+                let (a, b) = float64.from_bits(x), float64.from_bits(y);
                 agree2(name, x, y, oracle(a, b), kernel(a, b));
                 agree2(name, y, x, oracle(b, a), kernel(b, a));
             }
@@ -119,7 +119,7 @@ let MathKernelOracle = module (
         last firsts = inputs(seed, 48);
         last seconds = inputs(seed + 1, 48);
         for (let i = 0; i < firsts.length; i++) {
-            let [a, b] = float64.from_bits(firsts[i]), float64.from_bits(seconds[i]);
+            let (a, b) = float64.from_bits(firsts[i]), float64.from_bits(seconds[i]);
             agree2(name, firsts[i], seconds[i], oracle(a, b), kernel(a, b));
         }
     };

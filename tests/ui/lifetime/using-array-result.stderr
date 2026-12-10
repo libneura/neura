@@ -3,7 +3,7 @@ error[E0473]: 'using' cannot carry the returned 'Result<int32[]>' through its cl
    |
 27 | let numbers = func(failing: bool) -> Result<int[]> {
    |                                      ------------- this result holds storage that belongs to the frame
-28 |     using (resource = new Resource(failing)) {
+28 |     using (const resource = new Resource(failing)) {
    |     ^^^^^
    |
    = note: a return inside 'using' passes its value to the close, which may replace it with the close error

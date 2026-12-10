@@ -87,8 +87,8 @@ export let ValueCursor = module (
 
     let step_into = func(current: model.Variant, step: int) -> model.Variant {
         last kind = current.descriptor().fields.length;
-        return if (kind > 0) -> current.field(step);
-        else -> current.element(step);
+        return if (kind > 0) current.field(step)
+        else current.element(step);
     };
 
     let extended = func(steps: int[list], step: int) -> int[list] {

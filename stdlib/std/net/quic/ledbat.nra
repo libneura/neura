@@ -77,8 +77,8 @@ export let Ledbat = module (
         /// @brief The filtered current delay minus the base delay in microseconds; 0 before any sample.
         .Pure
         export let queuing_delay_micros = func -> int64 {
-            return if (current_delays.length == 0) -> 0
-                else -> minimum(current_delays) - minimum(base_delays);
+            return if (current_delays.length == 0) 0
+                else minimum(current_delays) - minimum(base_delays);
         };
 
         /// @brief Adds a sent packet to the bytes in flight.
@@ -132,7 +132,7 @@ export let Ledbat = module (
             }
             recovery_start = now_nanos;
             last floor = MinSegments * max_datagram_size;
-            last half = cwnd / 2 > floor ? cwnd / 2 : floor;
+            last half = if (cwnd / 2 > floor) cwnd / 2 else floor;
             if (half < cwnd) {
                 cwnd = half;
             }

@@ -79,8 +79,8 @@ let SqlProbe = module:program.Entry (
             };
         }
         if (request.path == "/slow") {
-            last statement = database == "postgresql" ? "SELECT pg_sleep(60)"
-                : "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c";
+            last statement = if (database == "postgresql") "SELECT pg_sleep(60)"
+                else "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c";
             return answer(pool.execute(statement));
         }
         if (request.path == "/pool") {
@@ -117,8 +117,8 @@ let SqlProbe = module:program.Entry (
             for (let i = 0; i < 50; i += 1) {
                 columns = columns + ", 'ab' AS c" + i.to_string();
             }
-            last statement = database == "postgresql" ? "SELECT x" + columns + " FROM generate_series(1, 1000) AS x"
-                : "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) SELECT x"
+            last statement = if (database == "postgresql") "SELECT x" + columns + " FROM generate_series(1, 1000) AS x"
+                else "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) SELECT x"
                     + columns + " FROM c";
             return count_rows(pool, statement);
         }
@@ -184,9 +184,9 @@ let SqlProbe = module:program.Entry (
         return match (outcome) {
             Result.Ok(count) => Result<app.Response>.Ok(app.text(200, count.to_string())),
             Result.Err(problem) => match (problem) {
-                errors.Error.Custom(detail) => detail.code() == "sql.constraint_violation"
-                    ? Result<app.Response>.Ok(app.text(409, detail.code() + " " + (detail as sql.SqlError).detail))
-                    : Result<app.Response>.Err(problem),
+                errors.Error.Custom(detail) => if (detail.code() == "sql.constraint_violation")
+                    Result<app.Response>.Ok(app.text(409, detail.code() + " " + (detail as sql.SqlError).detail))
+                    else Result<app.Response>.Err(problem),
                 _ => Result<app.Response>.Err(problem),
             },
         };

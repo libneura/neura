@@ -129,7 +129,7 @@ export let Parser = module (
         let check_bom = func(b: uint8) {
             head.append(b);
             last n = head.length;
-            last expected: uint8 = n == 1 ? 239 : (n == 2 ? 187 : 191);
+            last expected: uint8 = if (n == 1) 239 else (if (n == 2) 187 else 191);
             if (b != expected) {
                 bom_checked = true;
                 last held = head;
@@ -207,7 +207,7 @@ export let Parser = module (
             } else if (name == "event") {
                 type_buffer = value;
             } else if (name == "id") {
-                if (not has_nul(value)) {
+                if (!has_nul(value)) {
                     id_buffer = value;
                 }
             } else if (name == "retry") {
@@ -229,7 +229,7 @@ export let Parser = module (
                 block_retry = Optional<int64>.None;
                 return;
             }
-            last kind = type_buffer.byte_length == 0 ? sse_event.DefaultType : type_buffer;
+            last kind = if (type_buffer.byte_length == 0) sse_event.DefaultType else type_buffer;
             ready.append(new SseEvent(kind, strings.join(data_lines, "\n"), last_event_id, block_retry));
             data_lines = new;
             data_size = 0;

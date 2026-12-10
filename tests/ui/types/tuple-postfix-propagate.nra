@@ -1,0 +1,5 @@
+// A postfix '?' directly after a tuple applies to the tuple, which is not a Result.
+let f = func() -> int32 {
+    let value = (1, 2)?;
+    return 0;
+};

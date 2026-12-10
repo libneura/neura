@@ -126,7 +126,7 @@ export let Grpc = module (
                     sent.append(message);
                 },
                 optional.Optional.Some(stream) => {
-                    if (ended_early() || not send_headers(stream)) {
+                    if (ended_early() || !send_headers(stream)) {
                         return;
                     }
                     match (stream.send(framing.encode_message(message, false), false)) {
@@ -158,7 +158,7 @@ export let Grpc = module (
                     stream.clear_deadline();
                     last final_status = optional.value_or<statuses.RpcStatus>(failure, outcome);
                     last status_pairs = statuses.to_trailers(final_status).entries();
-                    if (not headers_sent) {
+                    if (!headers_sent) {
                         last fields = response_fields();
                         for (let pair in status_pairs) {
                             fields.append(pair);
@@ -169,7 +169,7 @@ export let Grpc = module (
                         let _ = stream.send_headers(fields, true);
                         return;
                     }
-                    last fields: [string, string][list] = new;
+                    last fields: (string, string)[list] = new;
                     for (let pair in status_pairs) {
                         fields.append(pair);
                     }
@@ -187,7 +187,7 @@ export let Grpc = module (
 
         /// @brief The next message from the wire.
         let receive_live = func(stream: h2.H2ServerStream) -> optional.Optional<uint8[list]> {
-            while (not ended_early()) {
+            while (!ended_early()) {
                 match (decoder.next()) {
                     Result.Err(problem) => {
                         failure = optional.Optional<statuses.RpcStatus>.Some(statuses.of_error(problem));
@@ -253,10 +253,10 @@ export let Grpc = module (
 
         /// @brief Sends the response header fields once; false when that failed.
         let send_headers = func(stream: h2.H2ServerStream) -> bool {
-            return true unless not headers_sent;
+            return unless (!headers_sent) true;
             headers_sent = true;
             last fields = response_fields();
-            fields.append(["grpc-accept-encoding", calls.AcceptEncoding]);
+            fields.append(("grpc-accept-encoding", calls.AcceptEncoding));
             for (let pair in headers.entries()) {
                 fields.append(pair);
             }
@@ -272,10 +272,10 @@ export let Grpc = module (
         };
 
         /// @brief `:status 200` and the content type.
-        let response_fields = func -> [string, string][list] {
-            last fields: [string, string][list] = new;
-            fields.append([":status", "200"]);
-            fields.append(["content-type", calls.GrpcContentType .. "+" .. subtype]);
+        let response_fields = func -> (string, string)[list] {
+            last fields: (string, string)[list] = new;
+            fields.append((":status", "200"));
+            fields.append(("content-type", calls.GrpcContentType .. "+" .. subtype));
             return fields;
         };
     );
@@ -359,7 +359,7 @@ export let Grpc = module (
         .NoDiscard
         export let handle = func(wire: calls.WireRequest) -> calls.WireResponse {
             last content_type = optional.value_or<string>(wire.header("content-type"), "");
-            return new calls.WireResponse(415, new, new, new) unless calls.is_grpc_content_type(content_type);
+            return unless (calls.is_grpc_content_type(content_type)) new calls.WireResponse(415, new, new, new);
             last subtype = subtype_of(content_type, calls.GrpcContentType);
             return calls.encode_response(dispatch(wire), subtype);
         };
@@ -370,15 +370,15 @@ export let Grpc = module (
         export let handle_web = func(wire: calls.WireRequest) -> calls.WireResponse {
             last content_type = strings.to_ascii_lower(optional.value_or<string>(wire.header("content-type"), ""));
             last text = strings.starts_with(content_type, web.TextContentType);
-            if (not text && not strings.starts_with(content_type, web.ContentType)) {
+            if (!text && !strings.starts_with(content_type, web.ContentType)) {
                 return new calls.WireResponse(415, new, new, new);
             }
-            last prefix = text ? web.TextContentType : web.ContentType;
+            last prefix = if (text) web.TextContentType else web.ContentType;
             let subtype = subtype_of(content_type, prefix);
             let body = wire.body;
             if (text) {
                 last decoded = string.from_utf8(wire.body);
-                match (web.decode_text(decoded[0] ? decoded[1] : "?")) {
+                match (web.decode_text(if (decoded[0]) decoded[1] else "?")) {
                     Result.Ok(bytes) => {
                         body = bytes;
                     },
@@ -419,9 +419,9 @@ export let Grpc = module (
             last fields = stream.fields();
             last head = new calls.WireRequest(fields, new);
             last content_type = optional.value_or<string>(head.header("content-type"), "");
-            if (not calls.is_grpc_content_type(content_type)) {
-                last refused: [string, string][list] = new;
-                refused.append([":status", "415"]);
+            if (!calls.is_grpc_content_type(content_type)) {
+                last refused: (string, string)[list] = new;
+                refused.append((":status", "415"));
                 let _ = stream.send_headers(refused, true);
                 return Result<Unit>.Ok(Unit.Value);
             }
@@ -479,13 +479,13 @@ export let Grpc = module (
             if (live.ended_early()) {
                 return statuses.ok();
             }
-            last count = optional.is_some<uint8[list]>(first) ? (optional.is_some<uint8[list]>(live.receive()) ? 2 : 1) : 0;
+            last count = if (optional.is_some<uint8[list]>(first)) (if (optional.is_some<uint8[list]>(live.receive())) 2 else 1) else 0;
             if (live.ended_early()) {
                 return statuses.ok();
             }
             if (count != 1) {
-                return statuses.of(statuses.Code.Unimplemented, count == 0 ? "unary method received 0 messages"
-                    : "unary method received more than one message");
+                return statuses.of(statuses.Code.Unimplemented, if (count == 0) "unary method received 0 messages"
+                    else "unary method received more than one message");
             }
             last messages: uint8[list][list] = new;
             messages.append(optional.expect<uint8[list]>(first, "the request message"));
@@ -503,9 +503,9 @@ export let Grpc = module (
 
         /// @brief Answers a call Trailers-Only before reading it.
         let answer_early = func(stream: h2.H2ServerStream, subtype: string, status: statuses.RpcStatus) {
-            last fields: [string, string][list] = new;
-            fields.append([":status", "200"]);
-            fields.append(["content-type", calls.GrpcContentType .. "+" .. subtype]);
+            last fields: (string, string)[list] = new;
+            fields.append((":status", "200"));
+            fields.append(("content-type", calls.GrpcContentType .. "+" .. subtype));
             for (let pair in statuses.to_trailers(status).entries()) {
                 fields.append(pair);
             }
@@ -807,8 +807,8 @@ export let Grpc = module (
         let sending: bool = true;
         let grpc_body: bool = true;
         let http_status: int = 0;
-        let response_headers: [string, string][list] = new;
-        let response_trailers: [string, string][list] = new;
+        let response_headers: (string, string)[list] = new;
+        let response_trailers: (string, string)[list] = new;
         let header_metadata: meta.Metadata = meta.empty();
         let trailer_metadata: meta.Metadata = meta.empty();
         let outcome: optional.Optional<statuses.RpcStatus> = optional.Optional<statuses.RpcStatus>.None;
@@ -846,7 +846,7 @@ export let Grpc = module (
         /// dropped and `receive` returns that answer.
         .NoDiscard
         export let send = func(message: uint8[list]) -> Result<Unit> {
-            if (not sending) {
+            if (!sending) {
                 trap_with_message("invalid state: call closed for sending");
             }
             match (outcome) {
@@ -862,8 +862,8 @@ export let Grpc = module (
                             return Result<Unit>.Ok(Unit.Value);
                         },
                         Result.Err(problem) => {
-                            return stream.response_complete() ? Result<Unit>.Ok(Unit.Value)
-                                : Result<Unit>.Err(statuses.to_error(fail(problem)));
+                            return if (stream.response_complete()) Result<Unit>.Ok(Unit.Value)
+                                else Result<Unit>.Err(statuses.to_error(fail(problem)));
                         },
                     }
                 },
@@ -878,7 +878,7 @@ export let Grpc = module (
         /// again does nothing.
         .NoDiscard
         export let close_send = func -> Result<Unit> {
-            return Result<Unit>.Ok(Unit.Value) unless sending;
+            return unless (sending) Result<Unit>.Ok(Unit.Value);
             sending = false;
             match (live) {
                 optional.Optional.Some(stream) => {
@@ -890,8 +890,8 @@ export let Grpc = module (
                             return Result<Unit>.Ok(Unit.Value);
                         },
                         Result.Err(problem) => {
-                            return stream.response_complete() ? Result<Unit>.Ok(Unit.Value)
-                                : Result<Unit>.Err(statuses.to_error(fail(problem)));
+                            return if (stream.response_complete()) Result<Unit>.Ok(Unit.Value)
+                                else Result<Unit>.Err(statuses.to_error(fail(problem)));
                         },
                     }
                 },
@@ -943,7 +943,7 @@ export let Grpc = module (
             while (true) {
                 match (receive()) {
                     Result.Ok(next) => {
-                        if (not optional.is_some<uint8[list]>(next)) {
+                        if (!optional.is_some<uint8[list]>(next)) {
                             break;
                         }
                     },
@@ -986,7 +986,7 @@ export let Grpc = module (
 
         /// @brief The method and whether the call ended.
         export override let to_string = func -> string => "ClientCall(" .. path.to_string() .. ", "
-            .. (optional.is_some<statuses.RpcStatus>(outcome) ? "ended" : "open") .. ")";
+            .. (if (optional.is_some<statuses.RpcStatus>(outcome)) "ended" else "open") .. ")";
 
         /// @brief The next message of a live call.
         let receive_live = func(stream: h2.H2Stream) -> Result<optional.Optional<uint8[list]>> {
@@ -1053,13 +1053,13 @@ export let Grpc = module (
         };
 
         /// @brief Reads the response's header fields: the HTTP status, and the encoding of its messages.
-        let on_headers = func(list: [string, string][list]) {
+        let on_headers = func(list: (string, string)[list]) {
             for (let field in list) {
-                let [name, value] = field;
+                let (name, value) = field;
                 if (name == ":status") {
                     http_status = digits(value);
                 } else {
-                    response_headers.append([name, value]);
+                    response_headers.append((name, value));
                 }
             }
             last head = new calls.WireResponse(http_status, response_headers, new, new);
@@ -1126,8 +1126,8 @@ export let Grpc = module (
 
         /// @brief The end of the responses: `None` for OK, otherwise the status as an error.
         let ended_with = func(status: statuses.RpcStatus) -> Result<optional.Optional<uint8[list]>> =>
-            status.is_ok() ? Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.None)
-            : Result<optional.Optional<uint8[list]>>.Err(statuses.to_error(status));
+            if (status.is_ok()) Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.None)
+            else Result<optional.Optional<uint8[list]>>.Err(statuses.to_error(status));
     );
 
     /// @brief The status of a call whose stream or connection failed: DEADLINE_EXCEEDED for a wait that timed
@@ -1147,9 +1147,9 @@ export let Grpc = module (
                 .. wait_message(problem) .. ")");
         }
         if (is_wait(problem, errors.IoErrorKind.Cancelled)) {
-            return deadline_passed(timeout, started)
-                ? statuses.of(statuses.Code.DeadlineExceeded, "deadline exceeded: the call's task was cancelled after it")
-                : statuses.of(statuses.Code.Cancelled, "the call's task was cancelled");
+            return if (deadline_passed(timeout, started))
+                statuses.of(statuses.Code.DeadlineExceeded, "deadline exceeded: the call's task was cancelled after it")
+                else statuses.of(statuses.Code.Cancelled, "the call's task was cancelled");
         }
         match (problem) {
             errors.Error.Custom(detail) => {
@@ -1159,9 +1159,9 @@ export let Grpc = module (
                         return statuses.of(statuses.Code.DeadlineExceeded,
                             "deadline exceeded: the server cancelled the call after its deadline");
                     }
-                    return statuses.of(code == 8 ? statuses.Code.Cancelled : code == 7 ? statuses.Code.Unavailable
-                        : code == 11 ? statuses.Code.ResourceExhausted : code == 12 ? statuses.Code.PermissionDenied
-                        : statuses.Code.Internal, reset.text);
+                    return statuses.of(if (code == 8) statuses.Code.Cancelled else if (code == 7) statuses.Code.Unavailable
+                        else if (code == 11) statuses.Code.ResourceExhausted else if (code == 12) statuses.Code.PermissionDenied
+                        else statuses.Code.Internal, reset.text);
                 }
             },
             _ => {},
@@ -1171,7 +1171,7 @@ export let Grpc = module (
 
     /// @brief The clock's monotonic reading for a call with a timeout, or `None` without one or without the clock.
     let started_at = func(timeout: optional.Optional<Duration>) -> optional.Optional<Duration> {
-        if (not optional.is_some<Duration>(timeout)) {
+        if (!optional.is_some<Duration>(timeout)) {
             return optional.Optional<Duration>.None;
         }
         return match (system_clock.create().monotonic()) {
@@ -1229,7 +1229,7 @@ export let Grpc = module (
 
         /// @brief Equal when the codes and messages are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: PeerReset) {
+            if (other !is that: PeerReset) {
                 return false;
             }
             return that.engine_code == engine_code && that.error_code == error_code && that.text == text;
@@ -1339,25 +1339,25 @@ export let Grpc = module (
                 match (stream.send(body_out, true)) {
                     Result.Ok(_) => {},
                     Result.Err(problem) => {
-                        if (not stream.response_complete()) {
+                        if (!stream.response_complete()) {
                             return Result<calls.WireResponse>.Err(problem);
                         }
                     },
                 }
             }
             let status = 0;
-            let response_headers: [string, string][list] = new;
+            let response_headers: (string, string)[list] = new;
             last body: uint8[list] = new;
-            let trailers: [string, string][list] = new;
+            let trailers: (string, string)[list] = new;
             while (true) {
                 match (stream.next()?) {
                     h2.StreamEvent.Fields(list) => {
                         for (let field in list) {
-                            let [name, value] = field;
+                            let (name, value) = field;
                             if (name == ":status") {
                                 status = digits(value);
                             } else {
-                                response_headers.append([name, value]);
+                                response_headers.append((name, value));
                             }
                         }
                     },
@@ -1405,8 +1405,8 @@ export let Grpc = module (
             },
             Protocol.Http2 => {},
         }
-        last client = tls ? h2.connect_client(authority, settings)?
-            : h2.connect_cleartext(authority, of_seconds(30), settings)?;
+        last client = if (tls) h2.connect_client(authority, settings)?
+            else h2.connect_cleartext(authority, of_seconds(30), settings)?;
         return Result<GrpcChannel>.Ok(channel_over(client, subtype, framing.DefaultMaxMessageSize));
     };
 
@@ -1448,7 +1448,7 @@ export let Grpc = module (
     let digits = func(text: string) -> int {
         let value = 0;
         for (let i = 0; i < text.byte_length; i++) {
-            value = value * 10 + ((text.byte_at(i) - '0') as int);
+            value = value * 10 + ((text.byte_at(i) - b'0') as int);
         }
         return value;
     };
@@ -1456,14 +1456,14 @@ export let Grpc = module (
     /// @brief The status error of a transport failure: a status error as is, otherwise UNAVAILABLE.
     .NoDiscard
     export let as_status_error = func(problem: errors.Error) -> errors.Error => match (problem) {
-        errors.Error.Custom(detail) => detail is statuses.RpcFailure ? problem
-            : statuses.error(statuses.Code.Unavailable, errors.message(problem)),
+        errors.Error.Custom(detail) => if (detail is statuses.RpcFailure) problem
+            else statuses.error(statuses.Code.Unavailable, errors.message(problem)),
         _ => statuses.error(statuses.Code.Unavailable, errors.message(problem)),
     };
 
     /// @brief The response when its status is OK, otherwise the status as an error.
     let ok_response = func(response: calls.RpcResponse) -> Result<calls.RpcResponse> {
-        return Result<calls.RpcResponse>.Err(statuses.to_error(response.status)) unless response.status.is_ok();
+        return unless (response.status.is_ok()) Result<calls.RpcResponse>.Err(statuses.to_error(response.status));
         return Result<calls.RpcResponse>.Ok(response);
     };
 
@@ -1473,7 +1473,7 @@ export let Grpc = module (
         if (strings.starts_with(lower, prefix .. "+")) {
             last rest = lower.slice(prefix.byte_length + 1, lower.byte_length);
             last semi = strings.index_of(rest, ";");
-            return semi < 0 ? rest : rest.slice(0, semi);
+            return if (semi < 0) rest else rest.slice(0, semi);
         }
         return "proto";
     };
@@ -1481,8 +1481,8 @@ export let Grpc = module (
     /// @brief A gRPC-Web response: headers without status, body frames then the trailer frame, base64 for text.
     let web_response = func(response: calls.RpcResponse, prefix: string, subtype: string, text: bool)
         -> calls.WireResponse {
-        last headers: [string, string][list] = new;
-        headers.append(["content-type", prefix .. "+" .. subtype]);
+        last headers: (string, string)[list] = new;
+        headers.append(("content-type", prefix .. "+" .. subtype));
         for (let pair in response.headers.entries()) {
             headers.append(pair);
         }
@@ -1495,7 +1495,7 @@ export let Grpc = module (
         for (let b in web.encode_trailers(trailers)) {
             body.append(b);
         }
-        last sent = text ? strings.to_bytes(web.encode_text(body)) : body;
+        last sent = if (text) strings.to_bytes(web.encode_text(body)) else body;
         return new calls.WireResponse(200, headers, sent, new);
     };
 

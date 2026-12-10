@@ -28,7 +28,7 @@ let Token = enum (
     Bytes(uint8[list]),
     At(Point),
     Maybe(optional.Optional<int>),
-    Range { span: [int, int], label: string },
+    Range { span: (int, int), label: string },
 );
 
 let describe = func(token: Token) -> string => match (token) {
@@ -76,15 +76,15 @@ let make = func(i: int) -> Token {
     if (i == 9) {
         return Token.Maybe(optional.Optional<int>.Some(9));
     }
-    return Token.Range { label: "ten", span: [1, 10] };
+    return Token.Range { label: "ten", span: (1, 10) };
 };
 
 // An enum in a field and in a tuple field.
 let Holder = class (
     export let token: Token = Token.Empty;
-    export let history: [Token, int] = [Token.Empty, 0];
+    export let history: (Token, int) = (Token.Empty, 0);
     export let put = func(next: Token) {
-        history = [token, history[1] + 1];
+        history = (token, history[1] + 1);
         token = next;
     };
 );
@@ -214,8 +214,8 @@ let Main = module:program.Entry (
         for (let token: Token in tokens) {
             console.print_line(describe(token));
         }
-        let pairs: [int, Token][list] = new([[1, make(3)], [2, make(6)]]);
-        pairs.append([3, Token.Maybe(optional.Optional<int>.None)]);
+        let pairs: (int, Token)[list] = new([(1, make(3)), (2, make(6))]);
+        pairs.append((3, Token.Maybe(optional.Optional<int>.None)));
         console.print_line(describe(pairs[2][1]) + " " + describe(pairs[1][1]) + " " + pairs[0][0].to_string());
         let nested: Token[][] = [[make(1)], [make(4), make(5)]];
         console.print_line(describe(nested[1][1]) + " " + nested[1].length.to_string());

@@ -28,7 +28,7 @@ export let ReferenceUtf8 = module (
     ///
     /// Valid input costs one string.from_utf8 call; invalid input is rescanned here.
     export let validate = func(bytes: uint8[list]) -> int {
-        let [valid, _] = string.from_utf8(bytes);
+        let (valid, _) = string.from_utf8(bytes);
         if (valid) {
             return -1;
         }

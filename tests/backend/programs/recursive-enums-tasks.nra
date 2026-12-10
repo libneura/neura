@@ -47,7 +47,7 @@ let Main = module:program.Entry (
         }
 
         // Channel messages.
-        let [out, inbox, closer] = channels.open<Tree>(2);
+        let (out, inbox, closer) = channels.open<Tree>(2);
         out.send(tree);
         out.send(build(1000));
         for (let i: int = 0; i < 2; i++) {

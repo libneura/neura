@@ -1,0 +1,12 @@
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+ --> $DIR/retired-conditional-html-call.nra:7:24
+  |
+7 | let chosen = html(true ? first : other);
+  |                        ^ retired conditional operator
+  |
+help: write an 'if' expression
+  |
+7 | let chosen = html(if (true) first else other);
+  |                   ++++    ~       ~~~~
+
+For more information about this error, try `neura explain E0278`.

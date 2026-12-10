@@ -1,0 +1,23 @@
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/view.html:1:5
+  |
+1 | <p>{'A'.to_string()}
+  |     ^^^ write b'A'
+  |
+help: write the byte literal
+  |
+1 | <p>{b'A'.to_string()}
+  |     ~~~~
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/view.html:3:13
+  |
+3 |         <b>{'\n'
+  |             ^^^^ write b'\n'
+  |
+help: write the byte literal
+  |
+3 |         <b>{b'\n'
+  |             ~~~~~
+
+For more information about this error, try `neura explain E0290`.

@@ -16,24 +16,24 @@ export let HostCalls = module (
     /// @brief A 64-bit count or option value, or an unsigned host error code.
     export let LongOutcome = enum (Ok(int64), Error(uint32));
     /// @brief The accepted prefix length and the deadline token, or an unsigned host error code.
-    export let TransferOutcome = enum (Ok([int, int64]), Error(uint32));
+    export let TransferOutcome = enum (Ok((int, int64)), Error(uint32));
     /// @brief Success without a value, or an unsigned host error code.
     export let DoneOutcome = enum (Ok, Error(uint32));
     /// @brief A datagram, its sender's numeric address (or Unix path, `@` for abstract) and port, or an
     /// unsigned host error code.
-    export let DatagramOutcome = enum (Ok([uint8[list], string, int]), Error(uint32));
+    export let DatagramOutcome = enum (Ok((uint8[list], string, int)), Error(uint32));
     /// @brief A TLS stream ID and the selected ALPN protocol (empty when none), or an unsigned host error code.
-    export let TlsOutcome = enum (Ok([int64, string]), Error(uint32));
+    export let TlsOutcome = enum (Ok((int64, string)), Error(uint32));
     /// @brief A numeric address (or Unix path) and port, or an unsigned host error code.
-    export let AddressOutcome = enum (Ok([string, int]), Error(uint32));
+    export let AddressOutcome = enum (Ok((string, int)), Error(uint32));
     /// @brief An accepted stream's ID and its peer's numeric address (or Unix path, empty when unnamed) and port,
     /// or an unsigned host error code.
-    export let PeerOutcome = enum (Ok([int64, string, int]), Error(uint32));
+    export let PeerOutcome = enum (Ok((int64, string, int)), Error(uint32));
     /// @brief One sequenced-packet record and whether it was cut at the maximum, or an unsigned host error code.
-    export let RecordOutcome = enum (Ok([uint8[list], bool]), Error(uint32));
+    export let RecordOutcome = enum (Ok((uint8[list], bool)), Error(uint32));
     /// @brief Coalesced datagrams, the sender's address and port, and the segment size, or an unsigned host
     /// error code.
-    export let CoalescedOutcome = enum (Ok([uint8[list], string, int, int]), Error(uint32));
+    export let CoalescedOutcome = enum (Ok((uint8[list], string, int, int)), Error(uint32));
 
     // The option numbers of `neura.net.option.set` and `get`, as in Std.Net.Internal.Sockets.
     /// @brief Option SO_REUSEADDR.

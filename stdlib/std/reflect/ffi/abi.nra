@@ -51,8 +51,8 @@ export let Abi = module (
         };
 
         export override let to_string = func -> string {
-            last base = nested == nil ? scalar.to_string() : nested.to_string();
-            return name .. ": " .. base .. (count == 1 ? "" : "[" .. count.to_string() .. "]");
+            last base = if (nested == nil) scalar.to_string() else nested.to_string();
+            return name .. ": " .. base .. (if (count == 1) "" else "[" .. count.to_string() .. "]");
         };
 
         /// @brief The same name, scalar or nested layout text, and count.
@@ -101,7 +101,7 @@ export let Abi = module (
         export override let to_string = func -> string {
             let text = "struct " .. name .. " {";
             for (let i in 0 .. members.length) {
-                text ..= (i == 0 ? " " : "; ") .. members[i].to_string();
+                text ..= (if (i == 0) " " else "; ") .. members[i].to_string();
             }
             return text .. " }";
         };
@@ -113,9 +113,9 @@ export let Abi = module (
         export last target: Target;
         export last size: int;
         export last alignment: int;
-        export last offsets: [string, int][list];
+        export last offsets: (string, int)[list];
 
-        export let init = func(on: Target, bytes: int, align: int, at: [string, int][list]) {
+        export let init = func(on: Target, bytes: int, align: int, at: (string, int)[list]) {
             target = on;
             size = bytes;
             alignment = align;
@@ -175,8 +175,8 @@ export let Abi = module (
             }
             return Optional<Target>.Some(new Target(triple, CallingConvention.Aapcs64, 8, 8));
         }
-        return if (arch == "wasm32") -> Optional<Target>.Some(new Target(triple, CallingConvention.Wasm32, 4, 4));
-        else -> Optional<Target>.None;
+        return if (arch == "wasm32") Optional<Target>.Some(new Target(triple, CallingConvention.Wasm32, 4, 4))
+        else Optional<Target>.None;
     };
 
     /// @brief The size of a scalar in bytes on the target.
@@ -226,14 +226,14 @@ export let Abi = module (
         }
         let offset = 0;
         let alignment = 1;
-        last offsets: [string, int][list] = new;
+        last offsets: (string, int)[list] = new;
         for (let member in shape.members) {
             last size = member_size(member, on);
             last align = member_align(member, on);
             offset = round_up(offset, align);
-            offsets.append([member.name, offset]);
+            offsets.append((member.name, offset));
             offset = offset + size;
-            alignment = align > alignment ? align : alignment;
+            alignment = if (align > alignment) align else alignment;
         }
         return new AbiLayout(on, round_up(offset, alignment), alignment, offsets);
     };
@@ -244,10 +244,10 @@ export let Abi = module (
     export let classify = func(shape: CStruct, on: Target) -> ArgumentClass[list] {
         last result: ArgumentClass[list] = new;
         last described = layout(shape, on);
-        last scalars: [CType, int][list] = new;
+        last scalars: (CType, int)[list] = new;
         flatten(shape, on, 0, scalars);
         if (on.convention == CallingConvention.SystemV64) {
-            if (described.size > 16 || not naturally_aligned(scalars, on)) {
+            if (described.size > 16 || !naturally_aligned(scalars, on)) {
                 result.append(ArgumentClass.Memory);
                 return result;
             }
@@ -261,7 +261,7 @@ export let Abi = module (
                         all_float = all_float && is_float(entry[0]);
                     }
                 }
-                result.append(any_member && all_float ? ArgumentClass.Sse : ArgumentClass.Integer);
+                result.append(if (any_member && all_float) ArgumentClass.Sse else ArgumentClass.Integer);
             }
             return result;
         }
@@ -277,31 +277,31 @@ export let Abi = module (
         }
         if (on.convention == CallingConvention.Win64) {
             last size = described.size;
-            result.append(size == 1 || size == 2 || size == 4 || size == 8 ? ArgumentClass.Integer : ArgumentClass.Indirect);
+            result.append(if (size == 1 || size == 2 || size == 4 || size == 8) ArgumentClass.Integer else ArgumentClass.Indirect);
             return result;
         }
         // wasm32 (the C ABI of clang's wasm32 target): a struct with one scalar is passed as that scalar,
         // anything else by reference.
-        result.append(scalars.length == 1 ? (is_float(scalars[0][0]) ? ArgumentClass.Sse : ArgumentClass.Integer)
-            : ArgumentClass.Indirect);
+        result.append(if (scalars.length == 1) (if (is_float(scalars[0][0])) ArgumentClass.Sse else ArgumentClass.Integer)
+            else ArgumentClass.Indirect);
         return result;
     };
 
     let member_align = func(member: CMember, on: Target) -> int =>
-        member.nested == nil ? align_of(member.scalar, on) : layout(member.nested, on).alignment;
+        if (member.nested == nil) align_of(member.scalar, on) else layout(member.nested, on).alignment;
 
     let member_size = func(member: CMember, on: Target) -> int =>
-        (member.nested == nil ? size_of(member.scalar, on) : layout(member.nested, on).size) * member.count;
+        (if (member.nested == nil) size_of(member.scalar, on) else layout(member.nested, on).size) * member.count;
 
     // Every scalar of a struct with its byte offset, nested structs and arrays expanded.
-    let flatten = func(shape: CStruct, on: Target, base: int, into: [CType, int][list]) {
+    let flatten = func(shape: CStruct, on: Target, base: int, into: (CType, int)[list]) {
         last described = layout(shape, on);
         for (let i in 0 .. shape.members.length) {
             last member = shape.members[i];
             last start = base + described.offsets[i][1];
             for (let k in 0 .. member.count) {
                 if (member.nested == nil) {
-                    into.append([member.scalar, start + k * size_of(member.scalar, on)]);
+                    into.append((member.scalar, start + k * size_of(member.scalar, on)));
                 } else {
                     flatten(member.nested, on, start + k * layout(member.nested, on).size, into);
                 }
@@ -309,7 +309,7 @@ export let Abi = module (
         }
     };
 
-    let naturally_aligned = func(scalars: [CType, int][list], on: Target) -> bool {
+    let naturally_aligned = func(scalars: (CType, int)[list], on: Target) -> bool {
         for (let entry in scalars) {
             if (entry[1] % align_of(entry[0], on) != 0) {
                 return false;
@@ -318,8 +318,8 @@ export let Abi = module (
         return true;
     };
 
-    let homogeneous_float = func(scalars: [CType, int][list]) -> bool {
-        if (scalars.length == 0 || not is_float(scalars[0][0])) {
+    let homogeneous_float = func(scalars: (CType, int)[list]) -> bool {
+        if (scalars.length == 0 || !is_float(scalars[0][0])) {
             return false;
         }
         for (let entry in scalars) {

@@ -48,7 +48,7 @@ let Main = module:program.Entry (
         }
 
         // Channel messages of an enum and of the standard library's portable error.
-        let [out, inbox, closer] = channels.open<Reading>(4);
+        let (out, inbox, closer) = channels.open<Reading>(4);
         out.send(Reading.Value(1));
         out.send(Reading.Real(float64.from_bits(9221120237041090561)));
         console.print_line(out.try_send(Reading.Missing).to_string());
@@ -60,7 +60,7 @@ let Main = module:program.Entry (
             channels.TryReceived.Empty => { console.print_line("empty"); },
             channels.TryReceived.Closed => { console.print_line("closed"); },
         }
-        let [errors_out, errors_in, errors_closer] = channels.open<error.PortableError>(1);
+        let (errors_out, errors_in, errors_closer) = channels.open<error.PortableError>(1);
         errors_out.send(error.to_portable(error.custom("E1", "custom failure")));
         match (errors_in.receive()) {
             channels.Received.Value(failure) => {

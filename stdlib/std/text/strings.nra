@@ -75,13 +75,13 @@ export let Strings = module (
 
     /// @brief Each character's starting offset with its scalar value.
     .[Pure, ThreadSafe]
-    export let scalar_offsets = func(s: string) -> [int, uint32][list] {
-        last values: [int, uint32][list] = new;
+    export let scalar_offsets = func(s: string) -> (int, uint32)[list] {
+        last values: (int, uint32)[list] = new;
         last length = s.byte_length;
         let i = 0;
         while (i < length) {
             last lead = s.byte_at(i);
-            values.append([i, decode(s, i)]);
+            values.append((i, decode(s, i)));
             i = i + sequence_length(lead);
         }
         return values;
@@ -111,7 +111,7 @@ export let Strings = module (
         if (order < 0) {
             return ordering.Ordering.Less;
         }
-        return if (order > 0) -> ordering.Ordering.Greater else -> ordering.Ordering.Equal;
+        return if (order > 0) ordering.Ordering.Greater else ordering.Ordering.Equal;
     };
 
     /// @brief Tests whether the string starts with the literal prefix.
@@ -192,7 +192,7 @@ export let Strings = module (
     export let join = func(parts: string[list], separator: string) -> string {
         last count = parts.length;
         if (count <= 1) {
-            return count == 1 ? parts[0] : "";
+            return if (count == 1) parts[0] else "";
         }
         last bytes: uint8[list] = new;
         last has_separator = separator.byte_length > 0;
@@ -355,11 +355,11 @@ export let Strings = module (
     /// Its message is "invalid start byte", "invalid continuation byte", or "unexpected end of data".
     .[NoDiscard, Pure, ThreadSafe]
     export let from_bytes = func(bytes: uint8[list]) -> result.Result<string> {
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         if (valid) {
             return result.Result<string>.Ok(text);
         }
-        let [status, offset] = encoding_kernels.utf8_check(bytes);
+        let (status, offset) = encoding_kernels.utf8_check(bytes);
         if (status == kernel_status.Ok) {
             trap_with_message("invalid state: UTF-8 validators disagree");
         }
@@ -370,7 +370,7 @@ export let Strings = module (
     /// practice) replaced by one U+FFFD.
     .[NoDiscard, Pure, ThreadSafe]
     export let from_bytes_lossy = func(bytes: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         if (valid) {
             return text;
         }
@@ -433,7 +433,7 @@ export let Strings = module (
         if (lead < 224) {
             return 2;
         }
-        return if (lead < 240) -> 3 else -> 4;
+        return if (lead < 240) 3 else 4;
     };
 
     /// @brief The first occurrence at or after `from`, searched in windows of the neura.text.index_of kernel
@@ -489,7 +489,7 @@ export let Strings = module (
             trap_with_message("invalid argument: pad is not one scalar value");
         }
         last missing = width - scalar_count(s);
-        return if (missing < 0) -> 0 else -> missing;
+        return if (missing < 0) 0 else missing;
     };
 
     /// @brief Appends the requested number of copies of the pad text.
@@ -520,8 +520,8 @@ export let Strings = module (
 
     /// @brief Text from bytes this module built from whole characters.
     let text_of = func(bytes: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(bytes);
-        if (not valid) {
+        let (valid, text) = string.from_utf8(bytes);
+        if (!valid) {
             trap_with_message("invalid state: built text is not UTF-8");
         }
         return text;

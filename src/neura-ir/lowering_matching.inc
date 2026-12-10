@@ -204,10 +204,11 @@ std::string Lowering::cover_text(const CoverPattern& pattern, const IrType& type
     const auto arguments = constructor_arguments(type, pattern.constructor);
     std::string result;
     if (type.kind == TypeKind::Tuple) {
-        result = "[";
+        // Types.md, Tuples: `(p, q)`, or `(p,)` for one element.
+        result = "(";
         for (std::size_t i = 0; i < arguments.size(); ++i)
             result += (i ? ", " : "") + cover_text(pattern.arguments[i], arguments[i]);
-        return result + "]";
+        return result + (arguments.size() == 1 ? ",)" : ")");
     }
     result = symbol(type.symbol).name + "." + symbol(pattern.constructor).name;
     if (arguments.empty()) return result;
@@ -564,6 +565,7 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
         std::ranges::any_of(stmt.arms, [](const MatchArm& arm) {
             return arm.pattern && arm.pattern->kind == PatternSyntax::Kind::Tuple;
         });
+    if (tuple_literal && !lowered_subject) note_bracket_literal(written, true);
     auto subject = lowered_subject ? std::move(*lowered_subject)
                  : tuple_literal ? tuple(written, context, nullptr) : value(written, context);
     const auto subject_type = subject.type;

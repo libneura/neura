@@ -17,7 +17,7 @@ export let IntegerText = module (
     /// @brief The lowercase ASCII digit for a value from 0 through 35.
     .Pure
     export let digit_byte = func(value: int) -> uint8 {
-        return if (value < 10) -> (value + 48) as uint8 else -> (value + 87) as uint8;
+        return if (value < 10) (value + 48) as uint8 else (value + 87) as uint8;
     };
 
     /// @brief The value of an ASCII digit byte, letters in either case, or 36 when the byte is not a digit of
@@ -30,7 +30,7 @@ export let IntegerText = module (
         if (b >= 97 && b <= 122) {
             return (b - 87) as int;
         }
-        return if (b >= 65 && b <= 90) -> (b - 55) as int else -> 36;
+        return if (b >= 65 && b <= 90) (b - 55) as int else 36;
     };
 
     /// @brief The text of digits stored least significant first, with a leading `-` when `negative` is set.
@@ -43,7 +43,7 @@ export let IntegerText = module (
         for (let i = reversed.length - 1; i >= 0; i--) {
             bytes.append(reversed[i]);
         }
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 
@@ -95,7 +95,7 @@ export let IntegerText = module (
     .Pure
     export let sign_length = func(text: string) -> int {
         last first = text.byte_at(0);
-        return if (first == 43 || first == 45) -> 1 else -> 0;
+        return if (first == 43 || first == 45) 1 else 0;
     };
 
     /// @brief Creates an out-of-range parse error for the given numeric type.
@@ -115,6 +115,6 @@ export let IntegerText = module (
         if (lead < 224) {
             return 2;
         }
-        return if (lead < 240) -> 3 else -> 4;
+        return if (lead < 240) 3 else 4;
     };
 );

@@ -68,7 +68,7 @@ export let Multipart = module (
 
         /// @brief Equal when every limit is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not limits: MultipartLimits) {
+            if (other !is limits: MultipartLimits) {
                 return false;
             }
             return max_parts == limits.max_parts && max_header_bytes == limits.max_header_bytes
@@ -138,10 +138,10 @@ export let Multipart = module (
 
         /// @brief Equal header maps and equal body bytes.
         export override let equals = func(other: class) -> bool {
-            if (other is not part: Part) {
+            if (other !is part: Part) {
                 return false;
             }
-            if (not headers.equals(part.headers) || body.length != part.body.length) {
+            if (!headers.equals(part.headers) || body.length != part.body.length) {
                 return false;
             }
             for (let i = 0; i < body.length; i++) {
@@ -225,11 +225,11 @@ export let Multipart = module (
                 if (state == Preamble || state == InBody) {
                     last at = find_delimiter(pos);
                     last found = at >= 0;
-                    last end = found ? at : -at - 1;
+                    last end = if (found) at else -at - 1;
                     if (state == InBody && end > pos) {
                         events.append(MultipartEvent.Data(copy_range(buffer, pos, end)));
                     }
-                    if (not found) {
+                    if (!found) {
                         pos = end;
                         break;
                     }
@@ -283,15 +283,15 @@ export let Multipart = module (
                         return fail(413, $"more than {limits.max_parts} parts");
                     }
                     // The section without its final empty line.
-                    let [valid, text] = string.from_utf8(copy_range(buffer, pos, end - 2));
-                    return fail(400, "part header section is not UTF-8") unless valid;
+                    let (valid, text) = string.from_utf8(copy_range(buffer, pos, end - 2));
+                    return unless (valid) fail(400, "part header section is not UTF-8");
                     match (wire.parse_field_section(text, field_limits, false)) {
                         Result.Ok(fields) => {
                             events.append(MultipartEvent.PartStart(fields));
                         },
                         Result.Err(e) => {
                             last status = wire.rejection_status(e);
-                            return fail(status == 431 ? 413 : 400, "part header: " .. errors.message(e));
+                            return fail(if (status == 431) 413 else 400, "part header: " .. errors.message(e));
                         },
                     }
                     pos = end;
@@ -318,8 +318,8 @@ export let Multipart = module (
             if (failed_status != 0) {
                 return failure();
             }
-            return if (state != Finished) -> fail(400, "multipart body ends before the close delimiter")
-                else -> Result<MultipartEvent[list]>.Ok(new MultipartEvent[list]());
+            return if (state != Finished) fail(400, "multipart body ends before the close delimiter")
+                else Result<MultipartEvent[list]>.Ok(new MultipartEvent[list]());
         };
 
         /// @brief Whether the close delimiter has been read.
@@ -331,7 +331,7 @@ export let Multipart = module (
 
         /// @brief Sets up the delimiter and the virtual CRLF before the body.
         let start = func(boundary: string) {
-            if (not is_boundary(boundary)) {
+            if (!is_boundary(boundary)) {
                 trap_with_message("invalid argument: boundary");
             }
             delimiter.append(13);
@@ -408,15 +408,15 @@ export let Multipart = module (
     .[NoDiscard, Pure, ThreadSafe]
     export let boundary_of = func(content_type: string) -> Result<string> {
         last semicolon = strings.index_of(content_type, ";");
-        last media = http_headers.trim_value(semicolon < 0 ? content_type : content_type.slice(0, semicolon));
+        last media = http_headers.trim_value(if (semicolon < 0) content_type else content_type.slice(0, semicolon));
         last slash = strings.index_of(media, "/");
-        if (slash < 0 || not strings.equals_ignore_ascii_case(media.slice(0, slash), "multipart")
-            || not http_headers.is_token(media.slice(slash + 1, media.byte_length))) {
+        if (slash < 0 || !strings.equals_ignore_ascii_case(media.slice(0, slash), "multipart")
+            || !http_headers.is_token(media.slice(slash + 1, media.byte_length))) {
             return Result<string>.Err(wire.rejection(415, "not a multipart media type"));
         }
         last names: string[list] = new;
         last values: string[list] = new;
-        return Result<string>.Err(wire.rejection(400, "malformed Content-Type parameters")) unless parse_parameters(content_type, names, values);
+        return unless (parse_parameters(content_type, names, values)) Result<string>.Err(wire.rejection(400, "malformed Content-Type parameters"));
         let boundary = "";
         let count = 0;
         for (let i = 0; i < names.length; i++) {
@@ -426,10 +426,10 @@ export let Multipart = module (
             }
         }
         if (count != 1) {
-            last problem = count == 0 ? "no boundary parameter" : "more than one boundary parameter";
+            last problem = if (count == 0) "no boundary parameter" else "more than one boundary parameter";
             return Result<string>.Err(wire.rejection(400, problem));
         }
-        return Result<string>.Err(wire.rejection(400, "invalid boundary")) unless is_boundary(boundary);
+        return unless (is_boundary(boundary)) Result<string>.Err(wire.rejection(400, "invalid boundary"));
         return Result<string>.Ok(boundary);
     };
 
@@ -445,7 +445,7 @@ export let Multipart = module (
             last b = text.byte_at(i);
             last alnum = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
             // ' ( ) + _ , - . / : = ? and space
-            if (not alnum && not (b == 39 or 40 or 41 or 43 or 95 or 44 or 45 or 46 or 47 or 58 or 61 or 63 or 32)) {
+            if (!alnum && !(b == 39 or 40 or 41 or 43 or 95 or 44 or 45 or 46 or 47 or 58 or 61 or 63 or 32)) {
                 return false;
             }
         }
@@ -459,7 +459,7 @@ export let Multipart = module (
     export let parameter = func(value: string, name: string) -> Result<Optional<string>> {
         last names: string[list] = new;
         last values: string[list] = new;
-        return Result<Optional<string>>.Err(wire.rejection(400, "malformed parameters")) unless parse_parameters(value, names, values);
+        return unless (parse_parameters(value, names, values)) Result<Optional<string>>.Err(wire.rejection(400, "malformed parameters"));
         last key = strings.to_ascii_lower(name);
         for (let i = 0; i < names.length; i++) {
             if (names[i] == key) {
@@ -474,7 +474,7 @@ export let Multipart = module (
     /// for large parts.
     .NoDiscard
     export let parse_all = func(body: uint8[list], boundary: string, limits: MultipartLimits) -> Result<Part[list]> {
-        return Result<Part[list]>.Err(wire.rejection(400, "invalid boundary")) unless is_boundary(boundary);
+        return unless (is_boundary(boundary)) Result<Part[list]>.Err(wire.rejection(400, "invalid boundary"));
         last parser = new MultipartParser(boundary, limits);
         last events = parser.feed(body)?;
         parser.finish()?;
@@ -540,9 +540,9 @@ export let Multipart = module (
         last kind = http_headers.trim_value(value.slice(0, k));
         last slash = strings.index_of(kind, "/");
         if (slash < 0) {
-            return false unless http_headers.is_token(kind);
-        } else if (not http_headers.is_token(kind.slice(0, slash))
-            || not http_headers.is_token(kind.slice(slash + 1, kind.byte_length))) {
+            return unless (http_headers.is_token(kind)) false;
+        } else if (!http_headers.is_token(kind.slice(0, slash))
+            || !http_headers.is_token(kind.slice(slash + 1, kind.byte_length))) {
             return false;
         }
         while (true) {
@@ -591,7 +591,7 @@ export let Multipart = module (
                     }
                     j++;
                 }
-                return false unless closed;
+                return unless (closed) false;
                 names.append(name);
                 values.append(text .. value.slice(segment, j));
                 k = j + 1;
@@ -613,7 +613,7 @@ export let Multipart = module (
     /// @brief The offset of the first ";" (the media or disposition type has no quotes), or the length.
     let type_end = func(value: string) -> int {
         last at = strings.index_of(value, ";");
-        return at < 0 ? value.byte_length : at;
+        return if (at < 0) value.byte_length else at;
     };
 
     /// @brief The offset of the first byte at or after `k` that is not SP or HTAB.

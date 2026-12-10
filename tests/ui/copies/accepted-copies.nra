@@ -6,19 +6,19 @@ let Node = record (value: int, next: Node);
 let node = new Node(1, nil);
 
 // Cases 41 and 42.
-let renamed = new with(user) { name: "Grace" };
-let same = new with(user) { };
-let empty = new with(user) {};
+let renamed = with(user) { name: "Grace" };
+let same = with(user) { };
+let empty = with(user) {};
 // Case 43: a trailing comma.
-let trailing = new with(user) { name: "G", };
+let trailing = with(user) { name: "G", };
 // Case 53: a copy of a copy.
-let twice = new with(new with(user) { id: 1 }) { name: "x" };
+let twice = with(with(user) { id: 1 }) { name: "x" };
 // Case 54: a replacement that is itself a copy.
-let linked = new with(node) { next: new with(node) { } };
+let linked = with(node) { next: with(node) { } };
 // Case 55: the copy has the source's type.
-let typed: User = new with(user) { };
+let typed: User = with(user) { };
 // Case 56: a comment between `new` and `with`, and a line break before `{`.
-let spaced = new // copy
+let spaced = // copy
     with(user)
 {
     active: false,

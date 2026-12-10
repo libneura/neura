@@ -61,7 +61,7 @@ let DeferDeopt = module:program.Entry (
         let square: Shape = new Square(3);
         let strip: Shape = new Strip(4);
         for (let index = 0; index < 40000; index++) {
-            let shape = index < 30000 || index % 2 == 0 ? square : strip;
+            let shape = if (index < 30000 || index % 2 == 0) square else strip;
             sum = sum + step(shape, index);
         }
         console.print_line("sum " + sum.to_string());

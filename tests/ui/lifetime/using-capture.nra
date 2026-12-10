@@ -14,7 +14,7 @@ let Callbacks = class (
     };
 );
 let work = func(callbacks: Callbacks) -> Result<int> {
-    using (source = open()) {
+    using (const source = open()) {
         callbacks.subscribe(func() -> void {
             source.flush();
         });

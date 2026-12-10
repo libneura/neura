@@ -22,7 +22,7 @@ UNFORMATTED = """let Boolean=module(
 /// Identity of a Boolean value.
 export let Identity=law(for flag:bool;claim:{flag==flag:bool};);|proof:{ == };);
 """
-INVALID = FORMATTED.replace("flag == flag", "flag == not flag")
+INVALID = FORMATTED.replace("flag == flag", "flag == !flag")
 
 
 class LawToolingTests(unittest.TestCase):

@@ -26,8 +26,8 @@ export let VarInt = module (
         if (value <= 16383) {
             return 2;
         }
-        return if (value <= 1073741823) -> 4
-            else -> 8;
+        return if (value <= 1073741823) 4
+            else 8;
     };
 
     /// @brief The shortest encoding of `value`.
@@ -51,10 +51,10 @@ export let VarInt = module (
     /// @brief Appends the encoding of `value` in `length` bytes to `out` (see `encode_with_length`).
     export let append_with_length = func(out: uint8[list], value: uint64, length: int) {
         check(value);
-        if (not (length == 1 or 2 or 4 or 8) || length < encoded_length(value)) {
+        if (!(length == 1 or 2 or 4 or 8) || length < encoded_length(value)) {
             trap_with_message("invalid argument: varint length");
         }
-        last prefix: uint64 = length == 1 ? 0 : length == 2 ? 1 : length == 4 ? 2 : 3;
+        last prefix: uint64 = if (length == 1) 0 else if (length == 2) 1 else if (length == 4) 2 else 3;
         last tagged = value | (prefix << ((length * 8 - 2) as uint64));
         let shift = (length - 1) * 8;
         while (shift >= 0) {
@@ -66,7 +66,7 @@ export let VarInt = module (
     /// @brief The value encoded at `offset` and the number of bytes it took (RFC 9000 section A.1). A Parse
     /// error of kind UnexpectedEnd, at `offset`, when the bytes end inside it; an offset outside the list traps.
     .NoDiscard
-    export let decode = func(bytes: uint8[list], offset: int) -> Result<[uint64, int]> {
+    export let decode = func(bytes: uint8[list], offset: int) -> Result<(uint64, int)> {
         if (offset < 0 || offset > bytes.length) {
             trap_with_message("invalid argument: offset");
         }
@@ -84,7 +84,7 @@ export let VarInt = module (
             value = (value << 8) + (bytes[offset + i] as uint64);
             i++;
         }
-        return Result<[uint64, int]>.Ok([value, length]);
+        return Result<(uint64, int)>.Ok((value, length));
     };
 
     /// @brief Traps unless `value` is at most `MaxValue`.
@@ -95,7 +95,7 @@ export let VarInt = module (
     };
 
     /// @brief The error for bytes that end inside a varint.
-    let truncated = func(offset: int) -> Result<[uint64, int]> =>
-        Result<[uint64, int]>.Err(Error.Parse { kind: ParseErrorKind.UnexpectedEnd, offset: offset,
+    let truncated = func(offset: int) -> Result<(uint64, int)> =>
+        Result<(uint64, int)>.Err(Error.Parse { kind: ParseErrorKind.UnexpectedEnd, offset: offset,
             message: "the bytes end inside a variable-length integer" });
 );

@@ -27,7 +27,7 @@ let App = module:program.Entry (
         if (!same || !(values[1] is Named)) { return program.ExitCode.Failure; }
         let absent = match.is (list[2]) { nil => true, _ => false, };
         if (!absent) { return program.ExitCode.Failure; }
-        let long_text = args.length == 0 ? "abcdefgh" : args[0];
+        let long_text = if (args.length == 0) "abcdefgh" else args[0];
         original = long_text;
         erased = long_text;
         list[0] = long_text;

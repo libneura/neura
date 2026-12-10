@@ -66,9 +66,7 @@ if (let [valid, text] = string.from_utf8(bytes); valid) {
 
 A condition is a `bool`, or a class or interface reference. A reference is true when it refers to an instance and false when it is `nil`. `if (!val)` is the nil check: its body runs when `val` is `nil`, the same way `if (!pointer)` runs when `pointer` is `NULL` in C. `if (val)` runs only when `val` refers to an instance.
 
-`not` and `!` are the same operator on a reference. `if (not val)` and `if (!val)` are the same nil check, and `not val` and `!val` give the same `bool` wherever they appear.
-
-A nil condition narrows like a type test. Inside the body of `if (val)`, `val` is known to be non-nil. The same holds in the `else` body of `if (!val)` or `if (not val)`, and in the code after such an `if` when its body always leaves through `return`, `break`, `continue`, or a trap. Lowering records the proven use and its span in NeuraIR 1.16. A proven reference can use either ordinary member access or `?.` without a warning. Optimized builds can omit the separate receiver nil test after proving the use again in the final program. Pass `--no-nil-check-elision` to keep that test for comparison.
+A nil condition narrows like a type test. Inside the body of `if (val)`, `val` is known to be non-nil. The same holds in the `else` body of `if (!val)`, and in the code after such an `if` when its body always leaves through `return`, `break`, `continue`, or a trap. Lowering records the proven use and its span in NeuraIR 1.16. A proven reference can use either ordinary member access or `?.` without a warning. Optimized builds can omit the separate receiver nil test after proving the use again in the final program. Pass `--no-nil-check-elision` to keep that test for comparison.
 
 <!-- example: check -->
 ```neura
@@ -77,7 +75,7 @@ let Entry = class (
 );
 
 let message_or_empty = func(val: Entry) -> string {
-    if (not val) {
+    if (!val) {
         return "";
     }
     return val.message;  // val is non-nil here
@@ -90,7 +88,7 @@ Narrowing applies to a local, a parameter, or an immutable global binding that c
 
 A parameter without a nil default and a field or module binding with a written non-nil initializer promise a non-nil reference. An override or interface implementation inherits a literal `nil` default and callers may omit that argument through either static type. Other defaults must still be repeated. The umbrella class declares `equals(other: class = nil)`, so its overrides accept nil even without a written default. `nil-argument` warns if a value that may be nil is passed or stored in one of these declarations. The compiler also tracks assignments to locals and summarizes results of calls with a fixed implementation. A virtual or interface result is unknown unless the receiver’s static class is final or the method cannot be overridden. A value with an unknown nil state produces neither warning. [Nil warnings](CoreLanguage.md#nil-access-and-nil-argument-warnings) describes the declaration and coalescing rules.
 
-Numbers, strings, enums, and other values that cannot be `nil` are still not conditions. `and` and `or` still require `bool`. A reference becomes a `bool` through `!`, `not`, or a comparison, and that `bool` can then be combined with `and` or `or`.
+Numbers, strings, enums, and other values that cannot be `nil` are still not conditions. `and` and `or` still require `bool`. A reference becomes a `bool` through `!` or a comparison, and that `bool` can then be combined with `and` or `or`.
 
 `Error` is a payload enum and cannot be `nil`. The test applies to a reference, such as a missing log entry:
 
@@ -185,6 +183,38 @@ let greet = func {
 ```
 
 Each statement makes the declaration that the expression form `import:Path` made, so a program builds the same image with either. The expression form, with `let.promote` and `let.extensions`, is retired: `import:` is [E0275](../diagnostics/E0275.md), whose fix writes the statements, and `let.promote` or `let.extensions` without an import is [E0273](../diagnostics/E0273.md). A listed name the module does not export is [E0711](../diagnostics/E0711.md), and a C header or an artifact without a selector imported without `as` is [E0712](../diagnostics/E0712.md). An import statement in a class, interface, record or singleton body is [E0704](../diagnostics/E0704.md); the expression form was accepted there. `promote` is no longer a keyword.
+
+## `!` and `!is`
+
+The Boolean negation is `!`, and a negated type test is `x !is T`, which narrows as `if (x !is name: T)` the way `is not` did ([Expressions](CoreLanguage.md#expressions)). `!is` is one operator: `!` touches `is`. The words are retired: `not x` is [E0277](../diagnostics/E0277.md) and `x is not T` is [E0291](../diagnostics/E0291.md); `neura check --fix` writes `!x` and `x !is T`, and a program builds the same image with either spelling. The `not` of a law's proposition is not affected.
+
+## `if` expressions
+
+A conditional value is written `if (c) a else b` ([Conditional values](CoreLanguage.md#conditional-values)), and a returned one `return if (c) a else b;`. An `if` expression stands wherever an expression does but at the start of a statement, an arm extends as far right as it can, and an arm that begins with `{` is [E0289](../diagnostics/E0289.md). The conditional operator is retired: `c ? a : b` is [E0278](../diagnostics/E0278.md), and `return if (c) -> a; else -> b;` is [E0279](../diagnostics/E0279.md); `neura check --fix` writes the new forms, and a program builds the same image with either spelling. A conditional used as a whole statement becomes an `if` statement.
+
+## `return unless`
+
+A return that happens only when a condition is false is written `return unless (g) v;` ([Return forms](CoreLanguage.md#return-forms)): the guard first, in parentheses, then the value, which a `void` function omits (`return unless (done);`, new in 0.3.1). The guard after the value, `return v unless g;`, is retired, as [E0280](../diagnostics/E0280.md); `neura check --fix` writes the new form, and a program builds the same image with either spelling. After `return`, `unless` begins a guard; directly before the `;` it is read as a name, so a binding called `unless` is reported where it is declared ([E0284](../diagnostics/E0284.md)).
+
+## Tuples in parentheses
+
+A tuple is written in parentheses ([Tuples](Types.md#tuples)): the type `(int32, string)`, the value `(1, "a")`, the destructuring `let (a, b) = pair;` and the pattern `(x, y)`. One element has a comma before `)`, `(int32,)` and `(7,)`, since `(e)` is a group; `()` is [E0204](../diagnostics/E0204.md), and `last (a, b) = ...` stays [E0536](../diagnostics/E0536.md). Square brackets are an array's. The bracket spelling of 0.3.0 is retired: a tuple type, destructuring or pattern in brackets is [E0276](../diagnostics/E0276.md), and a bracket literal that lowering makes a tuple is [E0288](../diagnostics/E0288.md), each with the fix that writes parentheses (none for the pattern `[]`, or for a literal that is also typed as an array), and a program builds the same image with either spelling. Compiler messages name a tuple type `(A, B)`; what a program prints, `typeof`, reflection and a tuple's `to_string`, keeps `[A, B]` and `[1, "a"]`.
+
+## Byte literals
+
+A byte is written `b'A'` ([Byte literals](CoreLanguage.md#byte-literals)), a `byte` wherever it stands; it does not widen, so an `int32` is written `b'A' as int32`. The escapes are `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"` and `\xHH`; a `\u` escape is [E0261](../diagnostics/E0261.md). The character literal `'A'` of 0.3.0 is retired: every one is [E0290](../diagnostics/E0290.md), reported with the file's other errors whether or not lowering reaches it. `neura check --fix` writes `b'A'` where the literal was a `byte` and `b'A' as T` where its context made it another integer type `T`, in parentheses under a prefix operator, and a program builds the same image with either spelling. A literal that lowering did not type, or that is the default of a parameter that is not a `byte`, has no fix.
+
+## `using (const ...)`
+
+A `using` statement binds its resource with `const`: `using (const name = value) { ... }` ([using](CoreLanguage.md#using)), and an annotation, `using (const name: Type = value)`, which the form had not accepted, gives the value an expected type. `let` or `last` there is E0220, with a fix that writes `const`. The form without the word is retired, as [E0282](../diagnostics/E0282.md); `neura check --fix` writes `const ` before the name, and a program builds the same image with either spelling.
+
+## `with` copies
+
+A copy of a record is written `with(source) { field: value, ... }` ([Copy construction](Types.md#copy-construction)), without `new`. The spelling with `new` is retired, as [E0283](../diagnostics/E0283.md); `neura check --fix` removes `new`, and a program builds the same image with either spelling.
+
+## `loop`
+
+A loop that repeats until a `break`, a `return` or a trap is written `loop { ... }` ([Loops](CoreLanguage.md#loops)), and a `while` after its block begins a statement of its own. `do` begins only the post-test loop `do { ... } while (c);`: a `do` block that no `while` follows is retired, as [E0281](../diagnostics/E0281.md); `neura check --fix` writes `loop` for the word, and a program builds the same image with either spelling. `loop` was reserved before it had a form.
 
 ## Laws
 
@@ -761,7 +791,7 @@ A public `ref_count()` is intentionally excluded from the initial API. Neura's g
 - `new(target)` creates the first owner claim. `clone()` on a SharedPointer, and a successful `upgrade()` on a WeakPointer, each add one.
 - `release()` ends one claim. A plain alias of a SharedPointer (`let b = a;`) is the same claim, not a new one, so releasing either releases both.
 - A second `release()` of the same claim traps with `invalid state: SharedPointer released twice`. Any other use of a released claim traps with `invalid state: released SharedPointer`.
-- `close()` ends the claim if it is still held and returns `Ok`; closing again does nothing, as `Std.Io.Closeable` requires. So `using (copy = shared.clone()) { ... }` ends the claim when the block is left, in a function whose result is a `Result` (E0473).
+- `close()` ends the claim if it is still held and returns `Ok`; closing again does nothing, as `Std.Io.Closeable` requires. So `using (const copy = shared.clone()) { ... }` ends the claim when the block is left, in a function whose result is a `Result` (E0473).
 - When the last claim ends and no `SoftPointer` keeps the target (section 2.7), the target *expires*: every WeakPointer to it returns `None`, and the pointer drops its reference so that collection can reclaim the target once nothing else holds it.
 - A claim that is never released keeps the target available for as long as anything can reach its group. Release claims that a weak reference should outlive.
 

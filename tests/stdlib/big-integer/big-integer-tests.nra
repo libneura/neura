@@ -97,7 +97,7 @@ let BigIntegerTests = module (
         check("0", of("6").floor_mod(of("-3")));
         check("-3", of("7").divide(of("-2")));
         check("1", of("7").remainder(of("-2")));
-        let [q, r] = of("-7").divide_and_remainder(of("-2"));
+        let (q, r) = of("-7").divide_and_remainder(of("-2"));
         check("3", q);
         check("-1", r);
         check("0", a.add(of("7")));

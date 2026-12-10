@@ -211,7 +211,7 @@ Choose the introducer by how often the binding is assigned:
 
 - **Prefer `last` to `let`** for every local and field that is not reassigned. A reader then knows the value does not change, and the compiler checks it. The standard library writes almost every local this way.
 - **Prefer a deferred `last` to a placeholder.** When a branch chooses the value, declare `last x: T;` and assign it in each branch instead of initializing a `let` with a value that is overwritten.
-- **Keep `const` for named constants**, not for locals. A destructuring declaration is the exception: `last` does not destructure, so write `const [a, b] = pair;` for constant names from a tuple.
+- **Keep `const` for named constants**, not for locals. A destructuring declaration is the exception: `last` does not destructure, so write `const (a, b) = pair;` for constant names from a tuple.
 - A `last` or `const` binding to an object still lets the object change; it fixes only the binding.
 
 <!-- example: check -->
@@ -280,7 +280,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
 
   let origin: Point = new;
   let corner = new Point(3, 4);
-  let [start, end]: [Point, Point] = new, new(10, 10);
+  let (start, end): (Point, Point) = new, new(10, 10);
   ```
 - When a constructor only stores each parameter in the field of the same name, write the shorthand `init = func(x, y: int) => set;` and give the parameters the fields' names. Otherwise name the parameters of `init` differently from the fields they set (`left`, not `x`), so the body assigns each field by its bare name.
 

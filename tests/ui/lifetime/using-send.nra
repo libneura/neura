@@ -9,7 +9,7 @@ synchronized let Log = class implements closeable.Closeable (
 );
 
 let work = func(sender: channels.Sender<Log>) -> Result<int> {
-    using (log = new Log()) {
+    using (const log = new Log()) {
         sender.send(log);
     }
     return Result<int>.Ok(0);

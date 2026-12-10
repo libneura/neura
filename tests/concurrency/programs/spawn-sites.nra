@@ -20,7 +20,7 @@ let alone = func -> int => 7;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let [out, incoming, closer] = channels.open<int>(8);
+        let (out, incoming, closer) = channels.open<int>(8);
         let sum = 0;
         scope {
             for (let i: int = 0; i < 5; i++) {

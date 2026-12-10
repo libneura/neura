@@ -18,7 +18,7 @@ let ok = func(outcome: result.Result<Unit>) -> bool => match (outcome) {
 };
 
 let compute = func(rounds: int) -> string {
-    const [_, receiver, _] = channels.open<int>(1);
+    const (_, receiver, _) = channels.open<int>(1);
     let total: int64 = 0;
     let started = 0;
     let selected = 0;

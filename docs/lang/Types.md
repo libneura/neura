@@ -35,7 +35,7 @@ Arrays and lists are built-in collection types, written `string[]` and `string[l
 
 ### Text primitives
 
-String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `uint8[list]` and returns `[bool, string]`. Invalid input returns `[false, ""]`. Valid empty input returns `[true, ""]`.
+String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `uint8[list]` and returns `(bool, string)`. Invalid input returns `(false, "")`. Valid empty input returns `(true, "")`.
 
 ### Primitive companions
 
@@ -90,29 +90,34 @@ A borrow of a global, a static field or a field of a long-lived owner may be kep
 
 ## Tuples
 
-A tuple has one or more ordered elements, each with its own static type. Write
-`[T1, T2, ...]` in a type position and `[value1, value2, ...]` where a tuple is
-expected. Tuple types may appear in bindings, fields, function signatures, type
-arguments, and collection element types.
+A tuple has one or more ordered elements, each with its own static type. It is
+written in parentheses: the type `(T1, T2, ...)`, the value `(value1, value2,
+...)`, the destructuring `let (a, b) = ...` and the pattern `(x, y)`. A tuple of
+one element has a comma before `)`, `(int32,)` and `(7,)`, since `(T)` and `(e)`
+are a group. `()` is not a tuple ([E0204](../diagnostics/E0204.md)). Tuple types
+may appear in bindings, fields, function signatures, type arguments, and
+collection element types, where `(int32, string)[]` is an array of tuples.
+Square brackets are an array's: the bracket spelling of a tuple type,
+destructuring or pattern is [E0276](../diagnostics/E0276.md), and a bracket
+literal where a tuple is expected is [E0288](../diagnostics/E0288.md), each
+with the fix that writes parentheses (0.3.1).
 
 <!-- example: check -->
 ```neura
-let measure = func() -> [int, float] {
-    return [42, 0.5];
+let measure = func() -> (int, float) {
+    return (42, 0.5);
 };
 
-let [count, weight] = measure();
-const [label, _] = ["answer", count];
-let pair: [string, float] = [label, weight];
+let (count, weight) = measure();
+const (label, _) = ("answer", count);
+let pair: (string, float) = (label, weight);
 let description = pair[0];
 ```
 
 Destructuring evaluates its initializer once. Each name introduces a new
 binding with the corresponding element type. `_` ignores an element while
 preserving its evaluation. `let` creates mutable bindings and `const` creates
-constant bindings. A bracket literal on the right of a destructuring declaration
-infers a tuple from its elements. An uncontextualized bracket literal elsewhere
-continues to infer an array. A tuple can be indexed with a zero-based integer
+constant bindings. A tuple can be indexed with a zero-based integer
 literal in range. The tuple's elements are immutable. A reference stored in a
 tuple retains the behavior of the referenced value.
 
@@ -130,13 +135,13 @@ A destructuring declaration can annotate its names with a tuple type, and it
 can give each name its own value:
 
 ```text
-destructuring := ("let" | "const") "[" names "]" [":" tuple-type] "=" values ";"
+destructuring := ("let" | "const") "(" names ")" [":" tuple-type] "=" values ";"
 names         := name ("," name)* [","]
 values        := expression ("," expression)*
 ```
 
 With one value, that value is the tuple to destructure, as above; an
-annotation checks it, and a bracket literal takes the annotation as its
+annotation checks it, and a tuple literal takes the annotation as its
 expected type. With two or more values, there is one value for each name, in
 order, and each value is lowered with its element of the annotation as its
 expected type, so a value that needs a type, such as `new` without a class
@@ -159,9 +164,9 @@ let Point = class (
     };
 );
 
-let [width, height] = 640, 480;
-const [origin, corner]: [Point, Point] = new, new(width);
-let [label, scale]: [string, float64] = "zoom", 2.0;
+let (width, height) = 640, 480;
+const (origin, corner): (Point, Point) = new, new(width);
+let (label, scale): (string, float64) = "zoom", 2.0;
 ```
 
 ## Type overlays
@@ -407,9 +412,9 @@ let describe = func(value: class) -> string => match.is (value) {
 
 ### Narrowing
 
-`if (x is y: T)` tests `x` as `x is T` does and, where the test succeeded, binds `y`, a constant of type `T` made by the checked refinement of `x`, as the arm `y: T` of a `match.is` binds it ([design](../design/Expressions030.md#narrowing), implemented, proposed). A narrowing is allowed as the whole condition of an `if` (an `else if` included) or as a top-level operand of the `&&` chain that is the whole condition; anywhere else, including inside parentheses, under `!`, as an operand of `||`, and in loop conditions, it is [E0265](../diagnostics/E0265.md), and `x is y` followed by `:` keeps its meaning elsewhere, as in `c ? x is T : z`. The subject is evaluated once when its conjunct is reached, conjuncts run left to right and stop at the first false one, and the subject types and rejections are those of `match.is`. `y` is visible in the later conjuncts and in the true branch, not in `else` or after the `if`; it may hide an outer name, the subject included. Assigning `x` in the branch does not change `y`.
+`if (x is y: T)` tests `x` as `x is T` does and, where the test succeeded, binds `y`, a constant of type `T` made by the checked refinement of `x`, as the arm `y: T` of a `match.is` binds it ([design](../design/Expressions030.md#narrowing), implemented, proposed). A narrowing is allowed as the whole condition of an `if` (an `else if` included) or as a top-level operand of the `&&` chain that is the whole condition; anywhere else, including inside parentheses, under `!`, as an operand of `||`, and in loop conditions, it is [E0265](../diagnostics/E0265.md), and `x is y` followed by `:` keeps its meaning elsewhere, as in the specification of an interpolated string's hole, `$"{x is T:>8}"`. The subject is evaluated once when its conjunct is reached, conjuncts run left to right and stop at the first false one, and the subject types and rejections are those of `match.is`. `y` is visible in the later conjuncts and in the true branch, not in `else` or after the `if`; it may hide an outer name, the subject included. Assigning `x` in the branch does not change `y`.
 
-`if (x is not y: T) A else B` binds `y` in `B`, and, when `A` cannot complete normally (it ends every path with `return`, `break`, `continue` or a trap), also for the rest of the enclosing block, which makes a guard clause. `is not` with a binding is allowed only as the whole condition ([E0266](../diagnostics/E0266.md)). A narrowing `if` builds the same program as the `match.is` it stands for: `if (x is y: T && rest) A else B` as `match.is (x) { y: T if rest => A, _ => B }`.
+`if (x !is y: T) A else B` binds `y` in `B`, and, when `A` cannot complete normally (it ends every path with `return`, `break`, `continue` or a trap), also for the rest of the enclosing block, which makes a guard clause. `!is` with a binding is allowed only as the whole condition ([E0266](../diagnostics/E0266.md)). A narrowing `if` builds the same program as the `match.is` it stands for: `if (x is y: T && rest) A else B` as `match.is (x) { y: T if rest => A, _ => B }`.
 
 <!-- example: check -->
 ```neura
@@ -424,7 +429,7 @@ let describe = func(shape: Shape) -> string {
 };
 
 let radius = func(shape: Shape) -> int {
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         return 0;
     }
     return circle.radius;
@@ -543,7 +548,7 @@ A class body can be written wherever a type is expected: in the annotation of a 
 anonymous-class := "class" [":" base] ["implements" interface ("," interface)*] "(" member* ")"
 ```
 
-The members use the grammar of a class declaration's body, and each ends with `;`. In a type position, `class` begins a body only when it is followed by `(` and then `)` or a member (`export`, `static`, `let`, `const`, or `last` and a name, or the `#` of a member's tags), by `implements`, or by `: Base` and then `implements` or `(` and a member. Anything else after `class` leaves it the [umbrella type](#umbrella-class-and-nil), so `x as class`, `x is class`, `<T: class>`, and `c ? x as class : y` keep their meaning. A body with a base and no members, `class : Base ()`, is therefore not recognized; write a member, or use `Base`. After `new`, `class()` followed by anything but `(` is the umbrella type with no arguments, as before, and `new class()()` constructs the empty anonymous class. The rule against an annotation on a definition, `let X: T = class (...)` ([E0208](../diagnostics/E0208.md)), is unrelated: an anonymous class is a type, not a definition.
+The members use the grammar of a class declaration's body, and each ends with `;`. In a type position, `class` begins a body only when it is followed by `(` and then `)` or a member (`export`, `static`, `let`, `const`, or `last` and a name, or the `#` of a member's tags), by `implements`, or by `: Base` and then `implements` or `(` and a member. Anything else after `class` leaves it the [umbrella type](#umbrella-class-and-nil), so `x as class`, `x is class`, `<T: class>`, and `if (c) x as class else y` keep their meaning. A body with a base and no members, `class : Base ()`, is therefore not recognized; write a member, or use `Base`. After `new`, `class()` followed by anything but `(` is the umbrella type with no arguments, as before, and `new class()()` constructs the empty anonymous class. The rule against an annotation on a definition, `let X: T = class (...)` ([E0208](../diagnostics/E0208.md)), is unrelated: an anonymous class is a type, not a definition.
 
 <!-- example: check -->
 ```neura
@@ -645,7 +650,7 @@ let text = a.to_string();
 
 #### Copy construction
 
-`new with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](../diagnostics/E0572.md)); the form is never target-typed. The copy constructs a record of that type, so the type is held to what `new` holds it to ([E0911](../diagnostics/E0911.md), [E0525](../diagnostics/E0525.md)). Each replacement names a field of that record once ([E0305](../diagnostics/E0305.md), [E0303](../diagnostics/E0303.md)) with a value assignable to it ([E0403](../diagnostics/E0403.md)). The braces are required and may be empty: `new with(user) { }` is a record `===` to `user` and not `==` to it. `new with` always begins a copy, and `with` is an ordinary name everywhere else.
+`with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](../diagnostics/E0572.md)); the form is never target-typed. The copy constructs a record of that type, so the type is held to what `new` holds it to ([E0911](../diagnostics/E0911.md), [E0525](../diagnostics/E0525.md)). Each replacement names a field of that record once ([E0305](../diagnostics/E0305.md), [E0303](../diagnostics/E0303.md)) with a value assignable to it ([E0403](../diagnostics/E0403.md)). The braces are required and may be empty: `with(user) { }` is a record `===` to `user` and not `==` to it. `with` is a reserved word: before `(` or a name it always begins a copy, and it names only a member. The spelling with `new`, `new with(source) { ... }`, is retired: it is [E0283](../diagnostics/E0283.md), and `neura check --fix` removes `new`.
 
 The source is evaluated once. A nil source traps as a field read through nil does, before any replacement runs, even when every field is replaced. The replacements are then evaluated in written order, the fields without a replacement are read from the source, and the generated constructor receives the values in declaration order. The copy is exactly one allocation, made by the constructor; nothing is cloned, so the copy shares every child with its source.
 
@@ -653,8 +658,8 @@ The source is evaluated once. A nil source traps as a field read through nil doe
 ```neura
 let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
-let renamed = new with(user) { name: "Grace" };
-let unchanged = new with(user) { };
+let renamed = with(user) { name: "Grace" };
+let unchanged = with(user) { };
 ```
 
 ## Enums
@@ -738,7 +743,7 @@ visible only in their arm. A match expression uses expression arms with a
 common type. When no surrounding type is available, the first arm establishes
 the result type. A match statement uses a statement block in each arm.
 
-An arm is `pattern if condition => result` ([design](../design/Matching030.md), implemented, proposed). The guard is a `bool` expression that sees the arm's bindings; it runs after the whole pattern has matched, and when it is false the next arm is tried, with its effects kept. A payload position, or an element of a tuple pattern `[p, q]`, holds a sub-pattern: `_`, a name, a variant pattern written with its enum, or a tuple pattern. A single name is always a binding, and a whole pattern that is a name must name a variant ([E0412](../diagnostics/E0412.md)). The subject of a `match` may be a tuple, `match ([a, b])`, whose arms are tuple patterns or `_`. Within an arm, payloads are projected, tested and bound in written order, and each arm projects for itself. A name is bound at most once in a pattern ([E0301](../diagnostics/E0301.md)). Literal, range, rest and type patterns are not patterns of 0.3.0 ([E0231](../diagnostics/E0231.md)); bind the value and test it in a guard.
+An arm is `pattern if condition => result` ([design](../design/Matching030.md), implemented, proposed). The guard is a `bool` expression that sees the arm's bindings; it runs after the whole pattern has matched, and when it is false the next arm is tried, with its effects kept. A payload position, or an element of a tuple pattern `(p, q)`, holds a sub-pattern: `_`, a name, a variant pattern written with its enum, or a tuple pattern. A single name is always a binding, and a whole pattern that is a name must name a variant ([E0412](../diagnostics/E0412.md)). The subject of a `match` may be a tuple, `match (a, b)`, whose arms are tuple patterns or `_`. Within an arm, payloads are projected, tested and bound in written order, and each arm projects for itself. A name is bound at most once in a pattern ([E0301](../diagnostics/E0301.md)). Literal, range, rest and type patterns are not patterns of 0.3.0 ([E0231](../diagnostics/E0231.md)); bind the value and test it in a guard.
 
 Coverage is computed over variants and tuples. A guarded arm covers nothing, so a match without `_` needs an unguarded arm for every value, and the error shows one value that no arm covers as a pattern ([E0410](../diagnostics/E0410.md)). An arm that the unguarded arms before it already cover is [E0491](../diagnostics/E0491.md). A match whose arms all have one level of bindings and no guard keeps the lowering and the errors of 0.2.
 
@@ -753,9 +758,9 @@ let leftmost = func(tree: Tree) -> int => match (tree) {
     Tree.Node(left, _) => leftmost(left),
 };
 
-let pair = func(a: Light, b: Light) -> int => match ([a, b]) {
-    [Light.Red, _] => 1,
-    [_, Light.Red] => 2,
+let pair = func(a: Light, b: Light) -> int => match ((a, b)) {
+    (Light.Red, _) => 1,
+    (_, Light.Red) => 2,
     _ => 3,
 };
 ```
@@ -767,7 +772,7 @@ and other enums, is *boxed*: the enum keeps one word for it, a reference to a
 heap object that holds the payload's words. In `Tree` above, `left` and
 `right` are boxed and `Leaf`'s `int` stays inline. In `A = enum (Stop, X(B))`
 with `B = enum (Y(A), Z(int))`, the payloads of `X` and `Y` are both boxed,
-and in `Expression = enum (Number(int), Sum([Expression, Expression]))` the
+and in `Expression = enum (Number(int), Sum((Expression, Expression)))` the
 tuple of `Sum` is one box. Every other payload stays inline. The compiler
 decides after generic code is specialized, so `Optional<Tree>` inside `Tree`
 is decided for that instance, and the choice depends only on the types, not
@@ -810,7 +815,7 @@ only in payloads that are not boxed, so a list or tree of borrowed elements
 borrows from globals or fields of a long-lived owner, or holds the values
 themselves. A class or a list still links values by reference where sharing is
 wanted. A generic enum whose payload instantiates it with ever larger type
-arguments, such as `Node(E<[T, T]>)` inside `E<T>`, has no finite set of
+arguments, such as `Node(E<(T, T)>)` inside `E<T>`, has no finite set of
 instances and is [E0808](../diagnostics/E0808.md). A recursive enum crosses
 between tasks as any payload enum does
 ([Concurrency](Concurrency.md#51-transferable-types)), and `derive json`

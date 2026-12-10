@@ -95,11 +95,11 @@ export let TraceParent = module (
         /// with the parent id.
         .NoDiscard
         export let child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent =>
-            new TraceParent(0, trace_id, span_id, (flags & RandomTraceIdFlag) + (sample ? SampledFlag : 0));
+            new TraceParent(0, trace_id, span_id, (flags & RandomTraceIdFlag) + (if (sample) SampledFlag else 0));
 
         /// @brief Equal when the version, both ids and the flags are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: TraceParent) {
+            if (other !is that: TraceParent) {
                 return false;
             }
             return version == that.version && flags == that.flags && same_bytes(trace_id, that.trace_id)
@@ -125,7 +125,7 @@ export let TraceParent = module (
     /// @brief Parses a `traceparent` value by the rules described for the module.
     .NoDiscard
     export let parse = func(text: string) -> Result<TraceParent> {
-        if (text.byte_length < 3 || not is_hex(text.byte_at(0)) || not is_hex(text.byte_at(1)) || text.byte_at(2) != 45) {
+        if (text.byte_length < 3 || !is_hex(text.byte_at(0)) || !is_hex(text.byte_at(1)) || text.byte_at(2) != 45) {
             return fail(0, "the version is not two lowercase hex digits followed by a dash");
         }
         last version = hex_value(text.byte_at(0)) * 16 + hex_value(text.byte_at(1));
@@ -146,7 +146,7 @@ export let TraceParent = module (
         if (parent.length != ParentIdBytes || text.byte_at(52) != 45) {
             return fail(36, "the parent id is not 16 lowercase hex digits followed by a dash");
         }
-        if (not is_hex(text.byte_at(53)) || not is_hex(text.byte_at(54))) {
+        if (!is_hex(text.byte_at(53)) || !is_hex(text.byte_at(54))) {
             return fail(53, "the flags are not two lowercase hex digits");
         }
         if (text.byte_length > Length && text.byte_at(55) != 45) {
@@ -167,7 +167,7 @@ export let TraceParent = module (
     export let random_id = func(random: Random, count: int) -> uint8[list] {
         while (true) {
             last bytes = random.fill_bytes(count);
-            return bytes unless all_zero(bytes);
+            return unless (all_zero(bytes)) bytes;
         }
         return new;
     };
@@ -178,7 +178,7 @@ export let TraceParent = module (
     export let start = func(random: Random, sample: bool) -> TraceParent {
         last trace = random_id(random, TraceIdBytes);
         last parent = random_id(random, ParentIdBytes);
-        return new TraceParent(0, trace, parent, RandomTraceIdFlag + (sample ? SampledFlag : 0));
+        return new TraceParent(0, trace, parent, RandomTraceIdFlag + (if (sample) SampledFlag else 0));
     };
 
     /// @brief A parse error at `offset`.
@@ -190,7 +190,7 @@ export let TraceParent = module (
     let is_hex = func(b: uint8) -> bool => (b >= 48 && b <= 57) || (b >= 97 && b <= 102);
 
     /// @brief The value of a lowercase hex digit.
-    let hex_value = func(b: uint8) -> int => b <= 57 ? (b as int) - 48 : (b as int) - 87;
+    let hex_value = func(b: uint8) -> int => if (b <= 57) (b as int) - 48 else (b as int) - 87;
 
     /// @brief `count` bytes from lowercase hex at `start`, or a shorter list when a digit is not lowercase hex.
     let read_hex = func(text: string, start: int, count: int) -> uint8[list] {
@@ -198,7 +198,7 @@ export let TraceParent = module (
         for (let i = 0; i < count; i++) {
             last high = text.byte_at(start + 2 * i);
             last low = text.byte_at(start + 2 * i + 1);
-            if (not is_hex(high) || not is_hex(low)) {
+            if (!is_hex(high) || !is_hex(low)) {
                 return bytes;
             }
             bytes.append((hex_value(high) * 16 + hex_value(low)) as uint8);

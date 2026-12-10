@@ -107,8 +107,8 @@ let SortingKernelOracle = module (
 
     export let test_edge_corpus = func {
         for (let length in lengths) {
-            let [ascending, descending]: [int64[list], int64[list]] = new, new;
-            let [repeated, unsigned]: [int64[list], uint64[list]] = new, new;
+            let (ascending, descending): (int64[list], int64[list]) = new, new;
+            let (repeated, unsigned): (int64[list], uint64[list]) = new, new;
             for (let i = 0; i < length; i++) {
                 ascending.append(i as int64);
                 descending.append((length - i) as int64);
@@ -137,8 +137,8 @@ let SortingKernelOracle = module (
             let length = source.next_int_below(300);
             // A small range gives long runs of duplicates; the full range gives few.
             let narrow = round % 2 == 0;
-            let [signed, unsigned]: [int64[list], uint64[list]] = new, new;
-            let [floats, small]: [float64[list], int32[list]] = new, new;
+            let (signed, unsigned): (int64[list], uint64[list]) = new, new;
+            let (floats, small): (float64[list], int32[list]) = new, new;
             let small_unsigned: uint32[list] = new;
             for (let i = 0; i < length; i++) {
                 let word = source.next_uint64();
@@ -146,10 +146,10 @@ let SortingKernelOracle = module (
                     word %= 8;
                 }
                 // The high half for the 32-bit lists, centred on zero for int32.
-                last high = narrow ? word : word >> 32;
-                signed.append(narrow ? word as int64 : ((word >> 1) as int64) - 4611686018427387904);
+                last high = if (narrow) word else word >> 32;
+                signed.append(if (narrow) word as int64 else ((word >> 1) as int64) - 4611686018427387904);
                 unsigned.append(word);
-                small.append(narrow ? word as int32 : ((high as int64) - 2147483648) as int32);
+                small.append(if (narrow) word as int32 else ((high as int64) - 2147483648) as int32);
                 small_unsigned.append(high as uint32);
                 if (source.next_int_below(8) == 0) {
                     floats.append(float64.from_bits(word));

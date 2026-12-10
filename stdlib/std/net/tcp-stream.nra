@@ -42,7 +42,7 @@ export let TcpStream = module (
     let read_socket = func(socket: int64, max: int, timeout_nanos: int64) -> BytesOutcome host("neura.net.read", 2);
     /// @brief Represents the count and code of a whole write (`neura.net.write` version 4), or an unsigned host error
     /// code.
-    let WriteOutcome = enum (Ok([int, uint32]), Error(uint32));
+    let WriteOutcome = enum (Ok((int, uint32)), Error(uint32));
     /// @brief Requests a write of every byte within `timeout_nanos` (0: no limit), answering the count the socket
     /// took and a code: 0 when it took every byte, 12 at the timeout, 15 for a cancel after some bytes, or the error
     /// of a send that failed after some bytes. Overlapping and cancellable (version 4); a cancel or a failure with
@@ -92,14 +92,14 @@ export let TcpStream = module (
         /// @brief `TcpStream(<address>, open)` or `TcpStream(<address>, closed)`; the address is the text the
         /// socket was opened with, empty for an accepted connection.
         export override let to_string = func -> string =>
-            "TcpStream(" .. handle.address .. (open_now ? ", open)" : ", closed)");
+            "TcpStream(" .. handle.address .. (if (open_now) ", open)" else ", closed)");
 
         /// @brief Up to `max` bytes; an empty list once the peer has closed its side. Waits at most the read
         /// timeout, then fails with TimedOut. A maximum below 1 traps.
         .NoDiscard
         export let read = func(max: int) -> Result<uint8[list]> {
             bytes.check_maximum(max);
-            return Result<uint8[list]>.Err(bytes.closed("stream", handle.address)) unless open_now;
+            return unless (open_now) Result<uint8[list]>.Err(bytes.closed("stream", handle.address));
             return match (read_socket(handle.id, max, read_timeout_nanos)) {
                 BytesOutcome.Ok(chunk) => read_answered(chunk, max),
                 BytesOutcome.Error(code) => Result<uint8[list]>.Err(host_error.io(code, "stream read failed", handle.address)),
@@ -119,10 +119,10 @@ export let TcpStream = module (
         /// ended, and every later write fails at once with an Io error of kind Other that says so.
         .NoDiscard
         export let write = func(data: uint8[list]) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("stream", handle.address)) unless open_now;
-            return write_end[0] unless write_end.length == 0;
-            return write_unsettled() unless not started_unsettled;
-            return bytes.ok() unless data.length > 0;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("stream", handle.address));
+            return unless (write_end.length == 0) write_end[0];
+            return unless (!started_unsettled) write_unsettled();
+            return unless (data.length > 0) bytes.ok();
             return match (write_socket(handle.id, data, write_timeout_nanos)) {
                 WriteOutcome.Ok(answer) => write_answered(answer, data.length),
                 WriteOutcome.Error(code) => write_failed(code),
@@ -147,8 +147,8 @@ export let TcpStream = module (
         /// after some bytes, or a started write was abandoned), it still works.
         .[NoDiscard, Since("0.3.1")]
         export let shutdown_write = func -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("stream", handle.address)) unless open_now;
-            return write_unsettled() unless not started_unsettled;
+            return unless (open_now) Result<Unit>.Err(bytes.closed("stream", handle.address));
+            return unless (!started_unsettled) write_unsettled();
             return match (shutdown_socket(handle.id, 1)) {
                 DoneOutcome.Ok => bytes.ok(),
                 DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "stream shutdown failed", handle.address)),
@@ -158,7 +158,7 @@ export let TcpStream = module (
         /// @brief Releases the connection. Closing again does nothing and returns Ok; the stream is closed even
         /// when the host reports an error.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (close_socket(handle.id)) {
                 DoneOutcome.Ok => bytes.ok(),
@@ -168,7 +168,7 @@ export let TcpStream = module (
 
         /// @brief The provider's socket ID while the stream is open, for `Std.Net.TcpPending`; -1 once closed.
         .Hidden
-        export let started_socket = func -> int64 => open_now ? handle.id : 0 - 1;
+        export let started_socket = func -> int64 => if (open_now) handle.id else 0 - 1;
 
         /// @brief The read timeout in nanoseconds, for `Std.Net.TcpPending`.
         .Hidden
@@ -181,7 +181,7 @@ export let TcpStream = module (
 
         /// @brief The error of a refused write, as `write` returns it; for `Std.Net.TcpPending`.
         .Hidden
-        export let write_refusal = func -> Result<Unit> => write_end.length > 0 ? write_end[0] : write_unsettled();
+        export let write_refusal = func -> Result<Unit> => if (write_end.length > 0) write_end[0] else write_unsettled();
 
         /// @brief Records that `Std.Net.TcpPending` is about to start a write, and returns the write timeout in
         /// nanoseconds for its request. From here until `started_write_collected` every other write is refused.
@@ -194,7 +194,7 @@ export let TcpStream = module (
         /// @brief The result of the started write whose request answered `[count, code]` for `length` bytes, as
         /// `write` returns it; the write is no longer unsettled. For `Std.Net.TcpPending`.
         .[Hidden, Internal]
-        export let started_write_collected = func(answer: [int, uint32], length: int) -> Result<Unit> {
+        export let started_write_collected = func(answer: (int, uint32), length: int) -> Result<Unit> {
             started_unsettled = false;
             return write_answered(answer, length);
         };
@@ -228,23 +228,23 @@ export let TcpStream = module (
         /// @brief What a read of at most `max` bytes answered, as `read` returns it; for `Std.Net.TcpPending`. An
         /// answer longer than that is an error (`Other`), never trusted.
         .Hidden
-        export let read_answered = func(chunk: uint8[list], max: int) -> Result<uint8[list]> => chunk.length <= max
-            ? Result<uint8[list]>.Ok(chunk)
-            : Result<uint8[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other, message: "stream read answered "
+        export let read_answered = func(chunk: uint8[list], max: int) -> Result<uint8[list]> => if (chunk.length <= max)
+            Result<uint8[list]>.Ok(chunk)
+            else Result<uint8[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other, message: "stream read answered "
                 .. chunk.length.to_string() .. " bytes for at most " .. max.to_string(), path: handle.address });
 
         /// @brief The error of a failed read, as `read` returns it; for `Std.Net.TcpPending`.
         .Hidden
-        export let read_failed = func(code: uint32) -> Result<uint8[list]> => code == 1 ? read_closed()
-            : Result<uint8[list]>.Err(host_error.io(code, "stream read failed", handle.address));
+        export let read_failed = func(code: uint32) -> Result<uint8[list]> => if (code == 1) read_closed()
+            else Result<uint8[list]>.Err(host_error.io(code, "stream read failed", handle.address));
 
         /// @brief What a whole write of `length` bytes answered (`[count, code]`), as `write` returns it. Every byte
         /// (code 0), a timeout after `count` bytes (12), a cancel after them (15), or the error `code` after them
         /// (any other code). A timeout and an error end the writing side; a cancel does not, since the program
         /// learns the count and the connection is sound. An answer that cannot be, such as a count above the length
         /// or a short count with code 0, is an error (`Other`), never trusted, and ends the writing side too.
-        let write_answered = func(answer: [int, uint32], length: int) -> Result<Unit> {
-            const [count, code] = answer;
+        let write_answered = func(answer: (int, uint32), length: int) -> Result<Unit> {
+            const (count, code) = answer;
             if (count < 0 || count > length || (code == 0 && count != length)) {
                 return ended(write_overcount(count, length));
             }
@@ -300,9 +300,9 @@ export let TcpStream = module (
         /// @brief The error of a failed write, as `write` returns it. Code 12 here is the connection's own timeout
         /// (the peer stopped acknowledging), not the write timeout, which answers a count and is reported by
         /// `write_timed_out`; it does not end the writing side by itself.
-        let write_failed = func(code: uint32) -> Result<Unit> => code == 1 ? write_closed()
-            : Result<Unit>.Err(host_error.io(code, code == 15 ? "stream write cancelled after 0 bytes"
-                : code == 12 ? "stream write failed: the connection timed out" : "stream write failed",
+        let write_failed = func(code: uint32) -> Result<Unit> => if (code == 1) write_closed()
+            else Result<Unit>.Err(host_error.io(code, if (code == 15) "stream write cancelled after 0 bytes"
+                else if (code == 12) "stream write failed: the connection timed out" else "stream write failed",
                 handle.address));
     );
 

@@ -44,7 +44,7 @@ export let UnixDatagram = module (
         /// @brief The bound address. An unbound socket has none: Err with InvalidInput.
         .NoDiscard
         export let local_address = func -> Result<UnixAddr> {
-            return Result<UnixAddr>.Err(bytes.closed("socket", label())) unless open_now;
+            return unless (open_now) Result<UnixAddr>.Err(bytes.closed("socket", label()));
             return match (bound) {
                 Optional.Some(address) => Result<UnixAddr>.Ok(address),
                 Optional.None => Result<UnixAddr>.Err(
@@ -55,7 +55,7 @@ export let UnixDatagram = module (
         /// @brief Sends `data` as one datagram to `target`; the count the host sent.
         .NoDiscard
         export let send_to = func(data: uint8[list], target: UnixAddr) -> Result<int> {
-            return Result<int>.Err(bytes.closed("socket", label())) unless open_now;
+            return unless (open_now) Result<int>.Err(bytes.closed("socket", label()));
             return match (host.unix_send_to(id, target.to_string(), data)) {
                 host.CountOutcome.Ok(count) => Result<int>.Ok(count),
                 host.CountOutcome.Error(code) => Result<int>.Err(
@@ -67,7 +67,7 @@ export let UnixDatagram = module (
         .NoDiscard
         export let receive_from = func(max: int) -> Result<Datagram<UnixAddr>> {
             bytes.check_maximum(max);
-            return Result<Datagram<UnixAddr>>.Err(bytes.closed("socket", label())) unless open_now;
+            return unless (open_now) Result<Datagram<UnixAddr>>.Err(bytes.closed("socket", label()));
             return match (host.unix_receive_from(id, max, timeout_nanos)) {
                 host.DatagramOutcome.Ok(received) => datagram_of(received),
                 host.DatagramOutcome.Error(code) => Result<Datagram<UnixAddr>>.Err(
@@ -85,7 +85,7 @@ export let UnixDatagram = module (
 
         /// @brief Releases the socket. Closing again returns Ok.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -121,8 +121,8 @@ export let UnixDatagram = module (
     };
 
     /// @brief A datagram from the host's [bytes, path, 0]; an empty path is an unnamed sender.
-    let datagram_of = func(received: [uint8[list], string, int]) -> Result<Datagram<UnixAddr>> {
-        let [data, text, port] = received;
+    let datagram_of = func(received: (uint8[list], string, int)) -> Result<Datagram<UnixAddr>> {
+        let (data, text, port) = received;
         if (text.byte_length == 0) {
             return Result<Datagram<UnixAddr>>.Ok(new Datagram<UnixAddr>(data, Optional<UnixAddr>.None));
         }

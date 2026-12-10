@@ -11,7 +11,7 @@ let Utf8Tests = module (
     let check_bytes = func(bytes: uint8[list], lossy: uint32[list], offset: int, reason: string) -> void {
         let text = strings.from_bytes_lossy(bytes);
         test.assert_equal<uint32[list]>(lossy, strings.scalars(text));
-        let [valid, _] = string.from_utf8(bytes);
+        let (valid, _) = string.from_utf8(bytes);
         test.assert_equal_bool(offset < 0, valid);
         match (strings.from_bytes(bytes)) {
             result.Result.Ok(decoded) => {
@@ -108,7 +108,7 @@ let Utf8Tests = module (
     // from_bytes must report the error at the candidate's end exactly when
     // the NVM accepts the candidate alone. The lossy totals are python3's.
     let check_candidate = func(candidate: uint8[list]) -> void {
-        let [valid, _] = string.from_utf8(candidate);
+        let (valid, _) = string.from_utf8(candidate);
         let probe: uint8[list] = new;
         for (let b in candidate) {
             probe.append(b);
@@ -194,8 +194,8 @@ let Utf8Tests = module (
         let text = "Aé€🙂";
         let expected: uint32[list] = new([65, 233, 8364, 128578]);
         test.assert_equal<uint32[list]>(expected, strings.scalars(text));
-        let offsets: [int, uint32][list] = new([[0, 65], [1, 233], [3, 8364], [6, 128578]]);
-        test.assert_equal<[int, uint32][list]>(offsets, strings.scalar_offsets(text));
+        let offsets: (int, uint32)[list] = new([(0, 65), (1, 233), (3, 8364), (6, 128578)]);
+        test.assert_equal<(int, uint32)[list]>(offsets, strings.scalar_offsets(text));
         let none: uint32[list] = new;
         test.assert_equal<uint32[list]>(none, strings.scalars(""));
         test.assert_equal_int32(0, strings.scalar_offsets("").length);

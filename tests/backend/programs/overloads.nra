@@ -91,7 +91,7 @@ let App = module:program.Entry (
         write(select_(narrow));
         write(as_text(narrow));
         write(narrow);
-        write(false ? narrow : wide);
+        write(if (false) narrow else wide);
         write((wide as string) + " explicit");
         write((source(narrow) as int64).to_string());
         write(sum(source(narrow), next_argument()).to_string());

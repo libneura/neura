@@ -41,7 +41,7 @@ export let Regex = module (
         /// @brief Compares flags by their three Boolean values.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not flags: RegexFlags) {
+            if (other !is flags: RegexFlags) {
                 return false;
             }
             return ignore_ascii_case == flags.ignore_ascii_case &&
@@ -51,7 +51,7 @@ export let Regex = module (
         /// @brief Encodes the enabled flags as a bit mask.
         .Pure
         export override let hash_code = func -> uint32 =>
-            (ignore_ascii_case ? 1 : 0) | (multi_line ? 2 : 0) | (dot_all ? 4 : 0);
+            (if (ignore_ascii_case) 1 else 0) | (if (multi_line) 2 else 0) | (if (dot_all) 4 else 0);
 
         /// @brief Formats the flags as a RegexFlags description.
         .Pure
@@ -96,7 +96,7 @@ export let Regex = module (
         /// @brief Tests equality of input, capture offsets, and group names.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not found: RegexMatch) {
+            if (other !is found: RegexMatch) {
                 return false;
             }
             return input == found.input && slots === found.slots && names === found.names;
@@ -249,7 +249,7 @@ export let Regex = module (
         /// @brief Tests equality of the original pattern and recorded compilation options.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not expression: Regex) {
+            if (other !is expression: Regex) {
                 return false;
             }
             return pattern == expression.pattern && compile_options() == expression.compile_options();
@@ -265,12 +265,12 @@ export let Regex = module (
         export override let to_string = func -> string => pattern;
 
         /// @brief Returns the option bits or -1 for an uninitialized program.
-        let compile_options = func -> int => program == nil ? -1 : program.options;
+        let compile_options = func -> int => if (program == nil) -1 else program.options;
 
         /// @brief Searches from a validated byte offset and wraps any matching capture offsets.
         let match_at = func(input: string, offset: int) -> RegexMatch {
             last slots = machine.search(program, input, offset, machine.Leftmost);
-            return if (slots.length == 0) -> nil else -> new(input, slots, names);
+            return if (slots.length == 0) nil else new(input, slots, names);
         };
 
         /// @brief Builds replacement output from the replacement template and supplied matches.
@@ -284,7 +284,7 @@ export let Regex = module (
             for (let found in matches) {
                 append_bytes(bytes, input, start, found.start);
                 for (let segment in segments) {
-                    let [literal, index] = segment;
+                    let (literal, index) = segment;
                     append_bytes(bytes, literal, 0, literal.byte_length);
                     if (index >= 0) {
                         match (found.group(index)) {
@@ -298,7 +298,7 @@ export let Regex = module (
                 start = found.end;
             }
             append_bytes(bytes, input, start, input.byte_length);
-            let [valid, text] = string.from_utf8(bytes);
+            let (valid, text) = string.from_utf8(bytes);
             return text;
         };
     );
@@ -341,8 +341,8 @@ export let Regex = module (
     };
 
     /// @brief The replacement as segments: literal text, then a group index or -1.
-    let parse_replacement = func(replacement: string, names: string[list]) -> [string, int][list] {
-        last segments: [string, int][list] = new;
+    let parse_replacement = func(replacement: string, names: string[list]) -> (string, int)[list] {
+        last segments: (string, int)[list] = new;
         last length = replacement.byte_length;
         let literal: uint8[list] = new;
         let i = 0;
@@ -390,10 +390,10 @@ export let Regex = module (
             if (index > names.length) {
                 trap_with_message("invalid argument: no such group");
             }
-            segments.append([text_of(literal), index]);
+            segments.append((text_of(literal), index));
             literal = new;
         }
-        segments.append([text_of(literal), -1]);
+        segments.append((text_of(literal), -1));
         return segments;
     };
 
@@ -432,7 +432,7 @@ export let Regex = module (
         if (lead < 224) {
             return 2;
         }
-        return if (lead < 240) -> 3 else -> 4;
+        return if (lead < 240) 3 else 4;
     };
 
     /// @brief Appends a half-open string byte range to the output list.
@@ -453,7 +453,7 @@ export let Regex = module (
 
     /// @brief Converts the accumulated UTF-8 bytes into a string.
     let text_of = func(bytes: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 );

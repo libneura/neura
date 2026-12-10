@@ -2674,7 +2674,7 @@ NEURA_TEST(nir, a_generator_in_a_library_file_is_paired_by_its_declaration_and_n
         "\n"
         "    export let guarded = func(value: int) -> Result<int> {\n"
         "        defer keep(value);\n"
-        "        using (guard = new Guard()) {\n"
+        "        using (const guard = new Guard()) {\n"
         "            return Result<int>.Ok(value + guard.closes);\n"
         "        }\n"
         "    };\n"
@@ -2697,7 +2697,7 @@ let show = func(text: string) -> void {
 
 let twice = func(value: int) -> Result<int> {
     defer show("deferred");
-    using (guard = new countdown.Guard()) {
+    using (const guard = new countdown.Guard()) {
         return Result<int>.Ok(value * 2 + guard.closes);
     }
 };
@@ -3383,10 +3383,10 @@ NEURA_TEST(nir, payload_names_are_written_when_the_version_can_carry_them) {
     const auto with_law = directory / "hidden.nra";
     std::ofstream(with_law) << R"(let HiddenNames = module (
     let Mode = enum (Slow { speed: int }, Fast);
-    let pick = func(fast: bool) -> Mode => fast ? Mode.Fast : Mode.Slow { speed: 3 };
+    let pick = func(fast: bool) -> Mode => if (fast) Mode.Fast else Mode.Slow { speed: 3 };
     export let DoubleInversion = law (
         for flag: bool;
-        claim: { (not (not flag)) == flag : bool };
+        claim: { (!(!flag)) == flag : bool };
     );
         | proof: {
             match (flag) {
@@ -5282,7 +5282,7 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
          "a program declaration overrides the" + tagged + "'Based.Hooked.hook'", {}},
         {"a held value", "export let hold = func<T>(item: T) -> T => item;\n",
          "let secret = kinds.make_secret();\n        let held = hold(secret);\n"
-         "        return held == secret ? 1 : 0;",
+         "        return if (held == secret) 1 else 0;",
          {}, "", {}},
         {"a library class between",
          "export let D = class:based.HidMid (\n        export let init = func {\n            super.init();\n"

@@ -28,7 +28,7 @@ let wait_for_a_value = func(incoming: channels.Receiver<int>) -> void {
 
 // A deadline cancels a task parked in a receive, and the scope waits for the task.
 let deadline_wakes_a_receive = func -> void {
-    let [out, incoming, closer] = channels.open<int>(0);
+    let (out, incoming, closer) = channels.open<int>(0);
     scope (request) {
         match (request.cancel_after(durations.of_millis(5))) {
             result.Result.Ok(_) => { console.print_line("deadline armed: " + is_set(request.deadline()).to_string()); },
@@ -41,7 +41,7 @@ let deadline_wakes_a_receive = func -> void {
 
 // A select that gives up on a channel after a time: the timer arm commits when nothing else does.
 let timer_gives_up = func -> void {
-    let [out, incoming, closer] = channels.open<int>(0);
+    let (out, incoming, closer) = channels.open<int>(0);
     match (timers.after(durations.of_millis(3))) {
         result.Result.Ok(timer) => {
             select {
@@ -55,7 +55,7 @@ let timer_gives_up = func -> void {
 
 // A ready arm commits, and the timer that has not fired is left alone.
 let ready_arm_beats_the_timer = func -> void {
-    let [out, incoming, closer] = channels.open<int>(1);
+    let (out, incoming, closer) = channels.open<int>(1);
     out.send(7);
     match (timers.after(durations.of_hours(1))) {
         result.Result.Ok(timer) => {

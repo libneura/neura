@@ -96,32 +96,32 @@ export let TreeSet = module (
         /// @return The number of removed elements.
         export let retain_if = func(keep: func(T) -> bool) -> int {
             return map.remove_if(func(value: T, ignored: unit.Unit) -> bool {
-                return not keep(value);
+                return !keep(value);
             });
         };
 
         /// @brief Returns the least element. Traps with `no such element` when empty.
         export let first = func -> T {
-            let [value, _] = map.first();
+            let (value, _) = map.first();
             return value;
         };
 
         /// @brief Returns the greatest element. Traps with `no such element` when empty.
         export let last = func -> T {
-            let [value, _] = map.last();
+            let (value, _) = map.last();
             return value;
         };
 
         /// @brief Removes and returns the least element. Traps with "no such
         /// element" when empty.
         export let remove_first = func -> T {
-            let [value, _] = map.remove_first();
+            let (value, _) = map.remove_first();
             return value;
         };
 
         /// @brief Removes and returns the greatest element. Traps with `no such element` when empty.
         export let remove_last = func -> T {
-            let [value, _] = map.remove_last();
+            let (value, _) = map.remove_last();
             return value;
         };
 
@@ -158,7 +158,7 @@ export let TreeSet = module (
             last total = items.length;
             let i = 0;
             while (i < total) {
-                return false unless other.contains(items[i]);
+                return unless (other.contains(items[i])) false;
                 i += 1;
             }
             return true;
@@ -200,7 +200,7 @@ export let TreeSet = module (
         /// @brief Another TreeSet of the same size whose elements this set all
         /// contains.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: TreeSet<T>) {
+            if (other !is that: TreeSet<T>) {
                 return false;
             }
             if (that.size() != map.size()) {
@@ -210,7 +210,7 @@ export let TreeSet = module (
             last total = items.length;
             let i = 0;
             while (i < total) {
-                return false unless map.contains_key(items[i]);
+                return unless (map.contains_key(items[i])) false;
                 i += 1;
             }
             return true;

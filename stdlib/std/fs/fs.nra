@@ -39,28 +39,28 @@ export let Fs = module (
         /// @brief Tests equality of the kind, size, and modification time.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not metadata: FileMetadata) {
+            if (other !is metadata: FileMetadata) {
                 return false;
             }
             return kind == metadata.kind && size == metadata.size &&
-                (modified == nil ? metadata.modified == nil : modified === metadata.modified);
+                (if (modified == nil) metadata.modified == nil else modified === metadata.modified);
         };
 
         /// @brief Combines the hashes of the kind, size, and modification time.
         .Pure
         export override let hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(kind.hash_code(), size.hash_code()),
-                modified == nil ? 0 : modified.hash_code());
+                if (modified == nil) 0 else modified.hash_code());
 
         /// @brief Formats the metadata as Kind(size, modified), with nil for an absent timestamp.
         .Pure
         export override let to_string = func -> string =>
             kind.to_string() .. "(" .. size.to_string() .. ", " ..
-            (modified == nil ? "nil" : modified.to_string()) .. ")";
+            (if (modified == nil) "nil" else modified.to_string()) .. ")";
     );
 
     /// @brief Carries the provider's entry kind, byte size and timestamp fields, or an error code.
-    let StatOutcome = enum (Ok([int, int64, int64, int]), Error(uint32));
+    let StatOutcome = enum (Ok((int, int64, int64, int)), Error(uint32));
     /// @brief Carries the provider's directory entry names or an error code.
     let NamesOutcome = enum (Ok(string[list]), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
@@ -97,8 +97,8 @@ export let Fs = module (
     export let read_text = func(path: Path) -> result.Result<string> {
         match (read_bytes(path)) {
             result.Result.Ok(data) => {
-                let [valid, text] = string.from_utf8(data);
-                return result.Result<string>.Err(bytes.invalid_utf8(path.to_string())) unless valid;
+                let (valid, text) = string.from_utf8(data);
+                return unless (valid) result.Result<string>.Err(bytes.invalid_utf8(path.to_string()));
                 return result.Result<string>.Ok(text);
             },
             result.Result.Err(failure) => {
@@ -273,7 +273,7 @@ export let Fs = module (
                 return result.Result<Unit>.Err(failure);
             },
         }
-        do {
+        loop {
             match (source.read(CopyBufferSize)) {
                 result.Result.Ok(chunk) => {
                     if (chunk.length == 0) {
@@ -308,7 +308,7 @@ export let Fs = module (
     /// @brief Reads an open file in chunks until EOF or a read error.
     let read_open = func(file: files.File) -> result.Result<uint8[list]> {
         let data: uint8[list] = new;
-        do {
+        loop {
             match (file.read(CopyBufferSize)) {
                 result.Result.Ok(chunk) => {
                     if (chunk.length == 0) {
@@ -353,7 +353,7 @@ export let Fs = module (
     };
 
     /// @brief Converts the provider's metadata tuple into library values.
-    let metadata_of = func(status: [int, int64, int64, int]) -> FileMetadata {
+    let metadata_of = func(status: (int, int64, int64, int)) -> FileMetadata {
         last kind: FileKind;
         if (status[0] == 0) {
             kind = FileKind.File;

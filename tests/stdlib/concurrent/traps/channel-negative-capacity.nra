@@ -7,7 +7,7 @@ import Std.Program as program;
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
-        let [out, incoming, closer] = channels.open<int>(-1);
+        let (out, incoming, closer) = channels.open<int>(-1);
         console.print_line("after");
         return program.ExitCode.Ok;
     };

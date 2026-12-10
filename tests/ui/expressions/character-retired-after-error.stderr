@@ -1,0 +1,18 @@
+error[E0403]: expected string, got int32
+ --> $DIR/character-retired-after-error.nra:3:21
+  |
+3 | let wrong: string = 3;
+  |                     ^ expected string, found int32
+  |            ------ expected because of this type
+
+error[E0290]: a character literal is retired; write a byte literal
+ --> $DIR/character-retired-after-error.nra:4:13
+  |
+4 | let after = 'B';
+  |             ^^^ write b'B', with 'as' where the literal stands for another integer type
+  |
+  = note: lowering did not reach this literal, so the type that its fix depends on is not known
+  = help: write b'B' where the literal is a 'byte', and b'B' as T where it stands for another integer type T, as in b'B' as int32
+
+Some errors have detailed explanations: E0290, E0403.
+For more information about an error, try `neura explain E0290`.

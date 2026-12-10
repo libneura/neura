@@ -63,7 +63,7 @@ let Main = module:program.Entry (
         ledger.holder = new("zed");
         console.print_line(ledger.holder.name);
 
-        let [a, b]: [Counter, Counter] = new, new(5);
+        let (a, b): (Counter, Counter) = new, new(5);
         a.count += 1;
         b.count++;
         console.print_line(a.count.to_string() + " " + b.count.to_string());

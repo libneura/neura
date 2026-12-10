@@ -1,0 +1,11 @@
+error[E0406]: return requires a value of type int32
+ --> $DIR/return-unless-no-value.nra:4:5
+  |
+3 | let positive = func(x: int) -> int {
+  |                                --- the function returns int32
+4 |     return unless (x > 0);
+  |     ^^^^^^^^^^^^^^^^^^^^^ return without a value
+  |
+  = help: a guarded return writes its value after the guard: 'return unless (g) v;'
+
+For more information about this error, try `neura explain E0406`.

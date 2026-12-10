@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
   The target up to its first `?`.
 - **App.Request** · [`export last query: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L56)
   The target after its first `?`, without it; empty when there is none.
-- **App.Request** · [`export last headers: [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L58)
+- **App.Request** · [`export last headers: (string, string)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L58)
   Header fields in arrival order, with lowercase names.
 - **App.Request** · [`export last body: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L60)
   The body bytes; empty when the request has no body.
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
   "http" or "https", from the listener that accepted the connection.
 - **App.Request** · [`export last request_id: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L66)
   The host's identifier of this request, as in its log records.
-- **App.Request** · [`export let init = func(method_value: string, target_value: string, header_list: [string, string][list], body_bytes: uint8[list], client_value: string, scheme_value: string, id: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L69)
+- **App.Request** · [`export let init = func(method_value: string, target_value: string, header_list: (string, string)[list], body_bytes: uint8[list], client_value: string, scheme_value: string, id: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L69)
   Builds a request; the server host's values arrive through `Context.serve`.
 - **App.Request** · [`export let header = func(name: string) -> Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L91)
   The value of the first field named `name`, compared without ASCII case. Tagged `.NoDiscard`.
@@ -69,11 +69,11 @@ The following public declarations are taken from the module source; each links t
   An HTTP response: a status from 100 through 599, header fields, and the body bytes, or for a response made by `stream` a function that writes the body. The host writes Content-Length, Transfer-Encoding and Connection itself and ignores those fields here. Tagged `.Final`.
 - **App.Response** · [`export last status: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L201)
   The status code.
-- **App.Response** · [`export last headers: [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L203)
+- **App.Response** · [`export last headers: (string, string)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L203)
   Header fields in the order they are sent.
 - **App.Response** · [`export last body: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L205)
   The body bytes, within the host's response limit (S-7); empty for a streamed response.
-- **App.Response** · [`export let init = func(code: int, fields: [string, string][list], content: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L212)
+- **App.Response** · [`export let init = func(code: int, fields: (string, string)[list], content: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L212)
   Builds a response from its parts.
 - **App.Response** · [`export let with_header = func(name: string, value: string) -> Response`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L220)
   A copy with one more header field. Tagged `.NoDiscard`.
@@ -85,7 +85,7 @@ The following public declarations are taken from the module source; each links t
   Writes a streamed body through `writer`; `Context.serve` calls it after sending the head. For a response that is not streamed it writes nothing. Tagged `.NoDiscard`.
 - **App.Response** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L251)
   The status and the body size, such as "200 (5 bytes)".
-- **App** · [`export let stream = func(status: int, fields: [string, string][list], producer: func(BodyWriter) -> Result<Unit>) -> Response`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L264)
+- **App** · [`export let stream = func(status: int, fields: (string, string)[list], producer: func(BodyWriter) -> Result<Unit>) -> Response`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L264)
   A response whose body `producer` writes while the client receives it, sent with chunked transfer coding: a large download, server-sent events, a long report. The status and fields are sent first; the body is not buffered and S-7 does not apply to it; the request deadline (S-8) bounds it. When `producer` fails, the connection is closed without the end of the body, so the client sees it truncated. Tagged `.NoDiscard`.
 - **App** · [`export let StreamingHandler = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/app.nra#L272)
   What `Context.serve_streamed` calls with the request, whose `body` is empty, and the reader of its body.

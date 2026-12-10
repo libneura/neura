@@ -58,7 +58,7 @@ export let Ipv6Addr = module (
         export let octets = func -> uint8[list] {
             last bytes: uint8[list] = new;
             for (let i = 0; i < 16; i++) {
-                last word = i < 8 ? high : low;
+                last word = if (i < 8) high else low;
                 last shift = (56 - (i % 8) * 8) as uint64;
                 bytes.append(((word >> shift) & 255) as uint8);
             }
@@ -73,7 +73,7 @@ export let Ipv6Addr = module (
         /// None for any other address.
         .[NoDiscard, Pure]
         export let to_ipv4_mapped = func -> Optional<v4.Ipv4Addr> {
-            return Optional<v4.Ipv4Addr>.None unless is_ipv4_mapped();
+            return unless (is_ipv4_mapped()) Optional<v4.Ipv4Addr>.None;
             return Optional<v4.Ipv4Addr>.Some(new v4.Ipv4Addr((low & 4294967295) as uint32));
         };
 
@@ -113,15 +113,15 @@ export let Ipv6Addr = module (
         .Pure
         export let compare_to = func(other: Ipv6Addr) -> Ordering {
             if (high != other.high) {
-                return high < other.high ? Ordering.Less : Ordering.Greater;
+                return if (high < other.high) Ordering.Less else Ordering.Greater;
             }
-            return if (low != other.low) -> low < other.low ? Ordering.Less : Ordering.Greater
-                else -> compare_text(zone, other.zone);
+            return if (low != other.low) if (low < other.low) Ordering.Less else Ordering.Greater
+                else compare_text(zone, other.zone);
         };
 
         /// @brief Tests whether another object is an `Ipv6Addr` with the same value and zone.
         export override let equals = func(other: class) -> bool {
-            if (other is not address: Ipv6Addr) {
+            if (other !is address: Ipv6Addr) {
                 return false;
             }
             return high == address.high && low == address.low && zone == address.zone;
@@ -179,7 +179,7 @@ export let Ipv6Addr = module (
 
         /// @brief Group `index` (0 is the most significant) as an int.
         let group = func(index: int) -> int {
-            last word = index < 4 ? high : low;
+            last word = if (index < 4) high else low;
             last shift = (48 - (index % 4) * 16) as uint64;
             return ((word >> shift) & 65535) as int;
         };
@@ -257,7 +257,7 @@ export let Ipv6Addr = module (
                     Result.Ok(address) => address.bits,
                     Result.Err(_) => 0,
                 };
-                last groups = compressed ? tail : head;
+                last groups = if (compressed) tail else head;
                 groups.append((bits >> 16) as int);
                 groups.append((bits & 65535) as int);
                 i = end;
@@ -292,7 +292,7 @@ export let Ipv6Addr = module (
         if (compressed && count > 7) {
             return failed(ParseErrorKind.Syntax, end, "'::' with eight groups");
         }
-        if (not compressed && count != 8) {
+        if (!compressed && count != 8) {
             return failed(ParseErrorKind.Syntax, end, "an address needs eight groups or '::'");
         }
         last groups: int[list] = new;
@@ -376,14 +376,14 @@ export let Ipv6Addr = module (
 
     /// @brief Compares two strings by their bytes, unsigned; a proper prefix orders first.
     let compare_text = func(a: string, b: string) -> Ordering {
-        last shorter = a.byte_length < b.byte_length ? a.byte_length : b.byte_length;
+        last shorter = if (a.byte_length < b.byte_length) a.byte_length else b.byte_length;
         for (let i = 0; i < shorter; i++) {
             if (a.byte_at(i) != b.byte_at(i)) {
-                return a.byte_at(i) < b.byte_at(i) ? Ordering.Less : Ordering.Greater;
+                return if (a.byte_at(i) < b.byte_at(i)) Ordering.Less else Ordering.Greater;
             }
         }
-        return if (a.byte_length == b.byte_length) -> Ordering.Equal
-            else -> a.byte_length < b.byte_length ? Ordering.Less : Ordering.Greater;
+        return if (a.byte_length == b.byte_length) Ordering.Equal
+            else if (a.byte_length < b.byte_length) Ordering.Less else Ordering.Greater;
     };
 
     /// @brief Decodes one ASCII hex digit, or returns -1.
@@ -394,8 +394,8 @@ export let Ipv6Addr = module (
         if (b >= 97 && b <= 102) {
             return b - 87;
         }
-        return if (b >= 65 && b <= 70) -> b - 55
-            else -> -1;
+        return if (b >= 65 && b <= 70) b - 55
+            else -1;
     };
 
     /// @brief Creates an IPv6 parse error at a UTF-8 byte offset.

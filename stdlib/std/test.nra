@@ -13,7 +13,7 @@ export let Test = module (
     /// @brief Traps with the default assertion diagnostic when the condition is false.
     .[Pure, ThreadSafe]
     export let assert = func(condition: bool) {
-        if (not condition) {
+        if (!condition) {
             failure.trap("assertion failed");
         }
     };
@@ -21,7 +21,7 @@ export let Test = module (
     /// @brief Traps with the supplied diagnostic when the condition is false.
     .[Pure, ThreadSafe]
     export let assert_with = func(condition: bool, message: string) {
-        if (not condition) {
+        if (!condition) {
             failure.trap(message);
         }
     };
@@ -78,7 +78,7 @@ export let Test = module (
     /// section 5.2).
     .[Pure, ThreadSafe]
     export let assert_equal_float64 = func(expected: float64, actual: float64) {
-        if (not (expected === actual)) {
+        if (!(expected === actual)) {
             mismatch(expected.to_string(), actual.to_string());
         }
     };
@@ -90,14 +90,14 @@ export let Test = module (
         if (difference < 0.0) {
             difference = -difference;
         }
-        if (not (difference <= tolerance)) {
+        if (!(difference <= tolerance)) {
             mismatch(expected.to_string(), actual.to_string());
         }
     };
 
     /// @brief Checks equality with the type's equals operation.
     export let assert_equal = func<T>(expected: T, actual: T) {
-        if (not (expected === actual)) {
+        if (!(expected === actual)) {
             mismatch(expected.to_string(), actual.to_string());
         }
     };

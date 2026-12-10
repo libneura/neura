@@ -8,7 +8,7 @@ import * from Std.Core.Result;
 let Key = record (id: uint64);
 let Entry = record (key: Key, low: int64, note: Optional<string>);
 let Variant = enum<T> (Stop, Pair(T, T), Named { key: Key });
-let Envelope = record (entry: Entry, payload: Variant<int>, tuple: [bool, float64]);
+let Envelope = record (entry: Entry, payload: Variant<int>, tuple: (bool, float64));
 let Number = record (real: float64);
 let EntryJson = derive json.Codec<Entry>;
 let VariantJson = derive json.Codec<Variant<int>>;

@@ -25,8 +25,8 @@ let bytes_of = func(text: string) -> uint8[list] {
 };
 
 let text_of = func(data: uint8[list]) -> string {
-    let [valid, text] = string.from_utf8(data);
-    return valid ? text : "<invalid>";
+    let (valid, text) = string.from_utf8(data);
+    return if (valid) text else "<invalid>";
 };
 
 // The Custom error's code or the I/O error's kind.
@@ -72,10 +72,10 @@ let serve = func(name: string, connection: accepted.AcceptedConnection, out: cha
 };
 
 // Connects, sends `line` and reads the reply; an empty reply means the server closed the connection.
-let client = func(id: int, port: int, line: string, out: channels.Sender<[int, string]>) {
+let client = func(id: int, port: int, line: string, out: channels.Sender<(int, string)>) {
     match (streams.connect("127.0.0.1", port, durations.of_seconds(5))) {
         result.Result.Err(failure) => {
-            out.send([id, "connect failed: " + describe(failure)]);
+            out.send((id, "connect failed: " + describe(failure)));
         },
         result.Result.Ok(stream) => {
             let _ = stream.write(bytes_of(line));
@@ -94,7 +94,7 @@ let client = func(id: int, port: int, line: string, out: channels.Sender<[int, s
                     },
                 }
             }
-            out.send([id, reply.length == 0 ? "closed by the server" : "heard " + text_of(reply)]);
+            out.send((id, if (reply.length == 0) "closed by the server" else "heard " + text_of(reply)));
             let _ = stream.close();
         },
     }
@@ -122,8 +122,8 @@ let handle_or_report = func(label: string, outcome: result.Result<accepted.Accep
 let run_server = func(listener: listeners.TcpListener) {
     listener.max_unadopted = 2;
     last port = listener.local_port;
-    let [replies, heard, _] = channels.open<[int, string]>(4);
-    let [reports, reported, _] = channels.open<string>(4);
+    let (replies, heard, _) = channels.open<(int, string)>(4);
+    let (reports, reported, _) = channels.open<string>(4);
     let echoed = 0;
     let closed = 0;
     scope {
@@ -149,8 +149,8 @@ let run_server = func(listener: listeners.TcpListener) {
         let a = next(reported);
         let b = next(reported);
         let refused = "racer refused: net.adopted";
-        console.print_line(a == refused ? b : a);
-        console.print_line(a == refused ? a : b);
+        console.print_line(if (a == refused) b else a);
+        console.print_line(if (a == refused) a else b);
         match (streams.adopt(first)) {
             result.Result.Ok(_) => {
                 console.print_line("a third adoption succeeded");
@@ -165,8 +165,8 @@ let run_server = func(listener: listeners.TcpListener) {
         spawn serve("third", third, reports);
         let c = next(reported);
         let d = next(reported);
-        console.print_line(c.starts_with("second") ? c : d);
-        console.print_line(c.starts_with("second") ? d : c);
+        console.print_line(if (c.starts_with("second")) c else d);
+        console.print_line(if (c.starts_with("second")) d else c);
         match (streams.adopt(third)) {
             result.Result.Ok(_) => {
                 console.print_line("adopting a closed connection succeeded");
@@ -199,7 +199,7 @@ let run_server = func(listener: listeners.TcpListener) {
         for (let i = 0; i < 4; i++) {
             match (heard.receive()) {
                 channels.Received.Value(reply) => {
-                    let [id, text] = reply;
+                    let (id, text) = reply;
                     if (text == "heard hello " + id.to_string()) {
                         echoed++;
                     } else if (text == "closed by the server") {

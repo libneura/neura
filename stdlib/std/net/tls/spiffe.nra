@@ -65,8 +65,8 @@ export let Spiffe = module (
         /// @brief The path segments; empty for an ID without a path.
         .NoDiscard
         export let segments = func -> string[list] {
-            return if (path.byte_length == 0) -> new
-                else -> strings.split(path.slice(1, path.byte_length), "/");
+            return if (path.byte_length == 0) new
+                else strings.split(path.slice(1, path.byte_length), "/");
         };
 
         /// @brief The ID of the trust domain itself (`spiffe://<domain>`), as a signing authority uses.
@@ -75,7 +75,7 @@ export let Spiffe = module (
 
         /// @brief Equal when the trust domain and path are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SpiffeId) {
+            if (other !is that: SpiffeId) {
                 return false;
             }
             return trust_domain == that.trust_domain && path == that.path;
@@ -94,12 +94,12 @@ export let Spiffe = module (
         if (text.byte_length > MaxIdLength) {
             return fail(ParseErrorKind.OutOfRange, MaxIdLength, "a SPIFFE ID is longer than 2048 bytes");
         }
-        if (text.byte_length < 9 || not strings.equals_ignore_ascii_case(text.slice(0, 9), "spiffe://")) {
+        if (text.byte_length < 9 || !strings.equals_ignore_ascii_case(text.slice(0, 9), "spiffe://")) {
             return fail(ParseErrorKind.Syntax, 0, "a SPIFFE ID starts with spiffe://");
         }
         last rest = text.slice(9, text.byte_length);
         last slash = strings.index_of(rest, "/");
-        last domain_end = slash < 0 ? rest.byte_length : slash;
+        last domain_end = if (slash < 0) rest.byte_length else slash;
         check_trust_domain(rest.slice(0, domain_end), 9)?;
         check_path(rest.slice(domain_end, rest.byte_length), 9 + domain_end)?;
         return Result<SpiffeId>.Ok(new SpiffeId(Seal.Token, rest.slice(0, domain_end),
@@ -143,7 +143,7 @@ export let Spiffe = module (
         }
         match (leaf.key_usage) {
             Optional.Some(usage) => {
-                if (not usage.has(extensions.DigitalSignature) || usage.has(extensions.KeyCertSign) || usage.has(extensions.CrlSign)) {
+                if (!usage.has(extensions.DigitalSignature) || usage.has(extensions.KeyCertSign) || usage.has(extensions.CrlSign)) {
                     return jose.fail<SpiffeId>("spiffe.certificate", "the SVID leaf must permit only end-entity key usages");
                 }
             },
@@ -153,7 +153,7 @@ export let Spiffe = module (
         }
         match (leaf.extension(oids.KeyUsage)) {
             Optional.Some(key_usage) => {
-                if (not key_usage.critical) {
+                if (!key_usage.critical) {
                     return jose.fail<SpiffeId>("spiffe.certificate", "the SVID leaf requires critical key usage");
                 }
             },
@@ -165,7 +165,7 @@ export let Spiffe = module (
         // When present, it must name both clientAuth and serverAuth.
         match (leaf.extended_key_usage) {
             Optional.Some(usage) => {
-                if (not usage.has(oids.ClientAuth) || not usage.has(oids.ServerAuth)) {
+                if (!usage.has(oids.ClientAuth) || !usage.has(oids.ServerAuth)) {
                     return jose.fail<SpiffeId>("spiffe.certificate", "an SVID leaf's extended usage must permit client and server authentication");
                 }
             },
@@ -233,26 +233,26 @@ export let Spiffe = module (
         last candidates = select_keys(jwks_json, kid)?;
         last payload = authenticate(token, algorithm, candidates)?;
         last claims = jwt.validate_claims(payload, source(clock), 0)?;
-        if (not jose.has(claims, "exp") || not has_audience(claims, audience)) {
+        if (!jose.has(claims, "exp") || !has_audience(claims, audience)) {
             return jose.fail<SpiffeId>("spiffe.claims", "missing expiration or mismatched audience");
         }
         return workload(jose.required_text(claims, "sub", "spiffe.claims")?, trust_domain);
     };
 
     let source = func(clock: Clock = nil) -> Clock {
-        return clock unless clock == nil;
+        return unless (clock == nil) clock;
         return system_clock.create();
     };
 
     let workload = func(uri: string, domain: string) -> Result<SpiffeId> {
         last id = parse(uri)?;
-        if (id.path.byte_length == 0 || not id.member_of(domain)) {
+        if (id.path.byte_length == 0 || !id.member_of(domain)) {
             return jose.fail<SpiffeId>("spiffe.identity", "the SVID must identify a workload in the expected trust domain");
         }
         return Result<SpiffeId>.Ok(id);
     };
 
-    let has_audience = func(claims: [string, json.JsonValue][list], audience: string) -> bool {
+    let has_audience = func(claims: (string, json.JsonValue)[list], audience: string) -> bool {
         match (json.member(claims, "aud")) {
             Optional.Some(value) => {
                 match (value) {
@@ -305,10 +305,10 @@ export let Spiffe = module (
                                     if (matching.length >= 16) {
                                         return jose.fail<string[list]>("spiffe.bundle", "a key ID is required for this bundle");
                                     }
-                                    last translated: [string, json.JsonValue][list] = new;
+                                    last translated: (string, json.JsonValue)[list] = new;
                                     for (let field in fields) {
                                         // Convert the SPIFFE usage after selection for the RFC 7517 verifier.
-                                        translated.append(field[0] == "use" ? ["use", json.JsonValue.Text("sig")] : field);
+                                        translated.append(if (field[0] == "use") ("use", json.JsonValue.Text("sig")) else field);
                                     }
                                     matching.append(json.write(json.JsonValue.Object(translated)));
                                 },
@@ -344,7 +344,7 @@ export let Spiffe = module (
 
     let verify_signature = func(token: string, algorithm: string, key: string) -> Result<uint8[list]> {
         if (algorithm == "ES256" || algorithm == "ES384" || algorithm == "ES512") {
-            last curve = algorithm == "ES256" ? ecdsa.Curve.P256 : algorithm == "ES384" ? ecdsa.Curve.P384 : ecdsa.Curve.P521;
+            last curve = if (algorithm == "ES256") ecdsa.Curve.P256 else if (algorithm == "ES384") ecdsa.Curve.P384 else ecdsa.Curve.P521;
             return jws.verify<jwk.EcKey>(token, jwk.parse_ec(key, curve)?);
         }
         if (algorithm == "ML-DSA-44" || algorithm == "ML-DSA-65" || algorithm == "ML-DSA-87") {
@@ -369,7 +369,7 @@ export let Spiffe = module (
             Optional.Some(ops) => {
                 match (ops) {
                     json.JsonValue.Array(values) => {
-                        if (values.length != 1 || not json.equals(values[0], json.JsonValue.Text("verify"))) {
+                        if (values.length != 1 || !json.equals(values[0], json.JsonValue.Text("verify"))) {
                             return jose.fail<uint8[list]>("spiffe.bundle", "the ML-DSA key must authorize verification");
                         }
                     },
@@ -380,17 +380,17 @@ export let Spiffe = module (
             },
             Optional.None => {},
         }
-        last variant = algorithm == "ML-DSA-44" ? mldsa.ParameterSet.MlDsa44
-            : algorithm == "ML-DSA-65" ? mldsa.ParameterSet.MlDsa65 : mldsa.ParameterSet.MlDsa87;
-        last policy_algorithm = algorithm == "ML-DSA-44" ? algorithms.Algorithm.MlDsa44
-            : algorithm == "ML-DSA-65" ? algorithms.Algorithm.MlDsa65 : algorithms.Algorithm.MlDsa87;
-        if (not policy.allows(policy_algorithm)) {
+        last variant = if (algorithm == "ML-DSA-44") mldsa.ParameterSet.MlDsa44
+            else if (algorithm == "ML-DSA-65") mldsa.ParameterSet.MlDsa65 else mldsa.ParameterSet.MlDsa87;
+        last policy_algorithm = if (algorithm == "ML-DSA-44") algorithms.Algorithm.MlDsa44
+            else if (algorithm == "ML-DSA-65") algorithms.Algorithm.MlDsa65 else algorithms.Algorithm.MlDsa87;
+        if (!policy.allows(policy_algorithm)) {
             return jose.fail<uint8[list]>("spiffe.bundle", "the crypto policy denies this algorithm");
         }
         last public_key = mldsa.parse_public_key(variant, jose.required_bytes(fields, "pub", "spiffe.bundle")?)?;
         last parts = jose.split_dots(token);
         last signature = jose.decode(parts[2], "spiffe.token", "invalid JWS signature encoding")?;
-        if (not new mldsa.MlDsaVerifier(public_key).verify(strings.to_bytes(parts[0] .. "." .. parts[1]), signature)) {
+        if (!new mldsa.MlDsaVerifier(public_key).verify(strings.to_bytes(parts[0] .. "." .. parts[1]), signature)) {
             return jose.fail<uint8[list]>("jws.signature", "signature verification failed");
         }
         return jose.decode(parts[1], "spiffe.token", "invalid JWS payload encoding");
@@ -407,7 +407,7 @@ export let Spiffe = module (
         let i = 0;
         while (i < domain.byte_length) {
             last c = domain.byte_at(i);
-            if (not ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 45 || c == 95)) {
+            if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 45 || c == 95)) {
                 return fail_bool(ParseErrorKind.InvalidCharacter, base + i,
                     "a trust domain holds only lowercase letters, digits, dots, dashes and underscores");
             }
@@ -426,7 +426,7 @@ export let Spiffe = module (
             let end = start;
             while (end < path.byte_length && path.byte_at(end) != 47) {
                 last c = path.byte_at(end);
-                if (not ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 46 || c == 45
+                if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 46 || c == 45
                     || c == 95)) {
                     return fail_bool(ParseErrorKind.InvalidCharacter, base + end,
                         "a path segment holds only letters, digits, dots, dashes and underscores");
@@ -436,7 +436,7 @@ export let Spiffe = module (
             last segment = path.slice(start, end);
             if (segment.byte_length == 0) {
                 return fail_bool(ParseErrorKind.Syntax, base + start - 1,
-                    end == path.byte_length ? "a SPIFFE ID path has no trailing /" : "a path segment is empty");
+                    if (end == path.byte_length) "a SPIFFE ID path has no trailing /" else "a path segment is empty");
             }
             if (segment == "." || segment == "..") {
                 return fail_bool(ParseErrorKind.Syntax, base + start, "a path segment is . or ..");

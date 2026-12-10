@@ -88,7 +88,7 @@ export let Message = module (
 
         /// @brief Equal when code and bytes are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: EdnsOption) {
+            if (other !is that: EdnsOption) {
                 return false;
             }
             return code == that.code && same_bytes(data, that.data);
@@ -133,11 +133,11 @@ export let Message = module (
         /// @brief The TTL field of the OPT record.
         .NoDiscard
         export let ttl_field = func -> int64 =>
-            (extended_rcode as int64) * 16777216 + (version as int64) * 65536 + (dnssec_ok ? 32768 : 0);
+            (extended_rcode as int64) * 16777216 + (version as int64) * 65536 + (if (dnssec_ok) 32768 else 0);
 
         /// @brief Equal when every field and option is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Edns) {
+            if (other !is that: Edns) {
                 return false;
             }
             if (udp_payload_size != that.udp_payload_size || extended_rcode != that.extended_rcode
@@ -145,7 +145,7 @@ export let Message = module (
                 return false;
             }
             for (let i = 0; i < options.length; i++) {
-                return false unless options[i].equals(that.options[i]);
+                return unless (options[i].equals(that.options[i])) false;
             }
             return true;
         };
@@ -211,7 +211,7 @@ export let Message = module (
 
         /// @brief Equal when the name (ignoring case), type and class are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Question) {
+            if (other !is that: Question) {
                 return false;
             }
             return qtype == that.qtype && qclass == that.qclass && name.equals(that.name);
@@ -262,7 +262,7 @@ export let Message = module (
 
         /// @brief Equal when owner (ignoring case), type, class, TTL and data are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ResourceRecord) {
+            if (other !is that: ResourceRecord) {
                 return false;
             }
             return rtype == that.rtype && rclass == that.rclass && ttl == that.ttl && name.equals(that.name)
@@ -328,9 +328,9 @@ export let Message = module (
                 trap_with_message("invalid argument: opcode or rcode");
             }
             let word = opcode * 2048 + rcode;
-            word = word + (is_response ? 32768 : 0) + (authoritative ? 1024 : 0) + (truncated ? 512 : 0);
-            word = word + (recursion_desired ? 256 : 0) + (recursion_available ? 128 : 0) + (z ? 64 : 0);
-            return word + (authentic_data ? 32 : 0) + (checking_disabled ? 16 : 0);
+            word = word + (if (is_response) 32768 else 0) + (if (authoritative) 1024 else 0) + (if (truncated) 512 else 0);
+            word = word + (if (recursion_desired) 256 else 0) + (if (recursion_available) 128 else 0) + (if (z) 64 else 0);
+            return word + (if (authentic_data) 32 else 0) + (if (checking_disabled) 16 else 0);
         };
 
         /// @brief Sets every flag from a 16-bit flags word.
@@ -426,7 +426,7 @@ export let Message = module (
         last writer = new wire.WireWriter();
         last header = message.header;
         last has_opt = is_some<Edns>(message.edns);
-        last additional_total = message.additionals.length + (has_opt ? 1 : 0);
+        last additional_total = message.additionals.length + (if (has_opt) 1 else 0);
         if (message.questions.length > 65535 || message.answers.length > 65535 || message.authorities.length > 65535
             || additional_total > 65535) {
             return Result<uint8[list]>.Err(errors.custom("dns.too_large", "a section has more than 65535 entries"));
@@ -462,8 +462,8 @@ export let Message = module (
             Optional.None => {
             },
         }
-        return if (writer.length() > 65535) -> Result<uint8[list]>.Err(errors.custom("dns.too_large", "message longer than 65535 bytes"))
-            else -> Result<uint8[list]>.Ok(writer.bytes());
+        return if (writer.length() > 65535) Result<uint8[list]>.Err(errors.custom("dns.too_large", "message longer than 65535 bytes"))
+            else Result<uint8[list]>.Ok(writer.bytes());
     };
 
     /// @brief Decodes a message. Err (Parse) for a truncated or malformed message, a bad name, rdata that does
@@ -508,8 +508,8 @@ export let Message = module (
                 message.additionals.append(resource_record);
             }
         }
-        return if (reader.remaining() != 0) -> Result<Message>.Err(parse_error(reader.offset(), "trailing bytes after the message"))
-            else -> Result<Message>.Ok(message);
+        return if (reader.remaining() != 0) Result<Message>.Err(parse_error(reader.offset(), "trailing bytes after the message"))
+            else Result<Message>.Ok(message);
     };
 
     /// @brief The record data as raw bytes, as RFC 3597 section 5 writes it for an unknown type (uncompressed).
@@ -583,7 +583,7 @@ export let Message = module (
 
     /// @brief "IN" for class 1, otherwise "CLASSn" (RFC 3597 section 5).
     .NoDiscard
-    export let class_name = func(rclass: int) -> string => rclass == ClassIn ? "IN" : "CLASS" .. rclass.to_string();
+    export let class_name = func(rclass: int) -> string => if (rclass == ClassIn) "IN" else "CLASS" .. rclass.to_string();
 
     /// @brief The master-file-like text of record data; unknown data as `\# length hex` (RFC 3597 section 5).
     .NoDiscard
@@ -710,8 +710,8 @@ export let Message = module (
             return Result<ResourceRecord>.Err(parse_error(start, "rdata runs past the message"));
         }
         last data = read_data(reader, rtype, length)?;
-        return if (reader.offset() != start + length) -> Result<ResourceRecord>.Err(parse_error(start, type_name(rtype) .. " rdata does not match RDLENGTH"))
-            else -> Result<ResourceRecord>.Ok(new ResourceRecord(owner, rtype, rclass, ttl, data));
+        return if (reader.offset() != start + length) Result<ResourceRecord>.Err(parse_error(start, type_name(rtype) .. " rdata does not match RDLENGTH"))
+            else Result<ResourceRecord>.Ok(new ResourceRecord(owner, rtype, rclass, ttl, data));
     };
 
     /// @brief Reads the data of a record of `rtype` spanning `length` bytes.

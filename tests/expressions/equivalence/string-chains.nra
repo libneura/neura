@@ -26,8 +26,8 @@ export let Main = module : program.Entry (
         console.print_line(name .. ("-" .. "-") .. name);
         console.print_line(shout(name .. " " .. name));
         let ready = false;
-        console.print_line(ready ? name .. "!" : "busy");
-        console.print_line(name .. (ready ? " ok" : " busy"));
+        console.print_line(if (ready) name .. "!" else "busy");
+        console.print_line(name .. (if (ready) " ok" else " busy"));
         console.print_line(((name .. "a") == "Adaa").to_string() + " " + ("x" + "y" .. "z"));
         let text: string = name .. 3.to_string() .. $" {name}";
         console.print_line(text);

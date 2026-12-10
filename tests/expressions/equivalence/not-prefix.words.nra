@@ -13,12 +13,12 @@ let Circle = class : Shape (
 
 let describe = func(shape: Shape, a: bool, b: bool) -> string {
     let parts = "";
-    parts = parts + " " + (not a).to_string();
-    parts = parts + " " + (not (a && b)).to_string();
-    parts = parts + " " + (not not a).to_string();
-    parts = parts + " " + (!not a).to_string();
-    parts = parts + " " + (not a && b).to_string();
-    parts = parts + " " + (not a == b).to_string();
+    parts = parts + " " + (!a).to_string();
+    parts = parts + " " + (!(a && b)).to_string();
+    parts = parts + " " + (!!a).to_string();
+    parts = parts + " " + (!!a).to_string();
+    parts = parts + " " + (!a && b).to_string();
+    parts = parts + " " + (!a == b).to_string();
     return parts;
 };
 

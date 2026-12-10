@@ -104,6 +104,13 @@ std::string type_text(const IrType &type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List)
         return (type.arguments.empty() ? "?" : type_text(type.arguments.front())) +
                (type.kind == TypeKind::Array ? "[]" : "[list]");
+    // A tuple as it is written (Types.md, Tuples): `(A, B)`, or `(A,)`.
+    if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
+        std::string text = "(";
+        for (std::size_t i = 0; i < type.arguments.size(); ++i)
+            text += (i ? ", " : "") + type_text(type.arguments[i]);
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
+    }
     std::string name = type.name;
     if (name.empty())
         switch (type.kind) {
@@ -141,6 +148,16 @@ std::string type_text(const IrType &type) {
 }
 std::string syntax_type(const TypeSyntax &type) {
     std::string name = type.reference ? "&" : "";
+    if (type.name == "[tuple]") {
+        // A tuple as it is written (Types.md, Tuples): `(A, B)`, or `(A,)`.
+        name += '(';
+        for (std::size_t i = 0; i < type.arguments.size(); ++i)
+            name += (i ? ", " : "") + syntax_type(type.arguments[i]);
+        name += type.arguments.size() == 1 ? ",)" : ")";
+        for (auto kind : type.collections)
+            name += kind == CollectionKind::Array ? "[]" : "[list]";
+        return name;
+    }
     name += type.name;
     if (!type.arguments.empty()) {
         name += '<';
@@ -1631,6 +1648,15 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             span.length = 5;
             put(span, 14, 0, 2);
         }
+        // A copy's `with` (its first label span) and the `!` of `!is`, which
+        // is one operator with its `is`, are keywords.
+        if (e.kind == Expr::Kind::Copy && !e.label_spans.empty())
+            put(e.label_spans.front(), 14, 0, 2);
+        if (e.kind == Expr::Kind::Unary && e.is_not && !e.spelled_not && e.operator_span) {
+            auto bang = *e.operator_span;
+            bang.length = 1;
+            put(bang, 14, 0, 2);
+        }
         if (e.lambda)
             declaration(*e.lambda);
         for (const auto &operand : e.operands)
@@ -1643,7 +1669,8 @@ Json AnalysisSession::semantic_tokens(const EditorDocument &doc) const {
             declaration(*s.declaration);
         if (s.kind == Statement::Kind::Scope || s.kind == Statement::Kind::Select ||
             s.kind == Statement::Kind::Defer || s.kind == Statement::Kind::Using ||
-            s.kind == Statement::Kind::Yield)
+            s.kind == Statement::Kind::Yield || (s.kind == Statement::Kind::Do && s.keyword.length != 0) ||
+            (s.kind == Statement::Kind::If && s.keyword.length != 0))
             put(s.keyword, 14, 0, 2);
         if (s.binding_type)
             type(*s.binding_type);
@@ -2349,7 +2376,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             }
         }
     }
-    // Inside the braces of a copy, `new with(source) { `, the fields of the
+    // Inside the braces of a copy, `with(source) { `, the fields of the
     // source's record that are not replaced yet, also while the copy is
     // unfinished (docs/design/Records030.md, Language server; edge case 57).
     if (!member && before != std::string::npos && (doc.source[before] == '{' || doc.source[before] == ',')) {
@@ -2374,7 +2401,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                        (doc.tokens[i - 2].text == "," || doc.tokens[i - 2].text == "{"))
                 written.insert(doc.tokens[i - 1].text);
         }
-        // The '(' that matches the ')' before the brace, after `new with`.
+        // The '(' that matches the ')' before the brace, after `with`.
         std::optional<std::size_t> open;
         if (brace && *brace > 0 && doc.tokens[*brace - 1].text == ")") {
             int nested = 0;
@@ -2383,7 +2410,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                 if (t.text == ")")
                     ++nested;
                 else if (t.text == "(" && nested-- == 0) {
-                    if (j >= 2 && doc.tokens[j - 1].text == "with" && doc.tokens[j - 2].text == "new")
+                    if (j >= 1 && doc.tokens[j - 1].text == "with")
                         open = j;
                     break;
                 }
@@ -2491,6 +2518,16 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             case Expr::Kind::Boolean: type.name = "bool"; break;
             case Expr::Kind::Collection: {
                 if (value.operands.empty()) return {};
+                if (value.parenthesized_tuple) {
+                    // `(a, b)` is a tuple (Types.md, Tuples).
+                    type.name = "[tuple]";
+                    for (const auto &item : value.operands) {
+                        auto part = expression_type(item, context, depth + 1);
+                        if (!part) return {};
+                        type.arguments.push_back(std::move(part->syntax));
+                    }
+                    break;
+                }
                 auto element = expression_type(value.operands.front(), context, depth + 1);
                 if (!element) return {};
                 for (const auto &item : value.operands) {
@@ -2768,7 +2805,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             add_declaration(candidates.front());
         }
         for (const auto &word : {"let", "last", "const", "func", "class", "interface", "module", "enum", "if", "else",
-                                 "while", "for", "return", "match", "scope", "spawn", "select", "defer", "using", "iterator", "yield", "new", "nil", "true",
+                                 "while", "loop", "for", "return", "match", "scope", "spawn", "select", "defer", "using", "iterator", "yield", "new", "nil", "true",
                                  "false", "export", "import"}) add(word, 14);
         if (!in_function)
             for (const auto *word : {"static", "override", "sealed", "synchronized", "extension"}) add(word, 14);

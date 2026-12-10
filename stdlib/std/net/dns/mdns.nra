@@ -64,7 +64,7 @@ export let Mdns = module (
     /// @brief A question for `name` and `qtype` in class IN, asking for a unicast reply when `unicast` is true.
     .NoDiscard
     export let question = func(name: names.DnsName, qtype: int, unicast: bool) -> messages.Question =>
-        new messages.Question(name, qtype, messages.ClassIn + (unicast ? UnicastResponseBit : 0));
+        new messages.Question(name, qtype, messages.ClassIn + (if (unicast) UnicastResponseBit else 0));
 
     /// @brief Whether a question asks for a unicast reply.
     .NoDiscard
@@ -77,7 +77,7 @@ export let Mdns = module (
     /// @brief The record with the cache-flush bit set or cleared.
     .NoDiscard
     export let with_cache_flush = func(resource_record: messages.ResourceRecord, flush: bool) -> messages.ResourceRecord =>
-        new messages.ResourceRecord(resource_record.name, resource_record.rtype, resource_record.rclass % CacheFlushBit + (flush ? CacheFlushBit : 0),
+        new messages.ResourceRecord(resource_record.name, resource_record.rtype, resource_record.rclass % CacheFlushBit + (if (flush) CacheFlushBit else 0),
             resource_record.ttl, resource_record.data);
 
     /// @brief Whether a record has the cache-flush bit set. An OPT record's class is its payload size, so it is
@@ -89,7 +89,7 @@ export let Mdns = module (
     /// @brief A record's class without the cache-flush bit.
     .NoDiscard
     export let record_class = func(resource_record: messages.ResourceRecord) -> int =>
-        resource_record.rtype == messages.TypeOpt ? resource_record.rclass : resource_record.rclass % CacheFlushBit;
+        if (resource_record.rtype == messages.TypeOpt) resource_record.rclass else resource_record.rclass % CacheFlushBit;
 
     /// @brief A one-shot multicast query: ID 0, opcode 0, RD clear (section 18), one question.
     .NoDiscard

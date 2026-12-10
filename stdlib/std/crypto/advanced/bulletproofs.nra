@@ -30,7 +30,7 @@ export let Bulletproofs = module (
 
     let check_shape = func(bits, values, blindings: int) {
         check_bits(bits);
-        if (not valid_count(values) || values != blindings) {
+        if (!valid_count(values) || values != blindings) {
             trap_with_message("invalid argument: Bulletproofs needs 1, 2, 4, 8 or 16 values with matching blindings");
         }
     };
@@ -87,7 +87,7 @@ export let Bulletproofs = module (
     let read_point = func(group: ristretto.Group, bytes: uint8[list], identity_allowed: bool) -> Result<edwards.Point> {
         match (group.decode(bytes)) {
             Optional.Some(point) => {
-                if (not identity_allowed && group.is_identity(point)) {
+                if (!identity_allowed && group.is_identity(point)) {
                     return fail<edwards.Point>("the identity is invalid for a Bulletproofs proof point");
                 }
                 return Result<edwards.Point>.Ok(point);
@@ -190,7 +190,7 @@ export let Bulletproofs = module (
     };
 
     let make_proof = func(gens: Generators, transcript: merlin.Transcript, bits: int, values: uint64[list],
-        blinds: uint32[list][list], random: uint8[list]) -> Result<[uint8[list][list], uint8[list]]> {
+        blinds: uint32[list][list], random: uint8[list]) -> Result<(uint8[list][list], uint8[list])> {
         last group = gens.group;
         last blocks = values.length;
         last dimension = bits * blocks;
@@ -223,7 +223,7 @@ export let Bulletproofs = module (
         a = group.add(a, group.multiply(alpha, gens.blinding));
         s = group.add(s, group.multiply(rho, gens.blinding));
         if (group.is_identity(a) || group.is_identity(s)) {
-            return fail<[uint8[list][list], uint8[list]]>("degenerate Bulletproofs bit commitment");
+            return fail<(uint8[list][list], uint8[list])>("degenerate Bulletproofs bit commitment");
         }
         last encoded_a = group.encode(a);
         last encoded_s = group.encode(s);
@@ -277,7 +277,7 @@ export let Bulletproofs = module (
         last t1_commitment = commitment(gens, t1, t1_blind);
         last t2_commitment = commitment(gens, t2, t2_blind);
         if (group.is_identity(t1_commitment) || group.is_identity(t2_commitment)) {
-            return fail<[uint8[list][list], uint8[list]]>("degenerate Bulletproofs polynomial commitment");
+            return fail<(uint8[list][list], uint8[list])>("degenerate Bulletproofs polynomial commitment");
         }
         last encoded_t1 = group.encode(t1_commitment);
         last encoded_t2 = group.encode(t2_commitment);
@@ -311,7 +311,7 @@ export let Bulletproofs = module (
         words.append_all(proof, encoded_tx_blind);
         words.append_all(proof, encoded_e_blind);
         let _ = prove_inner_product(gens, transcript, left_constant, right_constant, group.scalar_invert(y), w, proof)?;
-        return Result<[uint8[list][list], uint8[list]]>.Ok([encoded_values, proof]);
+        return Result<(uint8[list][list], uint8[list])>.Ok((encoded_values, proof));
     };
 
     let word_bytes = func(value: uint64) -> uint8[list] {
@@ -364,7 +364,7 @@ export let Bulletproofs = module (
             let weight = one();
             for (let j = 0; j < rounds; j++) {
                 last bit = (i >> (rounds - 1 - j)) & 1;
-                last factor = bit == 1 ? challenges[j] : inverses[j];
+                last factor = if (bit == 1) challenges[j] else inverses[j];
                 weight = group.scalar_multiply(weight, factor);
             }
             weights.append(weight);
@@ -424,7 +424,7 @@ export let Bulletproofs = module (
         }
         polynomial = group.add(polynomial, group.multiply(group.scalar_subtract(adjustment, tx), gens.base));
         polynomial = group.subtract(polynomial, group.multiply(tx_blind, gens.blinding));
-        if (not group.is_identity(polynomial)) {
+        if (!group.is_identity(polynomial)) {
             return Result<bool>.Ok(false);
         }
 
@@ -481,18 +481,18 @@ export let Bulletproofs = module (
     /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
     .[NoDiscard, Since("0.3.0")]
     export let prove_with = func(transcript: merlin.Transcript, bits: int, value: uint64,
-        blinding: uint8[list], random: uint8[list]) -> Result<[uint8[list], uint8[list]]> {
+        blinding: uint8[list], random: uint8[list]) -> Result<(uint8[list], uint8[list])> {
         last result = prove_aggregate_with(transcript, bits, new([value]), new([blinding]), random)?;
-        return Result<[uint8[list], uint8[list]]>.Ok([result[0][0], result[1]]);
+        return Result<(uint8[list], uint8[list])>.Ok((result[0][0], result[1]));
     };
 
     /// @brief Proves one value using fresh operating system randomness for the proof.
     /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
     .[NoDiscard, Since("0.3.0")]
     export let prove = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list])
-        -> Result<[uint8[list], uint8[list]]> {
+        -> Result<(uint8[list], uint8[list])> {
         last result = prove_aggregate(transcript, bits, new([value]), new([blinding]))?;
-        return Result<[uint8[list], uint8[list]]>.Ok([result[0][0], result[1]]);
+        return Result<(uint8[list], uint8[list])>.Ok((result[0][0], result[1]));
     };
 
     /// @brief Verifies one Dalek range proof deterministically by checking both group equations.
@@ -514,7 +514,7 @@ export let Bulletproofs = module (
     /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
     .[NoDiscard, Since("0.3.0")]
     export let prove_aggregate_with = func(transcript: merlin.Transcript, bits: int, values: uint64[list],
-        blindings: uint8[list][list], random: uint8[list]) -> Result<[uint8[list][list], uint8[list]]> {
+        blindings: uint8[list][list], random: uint8[list]) -> Result<(uint8[list][list], uint8[list])> {
         check_shape(bits, values.length, blindings.length);
         if (random.length != random_length(bits, values.length)) {
             trap_with_message("invalid argument: incorrect Bulletproofs randomness length");
@@ -522,7 +522,7 @@ export let Bulletproofs = module (
         if (bits < 64) {
             for (let value in values) {
                 if ((value >> bits) != 0) {
-                    return fail<[uint8[list][list], uint8[list]]>("the value is outside the Bulletproofs range");
+                    return fail<(uint8[list][list], uint8[list])>("the value is outside the Bulletproofs range");
                 }
             }
         }
@@ -539,7 +539,7 @@ export let Bulletproofs = module (
     /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
     .[NoDiscard, Since("0.3.0")]
     export let prove_aggregate = func(transcript: merlin.Transcript, bits: int, values: uint64[list],
-        blindings: uint8[list][list]) -> Result<[uint8[list][list], uint8[list]]> {
+        blindings: uint8[list][list]) -> Result<(uint8[list][list], uint8[list])> {
         check_shape(bits, values.length, blindings.length);
         let random = entropy.os_bytes(random_length(bits, values.length))?;
         last result = prove_aggregate_with(transcript, bits, values, blindings, random);
@@ -558,7 +558,7 @@ export let Bulletproofs = module (
         proof: uint8[list]) -> bool {
         check_bits(bits);
         last count = commitments.length;
-        if (not valid_count(count) || proof.length != 32 * (9 + 2 * log2_bits(bits * count))) {
+        if (!valid_count(count) || proof.length != 32 * (9 + 2 * log2_bits(bits * count))) {
             return false;
         }
         for (let encoded in commitments) {

@@ -87,16 +87,16 @@ export let UnicodeLookup = module (
             if (byte == 32 || byte == 9 || byte == 10 || byte == 13 || byte == 95 || byte == 45) {
                 continue;
             }
-            bytes.append(byte >= 65 && byte <= 90 ? byte + 32 : byte);
+            bytes.append(if (byte >= 65 && byte <= 90) byte + 32 else byte);
         }
-        let [valid, result] = string.from_utf8(bytes);
+        let (valid, result) = string.from_utf8(bytes);
         return result;
     };
 
     /// @brief Byte-wise order of two strings.
     .Pure
     let before = func(left: string, right: string) -> bool {
-        last count = left.byte_length < right.byte_length ? left.byte_length : right.byte_length;
+        last count = if (left.byte_length < right.byte_length) left.byte_length else right.byte_length;
         for (let i in 0 .. count) {
             if (left.byte_at(i) != right.byte_at(i)) {
                 return left.byte_at(i) < right.byte_at(i);

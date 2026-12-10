@@ -1,0 +1,7 @@
+error[E0415]: cannot convert (int32, int32) to (int32, int32)
+ --> $DIR/tuple-type-as.nra:4:16
+  |
+4 |     let cast = pair as (int32,
+  |                ^^^^^^^^^^^^^^^...
+
+For more information about this error, try `neura explain E0415`.

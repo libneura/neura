@@ -1,0 +1,22 @@
+// The conditional operator is retired (E0278): the fix writes the 'if'
+// expression, nests 'else if' to the right, puts a braced range arm in
+// parentheses, and keeps a comment and a line break inside it.
+let pick = func(a: int32, b: int32) -> int32 => if (a > b) a else b;
+let grade = func(x: int32) -> string {
+    return if (x > 9) "high" else if (x > 4) "mid" else "low";
+};
+let spread = func(c: bool, a: int32, b: int32) -> int32 {
+    let x = if (c) // the test
+        a
+        else b;
+    let y = if (c) a else // the second
+        b;
+    return pick(if (c) x else y, if (!c) x else y);
+};
+let ranges = func(c: bool) -> int32 {
+    let total = 0;
+    for (let i in if (c) ({0 .. 3}) else ({1 .. 4})) {
+        total += i;
+    }
+    return total;
+};

@@ -54,13 +54,13 @@ export let LocalDateTime = module (
         .Pure
         export let compare_to = func(other: LocalDateTime) -> Ordering {
             last by_date = date.compare_to(other.date);
-            return if (by_date != Ordering.Equal) -> by_date else -> time.compare_to(other.time);
+            return if (by_date != Ordering.Equal) by_date else time.compare_to(other.time);
         };
 
         /// @brief Tests whether both date and time components are equal.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not moment: LocalDateTime) {
+            if (other !is moment: LocalDateTime) {
                 return false;
             }
             return date === moment.date && time === moment.time;
@@ -87,11 +87,11 @@ export let LocalDateTime = module (
     .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> result.Result<LocalDateTime> {
         last scan = new calendar.Scanner(text);
-        let [year, month, day] = calendar.read_date(scan);
+        let (year, month, day) = calendar.read_date(scan);
         scan.expect(84, "'T'");
         last nanos = calendar.read_time(scan);
         scan.finish();
-        return result.Result<LocalDateTime>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<LocalDateTime>.Err(scan.failure());
         last moment = new LocalDateTime(local_date.of(year as int, month, day), local_time.of_nano_of_day(nanos));
         return result.Result<LocalDateTime>.Ok(moment);
     };

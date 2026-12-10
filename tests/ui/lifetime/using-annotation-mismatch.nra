@@ -1,0 +1,17 @@
+// The annotation of `using (const name: Type = value)` is the value's
+// expected type, as a `const` declaration's is (CoreLanguage.md, Resources):
+// a value of another class is rejected there.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+let Resource = class implements closeable.Closeable (
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+let Other = class implements closeable.Closeable (
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+let work = func() -> Result<int> {
+    using (const held: Other = new Resource()) {
+    }
+    return Result<int>.Ok(0);
+};

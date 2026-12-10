@@ -16,8 +16,8 @@ let ToStringHashTests = module (
     };
 
     let differ = func(a: class, b: class) {
-        test.assert(not a.equals(b));
-        test.assert(not b.equals(a));
+        test.assert(!a.equals(b));
+        test.assert(!b.equals(a));
     };
 
     let fields = func(name: string, value: string) -> headers.Headers => headers.of(new([name]), new([value]));

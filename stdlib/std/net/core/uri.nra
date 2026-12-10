@@ -83,7 +83,7 @@ export let Uri = module (
         /// @brief The authority as written (`userinfo@host:port`), if any.
         .Pure
         export let authority = func -> optional.Optional<string> {
-            return optional.Optional<string>.None unless has_authority();
+            return unless (has_authority()) optional.Optional<string>.None;
             return optional.Optional<string>.Some(authority_text(userinfo, host, port));
         };
 
@@ -176,7 +176,7 @@ export let Uri = module (
 
         /// @brief Equal when every component is equal as written (not normalized).
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Uri) {
+            if (other !is that: Uri) {
                 return false;
             }
             return to_string() == that.to_string();
@@ -239,7 +239,7 @@ export let Uri = module (
                 if (close >= end) {
                     return failed(ParseErrorKind.Syntax, host_start, "unclosed '[' in the host");
                 }
-                return failed(ParseErrorKind.Syntax, host_start, "invalid IP literal") unless valid_ip_literal(text.slice(host_start + 1, close));
+                return unless (valid_ip_literal(text.slice(host_start + 1, close))) failed(ParseErrorKind.Syntax, host_start, "invalid IP literal");
                 host = optional.Optional<string>.Some(text.slice(host_start, close + 1));
                 if (close + 1 < end) {
                     if (text.byte_at(close + 1) != 58) {
@@ -346,8 +346,8 @@ export let Uri = module (
         if (lowered == "http") {
             return optional.Optional<int>.Some(80);
         }
-        return if (lowered == "https") -> optional.Optional<int>.Some(443)
-            else -> optional.Optional<int>.None;
+        return if (lowered == "https") optional.Optional<int>.Some(443)
+            else optional.Optional<int>.None;
     };
 
     /// @brief Collects URI components and builds a checked Uri. Setters without `raw` percent-encode their
@@ -396,7 +396,7 @@ export let Uri = module (
         /// (a `%` zone separator becomes `%25`); other text is encoded with the RegName set, except that its
         /// non-ASCII bytes are kept, and build converts a host with non-ASCII with Idna.to_ascii.
         export let set_host = func(name: string) {
-            if (strings.contains(name, ":") && not strings.starts_with(name, "[")) {
+            if (strings.contains(name, ":") && !strings.starts_with(name, "[")) {
                 host_text = optional.Optional<string>.Some("[" .. strings.replace(name, "%", "%25") .. "]");
             } else if (has_non_ascii(name)) {
                 host_text = optional.Optional<string>.Some(encode_ireg_name(name));
@@ -461,7 +461,7 @@ export let Uri = module (
             last pair = percent.encode(key, percent.EncodeSet.QueryComponent) .. "="
                 .. percent.encode(value, percent.EncodeSet.QueryComponent);
             last current = optional.value_or<string>(query_text, "");
-            query_text = optional.Optional<string>.Some(current.byte_length == 0 ? pair : current .. "&" .. pair);
+            query_text = optional.Optional<string>.Some(if (current.byte_length == 0) pair else current .. "&" .. pair);
         };
 
         /// @brief Removes the query.
@@ -532,9 +532,9 @@ export let Uri = module (
             }
             last text = compose(scheme_text, userinfo_text, host, port_value, path_text, query_text, fragment_text);
             last uri = parse(text)?;
-            if (not same(uri.scheme, scheme_text) || not same(uri.userinfo, userinfo_text) || not same(uri.host, host)
-                || not optional.equals<int>(uri.port, port_value) || uri.path != path_text
-                || not same(uri.query, query_text) || not same(uri.fragment, fragment_text)) {
+            if (!same(uri.scheme, scheme_text) || !same(uri.userinfo, userinfo_text) || !same(uri.host, host)
+                || !optional.equals<int>(uri.port, port_value) || uri.path != path_text
+                || !same(uri.query, query_text) || !same(uri.fragment, fragment_text)) {
                 return failed(ParseErrorKind.Syntax, 0,
                     "the components do not read back unchanged from \"" .. text .. "\"");
             }
@@ -588,7 +588,7 @@ export let Uri = module (
         for (let i = 0; i < end; i++) {
             last b = text.byte_at(i);
             last alpha = (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
-            if (not alpha && (i == 0 || not ((b >= 48 && b <= 57) || b == 43 or 45 or 46))) {
+            if (!alpha && (i == 0 || !((b >= 48 && b <= 57) || b == 43 or 45 or 46))) {
                 return i;
             }
         }
@@ -602,7 +602,7 @@ export let Uri = module (
         while (i < end) {
             last b = text.byte_at(i);
             if (b == 37) {
-                if (i + 2 >= end || not percent.is_triplet(text, i)) {
+                if (i + 2 >= end || !percent.is_triplet(text, i)) {
                     return i;
                 }
                 i += 3;
@@ -632,15 +632,15 @@ export let Uri = module (
                 return false;
             }
             for (let k = i + 1; k < length; k++) {
-                return false unless percent.is_allowed(inside.byte_at(k), percent.EncodeSet.UserInfo);
+                return unless (percent.is_allowed(inside.byte_at(k), percent.EncodeSet.UserInfo)) false;
             }
             return true;
         }
         last zone = strings.index_of(inside, "%25");
         if (zone >= 0) {
             last zone_id = inside.slice(zone + 3, length);
-            return if (zone_id.byte_length == 0 || percent.first_invalid(zone_id, percent.EncodeSet.Unreserved) >= 0) -> false
-                else -> valid_ipv6(inside.slice(0, zone));
+            return if (zone_id.byte_length == 0 || percent.first_invalid(zone_id, percent.EncodeSet.Unreserved) >= 0) false
+                else valid_ipv6(inside.slice(0, zone));
         }
         return valid_ipv6(inside);
     };
@@ -687,7 +687,7 @@ export let Uri = module (
         for (let i = 0; i < parts.length; i++) {
             last part = parts[i];
             if (allow_ipv4 && i == parts.length - 1 && strings.contains(part, ".")) {
-                return -1 unless is_ipv4(part);
+                return unless (is_ipv4(part)) -1;
                 count += 2;
             } else {
                 if (part.byte_length < 1 || part.byte_length > 4) {
@@ -735,15 +735,15 @@ export let Uri = module (
     let kind_of_host = func(h: string) -> HostKind {
         if (h.byte_length > 1 && h.byte_at(0) == 91) {
             last first = h.byte_at(1);
-            return first == 118 or 86 ? HostKind.IpFuture : HostKind.Ipv6;
+            return if (first == 118 or 86) HostKind.IpFuture else HostKind.Ipv6;
         }
-        return is_ipv4(h) ? HostKind.Ipv4 : HostKind.RegName;
+        return if (is_ipv4(h)) HostKind.Ipv4 else HostKind.RegName;
     };
 
     /// @brief The host without IP-literal brackets.
     let unbracket = func(h: string) -> string {
-        return if (h.byte_length >= 2 && h.byte_at(0) == 91) -> h.slice(1, h.byte_length - 1)
-            else -> h;
+        return if (h.byte_length >= 2 && h.byte_at(0) == 91) h.slice(1, h.byte_length - 1)
+            else h;
     };
 
     /// @brief Decodes an optional component; an absent one decodes to the empty text.
@@ -810,7 +810,7 @@ export let Uri = module (
     /// @brief The output with its last segment and the `/` before it removed (section 5.2.4 step 2C).
     let drop_last_segment = func(output: string) -> string {
         last at = strings.last_index_of(output, "/");
-        return at < 0 ? "" : output.slice(0, at);
+        return if (at < 0) "" else output.slice(0, at);
     };
 
     /// @brief Merges a relative-path reference with the base path (section 5.2.3).
@@ -819,13 +819,13 @@ export let Uri = module (
             return "/" .. reference_path;
         }
         last at = strings.last_index_of(base.path, "/");
-        return at < 0 ? reference_path : base.path.slice(0, at + 1) .. reference_path;
+        return if (at < 0) reference_path else base.path.slice(0, at + 1) .. reference_path;
     };
 
     /// @brief Keeps a path without authority from starting with `//`.
     let guard_path = func(host: optional.Optional<string>, path: string) -> string {
-        return if (optional.is_none<string>(host) && strings.starts_with(path, "//")) -> "/." .. path
-            else -> path;
+        return if (optional.is_none<string>(host) && strings.starts_with(path, "//")) "/." .. path
+            else path;
     };
 
     /// @brief Reference resolution (section 5.2.2, strict).
@@ -833,7 +833,7 @@ export let Uri = module (
         if (base.is_relative()) {
             return failed(ParseErrorKind.Syntax, 0, "the base URI must have a scheme");
         }
-        if (not reference.is_relative()) {
+        if (!reference.is_relative()) {
             last path = guard_path(reference.host, remove_dot_segments(reference.path));
             return Result<Uri>.Ok(new Uri(Seal.Token, reference.scheme, reference.userinfo, reference.host,
                 reference.port, path, reference.query, reference.fragment));
@@ -871,12 +871,12 @@ export let Uri = module (
                 output.append(text.byte_at(i + 2));
                 i += 3;
             } else {
-                output.append(b >= 65 && b <= 90 ? b + 32 : b);
+                output.append(if (b >= 65 && b <= 90) b + 32 else b);
                 i++;
             }
         }
-        let [valid, result] = string.from_utf8(output);
-        if (not valid) {
+        let (valid, result) = string.from_utf8(output);
+        if (!valid) {
             trap_with_message("invalid state: lowercasing broke UTF-8");
         }
         return result;
@@ -940,7 +940,7 @@ export let Uri = module (
         last length = name.byte_length;
         for (let i = 0; i < length; i++) {
             last b = name.byte_at(i);
-            if (b < 128 && not percent.is_allowed(b, percent.EncodeSet.RegName)) {
+            if (b < 128 && !percent.is_allowed(b, percent.EncodeSet.RegName)) {
                 text ..= name.slice(start, i) .. percent.encode(name.slice(i, i + 1), percent.EncodeSet.RegName);
                 start = i + 1;
             }
@@ -973,7 +973,7 @@ export let Uri = module (
             port = optional.Optional<int>.None;
         }
         let path = percent.normalize(uri.path);
-        if (not uri.is_relative()) {
+        if (!uri.is_relative()) {
             path = guard_path(uri.host, remove_dot_segments(path));
         }
         if (optional.is_some<int>(defaults) && uri.has_authority() && path.byte_length == 0) {

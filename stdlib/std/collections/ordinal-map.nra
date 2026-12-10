@@ -110,7 +110,7 @@ export let OrdinalMap = module (
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         export let get_or = func(key: int, fallback: V) -> V {
             last slot = position[key];
-            return if (slot < 0) -> fallback else -> dense_values[slot];
+            return if (slot < 0) fallback else dense_values[slot];
         };
 
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
@@ -195,14 +195,14 @@ export let OrdinalMap = module (
         };
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in ascending key order.
-        export let entries = func -> [int, V][list] {
-            last result: [int, V][list] = new;
+        export let entries = func -> (int, V)[list] {
+            last result: (int, V)[list] = new;
             last limit = position.length;
             let key = 0;
             while (key < limit) {
                 last slot = position[key];
                 if (slot >= 0) {
-                    result.append([key, dense_values[slot]]);
+                    result.append((key, dense_values[slot]));
                 }
                 key += 1;
             }
@@ -210,7 +210,7 @@ export let OrdinalMap = module (
         };
 
         /// @brief Returns a fail-fast iterator over `[key, value]` tuples in ascending key order.
-        export let iterator = func -> iterators.Iterator<[int, V]> =>
+        export let iterator = func -> iterators.Iterator<(int, V)> =>
             new OrdinalMapIterator<V>(position, dense_values, modifications);
 
         /// @brief Sets every entry from `other` in ascending key order. A source key at or beyond this map's construction limit causes a bounds trap.
@@ -319,7 +319,7 @@ export let OrdinalMap = module (
 
         /// @brief Reports whether `other` is an OrdinalMap with the same value type and equal associations. The permitted key limits may differ.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: OrdinalMap<V>) {
+            if (other !is that: OrdinalMap<V>) {
                 return false;
             }
             if (that.size() != dense_keys.length) {
@@ -331,7 +331,7 @@ export let OrdinalMap = module (
                     return false;
                 }
                 last slot = position[key];
-                if (slot < 0 || not dense_values[slot].equals(entry[1])) {
+                if (slot < 0 || !dense_values[slot].equals(entry[1])) {
                     return false;
                 }
             }
@@ -366,7 +366,7 @@ export let OrdinalMap = module (
             while (key < limit) {
                 last slot = position[key];
                 if (slot >= 0) {
-                    if (not first) {
+                    if (!first) {
                         text ..= ", ";
                     }
                     text ..= key.to_string() .. ": " .. dense_values[slot].to_string();
@@ -380,7 +380,7 @@ export let OrdinalMap = module (
     );
 
     /// @brief A fail-fast traversal over occupied entries in ascending key order.
-    let OrdinalMapIterator = class<V> implements iterators.Iterator<[int, V]> (
+    let OrdinalMapIterator = class<V> implements iterators.Iterator<(int, V)> (
         /// @brief Maps each key to a value index, or -1 if absent.
         last position: int[list];
         /// @brief The value storage indexed by `position`.
@@ -417,14 +417,14 @@ export let OrdinalMap = module (
         };
 
         /// @brief Returns the next entry in ascending key order and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
-        export let next = func -> [int, V] {
+        export let next = func -> (int, V) {
             if (modifications.value != expected) {
                 trap_with_message("collection modified during iteration");
             }
             if (key >= position.length) {
                 trap_with_message("no such element");
             }
-            last entry: [int, V] = [key, dense_values[position[key]]];
+            last entry: (int, V) = (key, dense_values[position[key]]);
             key += 1;
             skip_absent();
             return entry;

@@ -42,7 +42,7 @@ export let Deadline = module (
 
         /// @brief Equal when the readings are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Deadline) {
+            if (other !is that: Deadline) {
                 return false;
             }
             return that.at.equals(at);
@@ -96,7 +96,7 @@ export let Deadline = module (
                     "deadline exceeded before the call started"));
             }
             last budget = match (request.timeout) {
-                optional.Optional.Some(own) => own.to_nanos() < left.to_nanos() ? own : left,
+                optional.Optional.Some(own) => if (own.to_nanos() < left.to_nanos()) own else left,
                 optional.Optional.None => left,
             };
             last result = next.call(request.with_timeout(optional.Optional<Duration>.Some(budget)));

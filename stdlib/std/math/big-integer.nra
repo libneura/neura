@@ -93,21 +93,21 @@ export let BigInteger = module (
 
         /// @brief The quotient truncated toward zero and the remainder with the dividend's sign, from one
         /// division. A zero divisor traps (reason 1) in the division by the divisor's sign.
-        export let divide_and_remainder = func(other: BigInteger) -> [BigInteger, BigInteger] {
+        export let divide_and_remainder = func(other: BigInteger) -> (BigInteger, BigInteger) {
             let _ = signum / other.signum;
-            let [quotient, rest] = divide_magnitudes(magnitude, other.magnitude);
-            return [new BigInteger(signum * other.signum, quotient), new BigInteger(signum, rest)];
+            let (quotient, rest) = divide_magnitudes(magnitude, other.magnitude);
+            return (new BigInteger(signum * other.signum, quotient), new BigInteger(signum, rest));
         };
 
         /// @brief Returns the quotient truncated toward zero. A zero divisor traps.
         export let divide = func(other: BigInteger) -> BigInteger {
-            let [quotient, rest] = divide_and_remainder(other);
+            let (quotient, rest) = divide_and_remainder(other);
             return quotient;
         };
 
         /// @brief Returns the remainder from truncating division. A zero divisor traps.
         export let remainder = func(other: BigInteger) -> BigInteger {
-            let [quotient, rest] = divide_and_remainder(other);
+            let (quotient, rest) = divide_and_remainder(other);
             return rest;
         };
 
@@ -115,7 +115,7 @@ export let BigInteger = module (
         /// traps (reason 1).
         export let floor_mod = func(m: BigInteger) -> BigInteger {
             last rest = remainder(m);
-            return if (rest.signum != 0 && rest.signum != m.signum) -> rest.add(m) else -> rest;
+            return if (rest.signum != 0 && rest.signum != m.signum) rest.add(m) else rest;
         };
 
         /// @brief Square and multiply. pow(0) is 1; a negative exponent traps.
@@ -159,7 +159,7 @@ export let BigInteger = module (
             let a = magnitude;
             let b = other.magnitude;
             while (b.length > 0) {
-                let [quotient, rest] = divide_magnitudes(a, b);
+                let (quotient, rest) = divide_magnitudes(a, b);
                 a = b;
                 b = rest;
             }
@@ -177,12 +177,12 @@ export let BigInteger = module (
             }
             last m = modulus.magnitude;
             last base = floor_mod(modulus).magnitude;
-            let [unit_quotient, power] = divide_magnitudes(new([1]), m);
+            let (unit_quotient, power) = divide_magnitudes(new([1]), m);
             for (let bit = exponent.bit_length() - 1; bit >= 0; bit--) {
-                let [square_quotient, square] = divide_magnitudes(multiply_magnitudes(power, power), m);
+                let (square_quotient, square) = divide_magnitudes(multiply_magnitudes(power, power), m);
                 power = square;
                 if (exponent.test_bit(bit)) {
-                    let [product_quotient, product] = divide_magnitudes(multiply_magnitudes(power, base), m);
+                    let (product_quotient, product) = divide_magnitudes(multiply_magnitudes(power, base), m);
                     power = product;
                 }
             }
@@ -200,7 +200,7 @@ export let BigInteger = module (
             let old_s = new BigInteger(1, new([1]));
             let s = new BigInteger(0, new);
             while (r.signum != 0) {
-                let [quotient, rest] = old_r.divide_and_remainder(r);
+                let (quotient, rest) = old_r.divide_and_remainder(r);
                 old_r = r;
                 r = rest;
                 last next_s = old_s.subtract(quotient.multiply(s));
@@ -219,7 +219,7 @@ export let BigInteger = module (
             if (n < 0) {
                 trap_with_message("invalid argument: negative shift count");
             }
-            return if (signum == 0) -> new(0, new) else -> new(signum, shift_left_magnitude(magnitude, n));
+            return if (signum == 0) new(0, new) else new(signum, shift_left_magnitude(magnitude, n));
         };
 
         /// @brief floor(this / 2^n): rounds toward negative infinity. A negative n traps.
@@ -228,7 +228,7 @@ export let BigInteger = module (
             if (n < 0) {
                 trap_with_message("invalid argument: negative shift count");
             }
-            let [shifted, lost] = shift_right_magnitude(magnitude, n);
+            let (shifted, lost) = shift_right_magnitude(magnitude, n);
             if (signum < 0 && lost) {
                 shifted = add_magnitudes(shifted, new([1]));
             }
@@ -252,26 +252,26 @@ export let BigInteger = module (
                 trap_with_message("invalid argument: negative bit index");
             }
             last limb = n / 32;
-            return if (limb >= magnitude.length) -> false else -> ((magnitude[limb] >> (n % 32)) & 1) != 0;
+            return if (limb >= magnitude.length) false else ((magnitude[limb] >> (n % 32)) & 1) != 0;
         };
 
         /// @brief Compares signed values by sign and then magnitude.
         .Pure
         export let compare_to = func(other: BigInteger) -> Ordering {
             if (signum != other.signum) {
-                return if (signum < other.signum) -> Ordering.Less else -> Ordering.Greater;
+                return if (signum < other.signum) Ordering.Less else Ordering.Greater;
             }
             last c = compare_magnitudes(magnitude, other.magnitude) * signum;
             if (c < 0) {
                 return Ordering.Less;
             }
-            return if (c > 0) -> Ordering.Greater else -> Ordering.Equal;
+            return if (c > 0) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests whether another BigInteger has the same sign and magnitude.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not value: BigInteger) {
+            if (other !is value: BigInteger) {
                 return false;
             }
             return signum == value.signum && magnitude === value.magnitude;
@@ -285,7 +285,7 @@ export let BigInteger = module (
             for (let i = magnitude.length - 1; i >= 0; i--) {
                 h = hashing.combine(h, magnitude[i]);
             }
-            return if (signum < 0 && h != 0) -> (Base - (h as uint64)) as uint32 else -> h;
+            return if (signum < 0 && h != 0) (Base - (h as uint64)) as uint32 else h;
         };
 
         /// @brief Returns Some when the value fits in int64, or None otherwise.
@@ -331,7 +331,7 @@ export let BigInteger = module (
             }
             // Keep the top 64 bits; any lower one bit is sticky.
             last shift = (magnitude.length - 2) * 32 - leading_zeros(magnitude[magnitude.length - 1]);
-            let [top, lost] = shift_right_magnitude(magnitude, shift);
+            let (top, lost) = shift_right_magnitude(magnitude, shift);
             last value = (top[0] as uint64) | ((top[1] as uint64) << 32);
             return rounding.compose(signum < 0, value, shift, lost);
         };
@@ -392,7 +392,7 @@ export let BigInteger = module (
         if (text.byte_at(0) == 45) {
             value_sign = -1;
         }
-        let [chunk_digits, chunk] = radix_chunk(radix);
+        let (chunk_digits, chunk) = radix_chunk(radix);
         last limbs: uint32[list] = new;
         last length = text.byte_length;
         let i = start;
@@ -490,11 +490,11 @@ export let BigInteger = module (
     /// @brief -1, 0, or 1 as a is below, equal to, or above b.
     let compare_magnitudes = func(a: uint32[list], b: uint32[list]) -> int {
         if (a.length != b.length) {
-            return if (a.length < b.length) -> -1 else -> 1;
+            return if (a.length < b.length) -1 else 1;
         }
         for (let i = a.length - 1; i >= 0; i--) {
             if (a[i] != b[i]) {
-                return if (a[i] < b[i]) -> -1 else -> 1;
+                return if (a[i] < b[i]) -1 else 1;
             }
         }
         return 0;
@@ -560,7 +560,7 @@ export let BigInteger = module (
         if (c == 0) {
             return new(0, new);
         }
-        return if (c > 0) -> new(sa, subtract_magnitudes(a, b)) else -> new(sb, subtract_magnitudes(b, a));
+        return if (c > 0) new(sa, subtract_magnitudes(a, b)) else new(sb, subtract_magnitudes(b, a));
     };
 
     /// @brief Dispatches to the schoolbook or Karatsuba multiplication algorithm.
@@ -675,12 +675,12 @@ export let BigInteger = module (
     };
 
     /// @brief [floor(a / 2^n), whether a one bit was shifted out].
-    let shift_right_magnitude = func(a: uint32[list], n: int) -> [uint32[list], bool] {
+    let shift_right_magnitude = func(a: uint32[list], n: int) -> (uint32[list], bool) {
         last limb_shift = n / 32;
         last bit_shift = n % 32;
         last shifted: uint32[list] = new;
         if (limb_shift >= a.length) {
-            return [shifted, a.length > 0];
+            return (shifted, a.length > 0);
         }
         let lost = false;
         for (let i = 0; i < limb_shift; i++) {
@@ -692,7 +692,7 @@ export let BigInteger = module (
             for (let i = limb_shift; i < a.length; i++) {
                 shifted.append(a[i]);
             }
-            return [shifted, lost];
+            return (shifted, lost);
         }
         last low_mask = ((1 as uint32) << bit_shift) - 1;
         if ((a[limb_shift] & low_mask) != 0) {
@@ -705,11 +705,11 @@ export let BigInteger = module (
             }
             shifted.append(limb);
         }
-        return [trim(shifted), lost];
+        return (trim(shifted), lost);
     };
 
     /// @brief Short division by one nonzero limb: [quotient, remainder].
-    let divide_by_limb = func(a: uint32[list], divisor: uint32) -> [uint32[list], uint32] {
+    let divide_by_limb = func(a: uint32[list], divisor: uint32) -> (uint32[list], uint32) {
         last quotient = zeros(a.length);
         last d = divisor as uint64;
         let rest: uint64 = 0;
@@ -718,7 +718,7 @@ export let BigInteger = module (
             quotient[i] = (current / d) as uint32;
             rest = current % d;
         }
-        return [trim(quotient), rest as uint32];
+        return (trim(quotient), rest as uint32);
     };
 
     /// @brief limbs = limbs / divisor in place on a list built here, dropping zero limbs at the top; returns
@@ -736,7 +736,7 @@ export let BigInteger = module (
     };
 
     /// @brief [a / b, a % b] for b nonzero.
-    let divide_magnitudes = func(a: uint32[list], b: uint32[list]) -> [uint32[list], uint32[list]] {
+    let divide_magnitudes = func(a: uint32[list], b: uint32[list]) -> (uint32[list], uint32[list]) {
         last empty: uint32[list] = new;
         if (b.length == 0) {
             // Unreachable from the public members, which divide by the
@@ -745,21 +745,21 @@ export let BigInteger = module (
         }
         last c = compare_magnitudes(a, b);
         if (c < 0) {
-            return [empty, a];
+            return (empty, a);
         }
         if (c == 0) {
             last unit: uint32[list] = new([1]);
-            return [unit, empty];
+            return (unit, empty);
         }
         if (b.length == 1) {
-            let [quotient, rest] = divide_by_limb(a, b[0]);
-            return [quotient, limbs_of(rest as uint64)];
+            let (quotient, rest) = divide_by_limb(a, b[0]);
+            return (quotient, limbs_of(rest as uint64));
         }
         return knuth_divide(a, b);
     };
 
     /// @brief Knuth's Algorithm D (TAOCP volume 2, 4.3.1) in base 2^32 for b.length >= 2 and a >= b.
-    let knuth_divide = func(a: uint32[list], b: uint32[list]) -> [uint32[list], uint32[list]] {
+    let knuth_divide = func(a: uint32[list], b: uint32[list]) -> (uint32[list], uint32[list]) {
         last n = b.length;
         last m = a.length - n;
         // D1: normalize so the divisor's top limb has its high bit set.
@@ -823,8 +823,8 @@ export let BigInteger = module (
             quotient[j] = qhat as uint32;
         }
         // D8: the remainder is u[0 .. n-1] shifted back.
-        let [rest, lost] = shift_right_magnitude(slice_limbs(u, 0, n), s);
-        return [trim(quotient), rest];
+        let (rest, lost) = shift_right_magnitude(slice_limbs(u, 0, n), s);
+        return (trim(quotient), rest);
     };
 
     /// @brief The text of sign * magnitude in a radix from 2 through 36: repeated division by the largest power
@@ -834,7 +834,7 @@ export let BigInteger = module (
         if (sign == 0) {
             return "0";
         }
-        let [chunk_digits, chunk] = radix_chunk(radix);
+        let (chunk_digits, chunk) = radix_chunk(radix);
         last base = radix as uint32;
         last reversed: uint8[list] = new;
         last rest = copy_limbs(magnitude);
@@ -857,7 +857,7 @@ export let BigInteger = module (
     };
 
     /// @brief [k, radix^k] for the largest k with radix^k below 2^32.
-    let radix_chunk = func(radix: int) -> [int, uint32] {
+    let radix_chunk = func(radix: int) -> (int, uint32) {
         last r = radix as uint64;
         let power: uint64 = r;
         let digits = 1;
@@ -865,6 +865,6 @@ export let BigInteger = module (
             power *= r;
             digits++;
         }
-        return [digits, power as uint32];
+        return (digits, power as uint32);
     };
 );

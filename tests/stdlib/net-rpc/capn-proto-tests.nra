@@ -116,7 +116,7 @@ let CapnProtoTests = module (
             for (let change in changes) {
                 last damaged: uint8[list] = new;
                 for (let i = 0; i < message.length; i++) {
-                    damaged.append(i == at ? change : message[i]);
+                    damaged.append(if (i == at) change else message[i]);
                 }
                 walk(damaged);
             }
@@ -169,7 +169,7 @@ let CapnProtoTests = module (
         let reached = test.assert_ok<capnp.CapnpStruct>(capnp.read(b.to_bytes()));
         let depth = 0;
         let failed = false;
-        while (not failed && depth < 80) {
+        while (!failed && depth < 80) {
             match (reached.struct_at(0)) {
                 result.Result.Ok(optional.Optional.Some(next)) => {
                     reached = next;

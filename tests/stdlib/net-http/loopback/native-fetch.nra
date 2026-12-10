@@ -38,7 +38,7 @@ let NativeFetch = module:program.Entry (
                 match (problem) {
                     errors.Error.Io { kind, message: _, path } => {
                         // An origin outside the grant is the error's path.
-                        if (kind == errors.IoErrorKind.CapabilityDenied && not strings.contains(path, " ")) {
+                        if (kind == errors.IoErrorKind.CapabilityDenied && !strings.contains(path, " ")) {
                             return "Io:" .. kind.to_string() .. ":" .. path;
                         }
                         return "Io:" .. kind.to_string();
@@ -112,9 +112,9 @@ let NativeFetch = module:program.Entry (
     };
 
     let send = func(api: string, url: string, mode: string) -> result.Result<string> {
-        last limit = mode == "deadline" ? duration.of_millis(400)
-            : mode == "short" || mode == "post-blocked" ? duration.of_millis(200) : duration.of_seconds(3);
-        last method = mode == "post-blocked" || mode == "post" ? "POST" : "GET";
+        last limit = if (mode == "deadline") duration.of_millis(400)
+            else if (mode == "short" || mode == "post-blocked") duration.of_millis(200) else duration.of_seconds(3);
+        last method = if (mode == "post-blocked" || mode == "post") "POST" else "GET";
         let body: uint8[list] = new;
         if (mode == "post-blocked") {
             // Larger than a normal TCP send queue; the fixture deliberately
@@ -126,17 +126,17 @@ let NativeFetch = module:program.Entry (
             body.append(110);
             body.append(103);
         }
-        last fields: [string, string][list] = new;
+        last fields: (string, string)[list] = new;
         if (strings.starts_with(mode, "header:")) {
-            fields.append([strings.slice_from(mode, 7), "test"]);
+            fields.append((strings.slice_from(mode, 7), "test"));
         }
         if (mode == "redirect-headers") {
-            fields.append(["Accept", "text/plain"]);
-            fields.append(["Accept-Language", "en"]);
-            fields.append(["Authorization", "Bearer loopback-test"]);
-            fields.append(["Cookie", "test=1"]);
-            fields.append(["X-Api-Key", "loopback-test"]);
-            fields.append(["Content-Type", "application/octet-stream"]);
+            fields.append(("Accept", "text/plain"));
+            fields.append(("Accept-Language", "en"));
+            fields.append(("Authorization", "Bearer loopback-test"));
+            fields.append(("Cookie", "test=1"));
+            fields.append(("X-Api-Key", "loopback-test"));
+            fields.append(("Content-Type", "application/octet-stream"));
         }
         if (api == "fetch") {
             let request = fetch.request(method, url).with_timeout(limit).with_body(body);

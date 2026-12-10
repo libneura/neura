@@ -98,18 +98,18 @@ export let Instant = module (
         .Pure
         export let compare_to = func(other: Instant) -> Ordering {
             if (epoch_seconds != other.epoch_seconds) {
-                return if (epoch_seconds < other.epoch_seconds) -> Ordering.Less else -> Ordering.Greater;
+                return if (epoch_seconds < other.epoch_seconds) Ordering.Less else Ordering.Greater;
             }
             if (nanos < other.nanos) {
                 return Ordering.Less;
             }
-            return if (nanos > other.nanos) -> Ordering.Greater else -> Ordering.Equal;
+            return if (nanos > other.nanos) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of epoch seconds and nanosecond adjustments.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not moment: Instant) {
+            if (other !is moment: Instant) {
                 return false;
             }
             return epoch_seconds == moment.epoch_seconds && nanos == moment.nanos;
@@ -126,7 +126,7 @@ export let Instant = module (
         /// digits; every int64 second count has a text.
         .Pure
         export override let to_string = func -> string {
-            let [year, month, day] = calendar.civil_of(calendar.floor_div(epoch_seconds, calendar.SecondsPerDay));
+            let (year, month, day) = calendar.civil_of(calendar.floor_div(epoch_seconds, calendar.SecondsPerDay));
             last second_of_day = calendar.floor_mod(epoch_seconds, calendar.SecondsPerDay);
             last time_of_day = second_of_day * calendar.NanosPerSecond + (nanos as int64);
             return calendar.date_text(year, month, day) .. "T" .. calendar.time_text(time_of_day) .. "Z";
@@ -160,12 +160,12 @@ export let Instant = module (
     .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> result.Result<Instant> {
         last scan = new calendar.Scanner(text);
-        let [year, month, day] = calendar.read_date(scan);
+        let (year, month, day) = calendar.read_date(scan);
         scan.expect(84, "'T'");
         last time_of_day = calendar.read_time(scan);
         last offset = calendar.read_offset(scan);
         scan.finish();
-        return result.Result<Instant>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<Instant>.Err(scan.failure());
         last whole = calendar.floor_div(time_of_day, calendar.NanosPerSecond);
         last seconds = calendar.epoch_day_of(year, month, day) * calendar.SecondsPerDay + whole - (offset as int64);
         return result.Result<Instant>.Ok(new Instant(seconds, (time_of_day - whole * calendar.NanosPerSecond) as int));

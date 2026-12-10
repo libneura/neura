@@ -90,7 +90,7 @@ export let Masque = module (
 
         /// @brief Equal pseudo-header values and fields.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ConnectRequest) {
+            if (other !is that: ConnectRequest) {
                 return false;
             }
             return to_string() == that.to_string() && fields.equals(that.fields);
@@ -152,7 +152,7 @@ export let Masque = module (
     /// `/.well-known/masque/udp/192.0.2.6/443/`.
     .NoDiscard
     export let udp_path = func(target_host: string, target_port: int) -> Result<string> {
-        return Result<string>.Err(failure(ParseErrorKind.InvalidCharacter, 0, "invalid target_host")) unless is_valid_host(target_host);
+        return unless (is_valid_host(target_host)) Result<string>.Err(failure(ParseErrorKind.InvalidCharacter, 0, "invalid target_host"));
         if (target_port < 1 || target_port > 65535) {
             return Result<string>.Err(failure(ParseErrorKind.OutOfRange, 0, "target_port outside 1 through 65535"));
         }
@@ -164,8 +164,8 @@ export let Masque = module (
     /// `target` is `*`, a host, or an address with an optional `/length`; `ipproto` is `*` or 0 through 255.
     .NoDiscard
     export let ip_path = func(target: string, ipproto: string) -> Result<string> {
-        return Result<string>.Err(failure(ParseErrorKind.InvalidCharacter, 0, "invalid target")) unless is_valid_ip_target(target);
-        return Result<string>.Err(failure(ParseErrorKind.OutOfRange, 0, "ipproto is not * or 0 through 255")) unless is_valid_ipproto(ipproto);
+        return unless (is_valid_ip_target(target)) Result<string>.Err(failure(ParseErrorKind.InvalidCharacter, 0, "invalid target"));
+        return unless (is_valid_ipproto(ipproto)) Result<string>.Err(failure(ParseErrorKind.OutOfRange, 0, "ipproto is not * or 0 through 255"));
         return Result<string>.Ok("/.well-known/masque/ip/" .. expand(target) .. "/" .. expand(ipproto) .. "/");
     };
 
@@ -197,7 +197,7 @@ export let Masque = module (
         let start = 0;
         for (let i = 0; i < value.byte_length; i++) {
             last b = value.byte_at(i);
-            if (not is_unreserved(b)) {
+            if (!is_unreserved(b)) {
                 last high = (b / 16) as int;
                 last low = (b % 16) as int;
                 if (start < i) {
@@ -281,9 +281,9 @@ export let Masque = module (
             return is_valid_host(target);
         }
         last address = target.slice(0, slash);
-        return false unless is_valid_host(address);
+        return unless (is_valid_host(address)) false;
         last length = small_number(target.slice(slash + 1, target.byte_length), 3);
-        last limit = strings.contains(address, ":") ? 128 : 32;
+        last limit = if (strings.contains(address, ":")) 128 else 32;
         return length >= 0 && length <= limit;
     };
 

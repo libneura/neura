@@ -58,7 +58,7 @@ export let DynamicCertResolver = module (
 
         /// @brief Equal when the chain, key and trust bundle are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: CertificateBundle) {
+            if (other !is that: CertificateBundle) {
                 return false;
             }
             return chain_pem == that.chain_pem && private_key_pem == that.private_key_pem
@@ -123,8 +123,8 @@ export let DynamicCertResolver = module (
             }
             checked_at = now;
             last observed = snapshot(watched_paths)?;
-            last file_changed = not same_files(watched_files, observed);
-            if (not changed()? && not file_changed) {
+            last file_changed = !same_files(watched_files, observed);
+            if (!changed()? && !file_changed) {
                 return Result<bool>.Ok(false);
             }
             last replaced = reload()?;
@@ -245,8 +245,8 @@ export let DynamicCertResolver = module (
             || strings.index_of_from(key, "-----END ", begin) < 0) {
             return invalid("the key is not a PEM private key");
         }
-        return if (candidate.trust_pem.byte_length > 0 && count_certificates(candidate.trust_pem) < 1) -> invalid("the trust bundle holds no complete PEM certificate")
-            else -> Result<CertificateBundle>.Ok(candidate);
+        return if (candidate.trust_pem.byte_length > 0 && count_certificates(candidate.trust_pem) < 1) invalid("the trust bundle holds no complete PEM certificate")
+            else Result<CertificateBundle>.Ok(candidate);
     };
 
     /// @brief The number of complete BEGIN/END CERTIFICATE blocks.

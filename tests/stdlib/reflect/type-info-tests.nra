@@ -18,7 +18,7 @@ let TypeInfoTests = module (
     };
 
     export let test_from_parts_builds_the_record = func() -> void {
-        let info = reflect.from_parts([5, "Circle", "App.Circle"]);
+        let info = reflect.from_parts((5, "Circle", "App.Circle"));
         test.assert(info.kind == kinds.TypeKind.Class);
         test.assert_equal_string("Circle", info.name);
         test.assert_equal_string("App.Circle", info.qualified_name);

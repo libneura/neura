@@ -13,7 +13,7 @@ import Std.Core.Result as result;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let [out, incoming, closer] = channels.open<int>(0);
+        let (out, incoming, closer) = channels.open<int>(0);
         let spins: int64 = 0;
         let received = false;
         scope (request) {

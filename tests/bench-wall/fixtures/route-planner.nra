@@ -176,7 +176,7 @@ export let RoutePlanner = module:program.Entry (
             stamp = lists.filled<int>(roads.size(), -1);
         };
 
-        let distance_of = func(node: int) -> int64 => stamp[node] == query ? distance[node] : Unreached;
+        let distance_of = func(node: int) -> int64 => if (stamp[node] == query) distance[node] else Unreached;
 
         let reach = func(node: int, minutes: int64, from: int) {
             stamp[node] = query;

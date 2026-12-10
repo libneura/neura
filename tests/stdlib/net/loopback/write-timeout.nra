@@ -74,8 +74,8 @@ export let Main = module:program.Entry (
         last data = result.expect<uint8[list]>(hex.decode(text), "data");
         last outcome = client.write(data);
         last count = timed_out_after(outcome);
-        console.print_line(count >= 0 ? "write: TimedOut after " .. count.to_string() .. " bytes of " .. Size.to_string()
-            : "write: " .. text_of(outcome));
+        console.print_line(if (count >= 0) "write: TimedOut after " .. count.to_string() .. " bytes of " .. Size.to_string()
+            else "write: " .. text_of(outcome));
         last second = client.write(strings.to_bytes("more"));
         console.print_line("second write: the same error: " .. (text_of(second) == text_of(outcome)).to_string());
         console.print_line("read: " .. strings.from_bytes_lossy(result.expect<uint8[list]>(client.read(64), "read")));

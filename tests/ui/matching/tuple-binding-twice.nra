@@ -1,8 +1,8 @@
 // Edge case 32: a name bound twice in a tuple pattern.
 import * from Std.Core.Optional;
-let Shape = enum (Dot, Line(int), Box { size: [int, int], label: Optional<string> });
+let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
 let Tree = enum (Leaf(int), Node(Tree, Tree));
 let Light = enum (Red, Yellow, Green);
-let pair = func(a: int, b: int) -> int => match ([a, b]) {
-    [a, a] => a,
+let pair = func(a: int, b: int) -> int => match ((a, b)) {
+    (a, a) => a,
 };

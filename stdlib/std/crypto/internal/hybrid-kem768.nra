@@ -33,10 +33,10 @@ export let HybridKem768 = module (
     let invalid = func<T>(code: string, text: string) -> Result<T> => Result<T>.Err(error.custom(code, text));
 
     export let expand = func(seed: uint8[list], x_wing: bool) -> uint8[list] {
-        if (seed.length != (x_wing ? ScalarLength : ExpandedSeedLength)) {
+        if (seed.length != (if (x_wing) ScalarLength else ExpandedSeedLength)) {
             trap_with_message("invalid argument: wrong hybrid KEM seed length");
         }
-        return x_wing ? sha3.shake256(seed, ExpandedSeedLength) : words.copy(seed);
+        return if (x_wing) sha3.shake256(seed, ExpandedSeedLength) else words.copy(seed);
     };
 
     let ml_private = func(kem: ml_kem.MlKem, expanded: uint8[list]) -> ml_kem.MlKemPrivateKey {
@@ -55,7 +55,7 @@ export let HybridKem768 = module (
         }
         last kem = new_kem();
         let _ = kem.parse_public_key(words.slice(bytes, 0, MlKeyLength))?;
-        if (not x_wing) {
+        if (!x_wing) {
             last x = words.slice(bytes, MlKeyLength, PublicKeyLength);
             // With the clamped 2^254 scalar, this tests for low-order points without introducing a blocklist.
             if (constant_time.ct_eq(x25519.x25519(words.zeros(ScalarLength), x), words.zeros(ScalarLength))) {
@@ -80,7 +80,7 @@ export let HybridKem768 = module (
         let combined = words.copy(shared_ml.expose());
         words.append_all(combined, shared_x);
         shared_ml.wipe();
-        if (not x_wing) {
+        if (!x_wing) {
             last secret = new SecretBytes(combined);
             words.wipe(combined);
             return secret;
@@ -123,7 +123,7 @@ export let HybridKem768 = module (
         let private_x = words.slice(expanded, 64, ExpandedSeedLength);
         let shared_x = x25519.x25519(private_x, ciphertext_x);
         words.wipe(private_x);
-        if (not x_wing && constant_time.ct_eq(shared_x, words.zeros(ScalarLength))) {
+        if (!x_wing && constant_time.ct_eq(shared_x, words.zeros(ScalarLength))) {
             words.wipe(shared_x);
             return invalid<SecretBytes>("crypto.invalid_ciphertext", "X25519 share is a low-order point");
         }

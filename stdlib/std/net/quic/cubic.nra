@@ -124,7 +124,7 @@ export let Cubic = module (
                 }
             }
             last t = (now_nanos - epoch_start) / 1000000;
-            last rtt = (delay_nanos < 0 ? 0 : delay_nanos) / 1000000;
+            last rtt = (if (delay_nanos < 0) 0 else delay_nanos) / 1000000;
             let target = w_cubic(t + rtt, k, w_max, max_datagram_size);
             if (target < cwnd) {
                 target = cwnd;
@@ -163,7 +163,7 @@ export let Cubic = module (
             cwnd_prior = cwnd;
             last reduced = cwnd * 7 / 10;
             last floor = minimum_window(max_datagram_size);
-            threshold = reduced > floor ? reduced : floor;
+            threshold = if (reduced > floor) reduced else floor;
             cwnd = threshold;
         };
 
@@ -191,8 +191,8 @@ export let Cubic = module (
     /// windows in bytes; 0 when `w_max` is not above `cwnd_epoch`.
     .Pure
     export let k_millis = func(w_max: int64, cwnd_epoch: int64, max_datagram_size: int64) -> int64 {
-        return if (w_max <= cwnd_epoch) -> 0
-            else -> integer_cube_root((w_max - cwnd_epoch) * 5000000000 / (2 * max_datagram_size));
+        return if (w_max <= cwnd_epoch) 0
+            else integer_cube_root((w_max - cwnd_epoch) * 5000000000 / (2 * max_datagram_size));
     };
 
     /// @brief W_cubic(t) in bytes for `t_millis` into the epoch (see the module documentation).
@@ -211,7 +211,7 @@ export let Cubic = module (
         last whole = 2 * max_datagram_size * (cube / 1000000000);
         last part = 2 * max_datagram_size * (cube % 1000000000);
         last offset = whole / 5 + ((whole % 5) * 1000000000 + part) / 5000000000;
-        let result = negative ? w_max - offset : w_max + offset;
+        let result = if (negative) w_max - offset else w_max + offset;
         if (result < 0) {
             result = 0;
         }
@@ -222,7 +222,7 @@ export let Cubic = module (
     /// `full_alpha` (W_est has reached cwnd_prior), rounded down.
     .Pure
     export let w_est_increase = func(acked: int64, max_datagram_size: int64, cwnd: int64, full_alpha: bool) -> int64 =>
-        full_alpha ? acked * max_datagram_size / cwnd : 9 * acked * max_datagram_size / (17 * cwnd);
+        if (full_alpha) acked * max_datagram_size / cwnd else 9 * acked * max_datagram_size / (17 * cwnd);
 
     /// @brief The largest n with n^3 <= value (value non-negative).
     .Pure

@@ -80,7 +80,7 @@ let Main = module:program.Entry (
         host.end_batch();
         root.run();
         last contact = router.current_page();
-        if (not contact) {
+        if (!contact) {
             trap_with_message("the mounted router has no contact page");
         }
         host.submit(2, contact, form.on_submit(send));

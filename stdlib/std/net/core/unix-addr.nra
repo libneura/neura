@@ -46,7 +46,7 @@ export let UnixAddr = module (
 
         /// @brief Tests whether another object is a `UnixAddr` of the same kind and name.
         export override let equals = func(other: class) -> bool {
-            if (other is not address: UnixAddr) {
+            if (other !is address: UnixAddr) {
                 return false;
             }
             return is_abstract == address.is_abstract && path == address.path;
@@ -59,7 +59,7 @@ export let UnixAddr = module (
 
         /// @brief The path, or `@` followed by the abstract name.
         .Pure
-        export override let to_string = func -> string => is_abstract ? "@" .. path : path;
+        export override let to_string = func -> string => if (is_abstract) "@" .. path else path;
     );
 
     /// @brief The address of a filesystem path; traps when the path is empty, longer than 107 bytes, or
@@ -79,7 +79,7 @@ export let UnixAddr = module (
     .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> Result<UnixAddr> {
         last abstract_namespace = text.byte_length > 0 && text.byte_at(0) == 64;
-        last start = abstract_namespace ? 1 : 0;
+        last start = if (abstract_namespace) 1 else 0;
         last name = text.slice(start, text.byte_length);
         if (name.byte_length == 0) {
             return failed(ParseErrorKind.Empty, text.byte_length, "empty Unix socket name");
@@ -87,7 +87,7 @@ export let UnixAddr = module (
         if (name.byte_length > MaxNameBytes) {
             return failed(ParseErrorKind.OutOfRange, start + MaxNameBytes, "Unix socket name longer than 107 bytes");
         }
-        if (not abstract_namespace) {
+        if (!abstract_namespace) {
             for (let i = 0; i < name.byte_length; i++) {
                 if (name.byte_at(i) == 0) {
                     return failed(ParseErrorKind.InvalidCharacter, i, "NUL byte in a Unix socket path");
@@ -105,7 +105,7 @@ export let UnixAddr = module (
         if (name.byte_length > MaxNameBytes) {
             return "name longer than 107 bytes";
         }
-        if (not abstract_namespace) {
+        if (!abstract_namespace) {
             for (let i = 0; i < name.byte_length; i++) {
                 if (name.byte_at(i) == 0) {
                     return "NUL byte in a path";

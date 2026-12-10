@@ -79,7 +79,7 @@ let Peano = module (
 
     export let GuardedMethod = law (
         for? flag: Flag;
-        claim: { (flag == nil ? false : flag.value()) == (flag == nil ? false : flag.enabled) : bool };
+        claim: { (if (flag == nil) false else flag.value()) == (if (flag == nil) false else flag.enabled) : bool };
     );
         | proof: {==};
 

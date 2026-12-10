@@ -29,9 +29,9 @@ let JwsSigningTests = module (
             let key = test.assert_ok(jwk.parse_hmac_signing(text, alg));
             defer key.wipe();
             last payload = cases.bytes(rows[i + 4]);
-            last signed = i < 12
-                ? test.assert_ok(jws.sign_hmac(payload, key, cases.text(rows[i + 3])))
-                : test.assert_ok(jws.sign_hmac(payload, key));
+            last signed = if (i < 12)
+                test.assert_ok(jws.sign_hmac(payload, key, cases.text(rows[i + 3])))
+                else test.assert_ok(jws.sign_hmac(payload, key));
             test.assert_equal_string(rows[i + 5], signed);
             let verifier = test.assert_ok(jwk.parse_hmac(text, alg));
             defer verifier.wipe();
@@ -67,17 +67,17 @@ let JwsSigningTests = module (
         last rows = vectors.ec_cases;
         for (let i = 0; i < rows.length; i += 7) {
             last algorithm = rows[i + 1];
-            last curve = algorithm == "ES256" ? ecdsa.Curve.P256
-                : (algorithm == "ES384" ? ecdsa.Curve.P384 : ecdsa.Curve.P521);
+            last curve = if (algorithm == "ES256") ecdsa.Curve.P256
+                else (if (algorithm == "ES384") ecdsa.Curve.P384 else ecdsa.Curve.P521);
             let key = test.assert_ok(ecdsa.parse_private_key(curve, cases.bytes(rows[i + 2])));
             defer key.wipe();
             last payload = cases.bytes(rows[i + 5]);
-            last signed = algorithm == "ES384" ? test.assert_ok(jws.sign_ec(payload, key))
-                : test.assert_ok(jws.sign_ec(payload, key, cases.text(rows[i + 4])));
+            last signed = if (algorithm == "ES384") test.assert_ok(jws.sign_ec(payload, key))
+                else test.assert_ok(jws.sign_ec(payload, key, cases.text(rows[i + 4])));
             test.assert_equal_string(rows[i + 6], signed);
             last parts = strings.split(signed, ".");
             last raw = test.assert_ok(base64.decode_url_unpadded(parts[2]));
-            test.assert(raw.length == (algorithm == "ES256" ? 64 : (algorithm == "ES384" ? 96 : 132)));
+            test.assert(raw.length == (if (algorithm == "ES256") 64 else (if (algorithm == "ES384") 96 else 132)));
             last verifier = test.assert_ok(jwk.parse_ec(cases.text(rows[i + 3]), curve));
             test.assert_equal_string(rows[i + 5], hex.encode(test.assert_ok(jws.verify<jwk.EcKey>(signed, verifier))));
             let _ = test.assert_err(jws.sign_ec(payload, key, "{\"alg\":\"RS256\"}"));

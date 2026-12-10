@@ -1,0 +1,3 @@
+// A generic body is lowered once, whether or not it is instantiated, so a
+// character literal in one that is never instantiated has its fix too.
+let never = func<T>(value: T) -> byte => 'A';

@@ -17,7 +17,7 @@ import * from Std.Core.Unit;
 .Since("0.1.0")
 export let SystemClock = module (
     /// @brief Carries the provider's UTC epoch seconds and nanosecond fraction or an error code.
-    let WallOutcome = enum (Ok([int64, int]), Error(uint32));
+    let WallOutcome = enum (Ok((int64, int)), Error(uint32));
     /// @brief Carries a monotonic nanosecond reading or a provider error code.
     let NanosOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
@@ -54,7 +54,7 @@ export let SystemClock = module (
         /// nanoseconds. Fails with Cancelled when the task's scope is cancelled first.
         export let sleep = func(span: Duration) -> result.Result<Unit> {
             last nanos = span.to_nanos();
-            return match (sleep_for(nanos < 0 ? 0 : nanos)) {
+            return match (sleep_for(if (nanos < 0) 0 else nanos)) {
                 DoneOutcome.Ok => result.Result<Unit>.Ok(Unit.Value),
                 DoneOutcome.Error(code) => result.Result<Unit>.Err(host_error.io(code, "sleep failed", "")),
             };

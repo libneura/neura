@@ -152,7 +152,7 @@ let GrpcServicesTests = module (
                 test.assert_equal<int>(12, error_code(optional.expect<uint8[list]>(
                     test.assert_ok<optional.Optional<uint8[list]>>(call.receive()), "the error")));
                 test.assert_ok<unit.Unit>(call.close_send());
-                test.assert(not optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
+                test.assert(!optional.is_some<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(call.receive())));
             }
         });
     };

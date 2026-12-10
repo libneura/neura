@@ -485,6 +485,11 @@ let letter = 'a';
     numbers = re.findall(r'<span class="n">([^<]*)</span>', highlighted)
     same("site: numeric separators, exponent and suffix", repr(numbers),
          repr(["1'200s32", "1.0'25e-1'0bf16"]))
+    # A byte literal is one string token with its `b`; a name that ends in
+    # `b`, or a `b` apart from the quote, is a name before a literal.
+    source = "let a = b'}'; // b'x'\nlet q = b'\\'', c = ab'A', d = b 'B';\n"
+    strings = re.findall(r'<span class="s">([^<]*)</span>', site_docs.highlight("neura", source))
+    same("site: a byte literal is one string with its b", repr(strings), repr(["b'}'", "b'\\''", "'A'", "'B'"]))
 
 
 def wiki(label: str, change, problem: str | None) -> None:
@@ -858,9 +863,62 @@ def expectation_shift() -> None:
     same("expectation shift: a column inside an edit", str(inside.position(1, 7)), "None")
     same("expectation shift: the start of an edit", str(inside.position(1, 5)), "(1, 5)")
     same("expectation shift: a column after the edits", str(inside.position(1, 12)), "(1, 9)")
+    # A deletion that could stand one place further, " new" or "new " before
+    # "with", keeps the column of the text after it at its start.
+    slid = module.SourceShift("let s = new with(u) {};\n", "let s = with(u) {};\n")
+    same("expectation shift: the start of a deletion that can slide", str(slid.position(1, 9)), "(1, 9)")
+    same("expectation shift: inside a deletion that can slide", str(slid.position(1, 10)), "None")
+    same("expectation shift: after a deletion that can slide", str(slid.position(1, 13)), "(1, 9)")
+    # A marker's column is its place after the gutter: a caret run that
+    # began at a deleted `new ` now begins at `with` (the old reading, one
+    # column further, took it as inside the edit), and one that did not
+    # move with the edit is still refused.
+    line = module.LineShift("let s = new with(u) {};", "let s = with(u) {};")
+    same("expectation shift: a marker that began at a deleted word",
+         str(module.moved_markers("         ^^^^^^^^^^^^^", "         ^^^^^^^^^", line)), "True")
+    same("expectation shift: a marker that did not follow the edit",
+         str(module.moved_markers("         ^^^^^^^^^^^^^", "     ^^^^^^^^^", line)), "False")
     # Columns count bytes, as the lexer does.
     wide = module.SourceShift("let é = not x;\n", "let é = !x;\n")
     same("expectation shift: columns in bytes", str(wide.position(1, 14)), "(1, 11)")
+
+    # --jobs checks the expectations in several processes and reports what
+    # one process reports: the same count and the same problems in the same
+    # order. Two commits of a scratch repository: one expectation moved
+    # with its source, one with a changed message, one removed.
+    with tempfile.TemporaryDirectory(prefix="neura-shift-") as directory:
+        root = Path(directory)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"]
+        subprocess.run([*git, "init", "-q"], cwd=root, check=True)
+        area = root / "tests" / "ui" / "a"
+        area.mkdir(parents=True)
+        for name in ("t", "u", "v"):
+            (area / f"{name}.nra").write_text(SHIFT_OLD_SOURCE, encoding="utf-8")
+            (area / f"{name}.stderr").write_text(SHIFT_OLD.replace("t.nra", f"{name}.nra"), encoding="utf-8")
+        subprocess.run([*git, "add", "-A"], cwd=root, check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "old"], cwd=root, check=True)
+        for name in ("t", "u"):
+            (area / f"{name}.nra").write_text(SHIFT_NEW_SOURCE, encoding="utf-8")
+        (area / "t.stderr").write_text(SHIFT_NEW, encoding="utf-8")
+        (area / "u.stderr").write_text(SHIFT_NEW.replace("t.nra", "u.nra").replace("unknown name", "unknown"),
+                                       encoding="utf-8")
+        (area / "v.stderr").unlink()
+        subprocess.run([*git, "add", "-A"], cwd=root, check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "new"], cwd=root, check=True)
+        saved = module.ROOT
+        module.ROOT = root
+        try:
+            alone = module.run("HEAD~1", "HEAD", ["tests/ui"], 1)
+            module.show.cache_clear()
+            module.source_shift.cache_clear()
+            parallel = module.run("HEAD~1", "HEAD", ["tests/ui"], 3)
+        finally:
+            module.ROOT = saved
+            module.show.cache_clear()
+            module.source_shift.cache_clear()
+        same("expectation shift: one process", f"{alone[0]} checked, {len(alone[1])} problems",
+             "2 checked, 2 problems")
+        same("expectation shift: --jobs reports what one process reports", str(parallel), str(alone))
 
 
 def migration_images() -> None:
@@ -990,6 +1048,18 @@ def migration_images() -> None:
         "-let.promote words = import:App.Words;\n+import App.Words as words;\n+import * from App.Words;\n"
         "@@ -4 +5,2 @@\n-let text = import:Std.Text;\n+import Std.Text as text;\n+import * from App.Words;\n"
         "@@ -9,0 +11 @@\n+import extensions from App.Words;\n"))), "[('tests/a.nra', 2)]")
+    # A typed fix of the char-literal category converts the byte literal; a
+    # conversion that replaced no character literal, a byte literal without
+    # one, and a conversion of a parenthesised difference are not expected.
+    same("migration listings: the lines that convert a byte literal that was a character literal", str(sorted(
+        module.byte_casts(
+            "diff --git a/tests/a.nra b/tests/a.nra\n--- a/tests/a.nra\n+++ b/tests/a.nra\n"
+            "@@ -3,2 +3,2 @@\n-let c: int32 = 'A';\n-let w: int64 = '\\u{E9}';\n"
+            "+let c: int32 = b'A' as int32;\n+let w: int64 = b'\\xE9' as int64;\n"
+            "@@ -7 +7 @@\n-let b = 'B';\n+let b = b'B';\n"
+            "@@ -9 +9 @@\n-let n = (x - '0') as int;\n+let n = (x - b'0') as int;\n"
+            "@@ -12,0 +12 @@\n+let added = b'C' as int32;\n"))),
+        "[('tests/a.nra', 3), ('tests/a.nra', 4)]")
     # Two classes of one shape in one owner are told apart by their place, so
     # a type that names the other one is a difference.
     twins = lambda number: [
@@ -1368,6 +1438,10 @@ def main() -> int:
     }
     diagnostics("a reserved code with an explain page", {**reserved, "src/lexer.cpp": None}, None)
     diagnostics("a reserved code that an active diagnostic uses", reserved, "E0101 is reserved but is declared active or emitted")
+    retired = {**reserved, "src/util/diagnostic_codes.def": DIAGNOSTIC_FILES["src/util/diagnostic_codes.def"]
+                                                           .replace("NEURA_DIAGNOSTIC", "NEURA_RETIRED_DIAGNOSTIC")}
+    diagnostics("a retired code with its page", {**retired, "src/lexer.cpp": None}, None)
+    diagnostics("a retired code that a diagnostic still uses", retired, "E0101 is retired but is declared active or emitted")
     examples("a run without expected output", {"docs/A.md": block("run")}, "must be followed by a ```text block")
     examples("a run followed by another kind of block", {"docs/A.md": block("run") + "\n```sh\nls\n```\n"},
              "must be followed by a ```text block")

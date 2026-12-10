@@ -15,7 +15,7 @@ let Entry = module:program.Entry (
             console.print_line(value.to_string());
         }
 
-        if (let [valid, text]: [bool, string] = [false, "outer"]; valid) {
+        if (let (valid, text): (bool, string) = (false, "outer"); valid) {
             console.print_line("unreachable");
         } else if (let value = next(); value == 2) {
             console.print_line(text);

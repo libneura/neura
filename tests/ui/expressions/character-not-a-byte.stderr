@@ -1,44 +1,44 @@
-error[E0260]: character literal is not one byte
+error[E0260]: byte literal is not one byte
  --> $DIR/character-not-a-byte.nra:3:14
   |
-3 | let accent = 'é';
-  |              ^^^ this character is not ASCII
+3 | let accent = b'é';
+  |              ^^^^ this character is not ASCII
   |
-  = note: a character literal names one byte; \xHH writes any byte
-  = help: use Std.Core.Character for a Unicode code point, or a string literal for text
+  = note: a byte literal names one byte; \xHH writes any byte
+  = help: use a string literal for text
 
-error[E0260]: character literal is not one byte
+error[E0260]: byte literal is not one byte
  --> $DIR/character-not-a-byte.nra:4:12
   |
-4 | let euro = '€';
-  |            ^^^ this character is not ASCII
+4 | let euro = b'€';
+  |            ^^^^ this character is not ASCII
   |
-  = note: a character literal names one byte; \xHH writes any byte
-  = help: use Std.Core.Character for a Unicode code point, or a string literal for text
+  = note: a byte literal names one byte; \xHH writes any byte
+  = help: use a string literal for text
 
-error[E0260]: character literal is not one byte
- --> $DIR/character-not-a-byte.nra:5:14
+error[E0261]: unknown escape in byte literal
+ --> $DIR/character-not-a-byte.nra:5:16
   |
-5 | let escape = '\u{100}';
-  |              ^^^^^^^^^ this escape is U+0100, above U+00FF
+5 | let escape = b'\u{100}';
+  |                ^^^^^^^ a byte literal has no \u escape
   |
-  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits, and \u{H} with one to six hexadecimal digits and a value up to FF
-  = help: use Std.Core.Character for a Unicode code point, such as Character.of(0x100), or a string literal for text
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
+  = help: a byte literal writes a byte as \xHH, with two hexadecimal digits up to FF
 
-error[E0260]: character literal is not one byte
- --> $DIR/character-not-a-byte.nra:6:13
+error[E0261]: unknown escape in byte literal
+ --> $DIR/character-not-a-byte.nra:6:15
   |
-6 | let emoji = '\u{1F600}';
-  |             ^^^^^^^^^^^ this escape is U+1F600, above U+00FF
+6 | let emoji = b'\u{1F600}';
+  |               ^^^^^^^^^ a byte literal has no \u escape
   |
-  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits, and \u{H} with one to six hexadecimal digits and a value up to FF
-  = help: use Std.Core.Character for a Unicode code point, such as Character.of(0x1F600), or a string literal for text
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
+  = help: a byte literal writes a byte as \xHH, with two hexadecimal digits up to FF
 
-error[E0261]: character literal holds more than one character
+error[E0261]: byte literal holds more than one character
  --> $DIR/character-not-a-byte.nra:7:15
   |
-7 | let several = 'éa';
-  |               ^^^^ a character literal holds one character
+7 | let several = b'éa';
+  |               ^^^^^ a byte literal holds one character
   |
 help: use double quotes for a string
   |

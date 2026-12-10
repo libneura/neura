@@ -100,16 +100,16 @@ export let QuicStream = module (
             };
         };
 
-        let finish_result = func(written: [int, int, int64, bool]) -> Result<bool> {
-            let [count, ending, code, acknowledged] = written;
+        let finish_result = func(written: (int, int, int64, bool)) -> Result<bool> {
+            let (count, ending, code, acknowledged) = written;
             if (ending != 0) {
                 return Result<bool>.Err(ended(ending, code));
             }
             return Result<bool>.Ok(acknowledged);
         };
 
-        let read_result = func(read: [uint8[list], int, int64], maximum: int) -> Result<Optional<uint8[list]>> {
-            let [data, ending, code] = read;
+        let read_result = func(read: (uint8[list], int, int64), maximum: int) -> Result<Optional<uint8[list]>> {
+            let (data, ending, code) = read;
             // An answer longer than the read allowed is an error, never trusted.
             if (data.length > maximum) {
                 return Result<Optional<uint8[list]>>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other,
@@ -119,17 +119,17 @@ export let QuicStream = module (
             if (ending != 0) {
                 return Result<Optional<uint8[list]>>.Err(ended(ending, code));
             }
-            return Result<Optional<uint8[list]>>.Ok(data.length == 0 ? Optional<uint8[list]>.None
-                : Optional<uint8[list]>.Some(data));
+            return Result<Optional<uint8[list]>>.Ok(if (data.length == 0) Optional<uint8[list]>.None
+                else Optional<uint8[list]>.Some(data));
         };
 
-        let write_result = func(written: [int, int, int64, bool], expected: int) -> Result<Unit> {
-            let [count, ending, code, acknowledged] = written;
+        let write_result = func(written: (int, int, int64, bool), expected: int) -> Result<Unit> {
+            let (count, ending, code, acknowledged) = written;
             if (ending != 0) {
                 return Result<Unit>.Err(ended(ending, code));
             }
-            return count == expected ? bytes.ok()
-                : Result<Unit>.Err(bytes.no_progress("QUIC stream write stopped after " .. count.to_string()
+            return if (count == expected) bytes.ok()
+                else Result<Unit>.Err(bytes.no_progress("QUIC stream write stopped after " .. count.to_string()
                     .. " of " .. expected.to_string() .. " bytes", label));
         };
 
@@ -138,8 +138,8 @@ export let QuicStream = module (
                 return errors.custom("quic.stream_reset", "the peer reset stream " .. id.to_string()
                     .. " with application error " .. code.to_string());
             }
-            return errors.custom("quic.connection_closed", (ending == 2 ? "the peer closed the connection with "
-                .. "application error " : "the connection closed with transport error ") .. code.to_string());
+            return errors.custom("quic.connection_closed", (if (ending == 2) "the peer closed the connection with "
+                .. "application error " else "the connection closed with transport error ") .. code.to_string());
         };
 
         /// @brief The provider's connection ID, for `Std.Net.Quic.QuicPending`.
@@ -153,7 +153,7 @@ export let QuicStream = module (
         /// @brief What a read of at most `maximum` bytes answered, as `read` returns it; for
         /// `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let read_answered = func(answer: [uint8[list], int, int64], maximum: int)
+        export let read_answered = func(answer: (uint8[list], int, int64), maximum: int)
             -> Result<Optional<uint8[list]>> => read_result(answer, maximum);
 
         /// @brief The error of a failed read, as `read` returns it; for `Std.Net.Quic.QuicPending`.
@@ -163,7 +163,7 @@ export let QuicStream = module (
 
         /// @brief What a write of `expected` bytes answered, as `write` returns it; for `Std.Net.Quic.QuicPending`.
         .Hidden
-        export let write_answered = func(answer: [int, int, int64, bool], expected: int) -> Result<Unit> =>
+        export let write_answered = func(answer: (int, int, int64, bool), expected: int) -> Result<Unit> =>
             write_result(answer, expected);
 
         /// @brief The error of a failed write, as `write` returns it; for `Std.Net.Quic.QuicPending`.

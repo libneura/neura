@@ -119,8 +119,8 @@ let UiCommandsTests = module (
     // the remount too, and the work saw the cancellation.
     export let test_unmount_and_remount_discard = func() -> void {
         let trace: string[list] = new;
-        const [open_gate, gate, _] = channels.open<int32>(4);
-        const [report, reports, _] = channels.open<string>(4);
+        const (open_gate, gate, _) = channels.open<int32>(4);
+        const (report, reports, _) = channels.open<string>(4);
         let command = new commands.Command<int32, int32>(new func(value: int32) -> result.Result<int32> {
             match (gate.receive()) {
                 channels.Received.Value(extra) => {
@@ -200,7 +200,7 @@ let UiCommandsTests = module (
     // its completion is discarded.
     export let test_cancel_running = func() -> void {
         let trace: string[list] = new;
-        const [open_gate, gate, _] = channels.open<int32>(4);
+        const (open_gate, gate, _) = channels.open<int32>(4);
         let command = new commands.Command<int32, int32>(new func(value: int32) -> result.Result<int32> {
             match (gate.receive()) {
                 channels.Received.Value(extra) => {
@@ -230,7 +230,7 @@ let UiCommandsTests = module (
     // A gated run that is opened completes normally, in the turn after the event that opened it.
     export let test_gate_opened_by_event = func() -> void {
         let trace: string[list] = new;
-        const [open_gate, gate, _] = channels.open<int32>(4);
+        const (open_gate, gate, _) = channels.open<int32>(4);
         let command = new commands.Command<int32, int32>(new func(value: int32) -> result.Result<int32> {
             match (gate.receive()) {
                 channels.Received.Value(extra) => {
@@ -289,7 +289,7 @@ let UiCommandsTests = module (
     // leaves no run in flight.
     export let test_close_with_run_in_flight = func() -> void {
         let trace: string[list] = new;
-        const [open_gate, gate, _] = channels.open<int32>(4);
+        const (open_gate, gate, _) = channels.open<int32>(4);
         let command = new commands.Command<int32, int32>(new func(value: int32) -> result.Result<int32> {
             let _ = gate.receive();
             return result.Result<int32>.Ok(value);

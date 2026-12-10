@@ -1,8 +1,8 @@
 error[E0202]: expected a field name
- --> $DIR/comma-only.nra:4:29
+ --> $DIR/comma-only.nra:4:25
   |
-4 | let copy = new with(user) { , };
-  |                             ^ expected a field name, found ','
+4 | let copy = with(user) { , };
+  |                         ^ expected a field name, found ','
   |
   = help: a replacement is written 'field: value'
 

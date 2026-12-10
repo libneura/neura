@@ -72,7 +72,7 @@ let Tier3Floats = module:program.Entry (
         return product_of_singles(a, b, depth - 1);
     };
 
-    let flag = func(holds: bool) -> int => holds ? 1 : 0;
+    let flag = func(holds: bool) -> int => if (holds) 1 else 0;
 
     // Every binary64 operation on every pair of values.
     let wide = func(rounds: int32) {

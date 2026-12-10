@@ -117,7 +117,7 @@ let run_case = func(name: string, channel: grpc.GrpcChannel, budget: duration.Du
 // ends the requests and reads the responses.
 let finish = func(name: string, call: grpc.ClientCall, payload: uint8[list]) -> Outcome {
     let sent = 0;
-    last count = is_flood(name) ? FLOOD : name == "send" ? 1 : 0;
+    last count = if (is_flood(name)) FLOOD else if (name == "send") 1 else 0;
     while (sent < count) {
         match (call.send(payload)) {
             result.Result.Ok(_) => {
@@ -204,9 +204,9 @@ export let Main = module:program.Entry (
         last name = args[0];
         last deadline = int64s.parse(args[2]);
         last granularity = int64s.parse(args[3]);
-        last ca = args.length > 4 ? args[4] : "";
+        last ca = if (args.length > 4) args[4] else "";
         if (name == "keep-timeout" || name == "keep-timeout-tcp") {
-            match (name == "keep-timeout" ? keep_timeout(args[1], ca) : keep_timeout_tcp(args[1])) {
+            match (if (name == "keep-timeout") keep_timeout(args[1], ca) else keep_timeout_tcp(args[1])) {
                 result.Result.Ok(line) => {
                     console.print_line(line);
                     return program.ExitCode.Ok;
@@ -221,14 +221,14 @@ export let Main = module:program.Entry (
             result.Result.Ok(channel) => {
                 last limit = result.expect<int64>(deadline, "the deadline");
                 // Built before the clock starts: only the call's own work and waits are timed.
-                last payload = filled(name == "send" ? 200000 : is_flood(name) ? FLOOD_SIZE : 4);
+                last payload = filled(if (name == "send") 200000 else if (is_flood(name)) FLOOD_SIZE else 4);
                 last start = now_millis();
                 last outcome = run_case(name, channel, duration.of_millis(limit), payload);
                 last elapsed = now_millis() - start;
                 last slack = result.expect<int64>(granularity, "the granularity");
-                last timing = outcome.code == 0 ? (elapsed < limit ? "inside" : "late")
-                    : elapsed < limit ? "early" : elapsed <= limit + slack ? "on time" : "late " + elapsed.to_string();
-                last flood = is_flood(name) ? ", " + outcome.sent.to_string() + " sent" : "";
+                last timing = if (outcome.code == 0) (if (elapsed < limit) "inside" else "late")
+                    else if (elapsed < limit) "early" else if (elapsed <= limit + slack) "on time" else "late " + elapsed.to_string();
+                last flood = if (is_flood(name)) ", " + outcome.sent.to_string() + " sent" else "";
                 console.print_line(name + ": status " + outcome.code.to_string() + ", " + outcome.messages.to_string()
                     + " messages, " + timing + flood);
                 if (outcome.text.byte_length > 0) {

@@ -216,10 +216,10 @@ let GrpcH2Tests = module (
             }
             return make_echo_server();
         };
-        let [ready_out, ready_in, ready_closer] = channels.open<int>(4);
-        let [first_out, first_in, first_closer] = channels.open<bool>(1);
-        let [second_out, second_in, second_closer] = channels.open<bool>(1);
-        let [start_out, start_in, start_closer] = channels.open<bool>(2);
+        let (ready_out, ready_in, ready_closer) = channels.open<int>(4);
+        let (first_out, first_in, first_closer) = channels.open<bool>(1);
+        let (second_out, second_in, second_closer) = channels.open<bool>(1);
+        let (start_out, start_in, start_closer) = channels.open<bool>(2);
         let outcome = "";
         scope {
             last control = spawn controller(ready_in, start_out, first_out, second_out);
@@ -281,8 +281,8 @@ let GrpcH2Tests = module (
     export let test_preface_timeout = func() -> void {
         last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
         last connection_settings = new h2.H2Settings().with_timeouts(duration.of_millis(200), duration.of_minutes(5));
-        let [ready_out, ready_in, ready_closer] = channels.open<int>(1);
-        let [done_out, done_in, done_closer] = channels.open<bool>(1);
+        let (ready_out, ready_in, ready_closer) = channels.open<int>(1);
+        let (done_out, done_in, done_closer) = channels.open<bool>(1);
         let outcome = "";
         scope {
             last quiet = spawn silent(listener.local_port, ready_out, done_in);
@@ -364,7 +364,7 @@ let GrpcH2Tests = module (
                     let _ = stream.write(new([b]));
                     pause_for(150);
                 }
-                if (not finished) {
+                if (!finished) {
                     let _ = done.receive();
                 }
                 let _ = stream.close();
@@ -385,8 +385,8 @@ let GrpcH2Tests = module (
     export let test_preface_timeout_bounds_the_whole_preface = func() -> void {
         last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
         last connection_settings = new h2.H2Settings().with_timeouts(duration.of_millis(500), duration.of_minutes(5));
-        let [ready_out, ready_in, ready_closer] = channels.open<int>(1);
-        let [done_out, done_in, done_closer] = channels.open<bool>(2);
+        let (ready_out, ready_in, ready_closer) = channels.open<int>(1);
+        let (done_out, done_in, done_closer) = channels.open<bool>(2);
         let outcome = "";
         scope {
             last slow = spawn trickle(listener.local_port, ready_out, done_in);
@@ -525,7 +525,7 @@ let GrpcH2Tests = module (
         // Another error between them starts the count again.
         last mixed = new serving.AcceptBackoff();
         for (let i = 0; i < 150; i++) {
-            test.assert(mixed.next_pause(i % 50 == 49 ? limit : other) > 0);
+            test.assert(mixed.next_pause(if (i % 50 == 49) limit else other) > 0);
         }
     };
 

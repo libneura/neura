@@ -20,8 +20,8 @@ let Main = module:program.Entry (
     /// @brief Answers GET /hello; everything else is 404.
     let route = func(greeting: string, request: app.Request) -> Result<app.Response> {
         if (request.path == "/hello" && (request.method == "GET" || request.method == "HEAD")) {
-            last name = strings.starts_with(request.query, "name=")
-                ? request.query.slice(5, request.query.byte_length) : "world";
+            last name = if (strings.starts_with(request.query, "name="))
+                request.query.slice(5, request.query.byte_length) else "world";
             return Result<app.Response>.Ok(app.text(200, $"{greeting}, {name}\n"));
         }
         return Result<app.Response>.Ok(app.text(404, "not found\n"));

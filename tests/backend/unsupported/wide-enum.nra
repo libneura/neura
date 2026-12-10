@@ -4,10 +4,10 @@
 import Std.Program as program;
 
 let Wide = enum (
-    Narrow([int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int,
-            int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int]),
-    Long([int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64,
-          int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64]),
+    Narrow((int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int,
+            int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int)),
+    Long((int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64,
+          int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64, int64)),
     Nothing
 );
 

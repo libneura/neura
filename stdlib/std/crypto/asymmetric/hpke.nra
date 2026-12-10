@@ -203,7 +203,7 @@ export let Hpke = module (
         export let init = func(key_kem: Kem, bytes: uint8[list]) {
             crypto_policy.require(Algorithm.Hpke);
             crypto_policy.require(kem_algorithm(key_kem));
-            if (not public_key_ok(key_kem, bytes)) {
+            if (!public_key_ok(key_kem, bytes)) {
                 trap_with_message("invalid argument: not a " .. name(key_kem) .. " public key");
             }
             kem = key_kem;
@@ -215,7 +215,7 @@ export let Hpke = module (
         export let to_bytes = func -> uint8[list] => words.copy(encoded);
 
         export override let equals = func(other: class) -> bool {
-            if (other is not key: HpkePublicKey) {
+            if (other !is key: HpkePublicKey) {
                 return false;
             }
             return key.kem == kem && constant_time.ct_eq(encoded, key.to_bytes());
@@ -311,9 +311,9 @@ export let Hpke = module (
     /// product. An all-zero X25519 or X448 result, or a public key that is not a point, is an empty list.
     let diffie_hellman = func(kem: Kem, private_bytes: uint8[list], public_bytes: uint8[list]) -> uint8[list] {
         if (is_montgomery(kem)) {
-            last shared = kem == Kem.DhKemX25519HkdfSha256 ? montgomery.x25519(private_bytes, public_bytes)
-                : montgomery.x448(private_bytes, public_bytes);
-            return if (constant_time.ct_eq(shared, words.zeros(shared.length))) -> new else -> shared;
+            last shared = if (kem == Kem.DhKemX25519HkdfSha256) montgomery.x25519(private_bytes, public_bytes)
+                else montgomery.x448(private_bytes, public_bytes);
+            return if (constant_time.ct_eq(shared, words.zeros(shared.length))) new else shared;
         }
         last curve = new weierstrass.Curve(curve_of(kem));
         match (curve.decode(public_bytes)) {
@@ -346,7 +346,7 @@ export let Hpke = module (
             return new(kem, labeled_expand(kdf, suite_id, dkp_prk, "sk", new, private_key_length(kem)));
         }
         last curve = new weierstrass.Curve(curve_of(kem));
-        last bitmask: uint8 = kem == Kem.DhKemP521HkdfSha512 ? 1 : 255;
+        last bitmask: uint8 = if (kem == Kem.DhKemP521HkdfSha512) 1 else 255;
         for (let counter in 0 .. 256) {
             let bytes = labeled_expand(kdf, suite_id, dkp_prk, "candidate", new([counter as uint8]),
                 private_key_length(kem));
@@ -388,7 +388,7 @@ export let Hpke = module (
     /// uncompressed point of the curve is `Custom` code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
     export let parse_public_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePublicKey> {
-        if (not public_key_ok(kem, bytes)) {
+        if (!public_key_ok(kem, bytes)) {
             return invalid<HpkePublicKey>("crypto.invalid_key", "not a " .. name(kem) .. " public key");
         }
         return Result<HpkePublicKey>.Ok(new HpkePublicKey(kem, bytes));
@@ -517,7 +517,7 @@ export let Hpke = module (
         /// `crypto.invalid_ciphertext`.
         export let decapsulate = func(private_key: HpkePrivateKey, ciphertext: uint8[list]) -> Result<SecretBytes> {
             check_kem(private_key.kem, kem);
-            if (not public_key_ok(kem, ciphertext)) {
+            if (!public_key_ok(kem, ciphertext)) {
                 return invalid<SecretBytes>("crypto.invalid_ciphertext", "malformed HPKE enc");
             }
             last dh = diffie_hellman(kem, private_key.expose(), ciphertext);
@@ -533,7 +533,7 @@ export let Hpke = module (
             -> Result<SecretBytes> {
             check_kem(private_key.kem, kem);
             check_kem(sender.kem, kem);
-            if (not public_key_ok(kem, ciphertext)) {
+            if (!public_key_ok(kem, ciphertext)) {
                 return invalid<SecretBytes>("crypto.invalid_ciphertext", "malformed HPKE enc");
             }
             last first = diffie_hellman(kem, private_key.expose(), ciphertext);
@@ -700,7 +700,7 @@ export let Hpke = module (
         /// @see [Std.Crypto.Asymmetric.Hpke](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Asymmetric-Hpke)
         .[NoDiscard, Since("0.3.0")]
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SealedMessage) {
+            if (other !is that: SealedMessage) {
                 return false;
             }
             return constant_time.ct_eq(enc, that.enc) && constant_time.ct_eq(ciphertext, that.ciphertext);
@@ -793,8 +793,8 @@ export let Hpke = module (
             last info_hash = labeled_extract(kdf, id, new, "info_hash", info);
             last context = concat(new([new([mode_byte]), psk_id_hash, info_hash]));
             last secret = labeled_extract(kdf, id, shared_secret, "secret", psk);
-            last key = n_k(aead) > 0 ? labeled_expand(kdf, id, secret, "key", context, n_k(aead)) : new;
-            last base_nonce = n_k(aead) > 0 ? labeled_expand(kdf, id, secret, "base_nonce", context, 12) : new;
+            last key = if (n_k(aead) > 0) labeled_expand(kdf, id, secret, "key", context, n_k(aead)) else new;
+            last base_nonce = if (n_k(aead) > 0) labeled_expand(kdf, id, secret, "base_nonce", context, 12) else new;
             last exporter = labeled_expand(kdf, id, secret, "exp", context, n_h(kdf));
             words.wipe(secret);
             return new(id, kdf, aead, key, base_nonce, exporter);
@@ -809,8 +809,8 @@ export let Hpke = module (
             if (auth != (sender.length == 1)) {
                 trap_with_message("invalid argument: an HPKE sender key is needed exactly in the auth modes");
             }
-            last outcome = auth ? dhkem.auth_encapsulate_with(public_key, sender[0], ephemeral)
-                : dhkem.encapsulate_with(public_key, ephemeral);
+            last outcome = if (auth) dhkem.auth_encapsulate_with(public_key, sender[0], ephemeral)
+                else dhkem.encapsulate_with(public_key, ephemeral);
             match (outcome) {
                 Result.Ok(encapsulation) => {
                     last keys = schedule(mode, encapsulation.shared_secret.expose(), info, psk, psk_id);
@@ -866,7 +866,7 @@ export let Hpke = module (
             if (auth != (sender.length == 1)) {
                 trap_with_message("invalid argument: an HPKE sender key is needed exactly in the auth modes");
             }
-            last outcome = auth ? dhkem.auth_decapsulate(private_key, enc, sender[0]) : dhkem.decapsulate(private_key, enc);
+            last outcome = if (auth) dhkem.auth_decapsulate(private_key, enc, sender[0]) else dhkem.decapsulate(private_key, enc);
             match (outcome) {
                 Result.Ok(shared) => {
                     return Result<ReceiverContext>.Ok(new ReceiverContext(schedule(mode, shared.expose(), info, psk, psk_id)));

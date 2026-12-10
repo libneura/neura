@@ -20,7 +20,7 @@ let make = func(i: int) -> Tagged {
     let owner = new Owner();
     owner.name = "owner" + i.to_string();
     owner.score = i;
-    return i % 3 == 0 ? Tagged.Plain(i) : i % 3 == 1 ? Tagged.Owned(owner, i) : Tagged.Pair(Leaf.Owned(owner, i), new Link(Tagged.Plain(i)));
+    return if (i % 3 == 0) Tagged.Plain(i) else if (i % 3 == 1) Tagged.Owned(owner, i) else Tagged.Pair(Leaf.Owned(owner, i), new Link(Tagged.Plain(i)));
 };
 
 let sum = func(item: Tagged) -> int => match (item) {

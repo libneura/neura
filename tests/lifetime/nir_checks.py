@@ -39,7 +39,7 @@ let keep_a = func(target: Resource) -> void {
 let keep_b = func(target: Resource) -> void {};
 let keep_c = func(target: Resource) -> void {};
 let work = func() -> Result<int> {
-    using (source = new Resource()) {
+    using (const source = new Resource()) {
         INSIDE(source);
     }
     OUTSIDE(new Resource());

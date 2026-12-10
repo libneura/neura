@@ -29,7 +29,7 @@ export let UnicodeNameLookup = module (
             return special_name(point, special);
         }
         if (point < 32 || (point >= 127 && point <= 159)) {
-            return entry(names.Controls, names.ControlOffsets, point < 32 ? point : point - 95);
+            return entry(names.Controls, names.ControlOffsets, if (point < 32) point else point - 95);
         }
         return stored_name(point);
     };
@@ -44,7 +44,7 @@ export let UnicodeNameLookup = module (
         if (special >= 0) {
             return special_name(point, special);
         }
-        return if (point < 32 || (point >= 127 && point <= 159)) -> "" else -> stored_name(point);
+        return if (point < 32 || (point >= 127 && point <= 159)) "" else stored_name(point);
     };
 
     /// @brief The code point that a Java name or a Unicode name names, after removing leading and trailing
@@ -66,7 +66,7 @@ export let UnicodeNameLookup = module (
         }
         for (let i in 0 .. 65) {
             if (entry(names.Controls, names.ControlOffsets, i) == key) {
-                return i < 32 ? i : i + 95;
+                return if (i < 32) i else i + 95;
             }
         }
         return stored(key);
@@ -242,7 +242,7 @@ export let UnicodeNameLookup = module (
                 bytes.append(names.Dictionary.byte_at(i));
             }
         }
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 
@@ -261,7 +261,7 @@ export let UnicodeNameLookup = module (
                 high = middle;
             }
         }
-        return if (low == 0 || number(names.SpecialLasts, (low - 1) << 2) < point) -> -1 else -> low - 1;
+        return if (low == 0 || number(names.SpecialLasts, (low - 1) << 2) < point) -1 else low - 1;
     };
 
     /// @brief The Unicode name of a code point in Special range `special`, or the empty string.
@@ -308,7 +308,7 @@ export let UnicodeNameLookup = module (
         let value = 0;
         for (let i in start .. key.byte_length) {
             last byte = key.byte_at(i) as int;
-            value = (value << 4) | (byte <= 57 ? byte - 48 : byte - 55);
+            value = (value << 4) | (if (byte <= 57) byte - 48 else byte - 55);
         }
         if (value > 1114111) {
             return -1;
@@ -317,14 +317,14 @@ export let UnicodeNameLookup = module (
         if (special < 0) {
             return -1;
         }
-        return java_name(value as uint32) == key || special_name(value, special) == key ? value : -1;
+        return if (java_name(value as uint32) == key || special_name(value, special) == key) value else -1;
     };
 
     /// @brief The code point of a Hangul syllable name, or -1.
     .Pure
     let hangul = func(key: string) -> int {
         last prefix = "HANGUL SYLLABLE ";
-        if (key.byte_length <= prefix.byte_length || not starts_with(key, prefix, 0)) {
+        if (key.byte_length <= prefix.byte_length || !starts_with(key, prefix, 0)) {
             return -1;
         }
         last rest = key.slice(prefix.byte_length, key.byte_length);
@@ -397,7 +397,7 @@ export let UnicodeNameLookup = module (
         while (i < text.byte_length) {
             last byte = text.byte_at(i);
             if (byte < 128) {
-                bytes.append(byte >= 97 && byte <= 122 ? byte - 32 : byte);
+                bytes.append(if (byte >= 97 && byte <= 122) byte - 32 else byte);
                 i += 1;
                 continue;
             }
@@ -418,7 +418,7 @@ export let UnicodeNameLookup = module (
                 bytes.append(mapped.byte_at(j));
             }
         }
-        let [valid, result] = string.from_utf8(bytes);
+        let (valid, result) = string.from_utf8(bytes);
         return result;
     };
 
@@ -437,7 +437,7 @@ export let UnicodeNameLookup = module (
         for (let shift = (count - 1) << 2; shift >= 0; shift -= 4) {
             bytes.append(digits.byte_at((value >> shift) & 15));
         }
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 
@@ -462,7 +462,7 @@ export let UnicodeNameLookup = module (
     /// @brief Byte-wise order of two strings.
     .Pure
     let before = func(left: string, right: string) -> bool {
-        last count = left.byte_length < right.byte_length ? left.byte_length : right.byte_length;
+        last count = if (left.byte_length < right.byte_length) left.byte_length else right.byte_length;
         for (let i in 0 .. count) {
             if (left.byte_at(i) != right.byte_at(i)) {
                 return left.byte_at(i) < right.byte_at(i);

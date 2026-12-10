@@ -112,7 +112,7 @@ export let RsaCore = module (
             last limbs = public_core.n.length;
             let y = mp.resize(trim_to(qh, limbs), limbs);
             let _ = mp.add_into(y, y, mp.resize(m2, limbs));
-            return if (mp.equal(public_core.apply(y), x) == 0) -> new else -> y;
+            return if (mp.equal(public_core.apply(y), x) == 0) new else y;
         };
 
         /// @brief Text naming the size, never a value.
@@ -152,7 +152,7 @@ export let RsaCore = module (
             return new;
         }
         last x = mp.from_bytes_be(bytes, key.n.length);
-        return if (mp.less(x, key.n) == 0) -> new else -> x;
+        return if (mp.less(x, key.n) == 0) new else x;
     };
 
     /// @brief I2OSP of RFC 8017, section 4.1, to k bytes.

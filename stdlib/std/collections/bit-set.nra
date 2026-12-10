@@ -80,7 +80,7 @@ export let BitSet = module (
 
         /// @brief The word at `index`, zero beyond the last word.
         let word_at = func(index: int) -> uint32 {
-            return if (index < words.length) -> words[index] else -> 0;
+            return if (index < words.length) words[index] else 0;
         };
 
         /// @brief Appends zero words until the storage has at least `length` words.
@@ -103,7 +103,7 @@ export let BitSet = module (
         export let contains = func(value: int) -> bool {
             check_element(value);
             last index = value / 32;
-            return if (index >= words.length) -> false else -> (words[index] & bit(value)) != 0;
+            return if (index >= words.length) false else (words[index] & bit(value)) != 0;
         };
 
         /// @brief Adds the value and returns false if it was already present. Appends zero
@@ -361,7 +361,7 @@ export let BitSet = module (
         /// @brief Tests for another BitSet with the same members, ignoring trailing zero words.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: BitSet) {
+            if (other !is that: BitSet) {
                 return false;
             }
             if (that.count != count) {
@@ -397,7 +397,7 @@ export let BitSet = module (
             let text = "{";
             let first = true;
             for (let value in to_list()) {
-                if (not first) {
+                if (!first) {
                     text ..= ", ";
                 }
                 text = text + value.to_string();

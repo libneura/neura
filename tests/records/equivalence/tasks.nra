@@ -17,7 +17,7 @@ let forward = func(paths: channels.Sender<Path>, path: Path) -> int {
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let path = new Path(new Point(1, 2), new Point(4, 6), "diagonal");
-        const [sender, receiver, closer] = channels.open<Path>(1);
+        const (sender, receiver, closer) = channels.open<Path>(1);
         scope {
             last measured = spawn length(path);
             last sent = spawn forward(sender, path);
@@ -25,7 +25,7 @@ export let Main = module : program.Entry (
                 channels.Received.Value(value) => value,
                 _ => nil,
             };
-            if (not arrived) {
+            if (!arrived) {
                 trap_with_message("the record did not arrive on the channel");
             }
             console.print_line(measured.join().to_string() + " " + sent.join().to_string());

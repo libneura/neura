@@ -68,8 +68,8 @@ let serve = func(gate: channels.Receiver<int>, started: channels.Sender<int>) ->
 };
 
 let stop_on_cancellation = func -> void {
-    let [gate_out, gate, gate_closer] = channels.open<int>(0);
-    let [started_out, started, started_closer] = channels.open<int>(1);
+    let (gate_out, gate, gate_closer) = channels.open<int>(0);
+    let (started_out, started, started_closer) = channels.open<int>(1);
     scope (outer) {
         spawn serve(gate, started_out);
         started.receive();

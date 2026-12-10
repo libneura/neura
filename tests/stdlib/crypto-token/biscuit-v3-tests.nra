@@ -35,9 +35,9 @@ let BiscuitV3Tests = module (
                 },
                 Result.Err(error) => {
                     last detail = code_of(error);
-                    let matches = rows[i + 3] == "execution"
-                        ? (detail == "biscuit.expression" || detail == "biscuit.authorizer")
-                        : (rows[i + 3] == "deny" && (detail == "biscuit.check" || detail == "biscuit.denied"));
+                    let matches = if (rows[i + 3] == "execution")
+                        (detail == "biscuit.expression" || detail == "biscuit.authorizer")
+                        else (rows[i + 3] == "deny" && (detail == "biscuit.check" || detail == "biscuit.denied"));
                     test.assert_with(matches, rows[i] + " " + error.to_string());
                 },
             }

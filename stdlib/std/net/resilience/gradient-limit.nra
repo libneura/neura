@@ -52,13 +52,13 @@ export let GradientLimit = module (
             if (initial < minimum || initial > maximum) {
                 trap_with_message("invalid argument: initial_limit");
             }
-            if (not (weight > 0.0 && weight <= 1.0)) {
+            if (!(weight > 0.0 && weight <= 1.0)) {
                 trap_with_message("invalid argument: smoothing");
             }
-            if (not (rtt_tolerance >= 1.0)) {
+            if (!(rtt_tolerance >= 1.0)) {
                 trap_with_message("invalid argument: tolerance");
             }
-            if (not (backoff > 0.0 && backoff <= 1.0)) {
+            if (!(backoff > 0.0 && backoff <= 1.0)) {
                 trap_with_message("invalid argument: backoff_ratio");
             }
             if (floor < 1) {
@@ -85,7 +85,7 @@ export let GradientLimit = module (
         /// @brief The queue allowance for the current estimate.
         export let queue_size = func -> int {
             last root = maths.sqrt((estimate as int) as float64) as int;
-            return root > queue_floor ? root : queue_floor;
+            return if (root > queue_floor) root else queue_floor;
         };
 
         /// @brief Updates the estimate as described for the module. A non-positive RTT traps with "invalid argument:
@@ -119,7 +119,7 @@ export let GradientLimit = module (
         /// @brief Forgets the no-load RTT and cuts the estimate to `max(min_limit, queue)`, as Netflix's probe does.
         export let reset_rtt_noload = func {
             last queue = queue_size();
-            estimate = (queue > min_limit ? queue : min_limit) as float64;
+            estimate = (if (queue > min_limit) queue else min_limit) as float64;
             rtt_noload = 0;
         };
 

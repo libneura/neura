@@ -48,7 +48,7 @@ let App = module:program.Entry (
         console.print_line(text_of(PinnedJson.encode(wide)));
         match (WideJson.decode(encoded)) {
             Result.Ok(decoded) => {
-                console.print_line(decoded.equals(wide) ? "round trip" : "changed");
+                console.print_line(if (decoded.equals(wide)) "round trip" else "changed");
             },
             Result.Err(_) => {
                 return program.ExitCode.Failure;

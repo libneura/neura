@@ -30,7 +30,7 @@ export let Example = module (
         /// A local constant.
         const result = value;
         /// Applies to both named bindings.
-        let [first, second, _] = [result, result, 0];
+        let (first, second, _) = [result, result, 0];
         return first + second;
     };
     /// First overload.
@@ -222,7 +222,7 @@ let point: class (
 /// Shows a point.
 let show = func(p: class (export let x: int; export let label: string;)) -> string => p.label;
 /// A pair.
-let [count, items]: [int, class (export let v: int;)[]] = 1, [];
+let (count, items): (int, class (export let v: int;)[]) = 1, [];
 ]=])
 run_docs(index "${anonymous}")
 expect_json("let point: class(x: int, label: string)" files 0 symbols 0 signature)

@@ -26,7 +26,7 @@ export let Emitter = module (
     /// to send an empty `id` line that resets the client's cursor.
     .NoDiscard
     export let format = func(event: SseEvent) -> Result<string> {
-        last id = event.id.byte_length == 0 ? Optional<string>.None : Optional<string>.Some(event.id);
+        last id = if (event.id.byte_length == 0) Optional<string>.None else Optional<string>.Some(event.id);
         return format_fields(event.event_type, event.data, id, event.retry);
     };
 
@@ -47,7 +47,7 @@ export let Emitter = module (
                 if (has_line_break(value) || has_nul(value)) {
                     return fail("the event id contains a line break or U+0000");
                 }
-                text = value.byte_length == 0 ? text .. "id\n" : text .. "id: " .. value .. "\n";
+                text = if (value.byte_length == 0) text .. "id\n" else text .. "id: " .. value .. "\n";
             },
             Optional.None => {},
         }
@@ -84,8 +84,8 @@ export let Emitter = module (
     /// fails.
     .NoDiscard
     export let retry_only = func(millis: int64) -> Result<string> {
-        return if (millis < 0) -> fail("the reconnection time is negative")
-            else -> Result<string>.Ok("retry: " .. millis.to_string() .. "\n\n");
+        return if (millis < 0) fail("the reconnection time is negative")
+            else Result<string>.Ok("retry: " .. millis.to_string() .. "\n\n");
     };
 
     /// @brief Writes events to a byte sink, such as the write method of a stream or a response body.

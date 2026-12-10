@@ -18,8 +18,8 @@ import Std.Net.TcpStream as tcp_stream;
 import * from Std.Core.Unit;
 
 let text_of = func(data: uint8[list]) -> string {
-    let [valid, text] = string.from_utf8(data);
-    return valid ? text : "<invalid>";
+    let (valid, text) = string.from_utf8(data);
+    return if (valid) text else "<invalid>";
 };
 
 export let Main = module:program.Entry (
@@ -38,7 +38,7 @@ export let Main = module:program.Entry (
                 console.print_line("write failed");
             },
         }
-        const [notices, noticed, _] = channels.open<int>(1);
+        const (notices, noticed, _) = channels.open<int>(1);
         notices.send(1);
         last reading = tcp_pending.start_read(server, 64);
         let got = "";

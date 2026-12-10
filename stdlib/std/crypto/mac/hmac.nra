@@ -31,7 +31,7 @@ export let Hmac = module (
             }
             let inner_pad: uint8[list] = new;
             for (let i = 0; i < block; i++) {
-                last b: uint8 = i < padded.length ? padded[i] : 0;
+                last b: uint8 = if (i < padded.length) padded[i] else 0;
                 inner_pad.append(b ^ 54);
                 outer_pad.append(b ^ 92);
             }

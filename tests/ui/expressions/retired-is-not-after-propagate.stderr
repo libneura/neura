@@ -1,0 +1,20 @@
+error[E0291]: 'is not' is retired; write '!is'
+  --> $DIR/retired-is-not-after-propagate.nra:12:20
+   |
+12 |     let b = get()? is not Circle;
+   |                    ^^^^^^ write '!is' here
+   |
+help: replace 'is not' with '!is'
+   |
+12 |     let b = get()? !is Circle;
+   |                    ~~~
+
+error[E0291]: 'is not' is retired; write '!is'
+  --> $DIR/retired-is-not-after-propagate.nra:13:20
+   |
+13 |     let c = get()? is not
+   |                    ^^^^^^ write '!is' here
+   |
+help: replace 'is not' with '!is'
+
+For more information about this error, try `neura explain E0291`.

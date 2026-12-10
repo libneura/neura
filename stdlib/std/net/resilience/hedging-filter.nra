@@ -89,14 +89,14 @@ export let HedgingFilter = module (
             }
             last delay = window.percentile(percentile);
             return match (delay) {
-                optional.Optional.Some(value) => value.to_nanos() > 0 ? delay : optional.Optional<durations.Duration>.None,
+                optional.Optional.Some(value) => if (value.to_nanos() > 0) delay else optional.Optional<durations.Duration>.None,
                 optional.Optional.None => delay,
             };
         };
 
         /// @brief Runs the request as described for the module.
         export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
-            if (next is not spawnables.SpawnableService<Req, Resp>) {
+            if (next !is spawnables.SpawnableService<Req, Resp>) {
                 return Result<Resp>.Err(errors.custom(UnsupportedCode,
                     "HedgingFilter needs a SpawnableService as its next service"));
             }
@@ -141,7 +141,7 @@ export let HedgingFilter = module (
                         fired = waited == timers.TimerOutcome.Fired;
                     },
                 }
-                if (not fired || not budget.try_withdraw()) {
+                if (!fired || !budget.try_withdraw()) {
                     return settle(start, first.join());
                 }
                 hedged++;
@@ -166,7 +166,7 @@ export let HedgingFilter = module (
                             return settle(start, outcome);
                         }
                         last other = first.join();
-                        return settle(start, is_ok(other) ? other : outcome);
+                        return settle(start, if (is_ok(other)) other else outcome);
                     },
                 }
             }

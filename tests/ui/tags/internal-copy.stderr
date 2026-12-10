@@ -1,8 +1,8 @@
 error[E0911]: class 'Pair' is internal to its library
   --> $DIR/internal-copy.nra:7:20
    |
- 7 |     last changed = new with(pair) { a: 40 };
-   |                    ^^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it
+ 7 |     last changed = with(pair) { a: 40 };
+   |                    ^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it
   ::: $DIR/acme/kit.nra:13:5
    |
 13 |     .Internal

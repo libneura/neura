@@ -13,7 +13,7 @@ export let Encoding = module (
     /// NEURA_ERR_INVALID_START_BYTE, NEURA_ERR_INVALID_CONTINUATION_BYTE, or NEURA_ERR_UNEXPECTED_END_OF_DATA
     /// with the offset that Utf8.validate returns.
     /// Step charge: `1 + bytes / 64`.
-    export let utf8_check = func(bytes: uint8[list]) -> [uint32, int64] kernel("neura.encoding.utf8_check", 1);
+    export let utf8_check = func(bytes: uint8[list]) -> (uint32, int64) kernel("neura.encoding.utf8_check", 1);
 
     /// @brief Strings.scalar_count: the number of bytes that are not continuation bytes.
     /// Step charge: `1 + text / 64`.
@@ -29,7 +29,7 @@ export let Encoding = module (
     /// NEURA_ERR_INVALID_CHARACTER, NEURA_ERR_INVALID_PADDING, NEURA_ERR_UNEXPECTED_PADDING,
     /// NEURA_ERR_UNEXPECTED_END_OF_DATA, and NEURA_ERR_NONZERO_TRAILING_BITS, each with its offset.
     /// Step charge: `1 + text / 64`.
-    export let base64_decode = func(text: string, url: bool, padded: bool) -> [uint32, int64, uint8[list]]
+    export let base64_decode = func(text: string, url: bool, padded: bool) -> (uint32, int64, uint8[list])
         kernel("neura.encoding.base64_decode", 1);
 
     /// @brief Hex.encode: two lowercase digits per byte.
@@ -39,6 +39,6 @@ export let Encoding = module (
     /// @brief Hex.decode: either case. Errors: NEURA_ERR_INVALID_HEX_DIGIT at the digit,
     /// NEURA_ERR_ODD_HEX_DIGITS at the text's length.
     /// Step charge: `1 + text / 64`.
-    export let hex_decode = func(text: string) -> [uint32, int64, uint8[list]]
+    export let hex_decode = func(text: string) -> (uint32, int64, uint8[list])
         kernel("neura.encoding.hex_decode", 1);
 );

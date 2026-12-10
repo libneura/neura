@@ -20,8 +20,8 @@ export let Choice = class (
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last items: biscuit.ExternalValue[list] = new([biscuit.ExternalValue.Integer(7), biscuit.ExternalValue.Null]);
-        last entries: [biscuit.ExternalMapKey, biscuit.ExternalValue][list] =
-            new([[biscuit.ExternalMapKey.Text("n"), biscuit.ExternalValue.Array(items)]]);
+        last entries: (biscuit.ExternalMapKey, biscuit.ExternalValue)[list] =
+            new([(biscuit.ExternalMapKey.Text("n"), biscuit.ExternalValue.Array(items))]);
         last value = biscuit.ExternalValue.Map(entries);
         last choice = new Choice();
         choice.frost_suite = frost.Suite.Ed25519Sha512;

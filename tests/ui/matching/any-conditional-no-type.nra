@@ -2,5 +2,5 @@
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
 let choose = func(ready: bool) {
-    let pick = ready ? 1 : "x";
+    let pick = if (ready) 1 else "x";
 };

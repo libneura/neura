@@ -55,7 +55,7 @@ let TestServer = module:program.Entry (
         if (request.path == "/stream-first") {
             // 4 MB of response before any of the body is read: the worker
             // blocks sending while the host still sends it the body.
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> {
                 last chunk: uint8[list] = new;
                 for (let i = 0; i < 1000; i++) {
@@ -102,9 +102,9 @@ let TestServer = module:program.Entry (
         }
         if (request.path == "/echo" && request.method == "POST") {
             last kind = optional.value_or<string>(request.header("content-type"), "application/octet-stream");
-            last fields: [string, string][list] = new;
-            fields.append(["Content-Type", kind]);
-            fields.append(["X-Body-Length", request.body.length.to_string()]);
+            last fields: (string, string)[list] = new;
+            fields.append(("Content-Type", kind));
+            fields.append(("X-Body-Length", request.body.length.to_string()));
             return Result<app.Response>.Ok(new app.Response(201, fields, request.body));
         }
         if (request.path == "/config") {
@@ -152,8 +152,8 @@ let TestServer = module:program.Entry (
         if (request.path == "/stream") {
             // query: chunk count; each chunk is 1,000 bytes; one pause of 300 ms after the first.
             last count = results.value_or<int32>(int32.parse(request.query), 0);
-            last fields: [string, string][list] = new;
-            fields.append(["Content-Type", "application/octet-stream"]);
+            last fields: (string, string)[list] = new;
+            fields.append(("Content-Type", "application/octet-stream"));
             return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> {
                 last chunk: uint8[list] = new;
                 for (let i = 0; i < 1000; i++) {
@@ -178,7 +178,7 @@ let TestServer = module:program.Entry (
             }).with_header("X-Streamed", "yes"));
         }
         if (request.path == "/stream-fail") {
-            last fields: [string, string][list] = new;
+            last fields: (string, string)[list] = new;
             return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> {
                 match (writer.write_text("partial")) {
                     Result.Err(problem) => {

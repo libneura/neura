@@ -8,7 +8,7 @@ import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
 let first_bytes = func(path: paths.Path) -> Result<int> {
-    using (source = files.open(path, files.OpenMode.Read)?) {
+    using (const source = files.open(path, files.OpenMode.Read)?) {
         let data = source.read(16)?;
         return Result<int>.Ok(data.length);
     }
@@ -39,18 +39,18 @@ let work = func(log: Log) -> void {
 
 let forms = func() -> Result<int> {
     using (
-        log = new Log()
+        const log = new Log()
     )
     // A comment before the block.
     {
     }
-    using (log = new Log()) {
+    using (const log = new Log()) {
         last reader = new Reader(log);
         reader.note("read");
         scope {
             spawn work(log);
         }
-        using (log = new Log()) {
+        using (const log = new Log()) {
             log.write("the inner binding shadows the outer one");
         }
     }
@@ -60,7 +60,7 @@ let forms = func() -> Result<int> {
 // A lambda that returns a Result may hold a `using` in a void function.
 let outer = func() -> void {
     let inner = func() -> Result<int> {
-        using (log = new Log()) {
+        using (const log = new Log()) {
             return Result<int>.Ok(1);
         }
     };

@@ -42,7 +42,7 @@ export let SrvLookup = module (
 
         /// @brief Equal when every field is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SrvTarget) {
+            if (other !is that: SrvTarget) {
                 return false;
             }
             return priority == that.priority && weight == that.weight && port == that.port
@@ -78,8 +78,8 @@ export let SrvLookup = module (
         export let lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]> {
             last answer = resolver.lookup(service_name(service, proto, domain), messages.TypeSrv)?;
             last found = targets_from(answer.records);
-            return if (found.length == 1 && found[0].target.is_root()) -> Result<SrvTarget[list]>.Ok(new)
-                else -> Result<SrvTarget[list]>.Ok(order_targets(found, random));
+            return if (found.length == 1 && found[0].target.is_root()) Result<SrvTarget[list]>.Ok(new)
+                else Result<SrvTarget[list]>.Ok(order_targets(found, random));
         };
 
         /// @brief The socket addresses of every target, in target order, each target's addresses in resolver
@@ -112,9 +112,9 @@ export let SrvLookup = module (
     /// @brief The owner name "_service._proto.domain." (underscores added when missing).
     .NoDiscard
     export let service_name = func(service: string, proto: string, domain: string) -> string {
-        last head = service.byte_length > 0 && service.byte_at(0) == 95 ? service : "_" .. service;
-        last middle = proto.byte_length > 0 && proto.byte_at(0) == 95 ? proto : "_" .. proto;
-        last tail = domain.byte_length > 0 && domain.byte_at(domain.byte_length - 1) == 46 ? domain : domain .. ".";
+        last head = if (service.byte_length > 0 && service.byte_at(0) == 95) service else "_" .. service;
+        last middle = if (proto.byte_length > 0 && proto.byte_at(0) == 95) proto else "_" .. proto;
+        last tail = if (domain.byte_length > 0 && domain.byte_at(domain.byte_length - 1) == 46) domain else domain .. ".";
         return head .. "." .. middle .. "." .. tail;
     };
 
@@ -146,7 +146,7 @@ export let SrvLookup = module (
                     known = true;
                 }
             }
-            if (not known) {
+            if (!known) {
                 priorities.append(target.priority);
             }
         }

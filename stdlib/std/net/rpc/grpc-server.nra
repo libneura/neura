@@ -98,7 +98,7 @@ export let GrpcServer = module (
         last backoff = new AcceptBackoff();
         scope {
             while (connections == 0 || accepted_count < connections) {
-                if (not take_permit(permits)) {
+                if (!take_permit(permits)) {
                     outcome = Result<Unit>.Err(cancelled_wait());
                     break;
                 }
@@ -110,7 +110,7 @@ export let GrpcServer = module (
                     },
                     Result.Err(problem) => {
                         permits.release();
-                        if (not wait_to_retry(backoff.next_pause(problem))) {
+                        if (!wait_to_retry(backoff.next_pause(problem))) {
                             outcome = Result<Unit>.Err(problem);
                             break;
                         }
@@ -144,7 +144,7 @@ export let GrpcServer = module (
         last backoff = new AcceptBackoff();
         scope {
             while (connections == 0 || accepted_count < connections) {
-                if (not take_permit(permits)) {
+                if (!take_permit(permits)) {
                     outcome = Result<Unit>.Err(cancelled_wait());
                     break;
                 }
@@ -156,7 +156,7 @@ export let GrpcServer = module (
                     },
                     Result.Err(problem) => {
                         permits.release();
-                        if (not wait_to_retry(backoff.next_pause(problem))) {
+                        if (!wait_to_retry(backoff.next_pause(problem))) {
                             outcome = Result<Unit>.Err(problem);
                             break;
                         }
@@ -206,11 +206,11 @@ export let GrpcServer = module (
             if (base == 0) {
                 return -1;
             }
-            others = other ? others + 1 : 0;
+            others = if (other) others + 1 else 0;
             if (others >= 100) {
                 return -1;
             }
-            pause = pause == 0 ? base : pause * 2 > 1000 ? 1000 : pause * 2;
+            pause = if (pause == 0) base else if (pause * 2 > 1000) 1000 else pause * 2;
             return pause;
         };
 

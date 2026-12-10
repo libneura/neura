@@ -68,15 +68,15 @@ export let TraceState = module (
         .NoDiscard
         export let get = func(key: string) -> Optional<string> {
             last at = index_of(key);
-            return at < 0 ? Optional<string>.None : Optional<string>.Some(values[at]);
+            return if (at < 0) Optional<string>.None else Optional<string>.Some(values[at]);
         };
 
         /// @brief A state with `key` set to `value` and moved to the front; the right-most member is dropped when
         /// the list would exceed 32. Fails with a Parse error when the key or value is invalid.
         .NoDiscard
         export let put = func(key: string, value: string) -> Result<TraceState> {
-            return fail(0, "invalid key '" .. key .. "'") unless is_valid_key(key);
-            return fail(0, "invalid value for key '" .. key .. "'") unless is_valid_value(value);
+            return unless (is_valid_key(key)) fail(0, "invalid key '" .. key .. "'");
+            return unless (is_valid_value(value)) fail(0, "invalid value for key '" .. key .. "'");
             last new_keys: string[list] = new;
             last new_values: string[list] = new;
             new_keys.append(key);
@@ -134,14 +134,14 @@ export let TraceState = module (
         export let to_header = func -> string {
             let text = "";
             for (let i = 0; i < keys.length; i++) {
-                text ..= (i > 0 ? "," : "") .. keys[i] .. "=" .. values[i];
+                text ..= (if (i > 0) "," else "") .. keys[i] .. "=" .. values[i];
             }
             return text;
         };
 
         /// @brief Equal when the members and their order are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: TraceState) {
+            if (other !is that: TraceState) {
                 return false;
             }
             return to_header() == that.to_header();
@@ -187,8 +187,8 @@ export let TraceState = module (
                 }
                 last key = member.slice(0, eq);
                 last value = member.slice(eq + 1, member.byte_length);
-                return fail(start, "invalid key '" .. key .. "'") unless is_valid_key(key);
-                return fail(start, "invalid value for key '" .. key .. "'") unless is_valid_value(value);
+                return unless (is_valid_key(key)) fail(start, "invalid key '" .. key .. "'");
+                return unless (is_valid_value(value)) fail(start, "invalid value for key '" .. key .. "'");
                 for (let k in keys) {
                     if (k == key) {
                         return fail(start, "key '" .. key .. "' appears twice");
@@ -212,10 +212,10 @@ export let TraceState = module (
             return false;
         }
         last first = key.byte_at(0);
-        return false unless(first >= 97 && first <= 122) || (first >= 48 && first <= 57);
+        return unless ((first >= 97 && first <= 122) || (first >= 48 && first <= 57)) false;
         for (let i = 1; i < key.byte_length; i++) {
             last b = key.byte_at(i);
-            return false unless(b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 or 45 or 42 or 47 or 64;
+            return unless ((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 or 45 or 42 or 47 or 64) false;
         }
         return true;
     };
@@ -238,7 +238,7 @@ export let TraceState = module (
 
     /// @brief The header length of the parallel lists.
     let length_of = func(keys: string[list], values: string[list]) -> int {
-        let total = keys.length > 0 ? keys.length - 1 : 0;
+        let total = if (keys.length > 0) keys.length - 1 else 0;
         for (let i = 0; i < keys.length; i++) {
             total += keys[i].byte_length + 1 + values[i].byte_length;
         }

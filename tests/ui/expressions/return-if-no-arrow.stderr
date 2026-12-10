@@ -1,9 +1,7 @@
-error[E0264]: expected '->' before the value of a 'return if' arm
- --> $DIR/return-if-no-arrow.nra:4:19
+error[E0204]: expected an expression
+ --> $DIR/return-if-no-arrow.nra:4:26
   |
 4 |     return if (c) 1 else -> 2;
-  |                   ^ expected '->'
-  |
-  = help: write each arm as '-> value', as in 'return if (c) -> a; else -> b;'
+  |                          ^^ expected an expression, found '->'
 
-For more information about this error, try `neura explain E0264`.
+For more information about this error, try `neura explain E0204`.

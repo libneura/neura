@@ -1,0 +1,6 @@
+// An empty tuple pattern in square brackets is E0276 without a fix: a tuple
+// has at least one element, so no parentheses replace it.
+let h = func(p: (int32, int32)) -> int32 => match (p) {
+    [] => 0,
+    _ => 1,
+};

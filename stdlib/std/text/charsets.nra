@@ -83,7 +83,7 @@ export let Charsets = module (
         while (offset < text.byte_length) {
             last scalar = strings.scalar_at(text, offset);
             if (width == 1) {
-                last maximum: uint32 = charset == Charset.Ascii ? 127 : 255;
+                last maximum: uint32 = if (charset == Charset.Ascii) 127 else 255;
                 if (scalar > maximum) {
                     if (strict) {
                         return result.Result<uint8[list]>.Err(error.Error.Encoding {
@@ -109,7 +109,7 @@ export let Charsets = module (
     /// @brief Appends a code unit in the selected byte order.
     let append_unit = func(bytes: uint8[list], unit: uint32, width: int, little_endian: bool) {
         for (let i in 0 .. width) {
-            last shift = (little_endian ? i : width - 1 - i) * 8;
+            last shift = (if (little_endian) i else width - 1 - i) * 8;
             bytes.append(((unit >> shift) & 255) as uint8);
         }
     };
@@ -128,7 +128,7 @@ export let Charsets = module (
     /// @brief Decodes bytes using either strict or replacement behavior.
     let decode_bytes = func(bytes: uint8[list], charset: Charset, strict: bool) -> result.Result<string> {
         if (charset == Charset.Utf8) {
-            return strict ? strings.from_bytes(bytes) : result.Result<string>.Ok(strings.from_bytes_lossy(bytes));
+            return if (strict) strings.from_bytes(bytes) else result.Result<string>.Ok(strings.from_bytes_lossy(bytes));
         }
         last text = string_builder.create();
         last width = unit_width(charset);
@@ -143,13 +143,13 @@ export let Charsets = module (
             }
         }
         while (offset < bytes.length) {
-            let [scalar, consumed] = read_scalar(bytes, offset, charset, width, little_endian);
+            let (scalar, consumed) = read_scalar(bytes, offset, charset, width, little_endian);
             if (scalar == InvalidScalar && strict) {
                 return result.Result<string>.Err(error.Error.Encoding {
                     offset: offset, message: "malformed byte sequence",
                 });
             }
-            let _ = text.append_scalar(scalar == InvalidScalar ? scalars.Replacement : scalar);
+            let _ = text.append_scalar(if (scalar == InvalidScalar) scalars.Replacement else scalar);
             offset += consumed;
         }
         return result.Result<string>.Ok(text.to_string());
@@ -158,28 +158,28 @@ export let Charsets = module (
     /// @brief Reads one scalar and reports the number of bytes consumed, using a sentinel for malformed
     /// sequences.
     let read_scalar = func(bytes: uint8[list], offset: int, charset: Charset, width: int, little_endian: bool)
-        -> [uint32, int] {
+        -> (uint32, int) {
         if (bytes.length - offset < width) {
-            return [InvalidScalar, bytes.length - offset];
+            return (InvalidScalar, bytes.length - offset);
         }
         last unit = read_unit(bytes, offset, width, little_endian);
         if (width == 2 && unit >= 55296 && unit <= 56319 && bytes.length - offset >= 4) {
             last low = read_unit(bytes, offset + 2, 2, little_endian);
             if (low >= 56320 && low <= 57343) {
-                return [65536 + ((unit - 55296) << 10) + (low - 56320), 4];
+                return (65536 + ((unit - 55296) << 10) + (low - 56320), 4);
             }
         }
-        if (not scalars.is_valid(unit) || (charset == Charset.Ascii && unit > 127)) {
-            return [InvalidScalar, width];
+        if (!scalars.is_valid(unit) || (charset == Charset.Ascii && unit > 127)) {
+            return (InvalidScalar, width);
         }
-        return [unit, width];
+        return (unit, width);
     };
 
     /// @brief Assembles a code unit from bytes in the selected byte order.
     let read_unit = func(bytes: uint8[list], offset: int, width: int, little_endian: bool) -> uint32 {
         let unit: uint32 = 0;
         for (let i in 0 .. width) {
-            last shift = (little_endian ? i : width - 1 - i) * 8;
+            last shift = (if (little_endian) i else width - 1 - i) * 8;
             unit = unit | ((bytes[offset + i] as uint32) << shift);
         }
         return unit;

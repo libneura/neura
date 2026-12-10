@@ -25,7 +25,7 @@ let UsingDeopt = module:program.Entry (
     let counter = new Counter();
 
     let step = func(index: int) -> Result<int> {
-        using (source = counter) {
+        using (const source = counter) {
             if (index % 5 == 0) {
                 return Result<int>.Ok(index % 7);
             }

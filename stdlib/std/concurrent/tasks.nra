@@ -38,7 +38,7 @@ export let Tasks = module (
     /// calls are cancelled the same way and the result is an Err with the code tasks.cancelled.
     export let all_ok = func<T>(calls: (func() -> result.Result<T>)[list]) -> result.Result<T[list]> {
         last count = calls.length;
-        let [done, completions, closer] = channels.open<int>(count);
+        let (done, completions, closer) = channels.open<int>(count);
         scope (group) {
             last pending: task_handles.Task<result.Result<T>>[list] = new;
             for (let call: func() -> result.Result<T> in calls) {
@@ -88,7 +88,7 @@ export let Tasks = module (
         if (count == 0) {
             return result.Result<T>.Err(error.custom("tasks.empty", "no calls to run"));
         }
-        let [done, completions, closer] = channels.open<int>(count);
+        let (done, completions, closer) = channels.open<int>(count);
         scope (group) {
             last pending: task_handles.Task<result.Result<T>>[list] = new;
             for (let call: func() -> result.Result<T> in calls) {

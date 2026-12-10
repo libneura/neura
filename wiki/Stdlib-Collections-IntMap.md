@@ -47,9 +47,9 @@ The following public declarations are taken from the module source; each links t
   Copies the keys to a new built-in list in insertion order.
 - **IntMap.IntMap** · [`export let values = func -> V[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L140)
   Copies the values to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let entries = func -> [int, V][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L155)
+- **IntMap.IntMap** · [`export let entries = func -> (int, V)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L155)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let iterator = func -> Iterator<[int, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L171)
+- **IntMap.IntMap** · [`export let iterator = func -> Iterator<(int, V)>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L171)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
 - **IntMap.IntMap** · [`export let put_all = func(other: IntMap<V>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L175)
   Sets each entry of `other` in its iteration order.
@@ -132,8 +132,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |

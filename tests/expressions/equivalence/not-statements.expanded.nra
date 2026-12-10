@@ -18,7 +18,7 @@ let describe = func(shape: Shape, a: bool, b: bool) -> string {
         b = true;
         parts = parts + " loop";
     }
-    parts = parts + " " + (a ? !b : b).to_string();
+    parts = parts + " " + (if (a) !b else b).to_string();
     return parts + " " + check(!(shape is Circle)).to_string();
 };
 

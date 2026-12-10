@@ -10,6 +10,8 @@
 #include <array>
 #include <charconv>
 #include <functional>
+#include <map>
+#include <set>
 #include <cstddef>
 #include <string_view>
 #include <utility>
@@ -17,16 +19,42 @@
 namespace neura {
 namespace {
 
+// The character literals of the file being parsed (E0290), by offset, with
+// their text; installed by Parser::file. A speculative parse may note a
+// literal again.
+thread_local std::map<std::size_t, std::pair<Span, std::string>>* character_sites = nullptr;
+
+void note_character_tokens(const std::vector<Token>& tokens) {
+    for (const auto& token : tokens) {
+        if (is_character_literal(token)) character_sites->try_emplace(token.span.offset, token.span, token.text);
+        if (!token.parts) continue;
+        for (const auto& part : *token.parts) {
+            note_character_tokens(part.tokens);
+            for (const auto& nested : part.specification) note_character_tokens(nested.tokens);
+        }
+    }
+}
+
+// E0290 without a fix: lowering, which knows the literal's type, did not
+// run. `--syntax-only` names the typed fix it cannot make.
+Diagnostic untyped_character_literal(const Span& span, std::string_view text) {
+    return retired_character_literal(span, text, nullptr,
+                                     "the fix comes from lowering, which knows the literal's type; it did not run "
+                                     "on this file")
+        .arg("fix", "typed");
+}
+
 class Parser {
 public:
     explicit Parser(const std::vector<Token>& tokens, bool template_neura = false,
                     std::vector<std::size_t>* tag_sigils = nullptr)
         : tokens_(tokens), template_neura_(template_neura), tag_sigils_(tag_sigils) {}
 
-    Expr template_expression() {
+    Expr template_expression(std::vector<Diagnostic>* retired = nullptr) {
         try {
             auto value = expression();
             if (!at_end()) expected("the end of the expression");
+            keep_retired(retired);
             raise_recorded();
             return value;
         } catch (const nesting::NestingExceeded& error) {
@@ -40,16 +68,16 @@ public:
 
     bool outermost() const { return parsing_.outermost(); }
 
-    TemplateForHead template_for_head() {
+    TemplateForHead template_for_head(std::vector<Diagnostic>* retired = nullptr) {
         try {
-            return for_head();
+            return for_head(retired);
         } catch (const Diagnostic& error) {
             throw stray_hash(error);
         }
     }
 
 private:
-    TemplateForHead for_head() {
+    TemplateForHead for_head(std::vector<Diagnostic>* retired) {
         const bool constant = match("const");
         if (!constant) expect("let");
         const auto binding = identifier();
@@ -61,7 +89,8 @@ private:
         if (!at_contextual("key")) expected("'key'");
         advance();
         expect(":");
-        auto key = template_expression();
+        auto key = template_expression(retired);
+        keep_retired(retired);
         raise_recorded();
         return {constant, binding, std::move(annotation), std::move(input), std::move(key)};
     }
@@ -70,6 +99,13 @@ public:
     ParsedFile file(std::vector<Diagnostic>* diagnostics = nullptr) {
         ParsedFile result;
         result.file = current().span.file;
+        std::map<std::size_t, std::pair<Span, std::string>> sites;
+        const auto outer_sites = std::exchange(character_sites, &sites);
+        struct Restore {
+            decltype(character_sites) previous;
+            ~Restore() { character_sites = previous; }
+        } restore{outer_sites};
+        note_character_tokens(tokens_);
         while (!at_end()) {
             const auto start = cursor_;
             try {
@@ -85,11 +121,28 @@ public:
                 break;
             }
         }
-        if (!errors_.empty()) {
-            if (diagnostics) diagnostics->insert(diagnostics->end(), errors_.begin(), errors_.end());
-            else {
-                auto first = errors_.front();
-                for (std::size_t i = 1; i < errors_.size(); ++i) first.also(errors_[i]);
+        // Every character literal is E0290 (docs/diagnostics/E0290.md).
+        // Lowering reports it, with the fix its type gives; when the parse
+        // fails, or for a caller that does not lower, it is reported here
+        // without a fix, beside the file's other errors and in source order.
+        for (const auto& [offset, site] : sites) result.character_literals.push_back(site.first);
+        if (!errors_.empty() || diagnostics) {
+            // The file's errors keep their order; each literal goes before
+            // the first of them that lies after it.
+            std::vector<Diagnostic> found;
+            auto site = sites.begin();
+            for (const auto& error : errors_) {
+                for (; site != sites.end() && site->first < error.span.offset; ++site)
+                    found.push_back(untyped_character_literal(site->second.first, site->second.second));
+                found.push_back(error);
+            }
+            for (; site != sites.end(); ++site)
+                found.push_back(untyped_character_literal(site->second.first, site->second.second));
+            if (diagnostics) {
+                diagnostics->insert(diagnostics->end(), found.begin(), found.end());
+            } else {
+                auto first = found.front();
+                for (std::size_t i = 1; i < found.size(); ++i) first.also(found[i]);
                 throw first;
             }
         }
@@ -102,6 +155,21 @@ private:
     nesting::Parsing parsing_;
     // A parse that is not a whole file (a template's expression) has no
     // caller that collects what it recorded, so it throws them together.
+    // The retired forms of the language revision (docs/lang/Status.md): a
+    // template hole or control head that holds one still parses, and the
+    // template reports it with its own code and fix.
+    static bool retired_form(const Diagnostic& error) {
+        constexpr std::string_view codes[] = {"E0276", "E0277", "E0278", "E0279", "E0280",
+                                              "E0281", "E0282", "E0283", "E0291"};
+        return std::ranges::find(codes, error.code()) != std::end(codes);
+    }
+
+    void keep_retired(std::vector<Diagnostic>* retired) {
+        if (!retired || errors_.empty() || !std::ranges::all_of(errors_, retired_form)) return;
+        retired->insert(retired->end(), errors_.begin(), errors_.end());
+        errors_.clear();
+    }
+
     void raise_recorded() const {
         if (errors_.empty()) return;
         auto first = errors_.front();
@@ -111,6 +179,9 @@ private:
 
     const std::vector<Token>& tokens_;
     bool template_neura_;
+    // Set for the parser of an interpolated string's hole, whose tokens end
+    // in an end token that is not the end of the file.
+    bool fragment_{};
     std::vector<std::size_t>* tag_sigils_;
     std::size_t cursor_{};
     // Syntax errors found so far (Tooling.md, Diagnostics): the parser
@@ -416,19 +487,84 @@ private:
         return name;
     }
 
+    // The retired square brackets of a tuple (E0276): a tuple type, the
+    // names of a destructuring or a tuple pattern, from the token `open`
+    // to the ']' just read, with `elements` elements. The fix writes
+    // parentheses, with a ',' before ')' for one element (`[A]` is
+    // `(A,)`); nothing between the brackets changes, so a comment stays.
+    // An empty pattern `[]` has no tuple to write, so no fix.
+    void retired_brackets(std::size_t open, std::size_t elements, std::string_view what, std::string_view form) {
+        const auto& close = tokens_[cursor_ - 1].span;
+        const bool trailing = tokens_[cursor_ - 2].kind == TokenKind::Symbol && tokens_[cursor_ - 2].text == ",";
+        auto error = Diagnostic(span_from(open), std::string(what) + " in square brackets is retired; write " +
+                                                     std::string(form)).with_code("E0276")
+            .label("a tuple is written in parentheses");
+        if (elements == 0) {
+            error.help("a tuple has at least one element");
+        } else {
+            error.suggest("write parentheses", {{tokens_[open].span, "("},
+                                                {close, elements == 1 && !trailing ? ",)" : ")"}},
+                          Applicability::MachineApplicable);
+        }
+        record(error);
+    }
+
+    // `()` at the token `open`: neither a type nor a value (Types.md,
+    // Tuples), with the parser's current token its ')'.
+    Diagnostic empty_parentheses(std::size_t open, std::string_view what) const {
+        auto span = tokens_[open].span;
+        span.length = current().span.offset + current().span.length - span.offset;
+        return Diagnostic(span, std::string("'()' is not ") + std::string(what)).with_code("E0204")
+            .label("a tuple has at least one element")
+            .help("write a one-element tuple with a comma, as in '(x,)'");
+    }
+
+    // After `(`, its first element and the `,` after it (Types.md,
+    // Tuples): the rest of a tuple literal, `(a, b)` or `(a,)`, to its `)`.
+    Expr tuple_expression(std::size_t start, Expr first) {
+        std::vector<Expr> elements;
+        elements.push_back(std::move(first));
+        while (!at(")")) {
+            elements.push_back(expression());
+            if (!match(",")) break;
+        }
+        expect(")");
+        auto result = make_expression(Expr::Kind::Collection, span_from(start));
+        result.operands = std::move(elements);
+        result.parenthesized_tuple = true;
+        return result;
+    }
+
     TypeSyntax type() {
         const nesting::Level level(current().span);
         const auto start = cursor_;
         const bool reference = match("&");
         TypeSyntax result{};
-        if (match("[")) {
+        if (at("[")) {
+            // The retired `[A, B]` (E0276), read as `(A, B)`.
+            const auto open = cursor_;
+            advance();
             result.name = "[tuple]";
             do {
                 result.arguments.push_back(type());
             } while (match(",") && !at("]"));
             expect("]");
+            retired_brackets(open, result.arguments.size(), "a tuple type", "'(A, B)'");
         } else if (match("(")) {
-            result = type();
+            // `(T)` groups a type; `(A, B)` and `(A,)` are tuple types
+            // (Types.md, Tuples).
+            if (at(")")) throw empty_parentheses(start + (reference ? 1 : 0), "a type");
+            auto first = type();
+            if (match(",")) {
+                result.name = "[tuple]";
+                result.arguments.push_back(std::move(first));
+                while (!at(")")) {
+                    result.arguments.push_back(type());
+                    if (!match(",")) break;
+                }
+            } else {
+                result = std::move(first);
+            }
             expect(")");
         } else if (match("func")) {
             result.name = "[function]";
@@ -812,7 +948,7 @@ private:
             std::uint32_t number = 0;
             const auto end = digits.data() + digits.size();
             const auto [next, error] = std::from_chars(digits.data(), end, number);
-            if (version.kind != TokenKind::Integer || is_character_literal(version) ||
+            if (version.kind != TokenKind::Integer || is_character_literal(version) || is_byte_literal(version) ||
                 (version.numeric_suffix && version.numeric_suffix->type != "uint32") ||
                 error != std::errc{} || next != end || number == 0) {
                 if (kernel)
@@ -1123,8 +1259,9 @@ private:
                     .label("write this tag argument without a suffix");
             result.kind = token.kind == TokenKind::Integer ? TagArgumentSyntax::Kind::Integer
                                                            : TagArgumentSyntax::Kind::Float;
-            result.text = is_character_literal(token) ? std::to_string(decode_character_literal(token.text))
-                                                      : numeric_literal_text(token);
+            result.text = is_character_literal(token) || is_byte_literal(token)
+                              ? std::to_string(decode_character_literal(token.text))
+                              : numeric_literal_text(token);
             advance();
             if (negative) result.text = "-" + result.text;
         } else if (!negative && (at("true") || at("false"))) {
@@ -1178,7 +1315,7 @@ private:
             throw Diagnostic(tags_span, "a startup block takes no tags (no 'export')").with_code("E0217")
                 .label("a startup block takes no tags")
                 .help("remove the tags; a startup block is 'static scope { ... }'");
-        if (!at_declaration() || ((at("let") || at("const")) && next_is(1, "["))) {
+        if (!at_declaration() || ((at("let") || at("const")) && (next_is(1, "[") || next_is(1, "(")))) {
             const bool destructure = at_declaration();
             auto error = Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
                                     destructure ? "tags cannot apply to a destructuring declaration"
@@ -2037,23 +2174,40 @@ private:
     // `last [a, b] ...`: `last` declares one name, and an index into a
     // binding named `last` can hold neither a ',' nor a ':' after its ']',
     // so this can only be meant as a destructuring declaration.
+    // `last (a, b) = ...` or `last (a, b): ...`: a call of a binding named
+    // `last` is followed by neither, so this too is meant as one.
     bool at_last_destructuring() const {
-        return at_contextual("last") && next_is(1, "[") && cursor_ + 3 < tokens_.size() &&
+        if (!at_contextual("last")) return false;
+        if (next_is(1, "(")) {
+            std::size_t index = 2;
+            bool comma = false;
+            while (kind_at(index, TokenKind::Identifier)) {
+                ++index;
+                if (!next_is(index, ",")) break;
+                comma = true;
+                ++index;
+            }
+            return comma && next_is(index, ")") && (next_is(index + 1, "=") || next_is(index + 1, ":"));
+        }
+        return next_is(1, "[") && cursor_ + 3 < tokens_.size() &&
                tokens_[cursor_ + 2].kind == TokenKind::Identifier &&
                (next_is(3, ",") || (next_is(3, "]") && next_is(4, ":")));
     }
 
     Diagnostic last_destructuring() const {
         const auto& word = current().span;
+        const auto closing = next_is(1, "(") ? ")" : "]";
         auto close = cursor_ + 1;
-        while (close + 1 < tokens_.size() && !next_is(close - cursor_, "]")) ++close;
+        while (close + 1 < tokens_.size() && !next_is(close - cursor_, closing)) ++close;
         const auto& end = tokens_[close].span;
         Span names = word;
         names.length = end.offset + end.length - word.offset;
         return Diagnostic(word, "a destructuring declaration cannot use 'last'").with_code("E0536")
             .label("'last' declares a single name")
             .label(names, "these names are destructured")
-            .note("'last' is a contextual word: followed by '[' it is a binding named 'last' being indexed")
+            .note(std::string(closing) == ")"
+                      ? "'last' is a contextual word: followed by '(' it is a call of a binding named 'last'"
+                      : "'last' is a contextual word: followed by '[' it is a binding named 'last' being indexed")
             .suggest("declare the names with 'const', which binds each of them once", word, "const",
                      Applicability::MachineApplicable);
     }
@@ -2390,6 +2544,22 @@ private:
         }
     }
 
+    // A branch of an `if` statement. `if` at the start of a statement begins
+    // the statement, never an `if` expression, so `if (c) f() else g();`
+    // is the expected-'{' error with a help that names both forms.
+    std::vector<Statement> if_statement_block() {
+        if (!at("{")) {
+            try {
+                expect("{");
+            } catch (Diagnostic& error) {
+                error.help("an 'if' that begins a statement takes blocks, as in 'if (c) { f(); } else { g(); }'; "
+                           "the 'if' expression 'if (c) a else b' stands where a value is expected");
+                throw;
+            }
+        }
+        return block();
+    }
+
     std::vector<Statement> block() {
         expect("{");
         ++block_depth_;
@@ -2475,6 +2645,10 @@ private:
                        "'&&' chain that is the whole condition, outside parentheses");
             error.help("move the narrowing to the top level of the condition, or test with 'is' here and "
                        "narrow in an 'if' inside");
+        } else if (keyword == "unless") {
+            error.note("the condition of 'unless' takes no narrowing binding");
+            error.help("write the guard as an 'if' that leaves, which binds the name after it, as in "
+                       "'if (x !is " + binding + ": T) { return v; }'");
         } else {
             error.note("the condition of '" + std::string(keyword) + "' takes no narrowing binding");
             error.help("test with 'is' in the condition and narrow with an 'if' inside the loop, as in "
@@ -2483,7 +2657,7 @@ private:
         return error;
     }
 
-    // Each narrowing must be a conjunct root of the condition; `is not` only
+    // Each narrowing must be a conjunct root of the condition; `!is` only
     // the whole condition. Records the bound names on the statement.
     void check_narrowings(const Expr& condition, Statement& statement) const {
         std::vector<const Expr*> conjuncts;
@@ -2501,11 +2675,11 @@ private:
                        conjunct->operands.front().narrowing) {
                 const auto& test = conjunct->operands.front();
                 if (conjuncts.size() > 1)
-                    throw Diagnostic(*conjunct->operator_span, "an 'is not' narrowing inside an '&&' chain")
+                    throw Diagnostic(*conjunct->operator_span, "a '!is' narrowing inside an '&&' chain")
                         .with_code("E0266").label("'" + test.binding + "' would be bound when the chain is false")
                         .note("when the chain is false, any of its conjuncts may be the false one, so nothing "
                               "proves that the type test failed")
-                        .help("make 'x is not " + test.binding + ": T' the whole condition, or test with 'is' and "
+                        .help("make 'x !is " + test.binding + ": T' the whole condition, or test with 'is' and "
                               "bind in the true branch");
                 allowed.push_back(&test);
                 statement.negated_narrowing = true;
@@ -2538,16 +2712,23 @@ private:
             return result;
         }
 
-        if ((at("let") || at("const")) && tokens_[cursor_ + 1].text == "[") {
+        if ((at("let") || at("const")) && (next_is(1, "[") || next_is(1, "("))) {
             result.kind = Statement::Kind::Destructure;
             result.documentation = current().documentation;
             result.constant_bindings = match("const");
             if (!result.constant_bindings) expect("let");
-            expect("[");
+            // `let (a, b) = ...` (Types.md, Tuples), and the retired `let [a, b]`
+            // (E0276).
+            const auto close = at("(") ? ")" : "]";
+            const auto open = cursor_;
+            advance();
             do {
                 result.bindings.push_back(declared_name());
-            } while (match(",") && !at("]"));
-            expect("]");
+            } while (match(",") && !at(close));
+            expect(close);
+            if (std::string_view(close) == "]")
+                retired_brackets(open, result.bindings.size(), "a destructuring",
+                                 result.constant_bindings ? "'const (a, b)'" : "'let (a, b)'");
             destructure_tail(result);
         } else if (at_last_destructuring()) {
             throw last_destructuring();
@@ -2560,12 +2741,12 @@ private:
         } else if (match("if")) {
             result.kind = Statement::Kind::If;
             result.expressions.push_back(if_condition(result));
-            result.body = block();
+            result.body = if_statement_block();
             if (match("else")) {
                 if (at("if")) {
                     result.alternative.push_back(statement());
                 } else {
-                    result.alternative = block();
+                    result.alternative = if_statement_block();
                 }
             }
         } else if (match("match")) {
@@ -2574,12 +2755,22 @@ private:
             result.kind = Statement::Kind::While;
             result.expressions.push_back(condition("while"));
             result.body = block();
-        } else if (match("do")) {
+        } else if (at_contextual("loop") && next_is(1, "{")) {
+            // `loop { ... }` repeats its block until a `break`, a `return`
+            // or a trap: the node a bare `do { ... }` builds, with the word
+            // as its keyword. A `while` after its block begins a statement.
+            result.kind = Statement::Kind::Do;
+            result.keyword = advance().span;
+            result.body = block();
+        } else if (at("do")) {
+            const auto word = advance().span;
             result.kind = Statement::Kind::Do;
             result.body = block();
             if (match("while")) {
                 result.expressions.push_back(condition("do"));
                 expect(";");
+            } else {
+                retired_bare_do(word);
             }
         } else if (match("for")) {
             result = for_statement();
@@ -2627,9 +2818,9 @@ private:
     }
 
     // After the names of a destructuring declaration (Types.md, Tuples):
-    //   let [a, b] = tuple;
-    //   let [a, b]: [A, B] = tuple;
-    //   let [a, b] = x, y;            let [a, b]: [A, B] = x, y;
+    //   let (a, b) = tuple;
+    //   let (a, b): (A, B) = tuple;
+    //   let (a, b) = x, y;            let (a, b): (A, B) = x, y;
     // A comma after the first initializer makes a list with one
     // initializer per name. Lowering checks the counts.
     void destructure_tail(Statement& result) {
@@ -2642,7 +2833,7 @@ private:
                     .with_code("E0437")
                     .label("expected a tuple type with " + std::to_string(names) + " element" +
                            (names == 1 ? "" : "s"))
-                    .help("write one type per name in brackets, as in 'let [a, b]: [int, string] = ...'");
+                    .help("write one type per name in parentheses, as in 'let (a, b): (int, string) = ...'");
             }
         }
         expect("=");
@@ -2713,7 +2904,25 @@ private:
                                                                                : "expected '(', " + found_text(current()))
                     .help("write the subject in parentheses, as in 'match.is (value) { ... }'");
         }
-        result.expressions.push_back(condition());
+        if (result.match_is) {
+            result.expressions.push_back(condition());
+        } else {
+            // `match (a, b) { ... }`: a comma directly inside the subject's
+            // parentheses makes the subject a tuple (Types.md, Tuples).
+            const auto open = cursor_;
+            expect("(");
+            try {
+                auto subject = expression();
+                if (match(",")) {
+                    subject = tuple_expression(open, std::move(subject));
+                } else {
+                    expect(")");
+                }
+                result.expressions.push_back(std::move(subject));
+            } catch (const Diagnostic&) {
+                misplaced_narrowing({});
+            }
+        }
         expect("{");
         while (!at("}")) {
             result.arms.push_back(result.match_is ? is_arm(produces_value) : match_arm(produces_value));
@@ -2763,7 +2972,8 @@ private:
                 result.bindings.push_back(name);
             } else {
                 pattern->kind = PatternSyntax::Kind::Type;
-                if (current().kind != TokenKind::Identifier && !at("[") && !at("&") && !at("func") && !at("class"))
+                if (current().kind != TokenKind::Identifier && !at("(") && !at("[") && !at("&") && !at("func") &&
+                    !at("class"))
                     throw Diagnostic(current().span, "malformed match.is pattern").with_code("E0230")
                         .label("expected a type, 'name: Type', 'nil' or '_'")
                         .help("a 'match.is' arm tests the type of the subject's value");
@@ -2801,6 +3011,7 @@ private:
     PatternSyntax whole_pattern(bool proof = false) {
         if (proof && (at("true") || at("false"))) return proof_boolean_pattern();
         if (at("[")) return tuple_pattern(proof);
+        if (at("(")) return parenthesized_pattern(proof, true);
         if (current().kind == TokenKind::Identifier && current().text == "_") {
             PatternSyntax result{};
             result.span = advance().span;
@@ -2816,6 +3027,7 @@ private:
         const nesting::Level level(current().span);
         if (proof && (at("true") || at("false"))) return proof_boolean_pattern();
         if (at("[")) return tuple_pattern(proof);
+        if (at("(")) return parenthesized_pattern(proof, false);
         if (current().kind != TokenKind::Identifier) unsupported_pattern();
         if (current().text == "_") {
             PatternSyntax result{};
@@ -2882,6 +3094,7 @@ private:
         return result;
     }
 
+    // The retired `[p, q]` (E0276), read as `(p, q)`.
     PatternSyntax tuple_pattern(bool proof) {
         const auto start = cursor_;
         expect("[");
@@ -2892,6 +3105,54 @@ private:
             if (!match(",")) break;
         }
         expect("]");
+        result.span = span_from(start);
+        retired_brackets(start, result.elements.size(), "a tuple pattern", "'(p, q)'");
+        return result;
+    }
+
+    // After a '(': whether a ',' stands directly inside it, before the ')'
+    // that closes it.
+    bool comma_in_parentheses() const {
+        std::size_t depth = 0;
+        for (auto index = cursor_; index < tokens_.size() && tokens_[index].kind != TokenKind::End; ++index) {
+            const auto& token = tokens_[index];
+            if (token.kind != TokenKind::Symbol) continue;
+            if (token.text == "(" || token.text == "[" || token.text == "{") ++depth;
+            else if (token.text == ")" || token.text == "]" || token.text == "}") {
+                if (depth == 0) return false;
+                --depth;
+            } else if (depth == 0 && token.text == ",") return true;
+        }
+        return false;
+    }
+
+    // `(p)` groups a pattern; `(p, q)` and `(p,)` are tuple patterns
+    // (Types.md, Tuples). A group reads its pattern as it would be read
+    // without the parentheses: a whole pattern in a whole position, where a
+    // single name is a variant, and a sub-pattern elsewhere. A tuple's
+    // elements are sub-patterns.
+    PatternSyntax parenthesized_pattern(bool proof, bool whole) {
+        const auto start = cursor_;
+        expect("(");
+        if (at(")")) throw empty_parentheses(start, "a pattern");
+        if (whole && !comma_in_parentheses()) {
+            auto group = whole_pattern(proof);
+            expect(")");
+            return group;
+        }
+        auto first = sub_pattern(true, proof);
+        if (!match(",")) {
+            expect(")");
+            return first;
+        }
+        PatternSyntax result{};
+        result.kind = PatternSyntax::Kind::Tuple;
+        result.elements.push_back(std::move(first));
+        while (!at(")")) {
+            result.elements.push_back(sub_pattern(true, proof));
+            if (!match(",")) break;
+        }
+        expect(")");
         result.span = span_from(start);
         return result;
     }
@@ -3055,35 +3316,129 @@ private:
         return true;
     }
 
-    // docs/lang/CoreLanguage.md, Return forms. `return if (c1) -> v1;
-    // else if (c2) -> v2; else -> v3` returns the value of the conditional
-    // `c1 ? v1 : c2 ? v2 : v3`: the result is that Conditional, nested for
-    // `else if`, each spanning from its `if`. The `;` after a non-final arm
-    // is optional. The current token is `if`.
-    Expr return_if() {
+    // The retired conditional operator `c ? a : b` (E0278). The fix writes
+    // `if (` before the condition (`if ` when the condition is already in
+    // parentheses), `)` for the '?' and `else` for the ':', and puts an arm
+    // that begins with '{' (a braced range) in parentheses, so that it is not
+    // a block arm. The ternary and the `if` expression are both the loosest
+    // form, so no operand's extent changes. A comment stays where it is.
+    void retired_conditional(const Expr& test, const Span& question, const Expr& when_true, const Span& colon,
+                             const Expr& when_false) {
+        auto error = Diagnostic(question, "the conditional operator is retired; write 'if (c) a else b'")
+                         .with_code("E0278").label("retired conditional operator");
+        const auto file = SourceMap::global().find(question.file);
+        if (!file) {
+            record(error);
+            return;
+        }
+        const auto& text = file->text();
+        const auto range = [&](std::size_t from, std::size_t to) {
+            return source_span(question.file, from, to - from).value_or(question);
+        };
+        const auto point = [&](std::size_t offset) { return range(offset, offset); };
+        const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+        std::vector<DiagnosticEdit> edits;
+        const bool grouped = test.grouped && text.compare(test.span.offset, 1, "(") == 0;
+        edits.push_back({point(test.span.offset), grouped ? "if " : "if ("});
+        const auto close = grouped ? std::string() : std::string(")");
+        const auto test_end = test.span.offset + test.span.length;
+        bool same_line = true;
+        for (auto i = test_end; i < question.offset; ++i)
+            if (!blank(text[i])) same_line = false;
+        if (same_line) {
+            const auto after = question.offset + question.length;
+            const bool spaced = after >= text.size() || blank(text[after]) || text[after] == '\n' || text[after] == '\r';
+            edits.push_back({range(test_end, after), close + (spaced ? "" : " ")});
+        } else {
+            if (!close.empty()) edits.push_back({point(test_end), close});
+            auto end = question.offset + question.length;
+            while (end < text.size() && blank(text[end])) ++end;
+            if (text.compare(end, 2, "//") == 0 || text.compare(end, 1, "\n") == 0 || text.compare(end, 2, "\r\n") == 0)
+                end = question.offset + question.length;
+            edits.push_back({range(question.offset, end), ""});
+        }
+        const bool space_before = colon.offset > 0 && !blank(text[colon.offset - 1]) && text[colon.offset - 1] != '\n';
+        const bool space_after = colon.offset + 1 < text.size() && !blank(text[colon.offset + 1]) &&
+                                 text[colon.offset + 1] != '\n' && text[colon.offset + 1] != '\r';
+        edits.push_back({colon, std::string(space_before ? " " : "") + "else" + (space_after ? " " : "")});
+        for (const auto* arm : {&when_true, &when_false}) {
+            if (text.compare(arm->span.offset, 1, "{") != 0) continue;
+            edits.push_back({point(arm->span.offset), "("});
+            edits.push_back({point(arm->span.offset + arm->span.length), ")"});
+        }
+        std::ranges::sort(edits, {}, [](const DiagnosticEdit& edit) { return edit.span.offset; });
+        record(error.suggest("write an 'if' expression", std::move(edits), Applicability::MachineApplicable));
+    }
+
+    // A conditional used as a whole statement, `c ? f() : g();`, cannot
+    // become an `if` expression, since `if` at the start of a statement
+    // begins a statement: E0278's fix writes `if (c) { f(); } else { g(); }`
+    // instead, and none when a comment or another conditional lies in the
+    // statement.
+    void retired_conditional_statement(const Expr& expr) {
+        if (expr.kind != Expr::Kind::Conditional || !at(";") || errors_.empty() || stopped_) return;
+        auto& last = errors_.back();
+        const auto& test = expr.operands[0];
+        if (last.code() != "E0278" || last.span.offset < test.span.offset + test.span.length ||
+            last.span.offset >= expr.operands[1].span.offset)
+            return;
+        const auto semicolon = current().span;
+        const auto whole = source_span(expr.span.file, expr.span.offset,
+                                       semicolon.offset + semicolon.length - expr.span.offset);
+        const auto written = whole ? source_text(*whole) : std::nullopt;
+        auto condition = source_text(test.span);
+        const auto first = source_text(expr.operands[1].span);
+        const auto second = source_text(expr.operands[2].span);
+        auto error = Diagnostic(last.span, last.what()).with_code("E0278").label("retired conditional operator")
+                         .note("a conditional used as a statement becomes an 'if' statement");
+        // A conditional nested in this one would leave, once fixed, an arm
+        // that begins with 'if' and so a statement in its block: the
+        // statement gets no fix, and neither do the conditionals inside it.
+        const auto inside = [&](const Diagnostic& other) {
+            return &other != &last && other.code() == "E0278" && other.span.file == expr.span.file &&
+                   other.span.offset >= expr.span.offset && other.span.offset < semicolon.offset;
+        };
+        const auto arm_if = [](const Expr& arm) { return arm.kind == Expr::Kind::Conditional && !arm.grouped; };
+        const bool nested = arm_if(expr.operands[1]) || arm_if(expr.operands[2]) ||
+                            std::ranges::any_of(errors_, inside);
+        if (nested)
+            for (auto& other : errors_)
+                if (inside(other))
+                    other = Diagnostic(other.span, other.what()).with_code("E0278").label("retired conditional operator")
+                                .note("it is inside a conditional used as a statement, which is written by hand");
+        if (!written || !condition || !first || !second || nested || written->find("//") != std::string::npos) {
+            last = error.help("write an 'if' statement, as in 'if (c) { f(); } else { g(); }'");
+            return;
+        }
+        if (test.grouped && condition->size() >= 2) condition = condition->substr(1, condition->size() - 2);
+        last = error.suggest("write an 'if' statement", *whole,
+                             "if (" + *condition + ") { " + *first + "; } else { " + *second + "; }",
+                             Applicability::MachineApplicable);
+    }
+
+    // `if (c) a else b` (CoreLanguage.md, Conditional values): the
+    // Conditional the ternary builds. It stands wherever an expression does
+    // but at the start of a statement, where `if` begins an `if` statement.
+    // An arm extends as far right as it can, and `else if` nests to the
+    // right. The current token is `if`.
+    Expr if_expression(std::string_view branch_keyword) {
         const nesting::Level level(current().span);
         const auto start = cursor_;
-        const auto malformed = [&](const std::string& message, const std::string& label) {
-            return Diagnostic(current().span, message).with_code("E0264").label(label)
-                .help("write each arm as '-> value', as in 'return if (c) -> a; else -> b;'");
-        };
-        const auto arm_value = [&] {
-            if (at("{"))
-                throw malformed("a block arm of 'return if' is not available yet", "expected '->' and a value")
-                    .note("arms written as blocks that yield a value need the lifetime milestone's 'yield'; "
-                          "they are specified and pending");
-            if (!at("->")) throw malformed("expected '->' before the value of a 'return if' arm", "expected '->'");
-            advance();
-            return expression();
-        };
         advance();
         auto test = condition("if");
-        auto when_true = arm_value();
-        match(";");
+        return if_expression_arms(start, std::move(test), branch_keyword);
+    }
+
+    // The arms of an `if` expression, after its condition.
+    Expr if_expression_arms(std::size_t start, Expr test, std::string_view branch_keyword) {
+        auto when_true = if_expression_arm(branch_keyword);
         if (!at("else"))
-            throw malformed("a 'return if' needs a final 'else'", "expected 'else -> value'");
+            throw Diagnostic(current().span, "expected 'else' and a second value in an 'if' expression")
+                .with_code("E0204").label("expected 'else'")
+                .help("an 'if' expression has both arms, as in 'if (c) a else b'; an 'if' without 'else' is a "
+                      "statement and stands only at the start of one");
         advance();
-        auto when_false = at("if") && next_is(1, "(") ? return_if() : arm_value();
+        auto when_false = if_expression_arm(branch_keyword);
         auto conditional = make_expression(Expr::Kind::Conditional, span_from(start));
         conditional.operands.push_back(std::move(test));
         conditional.operands.push_back(std::move(when_true));
@@ -3091,32 +3446,213 @@ private:
         return conditional;
     }
 
+    // An arm of an `if` expression. One that begins with '{' would be a
+    // block, which needs the lifetime milestone's `yield` (E0289); a braced
+    // range is written in parentheses.
+    Expr if_expression_arm(std::string_view branch_keyword) {
+        if (at("{"))
+            throw Diagnostic(current().span, "a block arm of an 'if' expression is not available yet")
+                .with_code("E0289").label("an arm is an expression")
+                .note("arms written as blocks that yield a value need the lifetime milestone's 'yield'; they are "
+                      "specified and pending")
+                .help("write the value, or a braced range in parentheses: 'if (c) ({0 .. n}) else ...'");
+        return expression(1, true, branch_keyword);
+    }
+
+    // docs/lang/CoreLanguage.md, Return forms. `return if (c) a else b;`
+    // returns the value of an `if` expression. The retired `return if (c1)
+    // -> v1; else if (c2) -> v2; else -> v3;` (E0279) is read to the same
+    // Conditional, nested for `else if`, each spanning from its `if`; the
+    // `;` after a non-final arm is optional. The current token is `if`.
+    // The old form's arrows and the ';' between its arms, for E0279.
+    struct RetiredReturnIf {
+        std::vector<Span> arrows;
+        std::vector<Span> semicolons;
+        std::vector<Span> arms;
+    };
+
+    Expr return_if(RetiredReturnIf* retired = nullptr) {
+        const nesting::Level level(current().span);
+        const auto start = cursor_;
+        RetiredReturnIf own;
+        const bool outermost = retired == nullptr;
+        if (outermost) retired = &own;
+        // An old form that no 'if' expression holds as written (no final
+        // 'else', a block arm, an arm without '->') is E0279 without a fix.
+        const auto malformed = [&](const std::string& message, const std::string& label) {
+            return Diagnostic(current().span, "'return if' with '->' arms is retired; write 'return if (c) a else b;'")
+                .with_code("E0279").label(label).note(message)
+                .help("an 'if' expression has two arms, as in 'return if (c) a else b;'");
+        };
+        const auto arm_value = [&] {
+            if (at("{"))
+                throw malformed("a block arm of an 'if' expression is not available yet: arms written as blocks "
+                                "that yield a value need the lifetime milestone's 'yield'", "expected a value");
+            if (!at("->"))
+                throw malformed("an arm of the retired form begins with '->', and this one does not", "expected '->'");
+            retired->arrows.push_back(advance().span);
+            auto value = expression();
+            retired->arms.push_back(value.span);
+            return value;
+        };
+        advance();
+        auto test = condition("if");
+        // `return if (c) a else b;` returns the value of an `if` expression.
+        if (!at("->")) {
+            auto value = if_expression_arms(start, std::move(test), {});
+            if (outermost) retired_return_if(own);
+            return value;
+        }
+        auto when_true = arm_value();
+        if (at(";")) retired->semicolons.push_back(advance().span);
+        if (!at("else"))
+            throw malformed("an 'if' expression needs a final 'else'", "expected 'else'");
+        advance();
+        auto when_false = at("if") && next_is(1, "(") ? return_if(retired) : arm_value();
+        auto conditional = make_expression(Expr::Kind::Conditional, span_from(start));
+        conditional.operands.push_back(std::move(test));
+        conditional.operands.push_back(std::move(when_true));
+        conditional.operands.push_back(std::move(when_false));
+        if (outermost) retired_return_if(own);
+        return conditional;
+    }
+
+    // `return if (c) -> a; else -> b;` is E0279: the fix removes each `->`
+    // and each `;` between arms, `return if (c) a else b;`, and puts an arm
+    // that begins with '{' (a braced range) in parentheses, as E0278's fix
+    // does, so that it is not a block arm. A comment stays where it is: an
+    // arrow followed by one goes with the blanks before it.
+    void retired_return_if(const RetiredReturnIf& retired) {
+        if (retired.arrows.empty()) return;
+        const auto& first = retired.arrows.front();
+        auto error = Diagnostic(first, "'return if' with '->' arms is retired; write 'return if (c) a else b;'")
+                         .with_code("E0279").label("retired '->' arm");
+        const auto file = SourceMap::global().find(first.file);
+        if (!file) {
+            record(error);
+            return;
+        }
+        const auto& text = file->text();
+        const auto range = [&](std::size_t from, std::size_t to) {
+            return source_span(first.file, from, to - from).value_or(first);
+        };
+        const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+        const auto line_end = [&](std::size_t at) {
+            return at >= text.size() || text[at] == '\n' || text[at] == '\r' || text.compare(at, 2, "//") == 0;
+        };
+        std::vector<DiagnosticEdit> edits;
+        for (const auto& arrow : retired.arrows) {
+            auto from = arrow.offset;
+            auto to = arrow.offset + arrow.length;
+            auto after = to;
+            while (after < text.size() && blank(text[after])) ++after;
+            if (line_end(after)) {
+                // `(c) -> // why` keeps the comment one blank after `(c)`.
+                while (from > 0 && blank(text[from - 1])) --from;
+                const bool comment = after < text.size() && text.compare(after, 2, "//") == 0;
+                edits.push_back({range(from, after), comment ? " " : ""});
+                continue;
+            }
+            const bool blank_before = arrow.offset > 0 && (blank(text[arrow.offset - 1]) || text[arrow.offset - 1] == '\n');
+            edits.push_back({range(from, after), blank_before ? "" : " "});
+        }
+        for (const auto& semicolon : retired.semicolons) {
+            const auto after = semicolon.offset + semicolon.length;
+            const bool spaced = after < text.size() && (blank(text[after]) || text[after] == '\n' || text[after] == '\r');
+            edits.push_back({semicolon, spaced ? "" : " "});
+        }
+        for (const auto& arm : retired.arms) {
+            if (text.compare(arm.offset, 1, "{") != 0) continue;
+            edits.push_back({range(arm.offset, arm.offset), "("});
+            const auto end = arm.offset + arm.length;
+            // A ';' that touches the arm is replaced; ')' goes before its
+            // replacement, so that no two edits begin at one offset.
+            const auto touching = std::ranges::find_if(edits, [&](const DiagnosticEdit& edit) {
+                return edit.span.offset == end && edit.span.length > 0;
+            });
+            if (touching != edits.end()) touching->replacement = ")" + touching->replacement;
+            else edits.push_back({range(end, end), ")"});
+        }
+        std::ranges::sort(edits, {}, [](const DiagnosticEdit& edit) { return edit.span.offset; });
+        record(error.suggest("write an 'if' expression", std::move(edits), Applicability::MachineApplicable));
+    }
+
+    // The retired `return v unless g;` (E0280). The fix writes `return
+    // unless (g) v;`, with no added parentheses when `g` is one
+    // parenthesised expression. The value and the guard move as they are
+    // written, line breaks and comments inside them included; a comment
+    // between them, or after the guard, would lose its place, so then the
+    // fix declines.
+    void retired_return_unless(const Span& word, const Expr& value, const Expr& guard) {
+        auto error = Diagnostic(word, "'return v unless g;' is retired; write 'return unless (g) v;'")
+                         .with_code("E0280").label("retired guard after the value");
+        const auto file = SourceMap::global().find(word.file);
+        const auto written_value = source_text(value.span);
+        auto written_guard = source_text(guard.span);
+        const auto value_end = value.span.offset + value.span.length;
+        const auto guard_end = guard.span.offset + guard.span.length;
+        const auto whole = source_span(word.file, value.span.offset, guard_end - value.span.offset);
+        const bool comment = file && guard.span.offset > value_end &&
+                             file->text().substr(value_end, guard.span.offset - value_end).find("//") != std::string::npos;
+        if (!file || !whole || !written_value || !written_guard || comment) {
+            record(error.help("write the guard first, as in 'return unless (ready) value;'"));
+            return;
+        }
+        const auto guard_text = guard.grouped ? *written_guard : "(" + *written_guard + ")";
+        record(error.suggest("write the guard first", *whole, "unless " + guard_text + " " + *written_value,
+                             Applicability::MachineApplicable));
+    }
+
+    // The `if` a guarded return stands for: `if (!(guard)) { returned }`,
+    // whose keyword is the word `unless` and whose negation has no token.
+    Statement guarded_return(Statement returned, const Span& guard_word, Expr guard) {
+        auto negated = make_expression(Expr::Kind::Unary, guard.span, "!");
+        negated.implicit = true;
+        negated.operands.push_back(std::move(guard));
+        Statement guarded{};
+        guarded.kind = Statement::Kind::If;
+        guarded.keyword = guard_word;
+        guarded.expressions.push_back(std::move(negated));
+        guarded.body.push_back(std::move(returned));
+        return guarded;
+    }
+
     Statement simple_statement() {
         Statement result{};
         if (match("return")) {
             const auto start = cursor_ - 1;
             result.kind = Statement::Kind::Return;
+            // `return unless (c) v;` (CoreLanguage.md, Return forms) is
+            // `if (!(c)) { return v; }`: the guard is written and evaluated
+            // first. The value, which a `void` function omits, is read after
+            // the condition's ')', so `return unless (c) (v);` returns `(v)`.
+            // `unless` is reserved: after `return` it begins the guard,
+            // except in `return unless;`, where it is the name it may not be
+            // and lowering reports E0284 with its rename. The returned
+            // statement keeps the word, so that E0406 can show the form.
+            if (at_contextual("unless") && !next_is(1, ";")) {
+                const auto guard_word = advance().span;
+                auto guard = condition("unless");
+                if (!at(";")) result.expressions.push_back(expression());
+                result.span = span_from(start);
+                result.keyword = guard_word;
+                return guarded_return(std::move(result), guard_word, std::move(guard));
+            }
             if (at("if") && next_is(1, "(")) {
                 result.expressions.push_back(return_if());
             } else if (!at(";")) {
                 result.expressions.push_back(expression());
             }
-            // docs/design/Expressions030.md, Return forms: `return v unless g;`
-            // is `if (!(g)) { return v; }`. `unless` is a guard only after a
-            // complete return value; elsewhere it is an ordinary name.
+            // docs/design/Expressions030.md, Return forms: `unless` directly
+            // after `return` begins `return unless (g) v;` (read above).
+            // After a complete value it begins the retired
+            // `return v unless g;`, recovered as that form (E0280).
             if (!result.expressions.empty() && at_contextual("unless")) {
                 result.span = span_from(start);
                 const auto guard_word = advance().span;
                 auto guard = expression();
-                auto negated = make_expression(Expr::Kind::Unary, guard.span, "!");
-                negated.implicit = true;
-                negated.operands.push_back(std::move(guard));
-                Statement guarded{};
-                guarded.kind = Statement::Kind::If;
-                guarded.keyword = guard_word;
-                guarded.expressions.push_back(std::move(negated));
-                guarded.body.push_back(std::move(result));
-                result = std::move(guarded);
+                retired_return_unless(guard_word, result.expressions.front(), guard);
+                result = guarded_return(std::move(result), guard_word, std::move(guard));
             }
         } else if (match("break")) {
             result.kind = Statement::Kind::Break;
@@ -3128,6 +3664,7 @@ private:
         } else {
             result.kind = Statement::Kind::Expression;
             result.expressions.push_back(expression());
+            retired_conditional_statement(result.expressions.front());
             if (concatenation_statement(result)) return result;
             if (at("=") || at("+=") || at("-=") || at("*=") || at("/=") || at("%=") ||
                 at("&=") || at("^=") || at("|=") || at("<<=") || at(">>=")) {
@@ -3223,6 +3760,7 @@ private:
         }
         if (minimum_precedence == 1 && at("?")) {
             const auto after = tokens_[cursor_ + 1];
+            const auto question = current().span;
             nesting::wrap(current().span);
             advance();
             auto when_true = expression(1, false);
@@ -3243,8 +3781,10 @@ private:
                     throw;
                 }
             }
+            const auto colon = current().span;
             expect(":");
             auto when_false = expression(1, range_step, branch_keyword);
+            retired_conditional(left, question, when_true, colon, when_false);
             auto conditional = make_expression(Expr::Kind::Conditional, span_from(start));
             conditional.operands.push_back(std::move(left));
             conditional.operands.push_back(std::move(when_true));
@@ -3316,57 +3856,168 @@ private:
         return cast_tail(start, unary(branch_keyword), narrowing);
     }
 
-    // `is name :` or `is not name :` after a narrowing subject.
+    // `!is`: the token '!' directly followed by the keyword 'is', with no
+    // space between, in the position of a binary operator (Expressions.md,
+    // Type tests). `!` stands in that position nowhere else, since `!=` is
+    // one token.
+    // `! is`, with a space, is read as `!is` after an error (E0201).
+    bool at_negated_is(std::size_t offset = 0) const {
+        return next_is(offset, "!") && next_is_keyword(offset + 1, "is");
+    }
+
+    // Reads `!is` and gives the span of both tokens. A blank or a comment
+    // between them is E0201, with a fix that removes a blank.
+    Span negated_is() {
+        nesting::wrap(current().span);
+        const auto bang = advance().span;
+        const auto word = advance().span;
+        if (word.offset != bang.offset + bang.length) {
+            auto error = Diagnostic(bang, "'!is' is one operator: '!' must touch 'is'").with_code("E0201")
+                             .label("a space follows '!'");
+            const Span gap{bang.file, bang.line, bang.column + bang.length, bang.offset + bang.length,
+                           word.offset - bang.offset - bang.length};
+            const auto text = source_text(gap);
+            if (word.line == bang.line && text && text->find_first_not_of(" \t") == std::string::npos)
+                error.suggest("remove the space", gap, "", Applicability::MachineApplicable);
+            record(error);
+        }
+        return span_between(bang, word);
+    }
+
+    // `is name :`, `!is name :` or `is not name :` after a narrowing subject.
     bool at_narrowing() const {
+        if (at_negated_is())
+            return cursor_ + 3 < tokens_.size() && tokens_[cursor_ + 2].kind == TokenKind::Identifier &&
+                   next_is(3, ":");
         if (!at("is") || cursor_ + 3 >= tokens_.size()) return false;
         if (tokens_[cursor_ + 1].kind == TokenKind::Identifier) return next_is(2, ":");
         return next_is_keyword(1, "not") && tokens_[cursor_ + 2].kind == TokenKind::Identifier && next_is(3, ":");
     }
 
+    // The retired `new with(source) { ... }` (E0283). The fix removes `new`
+    // and the blanks after it, so a comment after the word stays; before a
+    // line break the blanks before the word go instead.
+    void retired_new_with(const Span& word) {
+        auto error = Diagnostic(word, "'new with' is retired; write 'with(source) { ... }'").with_code("E0283")
+                         .label("remove 'new'");
+        auto removed = word;
+        if (const auto file = SourceMap::global().find(word.file)) {
+            const auto& text = file->text();
+            auto from = word.offset;
+            auto to = word.offset + word.length;
+            while (to < text.size() && (text[to] == ' ' || text[to] == '\t')) ++to;
+            if (to >= text.size() || text[to] == '\n' || text[to] == '\r') {
+                to = word.offset + word.length;
+                while (from > 0 && (text[from - 1] == ' ' || text[from - 1] == '\t')) --from;
+            }
+            if (const auto span = source_span(word.file, from, to - from)) removed = *span;
+        }
+        record(error.suggest("remove 'new'", removed, "", Applicability::MachineApplicable));
+    }
+
+    // The retired bare `do { ... }` loop (E0281): a `do` block that no
+    // `while` follows. The fix writes `loop` in place of the word alone, so a
+    // comment after it stays.
+    void retired_bare_do(const Span& word) {
+        record(Diagnostic(word, "a 'do' block without 'while' is retired; write 'loop { ... }'").with_code("E0281")
+                   .label("write 'loop' here")
+                   .note("'do' begins only the loop 'do { ... } while (c);', which tests its condition after the block")
+                   .suggest("replace 'do' with 'loop'", word, "loop", Applicability::MachineApplicable));
+    }
+
+    // The retired prefix word `not` (E0277). The fix writes '!' in place of
+    // the word and the blanks after it, so that a comment after the word
+    // stays.
+    void retired_not(const Span& word) {
+        auto replaced = word_and_blanks(word);
+        // Before a comment the blank stays: `! // why`.
+        if (const auto file = SourceMap::global().find(word.file);
+            file && file->text().compare(replaced.offset + replaced.length, 2, "//") == 0)
+            replaced = word;
+        record(Diagnostic(word, "the operator 'not' is retired; write '!'").with_code("E0277")
+                   .label("write '!' here")
+                   .suggest("replace 'not' with '!'", replaced, "!", Applicability::MachineApplicable));
+    }
+
+    // The retired `is not` of a type test (E0291). The fix writes '!is' in
+    // place of 'is' and removes 'not' with the blanks after it, so that a
+    // comment between the words stays.
+    void retired_is_not(const Span& is, const Span& word) {
+        record(Diagnostic(span_between(is, word), "'is not' is retired; write '!is'").with_code("E0291")
+                   .label("write '!is' here")
+                   .suggest("replace 'is not' with '!is'",
+                            std::vector<DiagnosticEdit>{{is, "!is"}, {word_and_blanks(word), ""}},
+                            Applicability::MachineApplicable));
+    }
+
+    // The negation of a type test: `!is` (spelled as one operator) or the
+    // retired `is not`, read to the same node.
+    Expr negated_test(std::size_t start, Expr test, const Span& negation, bool spelled_not) {
+        nesting::wrap(negation);
+        auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
+        negated.is_not = true;
+        negated.spelled_not = spelled_not;
+        negated.operator_span = negation;
+        negated.operands.push_back(std::move(test));
+        return negated;
+    }
+
     Expr cast_tail(std::size_t start, Expr result, bool narrowing = false) {
         if (narrowing && at_narrowing()) {
             // `x is y: T` (docs/design/Expressions030.md, Narrowing).
-            nesting::wrap(current().span);
-            advance();
             std::optional<Span> negation;
-            if (at("not")) negation = advance().span;
+            std::optional<Span> is_word;
+            bool spelled_not = false;
+            if (at_negated_is()) {
+                negation = negated_is();
+            } else {
+                nesting::wrap(current().span);
+                const auto word = advance().span;
+                if (at("not")) {
+                    negation = advance().span;
+                    spelled_not = true;
+                    is_word = word;
+                }
+            }
             const auto name = advance();
             advance();
             auto target = type();
+            // E0291 is reported once the type is read, so that a missing
+            // type keeps its own error and the fix never leaves one.
+            if (is_word) retired_is_not(*is_word, *negation);
             auto test = make_expression(Expr::Kind::TypeTest, span_from(start));
             test.type = std::move(target);
             test.binding = name.text;
             test.narrowing = name.span;
             test.operands.push_back(std::move(result));
             result = std::move(test);
-            if (negation) {
-                nesting::wrap(*negation);
-                auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
-                negated.spelled_not = negated.is_not = true;
-                negated.operator_span = negation;
-                negated.operands.push_back(std::move(result));
-                result = std::move(negated);
-            }
+            if (negation) result = negated_test(start, std::move(result), *negation, spelled_not);
         }
-        while (at("as") || at("is")) {
-            nesting::wrap(current().span);
-            const bool test = advance().text == "is";
-            // `x is not T` is `!(x is T)` (docs/design/Expressions030.md).
+        while (at("as") || at("is") || at_negated_is()) {
+            // `x !is T` is `!(x is T)`, and so is the retired `x is not T`.
             std::optional<Span> negation;
-            if (test && at("not")) negation = advance().span;
+            std::optional<Span> is_word;
+            bool spelled_not = false;
+            bool test = true;
+            if (at_negated_is()) {
+                negation = negated_is();
+            } else {
+                nesting::wrap(current().span);
+                const auto& word = advance();
+                test = word.text == "is";
+                if (test && at("not")) {
+                    negation = advance().span;
+                    spelled_not = true;
+                    is_word = word.span;
+                }
+            }
             auto target = type();
+            if (is_word) retired_is_not(*is_word, *negation);
             auto conversion = make_expression(test ? Expr::Kind::TypeTest : Expr::Kind::Cast, span_from(start));
             conversion.type = std::move(target);
             conversion.operands.push_back(std::move(result));
             result = std::move(conversion);
-            if (negation) {
-                nesting::wrap(*negation);
-                auto negated = make_expression(Expr::Kind::Unary, span_from(start), "!");
-                negated.spelled_not = negated.is_not = true;
-                negated.operator_span = negation;
-                negated.operands.push_back(std::move(result));
-                result = std::move(negated);
-            }
+            if (negation) result = negated_test(start, std::move(result), *negation, spelled_not);
         }
         return result;
     }
@@ -3377,6 +4028,7 @@ private:
             const nesting::Level level(current().span);
             const auto op = advance().text;
             auto operand = unary(branch_keyword);
+            if (operand.character) operand.character_wrapped = true;
             if (const auto* access = optional_access(operand))
                 throw Diagnostic(*access->operator_span, "malformed optional access: '?.' takes no '" + op + "'")
                     .with_code("E0233").label("an optional access gives a value, not a place");
@@ -3385,12 +4037,14 @@ private:
             return result;
         }
         if (at("!") || at("not") || at("-") || at("~")) {
-            // `not` is `!` spelled as a word (docs/design/Expressions030.md).
+            // The word `not` is retired for `!` (E0277), and read as `!`.
             const nesting::Level level(current().span);
             const auto& token = advance();
             const bool word = token.text == "not";
             const auto operator_span = token.span;
+            if (word) retired_not(operator_span);
             auto operand = unary(branch_keyword);
+            if (operand.character) operand.character_wrapped = true;
             auto result = make_expression(Expr::Kind::Unary, span_from(start), word ? std::string("!") : token.text);
             if (word) {
                 result.spelled_not = true;
@@ -3483,17 +4137,22 @@ private:
     Expr postfix(std::string_view branch_keyword) {
         const nesting::Window window;
         const auto start = cursor_;
-        return propagation(start, postfix_tail(start, primary(branch_keyword)));
+        auto operand = primary(branch_keyword);
+        // `b'A' as T` binds looser than what follows the literal here.
+        if (operand.character && (at(".") || at("?.") || at("[") || at("(") || at("?") || at("++") || at("--")))
+            operand.character_wrapped = true;
+        return propagation(start, postfix_tail(start, std::move(operand)));
     }
 
     // A postfix `?` (docs/design/Matching030.md) is decided by the next
     // token alone: one that can begin an expression makes the `?` the
     // conditional operator's, `.` is an error, and anything else makes it
-    // propagation.
+    // propagation. `!` followed by `is` begins the negated type test (or,
+    // spaced, its E0201 form), so `x? !is T` tests the propagated value.
     Expr propagation(std::size_t start, Expr result) {
         while (at("?")) {
             const auto& next = tokens_[cursor_ + 1];
-            if (begins_expression(next)) break;
+            if (begins_expression(next) && !at_negated_is(1)) break;
             if (next.kind == TokenKind::Symbol && next.text == ".")
                 throw Diagnostic(current().span, "'?' is followed by '.'").with_code("E0232")
                     .label("a postfix '?' cannot take a member")
@@ -3764,8 +4423,12 @@ private:
                 .label("'yield' gives the generator's next value; it is not an expression")
                 .help("write 'yield value;' on its own line");
         if (match("func")) return lambda_expression(start, branch_keyword);
+        if (at("if") && next_is(1, "(")) return if_expression(branch_keyword);
         if (match("(")) {
+            // `(x)` groups; `(x, y)` and `(x,)` are tuples (Types.md, Tuples).
+            if (at(")")) throw empty_parentheses(start, "a value");
             auto result = expression();
+            if (match(",")) return tuple_expression(start, std::move(result));
             expect(")");
             result.span = span_from(start);
             result.grouped = true;
@@ -3786,6 +4449,16 @@ private:
             result.braced = true;
             return result;
         }
+        // `with(source) { name: value, ... }` (Types.md, Records): `with` is
+        // reserved. `with (` begins a copy when the token after the matching
+        // `)` is `{`; `with` before a name begins a copy whose source lacks
+        // its parentheses, which is the copy's error. Elsewhere, as in the
+        // call `with(3)`, it is read as the name it may not be, and lowering
+        // reports E0284 with its rename.
+        if (at_contextual("with") && (copy_follows() ||
+                                      (cursor_ + 1 < tokens_.size() &&
+                                       tokens_[cursor_ + 1].kind == TokenKind::Identifier)))
+            return copy_expression(start);
         if (match("new")) {
             if (at_html_factory()) return html_factory(start, true);
             if (at_stylesheet()) {
@@ -3836,6 +4509,15 @@ private:
             auto result = token_expression(Expr::Kind::Integer);
             result.text = std::to_string(decode_character_literal(result.text));
             result.character = true;
+            return result;
+        }
+        if (is_byte_literal(token)) {
+            // A byte literal is a `byte` whatever the context, as `65u8` is
+            // (docs/lang/CoreLanguage.md, Byte literals).
+            auto result = token_expression(Expr::Kind::Integer);
+            result.text = std::to_string(decode_character_literal(result.text));
+            result.literal_type = "byte";
+            result.byte_literal = true;
             return result;
         }
         if (token.kind == TokenKind::Integer || token.kind == TokenKind::Float) {
@@ -3921,6 +4603,26 @@ private:
         return result;
     }
 
+    // At `with`: a `(` follows, and the token after its matching `)` is `{`
+    // or the end of the file, where a copy that lacks its braces reports
+    // them, as no call could be completed there either. The end of a
+    // template hole or head, or of an interpolated string's hole, is not
+    // the end of the file: `{with(3)}` there is a call.
+    bool copy_follows() const {
+        if (!next_is(1, "(")) return false;
+        std::size_t depth = 0;
+        for (std::size_t index = 1; cursor_ + index < tokens_.size(); ++index) {
+            if (next_is(index, "(") || next_is(index, "[") || next_is(index, "{")) ++depth;
+            else if (next_is(index, ")") || next_is(index, "]") || next_is(index, "}")) {
+                if (depth == 0) return false;
+                if (--depth == 0)
+                    return next_is(index + 1, "{") ||
+                           (kind_at(index + 1, TokenKind::End) && !template_neura_ && !fragment_);
+            } else if (tokens_[cursor_ + index].kind == TokenKind::End) return false;
+        }
+        return false;
+    }
+
     // After `new` (ObjectLifecycle.md, Construction):
     //   new T(arguments)     the class T
     //   new(arguments)       target-typed: `(` always begins arguments
@@ -3929,7 +4631,13 @@ private:
     //                        `;`, `,`, `)`, `]`, or `}`
     // A target-typed `new` has no type; lowering takes the expected type.
     Expr new_expression(std::size_t start, std::string_view branch_keyword) {
-        if (at_contextual("with")) return copy_expression(start);
+        if (at_contextual("with")) {
+            // A malformed copy reports its own error and no E0283, so that
+            // the fix never leaves a file that still fails.
+            auto copy = copy_expression(cursor_);
+            retired_new_with(tokens_[start].span);
+            return copy;
+        }
         if (match("func")) return lambda_expression(start, branch_keyword, true);
         if (at_generator()) {
             // `new iterator(...) -> T { ... }`: an owned capturing generator
@@ -4011,6 +4719,7 @@ private:
         };
         const auto hole_expression = [&](const InterpolationPart& part) {
             Parser nested(part.tokens, false, tag_sigils_);
+            nested.fragment_ = true;
             try {
                 auto value = nested.expression();
                 if (!nested.at_end())
@@ -4139,6 +4848,45 @@ Parsing::~Parsing() { --state.parsers; }
 
 } // namespace nesting
 
+void note_character_literals(const std::vector<Token>& tokens) {
+    if (character_sites) note_character_tokens(tokens);
+}
+
+void attach_character_literals(Diagnostic& error, const std::vector<ParsedFile>& files) {
+    std::vector<Span> sites;
+    for (const auto& file : files)
+        sites.insert(sites.end(), file.character_literals.begin(), file.character_literals.end());
+    attach_character_literals(error, sites);
+}
+
+void attach_character_literals(Diagnostic& error, const std::vector<Span>& sites) {
+    // A template file that two files read is in the literals of both.
+    std::set<std::pair<std::string, std::size_t>> seen;
+    for (const auto& site : sites) {
+        if (!seen.emplace(site.file, site.offset).second) continue;
+        const auto text = source_text(site);
+        error.also(untyped_character_literal(site, text.value_or("'?'")));
+    }
+}
+
+TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vector<Span>& character_literals) {
+    std::map<std::size_t, std::pair<Span, std::string>> sites;
+    const auto outer_sites = std::exchange(character_sites, &sites);
+    struct Restore {
+        decltype(character_sites) previous;
+        ~Restore() { character_sites = previous; }
+    } restore{outer_sites};
+    try {
+        auto result = parse_template(body, std::move(origin));
+        for (const auto& [offset, site] : sites) character_literals.push_back(site.first);
+        return result;
+    } catch (Diagnostic& error) {
+        for (const auto& [offset, site] : sites)
+            error.also(untyped_character_literal(site.first, site.second));
+        throw;
+    }
+}
+
 ParsedFile parse(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
     if (tokens.empty() || tokens.back().kind != TokenKind::End) {
         throw std::invalid_argument("parser requires an end-of-file token");
@@ -4153,14 +4901,16 @@ ParsedFile parse_recovering(const std::vector<Token>& tokens, std::vector<Diagno
     return Parser(tokens, false, tag_sigils).file(&diagnostics);
 }
 
-Expr parse_template_expression(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
-    return Parser(tokens, true, tag_sigils).template_expression();
+Expr parse_template_expression(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils,
+                               std::vector<Diagnostic>* retired) {
+    return Parser(tokens, true, tag_sigils).template_expression(retired);
 }
 
-TemplateForHead parse_template_for_head(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
+TemplateForHead parse_template_for_head(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils,
+                                       std::vector<Diagnostic>* retired) {
     Parser parser(tokens, true, tag_sigils);
     try {
-        return parser.template_for_head();
+        return parser.template_for_head(retired);
     } catch (const nesting::NestingExceeded& error) {
         if (!parser.outermost()) throw;
         deep_stack::finish_unwind();

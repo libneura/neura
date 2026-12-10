@@ -30,14 +30,14 @@ export let BiscuitDatalog = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not predicate: Predicate) {
+            if (other !is predicate: Predicate) {
                 return false;
             }
             if (name != predicate.name || terms.length != predicate.terms.length) {
                 return false;
             }
             for (let i = 0; i < terms.length; i++) {
-                if (not terms[i].equals(predicate.terms[i])) {
+                if (!terms[i].equals(predicate.terms[i])) {
                     return false;
                 }
             }
@@ -160,7 +160,7 @@ export let BiscuitDatalog = module (
             }
         }
         for (let code in query.expressions) {
-            if (not expr.valid(code, variables)) {
+            if (!expr.valid(code, variables)) {
                 return false;
             }
         }
@@ -169,14 +169,14 @@ export let BiscuitDatalog = module (
 
     export let safe_rule = func(rule: Rule) -> bool {
         for (let term in rule.head.terms) {
-            if (term.kind == expr.Kind.Variable && not contains_variable(rule.query, term.text)) {
+            if (term.kind == expr.Kind.Variable && !contains_variable(rule.query, term.text)) {
                 return false;
             }
         }
         return safe_query(rule.query);
     };
 
-    let bound = func(bindings: [string, expr.Term][list], name: string, budget: Budget) -> Result<Optional<expr.Term>> {
+    let bound = func(bindings: (string, expr.Term)[list], name: string, budget: Budget) -> Result<Optional<expr.Term>> {
         for (let pair in bindings) {
             budget.step()?;
             if (pair[0] == name) {
@@ -186,7 +186,7 @@ export let BiscuitDatalog = module (
         return Result<Optional<expr.Term>>.Ok(Optional<expr.Term>.None);
     };
 
-    let bind_terms = func(pattern: Predicate, fact: Predicate, bindings: [string, expr.Term][list], budget: Budget)
+    let bind_terms = func(pattern: Predicate, fact: Predicate, bindings: (string, expr.Term)[list], budget: Budget)
         -> Result<bool> {
         for (let i = 0; i < pattern.terms.length; i++) {
             budget.step()?;
@@ -195,15 +195,15 @@ export let BiscuitDatalog = module (
             if (term.kind == expr.Kind.Variable) {
                 match (bound(bindings, term.text, budget)?) {
                     Optional.Some(value) => {
-                        if (not value.equals(actual)) {
+                        if (!value.equals(actual)) {
                             return Result<bool>.Ok(false);
                         }
                     },
                     Optional.None => {
-                        bindings.append([term.text, actual]);
+                        bindings.append((term.text, actual));
                     },
                 }
-            } else if (not term.equals(actual)) {
+            } else if (!term.equals(actual)) {
                 return Result<bool>.Ok(false);
             }
         }
@@ -267,7 +267,7 @@ export let BiscuitDatalog = module (
 
     // A successful continuation can stop the search early for checks and policies.
     let visit = func(query: Query, index: int, facts: Fact[list], visible: uint32, origins: uint32,
-        bindings: [string, expr.Term][list], on_match: func([string, expr.Term][list], uint32) -> Result<bool>, budget: Budget)
+        bindings: (string, expr.Term)[list], on_match: func((string, expr.Term)[list], uint32) -> Result<bool>, budget: Budget)
         -> Result<bool> {
         if (index == query.body.length) {
             return on_match(bindings, origins);
@@ -293,18 +293,18 @@ export let BiscuitDatalog = module (
         return Result<bool>.Ok(false);
     };
 
-    let evaluate = func(query: Query, bindings: [string, expr.Term][list], budget: Budget,
+    let evaluate = func(query: Query, bindings: (string, expr.Term)[list], budget: Budget,
         registry: externals.Registry) -> Result<bool> {
         for (let code in query.expressions) {
             last result = expr.evaluate(code, bindings, func -> Result<Unit> => budget.step(), registry)?;
-            if (not (expr.as_bool(result)?)) {
+            if (!(expr.as_bool(result)?)) {
                 return Result<bool>.Ok(false);
             }
         }
         return Result<bool>.Ok(true);
     };
 
-    let substitute = func(head: Predicate, bindings: [string, expr.Term][list], budget: Budget) -> Result<Predicate> {
+    let substitute = func(head: Predicate, bindings: (string, expr.Term)[list], budget: Budget) -> Result<Predicate> {
         let terms: expr.Term[list] = new;
         for (let term in head.terms) {
             if (term.kind == expr.Kind.Variable) {
@@ -342,7 +342,7 @@ export let BiscuitDatalog = module (
             let generated: Fact[list] = new;
             for (let entry in rules) {
                 let _ = visit(entry.rule.query, 0, facts, entry.trust, entry.origin, new,
-                    func(bindings: [string, expr.Term][list], origins: uint32) -> Result<bool> {
+                    func(bindings: (string, expr.Term)[list], origins: uint32) -> Result<bool> {
                         if (evaluate(entry.rule.query, bindings, budget, registry)?) {
                             last fact = substitute(entry.rule.head, bindings, budget)?;
                             add(generated, new Fact(fact, origins), budget)?;
@@ -389,15 +389,15 @@ export let BiscuitDatalog = module (
         registry: externals.Registry) -> Result<bool> {
         let found: bool[list] = new([false]);
         last stopped = visit(query, 0, facts, visible, 0, new,
-            func(bindings: [string, expr.Term][list], origins: uint32) -> Result<bool> {
+            func(bindings: (string, expr.Term)[list], origins: uint32) -> Result<bool> {
                 found[0] = true;
                 last condition = evaluate(query, bindings, budget, registry)?;
-                return Result<bool>.Ok(kind == CheckKind.All ? not condition : condition);
+                return Result<bool>.Ok(if (kind == CheckKind.All) !condition else condition);
             }, budget)?;
         if (kind == CheckKind.All) {
-            return Result<bool>.Ok(found[0] && not stopped);
+            return Result<bool>.Ok(found[0] && !stopped);
         }
-        return Result<bool>.Ok(kind == CheckKind.Reject ? not stopped : stopped);
+        return Result<bool>.Ok(if (kind == CheckKind.Reject) !stopped else stopped);
     };
 
     let matches = func(queries: Query[list], kind: CheckKind, facts: Fact[list], index: int, inherited: uint32,
@@ -405,7 +405,7 @@ export let BiscuitDatalog = module (
         for (let query in queries) {
             last visible = trust(query.scopes, inherited, index, blocks);
             last success = query_matches(query, kind, facts, visible, budget, registry)?;
-            if (kind == CheckKind.Reject && not success) {
+            if (kind == CheckKind.Reject && !success) {
                 return Result<bool>.Ok(false);
             }
             if (kind != CheckKind.Reject && success) {
@@ -419,7 +419,7 @@ export let BiscuitDatalog = module (
         registry: externals.Registry) -> Result<Unit> {
         last inherited = block_trust(block, index, blocks);
         for (let check in block.checks) {
-            if (not (matches(check.queries, check.kind, facts, index, inherited, blocks, budget, registry)?)) {
+            if (!(matches(check.queries, check.kind, facts, index, inherited, blocks, budget, registry)?)) {
                 return fail<Unit>("biscuit.check", "a Datalog check did not match");
             }
         }

@@ -151,8 +151,8 @@ export let Http = module (
             }
             last chunk = source.read(max)?;
             total = total + (chunk.length as int64);
-            return if (total > limit) -> Result<uint8[list]>.Err(too_large(limit))
-                else -> Result<uint8[list]>.Ok(chunk);
+            return if (total > limit) Result<uint8[list]>.Err(too_large(limit))
+                else Result<uint8[list]>.Ok(chunk);
         };
 
         /// @brief Bytes read so far.
@@ -284,7 +284,7 @@ export let Http = module (
 
         /// @brief Equal subject, scheme and scopes.
         export override let equals = func(other: class) -> bool {
-            if (other is not p: Principal) {
+            if (other !is p: Principal) {
                 return false;
             }
             if (p.subject != subject || p.scheme != scheme) {
@@ -379,7 +379,7 @@ export let Http = module (
 
         /// @brief Equal pairs in equal order.
         export override let equals = func(other: class) -> bool {
-            if (other is not p: Params) {
+            if (other !is p: Params) {
                 return false;
             }
             if (p.size() != names.length) {
@@ -507,8 +507,8 @@ export let Http = module (
         /// @brief The authenticated principal, set by `require`.
         .NoDiscard
         export let principal = func -> Optional<Principal> {
-            return if (identity.length == 0) -> Optional<Principal>.None
-                else -> Optional<Principal>.Some(identity[0]);
+            return if (identity.length == 0) Optional<Principal>.None
+                else Optional<Principal>.Some(identity[0]);
         };
 
         /// @brief The whole body within `body_limit`, read once and kept. Fails with "http.body_too_large" past
@@ -650,7 +650,7 @@ export let Http = module (
         .NoDiscard
         export let without_body = func -> Response {
             last fields = headers.copy();
-            if (not streamed && not fields.contains("Content-Length") && not statuses.has_no_content(status)) {
+            if (!streamed && !fields.contains("Content-Length") && !statuses.has_no_content(status)) {
                 fields.set("Content-Length", content.length.to_string());
             }
             return new Response(status, fields, new uint8[list]());
@@ -658,8 +658,8 @@ export let Http = module (
 
         /// @brief The text "Response(STATUS, N bytes)" or "Response(STATUS, streamed)".
         export override let to_string = func -> string {
-            return if (streamed) -> "Response(" .. status.to_string() .. ", streamed)"
-                else -> "Response(" .. status.to_string() .. ", " .. content.length.to_string() .. " bytes)";
+            return if (streamed) "Response(" .. status.to_string() .. ", streamed)"
+                else "Response(" .. status.to_string() .. ", " .. content.length.to_string() .. " bytes)";
         };
     );
 
@@ -708,12 +708,12 @@ export let Http = module (
     /// `application/json` response.
     .NoDiscard
     export let envelope = func(status: int, code: string, message: string, request_id: string) -> Response {
-        last inner: [string, json_text.JsonValue][list] = new;
-        inner.append(["code", json_text.JsonValue.Text(code)]);
-        inner.append(["message", json_text.JsonValue.Text(message)]);
-        inner.append(["request_id", json_text.JsonValue.Text(request_id)]);
-        last outer: [string, json_text.JsonValue][list] = new;
-        outer.append(["error", json_text.JsonValue.Object(inner)]);
+        last inner: (string, json_text.JsonValue)[list] = new;
+        inner.append(("code", json_text.JsonValue.Text(code)));
+        inner.append(("message", json_text.JsonValue.Text(message)));
+        inner.append(("request_id", json_text.JsonValue.Text(request_id)));
+        last outer: (string, json_text.JsonValue)[list] = new;
+        outer.append(("error", json_text.JsonValue.Object(inner)));
         return json_value(status, json_text.JsonValue.Object(outer));
     };
 
@@ -1171,8 +1171,8 @@ export let Http = module (
         /// lists the problems.
         .NoDiscard
         export let check = func -> Result<Unit> {
-            return if (problems.length == 0) -> Result<Unit>.Ok(Unit.Value)
-                else -> Result<Unit>.Err(errors.custom("http.router.invalid", strings.join(problems, "; ")));
+            return if (problems.length == 0) Result<Unit>.Ok(Unit.Value)
+                else Result<Unit>.Err(errors.custom("http.router.invalid", strings.join(problems, "; ")));
         };
 
         /// @brief The registration problems, as a new list.
@@ -1192,9 +1192,9 @@ export let Http = module (
             if (problems.length > 0) {
                 return envelope(500, "startup_check_failed", strings.join(problems, "; "), "");
             }
-            last members: [string, json_text.JsonValue][list] = new;
-            members.append(["status", json_text.JsonValue.Text("ok")]);
-            members.append(["routes", json_text.number_of_int64(size() as int64)]);
+            last members: (string, json_text.JsonValue)[list] = new;
+            members.append(("status", json_text.JsonValue.Text("ok")));
+            members.append(("routes", json_text.number_of_int64(size() as int64)));
             return json_value(200, json_text.JsonValue.Object(members));
         };
 
@@ -1212,7 +1212,7 @@ export let Http = module (
         /// @brief Dispatches; `strip_head` removes a HEAD answer's body.
         let answer = func(request: Request, strip_head: bool) -> Response {
             last head = request.method == "HEAD";
-            last lookup = head ? "GET" : request.method;
+            last lookup = if (head) "GET" else request.method;
             last segments = split_path(request.path);
             last candidates = trees_for(request.host());
             let inner: services.Service<Request, Response> = new FixedService(404, "not_found", "no route matches", "");
@@ -1226,7 +1226,7 @@ export let Http = module (
                     break;
                 }
             }
-            if (not matched) {
+            if (!matched) {
                 last allowed: string[list] = new;
                 for (let t in candidates) {
                     t.root.collect_methods(segments, 0, allowed);
@@ -1242,7 +1242,7 @@ export let Http = module (
             last outcome = service.call(request);
             match (outcome) {
                 Result.Ok(response) => {
-                    return head && strip_head ? response.without_body() : response;
+                    return if (head && strip_head) response.without_body() else response;
                 },
                 Result.Err(problem) => {
                     report_failure(request.request_id, problem);
@@ -1285,11 +1285,11 @@ export let Http = module (
         /// @brief Validates and stores a route, recording any problem.
         let register = func(route: Route, group_layers: Layer[list]) {
             last label = route.method .. " " .. route.host .. route.pattern;
-            if (not header_maps.is_token(route.method)) {
+            if (!header_maps.is_token(route.method)) {
                 problems.append(label .. ": invalid method");
                 return;
             }
-            if (not is_valid_host_pattern(route.host)) {
+            if (!is_valid_host_pattern(route.host)) {
                 problems.append(label .. ": invalid host pattern");
                 return;
             }
@@ -1327,7 +1327,7 @@ export let Http = module (
         let trees_for = func(host: string) -> HostTree[list] {
             last chosen: HostTree[list] = new;
             for (let t in trees) {
-                if (t.host.byte_length > 0 && not strings.starts_with(t.host, "*.") && t.host == host) {
+                if (t.host.byte_length > 0 && !strings.starts_with(t.host, "*.") && t.host == host) {
                     chosen.append(t);
                 }
             }
@@ -1390,7 +1390,7 @@ export let Http = module (
             Optional.Some(v) => v,
             Optional.None => "",
         };
-        if (value.byte_length < 8 || not strings.starts_with(strings.to_ascii_lower(value), "bearer ")) {
+        if (value.byte_length < 8 || !strings.starts_with(strings.to_ascii_lower(value), "bearer ")) {
             return Optional<string>.None;
         }
         let start = 7;
@@ -1408,8 +1408,8 @@ export let Http = module (
         while (i < token.byte_length && token.byte_at(i) == 61) {
             i++;
         }
-        return if (i != token.byte_length) -> Optional<string>.None
-            else -> Optional<string>.Some(token);
+        return if (i != token.byte_length) Optional<string>.None
+            else Optional<string>.Some(token);
     };
 
     /// @brief A middleware that requires a principal: 401 with the envelope (and `WWW-Authenticate: Bearer` for
@@ -1438,8 +1438,8 @@ export let Http = module (
     .NoDiscard
     export let same_origin = func -> func(Request, Next) -> Result<Response> =>
         new func(request: Request, next: Next) -> Result<Response> {
-            return if (methods.is_safe_name(request.method) || is_same_origin(request)) -> next.call(request)
-                else -> Result<Response>.Ok(envelope(403, "forbidden", "cross-origin request refused", request.request_id));
+            return if (methods.is_safe_name(request.method) || is_same_origin(request)) next.call(request)
+                else Result<Response>.Ok(envelope(403, "forbidden", "cross-origin request refused", request.request_id));
         };
 
     /// @brief Whether `request` shows a same-origin `Sec-Fetch-Site` or `Origin`.
@@ -1482,7 +1482,7 @@ export let Http = module (
         /// and no extra headers. "*", "null" or an empty origin traps with "invalid argument: origin".
         export let init = func(allowed_origins: string[list]) {
             for (let origin in allowed_origins) {
-                if (origin == "*" || origin == "null" || not strings.contains(origin, "://")) {
+                if (origin == "*" || origin == "null" || !strings.contains(origin, "://")) {
                     trap_with_message("invalid argument: origin");
                 }
                 origins.append(normalize_origin(origin));
@@ -1562,7 +1562,7 @@ export let Http = module (
                         found = true;
                     }
                 }
-                return false unless found;
+                return unless (found) false;
             }
             return true;
         };
@@ -1618,8 +1618,8 @@ export let Http = module (
             if (request.method == "OPTIONS" && optional_is_some(requested_method)) {
                 last wanted = optional_text(requested_method);
                 last wanted_headers = optional_text(request.header("Access-Control-Request-Headers"));
-                return if (policy.admits_origin(origin) && policy.admits_method(wanted) && policy.admits_headers(wanted_headers)) -> Result<Response>.Ok(policy.preflight(origin))
-                    else -> Result<Response>.Ok(envelope(403, "forbidden", "cross-origin request refused", request.request_id));
+                return if (policy.admits_origin(origin) && policy.admits_method(wanted) && policy.admits_headers(wanted_headers)) Result<Response>.Ok(policy.preflight(origin))
+                    else Result<Response>.Ok(envelope(403, "forbidden", "cross-origin request refused", request.request_id));
             }
             last response = next.call(request)?;
             if (policy.admits_origin(origin)) {
@@ -1750,11 +1750,11 @@ export let Http = module (
         .NoDiscard
         export let send = func(request: ClientRequest) -> Result<Response> {
             last lower = strings.to_ascii_lower(request.url);
-            if (not strings.starts_with(lower, "http://") && not strings.starts_with(lower, "https://")) {
+            if (!strings.starts_with(lower, "http://") && !strings.starts_with(lower, "https://")) {
                 return Result<Response>.Err(io_error(errors.IoErrorKind.InvalidInput, "URL must be absolute http or https"));
             }
             for (let i = 0; i < defaults.size(); i++) {
-                if (not request.headers.contains(defaults.name_at(i))) {
+                if (!request.headers.contains(defaults.name_at(i))) {
                     request.headers.add(defaults.name_at(i), defaults.value_at(i));
                 }
             }
@@ -1804,9 +1804,9 @@ export let Http = module (
 
     /// @brief Runs a client exchange through the shared Fetch binding and converts its response.
     let host_fetch = func(request: ClientRequest) -> Result<Response> {
-        last pairs: [string, string][list] = new;
+        last pairs: (string, string)[list] = new;
         for (let i = 0; i < request.headers.size(); i++) {
-            pairs.append([request.headers.name_at(i), request.headers.value_at(i)]);
+            pairs.append((request.headers.name_at(i), request.headers.value_at(i)));
         }
         last mode = match (request.credentials_mode()) {
             CredentialsMode.Omit => fetch_api.Credentials.Omit,
@@ -1817,11 +1817,11 @@ export let Http = module (
             request.deadline(), mode);
         last response = wire_request.send()?;
         last fields = new Headers();
-        if (not statuses.is_valid(response.status)) {
+        if (!statuses.is_valid(response.status)) {
             return Result<Response>.Err(io_error(errors.IoErrorKind.InvalidInput, "invalid HTTP response status"));
         }
         for (let pair in response.headers()) {
-            if (not header_maps.is_token(pair[0]) || not header_maps.is_valid_value(pair[1])) {
+            if (!header_maps.is_token(pair[0]) || !header_maps.is_valid_value(pair[1])) {
                 return Result<Response>.Err(io_error(errors.IoErrorKind.InvalidInput, "invalid HTTP response header"));
             }
             fields.add(pair[0], pair[1]);
@@ -1863,7 +1863,7 @@ export let Http = module (
 
     /// @brief Decodes escapes, optionally "+" as a space.
     let decode_escapes = func(text: string, plus_is_space: bool) -> string {
-        if (not strings.contains(text, "%") && not (plus_is_space && strings.contains(text, "+"))) {
+        if (!strings.contains(text, "%") && !(plus_is_space && strings.contains(text, "+"))) {
             return text;
         }
         last out: uint8[list] = new;
@@ -1889,8 +1889,8 @@ export let Http = module (
                 i++;
             }
         }
-        const [valid, decoded] = string.from_utf8(out);
-        return valid ? decoded : text;
+        const (valid, decoded) = string.from_utf8(out);
+        return if (valid) decoded else text;
     };
 
     /// @brief The value of a hex digit, or -1.
@@ -1901,15 +1901,15 @@ export let Http = module (
         if (b >= 65 && b <= 70) {
             return (b as int) - 55;
         }
-        return if (b >= 97 && b <= 102) -> (b as int) - 87
-            else -> -1;
+        return if (b >= 97 && b <= 102) (b as int) - 87
+            else -1;
     };
 
     /// @brief The path of a request target: origin form up to "?", the path of an absolute form, "*" as is.
     let path_of = func(target: string) -> string {
         let start = 0;
         last scheme_end = strings.index_of(target, "://");
-        if (scheme_end > 0 && not strings.starts_with(target, "/")) {
+        if (scheme_end > 0 && !strings.starts_with(target, "/")) {
             last after = scheme_end + 3;
             last slash = strings.index_of_from(target, "/", after);
             if (slash < 0) {
@@ -1918,15 +1918,15 @@ export let Http = module (
             start = slash;
         }
         last question = strings.index_of_from(target, "?", start);
-        return if (question < 0) -> target.slice(start, target.byte_length)
-            else -> target.slice(start, question);
+        return if (question < 0) target.slice(start, target.byte_length)
+            else target.slice(start, question);
     };
 
     /// @brief The query of a request target without "?", or "".
     let query_of = func(target: string) -> string {
         last question = strings.index_of(target, "?");
-        return if (question < 0) -> ""
-            else -> target.slice(question + 1, target.byte_length);
+        return if (question < 0) ""
+            else target.slice(question + 1, target.byte_length);
     };
 
     /// @brief The segments of a path: "/" has none; "/a/b" has "a" and "b"; "/a/" has "a" and "".
@@ -1962,7 +1962,7 @@ export let Http = module (
                     return "invalid parameter segment " .. segment;
                 }
                 last name = segment.slice(1, segment.byte_length - 1);
-                return "invalid parameter name " .. name unless is_identifier(name);
+                return unless (is_identifier(name)) "invalid parameter name " .. name;
                 for (let other in names) {
                     if (other == name) {
                         return "repeated parameter " .. name;
@@ -1991,7 +1991,7 @@ export let Http = module (
         for (let i = 0; i < name.byte_length; i++) {
             last b = name.byte_at(i);
             last letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
-            if (not letter && not (i > 0 && b >= 48 && b <= 57)) {
+            if (!letter && !(i > 0 && b >= 48 && b <= 57)) {
                 return false;
             }
         }
@@ -2012,7 +2012,7 @@ export let Http = module (
         }
         for (let i = 0; i < rest.byte_length; i++) {
             last b = rest.byte_at(i);
-            return false unless(b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 46;
+            return unless ((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 46) false;
         }
         return true;
     };
@@ -2027,10 +2027,10 @@ export let Http = module (
     let host_without_port = func(value: string) -> string {
         if (strings.starts_with(value, "[")) {
             last close = strings.index_of(value, "]");
-            return close < 0 ? value : value.slice(0, close + 1);
+            return if (close < 0) value else value.slice(0, close + 1);
         }
         last colon = strings.index_of(value, ":");
-        return colon < 0 ? value : value.slice(0, colon);
+        return if (colon < 0) value else value.slice(0, colon);
     };
 
     /// @brief The Allow value for `found` methods in the fixed order.
@@ -2055,7 +2055,7 @@ export let Http = module (
                     known = true;
                 }
             }
-            if (not known) {
+            if (!known) {
                 ordered.append(f);
             }
         }
@@ -2074,8 +2074,8 @@ export let Http = module (
         if (strings.starts_with(text, "http://") && strings.ends_with(text, ":80")) {
             return text.slice(0, text.byte_length - 3);
         }
-        return if (strings.starts_with(text, "https://") && strings.ends_with(text, ":443")) -> text.slice(0, text.byte_length - 4)
-            else -> text;
+        return if (strings.starts_with(text, "https://") && strings.ends_with(text, ":443")) text.slice(0, text.byte_length - 4)
+            else text;
     };
 
     /// @brief Whether `b` is a b64token character other than "=" (RFC 6750 section 2.1).
@@ -2137,14 +2137,14 @@ export let Http = module (
 
     /// @brief Traps unless `method` is a token.
     let check_method = func(method: string) {
-        if (not header_maps.is_token(method)) {
+        if (!header_maps.is_token(method)) {
             trap_with_message("invalid argument: method");
         }
     };
 
     /// @brief Traps unless `code` is a status code.
     let check_status = func(code: int) {
-        if (not statuses.is_valid(code)) {
+        if (!statuses.is_valid(code)) {
             trap_with_message("invalid argument: status");
         }
     };

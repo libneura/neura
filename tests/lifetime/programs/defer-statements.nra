@@ -42,7 +42,7 @@ let DeferStatements = module:program.Entry (
 
     let repeat = func(times: int) -> void {
         let count = 0;
-        do {
+        loop {
             defer say("end of round " + count.to_string());
             count = count + 1;
             if (count == times) {
@@ -53,7 +53,7 @@ let DeferStatements = module:program.Entry (
     };
 
     let choose = func() -> void {
-        const [sender, receiver, closer] = channels.open<int>(1);
+        const (sender, receiver, closer) = channels.open<int>(1);
         sender.send(7);
         select {
             let value = receiver.receive() => {

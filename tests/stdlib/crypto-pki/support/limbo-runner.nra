@@ -29,7 +29,7 @@ export let LimboRunner = module (
             if (trace) {
                 console.print_line(id + " => " + outcome);
             }
-            last got = outcome.byte_length == 0 ? "SUCCESS" : "FAILURE";
+            last got = if (outcome.byte_length == 0) "SUCCESS" else "FAILURE";
             if (got != cases[i + 2]) {
                 mismatches.append(id + ": expected " + cases[i + 2] + ", got " + got + " (" + outcome + ")");
             } else if (contains(outcome, "unsupported signature algorithm") && !contains(id, "pathological-chain")
@@ -80,8 +80,8 @@ export let LimboRunner = module (
                 values.append(signatures[j + 2]);
             }
         }
-        last time = cases[at + 6].byte_length > 0 ? instant.of_epoch_seconds(must_int(cases[at + 6]), 0)
-            : instant.of_epoch_seconds(1700000000, 0);
+        last time = if (cases[at + 6].byte_length > 0) instant.of_epoch_seconds(must_int(cases[at + 6]), 0)
+            else instant.of_epoch_seconds(1700000000, 0);
         let options = new paths.ValidationOptions(time, new verifiers.Table(keys, values));
         options.strict_profile = strict;
         last kind = cases[at + 4];

@@ -14,8 +14,8 @@ let ToStringHashTests = module (
     };
 
     let differ = func(a: class, b: class) {
-        test.assert(not a.equals(b));
-        test.assert(not b.equals(a));
+        test.assert(!a.equals(b));
+        test.assert(!b.equals(a));
     };
 
     export let test_sse_request = func {

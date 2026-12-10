@@ -1,0 +1,25 @@
+error[E0220]: a 'using' binding is written with 'const'
+  --> $DIR/using-let-binding.nra:10:12
+   |
+10 |     using (let source = new Resource()) {
+   |            ^^^ 'let' here
+   |
+   = help: the resource binding is fixed: write 'const'
+help: write 'const'
+   |
+10 |     using (const source = new Resource()) {
+   |            ~~~~~
+
+error[E0220]: a 'using' binding is written with 'const'
+  --> $DIR/using-let-binding.nra:15:12
+   |
+15 |     using (last source = new Resource()) {
+   |            ^^^^ 'last' here
+   |
+   = help: the resource binding is fixed: write 'const'
+help: write 'const'
+   |
+15 |     using (const source = new Resource()) {
+   |            ~~~~~
+
+For more information about this error, try `neura explain E0220`.

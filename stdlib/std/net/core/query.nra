@@ -46,7 +46,7 @@ export let Query = module (
 
         /// @brief Pairs are equal when keys are equal and both values are absent or equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not pair: QueryPair) {
+            if (other !is pair: QueryPair) {
                 return false;
             }
             return key == pair.key && optional.equals<string>(value, pair.value);
@@ -140,12 +140,12 @@ export let Query = module (
             for (let pair in entries) {
                 if (pair.key != key) {
                     replaced.append(pair);
-                } else if (not placed) {
+                } else if (!placed) {
                     replaced.append(new QueryPair(key, optional.Optional<string>.Some(value)));
                     placed = true;
                 }
             }
-            if (not placed) {
+            if (!placed) {
                 replaced.append(new QueryPair(key, optional.Optional<string>.Some(value)));
             }
             replace_entries(replaced);
@@ -190,14 +190,14 @@ export let Query = module (
 
         /// @brief Two queries are equal when their pairs are equal in order.
         export override let equals = func(other: class) -> bool {
-            if (other is not query: QueryString) {
+            if (other !is query: QueryString) {
                 return false;
             }
             if (query.size() != entries.length) {
                 return false;
             }
             for (let i = 0; i < entries.length; i++) {
-                return false unless entries[i].equals(query.pair_at(i));
+                return unless (entries[i].equals(query.pair_at(i))) false;
             }
             return true;
         };
@@ -243,8 +243,8 @@ export let Query = module (
 
         /// @brief The first value at this path, if any.
         export let value = func -> optional.Optional<string> {
-            return if (values.length == 0) -> optional.Optional<string>.None
-                else -> optional.Optional<string>.Some(values[0]);
+            return if (values.length == 0) optional.Optional<string>.None
+                else optional.Optional<string>.Some(values[0]);
         };
 
         /// @brief The names of the children in order.
@@ -371,7 +371,7 @@ export let Query = module (
     /// @brief Decodes raw[start, end) and moves error offsets into `raw`.
     let decode_at = func(raw: string, start: int, end: int, mode: QueryMode) -> Result<string> {
         last part = raw.slice(start, end);
-        last decoded = mode == QueryMode.Form ? percent.decode_form(part) : percent.decode(part);
+        last decoded = if (mode == QueryMode.Form) percent.decode_form(part) else percent.decode(part);
         return match (decoded) {
             Result.Ok(text) => Result<string>.Ok(text),
             Result.Err(e) => Result<string>.Err(shift(e, start)),
@@ -387,7 +387,7 @@ export let Query = module (
 
     /// @brief One pair's raw text in the mode.
     let encode_pair = func(this_key: string, this_value: optional.Optional<string>, mode: QueryMode) -> string {
-        last set = mode == QueryMode.Form ? percent.EncodeSet.Form : percent.EncodeSet.QueryComponent;
+        last set = if (mode == QueryMode.Form) percent.EncodeSet.Form else percent.EncodeSet.QueryComponent;
         last key_text = percent.encode(this_key, set);
         return match (this_value) {
             optional.Optional.Some(v) => key_text .. "=" .. percent.encode(v, set),

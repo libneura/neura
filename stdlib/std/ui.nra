@@ -44,7 +44,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Url) {
+            if (other !is that: Url) {
                 return false;
             }
             return text == that.text;
@@ -76,7 +76,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: CssValue) {
+            if (other !is that: CssValue) {
                 return false;
             }
             return value == that.value &&
@@ -117,7 +117,7 @@ export let Ui = module (
         export override let to_string = func -> string => "Stylesheet(" .. digest .. ")";
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Stylesheet) {
+            if (other !is that: Stylesheet) {
                 return false;
             }
             return that.digest == digest;
@@ -144,7 +144,7 @@ export let Ui = module (
         export override let to_string = func -> string => "StyleModule(" .. digest .. ")";
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: StyleModule) {
+            if (other !is that: StyleModule) {
                 return false;
             }
             return that.digest == digest;
@@ -185,7 +185,7 @@ export let Ui = module (
 
         /// @brief Another diagnostic with equal fields.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Diagnostic) {
+            if (other !is that: Diagnostic) {
                 return false;
             }
             return kind == that.kind && message == that.message && slot == that.slot && index == that.index
@@ -275,7 +275,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Modifiers) {
+            if (other !is that: Modifiers) {
                 return false;
             }
             return alt == that.alt &&
@@ -319,7 +319,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ClickEvent) {
+            if (other !is that: ClickEvent) {
                 return false;
             }
             return button == that.button &&
@@ -365,7 +365,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: InputEvent) {
+            if (other !is that: InputEvent) {
                 return false;
             }
             return value == that.value &&
@@ -402,7 +402,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ChangeEvent) {
+            if (other !is that: ChangeEvent) {
                 return false;
             }
             return value == that.value &&
@@ -434,7 +434,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SubmitEvent) {
+            if (other !is that: SubmitEvent) {
                 return false;
             }
             return submitter == that.submitter;
@@ -465,7 +465,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: KeyEvent) {
+            if (other !is that: KeyEvent) {
                 return false;
             }
             return key == that.key &&
@@ -522,7 +522,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: PointerEvent) {
+            if (other !is that: PointerEvent) {
                 return false;
             }
             return x == that.x &&
@@ -567,7 +567,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ScrollEvent) {
+            if (other !is that: ScrollEvent) {
                 return false;
             }
             return top == that.top &&
@@ -599,7 +599,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ToggleEvent) {
+            if (other !is that: ToggleEvent) {
                 return false;
             }
             return open == that.open;
@@ -627,7 +627,7 @@ export let Ui = module (
 
         /// @brief Equal when every component is equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: CloseEvent) {
+            if (other !is that: CloseEvent) {
                 return false;
             }
             return return_value == that.return_value;
@@ -995,7 +995,7 @@ export let Ui = module (
 
         /// @brief Other stats with equal counts.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: HostStats) {
+            if (other !is that: HostStats) {
                 return false;
             }
             return nodes == that.nodes && listeners == that.listeners && templates == that.templates
@@ -1059,7 +1059,7 @@ export let Ui = module (
 
         /// Asks the run to cancel, once.
         export let stop = func {
-            if (not stopped) {
+            if (!stopped) {
                 stopped = true;
                 last request = cancel;
                 request();
@@ -1140,7 +1140,7 @@ export let Ui = module (
 
         /// @brief Other stats with equal counts.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: RootStats) {
+            if (other !is that: RootStats) {
                 return false;
             }
             return to_string() == that.to_string();
@@ -1245,7 +1245,7 @@ export let Ui = module (
                 return false;
             }
             if (resynchronizing) {
-                last current = target == nil ? 0 : target.generation();
+                last current = if (target == nil) 0 else target.generation();
                 resynchronized.append(new QueuedEvent(listener, current, false, deliver, 0, target));
                 return true;
             }
@@ -1267,7 +1267,7 @@ export let Ui = module (
                 queue.append(new QueuedEvent(0, 0, false, new func() {}, dropped));
                 dropped = 0;
             }
-            last generation = target == nil ? 0 : target.generation();
+            last generation = if (target == nil) 0 else target.generation();
             queue.append(new QueuedEvent(listener, generation, coalesce, deliver, 0, target));
             return true;
         };
@@ -1291,11 +1291,11 @@ export let Ui = module (
             if (closed || faulted) {
                 return false;
             }
-            if (queue.length == 0 && not host.wait(instance)) {
+            if (queue.length == 0 && !host.wait(instance)) {
                 return false;
             }
             if (queue.length == 0) {
-                return not closed;
+                return !closed;
             }
             last event = queue[0];
             queue.remove_at(0);
@@ -1318,7 +1318,7 @@ export let Ui = module (
                     resynchronized = new;
                 }
                 flush();
-                return not closed;
+                return !closed;
             }
             if (event.target != nil && (event.target.owner != instance || event.target.generation() != event.generation)) {
                 discarded_total += 1;
@@ -1327,7 +1327,7 @@ export let Ui = module (
             last deliver = event.deliver;
             deliver();
             flush();
-            return not closed && not faulted;
+            return !closed && !faulted;
         };
 
         /// @brief Runs turns until the root is closed or faulted, or the host has no more events. A root
@@ -1338,7 +1338,7 @@ export let Ui = module (
                 if (launches.length > 0) {
                     trap_with_message("a command needs Std.Ui.Commands.run(root)");
                 }
-                if (not turn()) {
+                if (!turn()) {
                     return;
                 }
             }
@@ -1402,7 +1402,7 @@ export let Ui = module (
             tickets = new;
             for (let i = 0; i < remaining.length; i++) {
                 last finish = remaining[i].finish;
-                if (not finish(remaining[i].id)) {
+                if (!finish(remaining[i].id)) {
                     stale_total += 1;
                 }
             }
@@ -1571,7 +1571,7 @@ export let Ui = module (
             }
             turn_total += 1;
             last finish = ticket.finish;
-            if (not finish(id)) {
+            if (!finish(id)) {
                 stale_total += 1;
             }
             flush();
@@ -1641,12 +1641,12 @@ export let Ui = module (
             // A component invalidated while the turn rendered, after it had rendered, renders in a further commit
             // of the same turn; at most four, so that a render that keeps invalidating cannot hold the root.
             let again = 0;
-            while (invalidated_while_rendering && again < 4 && not closed && not faulted) {
+            while (invalidated_while_rendering && again < 4 && !closed && !faulted) {
                 again += 1;
                 commit_renders();
             }
             invalidated_while_rendering = false;
-            if (pending_focus != "" && not closed && not faulted) {
+            if (pending_focus != "" && !closed && !faulted) {
                 last element = pending_focus;
                 pending_focus = "";
                 if (host is FocusHost) {
@@ -1667,7 +1667,7 @@ export let Ui = module (
             // At most four further passes, so that a render that keeps asking cannot hold the root. A component
             // rendered twice commits its last view only.
             let passes = 0;
-            while (render_before_commit && passes < 4 && not closed) {
+            while (render_before_commit && passes < 4 && !closed) {
                 render_before_commit = false;
                 passes += 1;
                 render_tree(top, rendered, journal);
@@ -1731,13 +1731,13 @@ export let Ui = module (
                 children_of(view, found);
                 for (let i = 0; i < node.children.length; i++) {
                     last old = node.children[i];
-                    if (not contains_component(found, old)) {
+                    if (!contains_component(found, old)) {
                         journal.removed.append(old);
                     }
                 }
                 for (let i = 0; i < found.length; i++) {
                     last child = found[i];
-                    if (not contains_component(node.children, child)) {
+                    if (!contains_component(node.children, child)) {
                         if (child.owner == nil) {
                             child.attach_to(instance);
                             journal.attached.append(child);

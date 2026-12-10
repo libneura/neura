@@ -138,12 +138,12 @@ let H2SessionTests = module (
 
     export let test_streams_read_out_of_order = func() -> void {
         last outcome = with_server(func(client: h2.H2Client) -> void {
-            last fields = func(path: string) -> [string, string][list] {
-                last list: [string, string][list] = new;
-                list.append([":method", "GET"]);
-                list.append([":scheme", "http"]);
-                list.append([":authority", client.authority]);
-                list.append([":path", path]);
+            last fields = func(path: string) -> (string, string)[list] {
+                last list: (string, string)[list] = new;
+                list.append((":method", "GET"));
+                list.append((":scheme", "http"));
+                list.append((":authority", client.authority));
+                list.append((":path", path));
                 return list;
             };
             last first = test.assert_ok<h2.H2Stream>(client.open_stream(fields("/hello"), true, 1024));
@@ -153,7 +153,7 @@ let H2SessionTests = module (
             // The second stream is read first; the first's response waits in its buffer.
             let saw_trailers = false;
             let done = false;
-            while (not done) {
+            while (!done) {
                 match (test.assert_ok<h2.StreamEvent>(second.next())) {
                     h2.StreamEvent.Trailers(list) => {
                         saw_trailers = list.length == 2;
@@ -167,7 +167,7 @@ let H2SessionTests = module (
             test.assert(saw_trailers);
             let body = "";
             done = false;
-            while (not done) {
+            while (!done) {
                 match (test.assert_ok<h2.StreamEvent>(first.next())) {
                     h2.StreamEvent.Data(piece) => {
                         body ..= text_of(piece);
@@ -281,7 +281,7 @@ let H2SessionTests = module (
                             for (let b in chunk) {
                                 got.append(b);
                             }
-                            if (not answered && has_frame(got, wait_for)) {
+                            if (!answered && has_frame(got, wait_for)) {
                                 answered = true;
                                 let _ = stream.write(answer);
                             }
@@ -318,7 +318,7 @@ let H2SessionTests = module (
     };
 
     // Runs connect_http2 against a fake server; [client outcome, server report].
-    let against = func(settings: uint8[list], wait_for: int, answer: uint8[list], close_after: bool) -> [string, string] {
+    let against = func(settings: uint8[list], wait_for: int, answer: uint8[list], close_after: bool) -> (string, string) {
         last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
         let client_outcome = "";
         let server_outcome = "";
@@ -328,18 +328,18 @@ let H2SessionTests = module (
             client_outcome = client.join();
         }
         let _ = listener.close();
-        return [client_outcome, server_outcome];
+        return (client_outcome, server_outcome);
     };
 
     export let test_connect_http2_closes_its_connection = func() -> void {
         // No SETTINGS_ENABLE_CONNECT_PROTOCOL: refused, and the connection is closed.
-        let [refused, refused_server] = against(new, 0, new, false);
+        let (refused, refused_server) = against(new, 0, new, false);
         test.assert_equal_string("ws.handshake", refused);
         test.assert_equal_string("eof", refused_server);
         // A 400 answer: refused by validate_response, and closed.
         last enabled: uint8[list] = new([0, 8, 0, 0, 0, 1]);
-        last bad = frame_bytes(1, 5, 1, new([8, 3, '4', '0', '0']));
-        let [rejected, rejected_server] = against(enabled, 1, bad, false);
+        last bad = frame_bytes(1, 5, 1, new([8, 3, b'4', b'0', b'0']));
+        let (rejected, rejected_server) = against(enabled, 1, bad, false);
         test.assert_equal_string("ws.handshake", rejected);
         test.assert_equal_string("eof", rejected_server);
         // A 200: the WebSocket opens; closing it closes the connection. The fake server ends the stream when
@@ -348,7 +348,7 @@ let H2SessionTests = module (
         for (let b in frame_bytes(0, 1, 1, new)) {
             ok_then_end.append(b);
         }
-        let [opened, opened_server] = against(enabled, 1, ok_then_end, true);
+        let (opened, opened_server) = against(enabled, 1, ok_then_end, true);
         test.assert_equal_string("open", opened);
         test.assert_equal_string("eof", opened_server);
     };
@@ -364,8 +364,8 @@ let H2SessionTests = module (
             Result.Err(problem) => {
                 test.assert(match (problem) {
                     errors.Error.Custom(detail) => detail.code() != "h2.authority"
-                        && not strings.contains(detail.message(), "bracket")
-                        && not strings.contains(detail.message(), "an invalid port"),
+                        && !strings.contains(detail.message(), "bracket")
+                        && !strings.contains(detail.message(), "an invalid port"),
                     _ => true,
                 });
             },
@@ -438,7 +438,7 @@ let H2SessionTests = module (
                 stream.read_timeout = durations.of_seconds(3);
                 let _ = stream.write(frame_bytes(4, 0, 0, new([0, 8, 0, 0, 0, 1])));
                 last got: uint8[list] = new;
-                while (not has_frame(got, 1)) {
+                while (!has_frame(got, 1)) {
                     match (stream.read(16384)) {
                         Result.Ok(chunk) => {
                             if (chunk.length == 0) {
@@ -457,7 +457,7 @@ let H2SessionTests = module (
                 }
                 let _ = stream.write(frame_bytes(1, 4, 1, new([136])));
                 pause_for(600);
-                let _ = stream.write(frame_bytes(0, 0, 1, new([129, 2, 'h', 'i'])));
+                let _ = stream.write(frame_bytes(0, 0, 1, new([129, 2, b'h', b'i'])));
                 while (true) {
                     match (stream.read(16384)) {
                         Result.Ok(chunk) => {
@@ -553,8 +553,8 @@ let H2SessionTests = module (
                 return match (waited) {
                     Result.Ok(_) => "settings",
                     Result.Err(problem) => match (problem) {
-                        errors.Error.Io { kind, message: _, path: _ } => kind == errors.IoErrorKind.TimedOut
-                            ? "timed out" : "io",
+                        errors.Error.Io { kind, message: _, path: _ } => if (kind == errors.IoErrorKind.TimedOut)
+                            "timed out" else "io",
                         _ => "other",
                     },
                 };

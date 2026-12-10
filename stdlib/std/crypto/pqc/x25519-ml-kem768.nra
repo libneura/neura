@@ -74,7 +74,7 @@ export let X25519MlKem768 = module (
         /// @see [Std.Crypto.Pqc.X25519MlKem768](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pqc-X25519MlKem768)
         .Since("0.3.0")
         export override let equals = func(other: class) -> bool {
-            if (other is not that: X25519MlKem768PublicKey) {
+            if (other !is that: X25519MlKem768PublicKey) {
                 return false;
             }
             return constant_time.ct_eq(encoded, that.to_bytes());

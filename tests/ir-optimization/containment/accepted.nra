@@ -13,7 +13,7 @@ let Accepted = module (
         Linked(Node),
         Named(string),
         Later(func(int) -> Shape),
-        Pair([int, string]),
+        Pair((int, string)),
     );
 
     let Box = enum<T> (Empty, Full(T));

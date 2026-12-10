@@ -36,7 +36,7 @@ export let SseEvent = module (
 
         /// @brief Equal when the type, data, identifier and reconnection time are equal.
         export override let equals = func(other: class) -> bool {
-            if (other is not event: SseEvent) {
+            if (other !is event: SseEvent) {
                 return false;
             }
             return event_type == event.event_type && data == event.data && id == event.id
@@ -83,6 +83,6 @@ export let SseEvent = module (
             Optional.Some(y) => x == y,
             Optional.None => false,
         },
-        Optional.None => not is_some<int64>(b),
+        Optional.None => !is_some<int64>(b),
     };
 );

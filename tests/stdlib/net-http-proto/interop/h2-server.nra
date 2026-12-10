@@ -39,7 +39,7 @@ let handle = func(request: messages.HttpRequest<uint8[list]>) -> result.Result<m
             result.Result.Err(_) => 0,
         };
         for (let i = 0; i < size; i++) {
-            body.append('x');
+            body.append(b'x');
         }
     }
     fields.add("content-type", "text/plain");
@@ -109,7 +109,7 @@ let serve_https = func(certificate: string, key: string) -> result.Result<int> {
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        last outcome = args[0] == "tls" ? serve_https(args[1], args[2]) : serve_h2c();
+        last outcome = if (args[0] == "tls") serve_https(args[1], args[2]) else serve_h2c();
         match (outcome) {
             result.Result.Ok(_) => {
                 return program.ExitCode.Ok;

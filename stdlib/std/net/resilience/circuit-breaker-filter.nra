@@ -35,7 +35,7 @@ export let CircuitBreakerFilter = module (
         /// `resilience.circuit_open` error without calling it.
         export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             last admitted = breaker.try_acquire()?;
-            return Result<Resp>.Err(errors.custom(OpenCode, "circuit breaker is open")) unless admitted;
+            return unless (admitted) Result<Resp>.Err(errors.custom(OpenCode, "circuit breaker is open"));
             last outcome = next.call(request);
             if (is_failure(outcome)) {
                 breaker.record_failure()?;

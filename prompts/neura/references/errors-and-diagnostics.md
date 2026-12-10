@@ -148,12 +148,12 @@ Every message and code below was produced by `neura check --error-format=short` 
 
 | Diagnostic | Cause and fix |
 | --- | --- |
-| `E0201` `expected ';'` | A declaration without its `;`, most often `}` or `)` at the end of a function, class, or module: write `};` or `);`. `neura check --fix` inserts it. Also a `while` right after a bare `do { }` block, which is read as its condition. |
+| `E0201` `expected ';'` | A declaration without its `;`, most often `}` or `)` at the end of a function, class, or module: write `};` or `);`. `neura check --fix` inserts it. Also a `while` loop right after a `do { }` block, which is read as its condition. |
 | `E0204` `expected an expression` | A `;` after a statement block (`if (x) { };`), or a trailing comma in an array or list literal. |
 | `E0202` `expected '{'` | Every `if`/`while`/`for` body needs braces. |
 | `E0202` `expected ':'` | Lambda parameters need types: `func(x: int) -> int => x + 1`. |
 | `E0203` `expected ']'` | `new int[5]` does not exist; use a literal, a range, or `Lists.filled<T>(n, v)`. |
-| `E0101` `invalid character '''` | No character literals; use strings or `uint32` scalars. |
+| `E0290` `a character literal is retired` | Write the byte literal `b'A'`, or `b'A' as T` for another integer type; `neura check --fix` writes it. |
 | `E0105` `unexpected character after numeric literal` | No hex (`0xFF`) or `_` separators; write decimal. |
 
 **Names and types**
@@ -199,7 +199,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0446` `'init' may end without assigning 'last' field 'name'` | Every `init` must assign every `last` field without an initializer, on every path. |
 | `E0445` `cannot assign to 'last' field 'year' here` | A `last` field is assigned only by its class's `init`. |
 | `E0447` `a deferred 'last' binding must be a local or an instance field` | Module, file, and static bindings need their value at the declaration. |
-| `E0536` `a destructuring declaration cannot use 'last'` | `last [a, b] = ...;` → `const [a, b] = ...;`. |
+| `E0536` `a destructuring declaration cannot use 'last'` | `last (a, b) = ...;` → `const (a, b) = ...;`. |
 | `E0402` `a captured binding cannot be reassigned` | Lambdas capture values. Share mutable state through an object: `let count = cells.of<int>(0);` (`Std.Core.Cell`) and then `count.value += 1` inside the lambda. |
 | `E0420` `target-typed 'new' needs a concrete class type here` | `let a = new;` has no type to construct: annotate the binding (`let a: Point = new;`) or write `new Point()`. |
 | `E0436` `3 values for 2 names` | A listed destructuring needs one value per name. |

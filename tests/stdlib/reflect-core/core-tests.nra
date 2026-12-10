@@ -110,7 +110,7 @@ let CoreTests = module (
         test.assert_equal_string("Circle", circle.name);
         test.assert(circle.kind == kinds.TypeKind.Class);
         last base = circle.base();
-        if (not base) {
+        if (!base) {
             trap_with_message("Circle is missing its base descriptor");
         }
         test.assert_equal_string("Base", base.name);
@@ -123,13 +123,13 @@ let CoreTests = module (
         test.assert_equal_string("radius", circle.fields[1].name);
         last width = circle.field("width");
         last label = circle.field("label");
-        if (not width || not label) {
+        if (!width || !label) {
             trap_with_message("Circle is missing a field descriptor");
         }
         test.assert(width.is_property());
         test.assert(members.flags(width).property);
         last unit = attributes.find(width.attributes, "Unit");
-        if (not unit) {
+        if (!unit) {
             trap_with_message("width is missing its Unit attribute");
         }
         test.assert_equal_string("px", test.assert_some(unit.argument("name")));
@@ -138,7 +138,7 @@ let CoreTests = module (
         test.assert(members.visibility(width) == members.Visibility.Exported);
         last area = circle.method("area");
         last scaled = circle.method("scaled");
-        if (not area || not scaled) {
+        if (!area || !scaled) {
             trap_with_message("Circle is missing a method descriptor");
         }
         test.assert(area.invocable);
@@ -163,7 +163,7 @@ let CoreTests = module (
         test.assert_equal_string("Leaf(0: int32)", tree.variants[0].to_string());
         test.assert_equal_string("Node(value: int32, weight: float64)", tree.variants[1].to_string());
         test.assert(tree.layout.form == layouts.Form.Enum);
-        last pair = types.of<[int32, string]>();
+        last pair = types.of<(int32, string)>();
         test.assert(pair.kind == kinds.TypeKind.Tuple);
         test.assert_equal_string("[int32, string]", pair.name);
         test.assert_equal_int32(2, pair.elements.length);

@@ -94,7 +94,7 @@ export let StringBuilder = module (
 
         /// @brief Appends lowercase Boolean text.
         export let append_bool = func(v: bool) -> StringBuilder {
-            return if (v) -> append("true") else -> append("false");
+            return if (v) append("true") else append("false");
         };
 
         /// @brief Appends `value.to_string()`.
@@ -140,7 +140,7 @@ export let StringBuilder = module (
         /// @brief The current UTF-8 bytes determine equality and hashing.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not builder: StringBuilder) {
+            if (other !is builder: StringBuilder) {
                 return false;
             }
             return bytes === builder.bytes;
@@ -153,8 +153,8 @@ export let StringBuilder = module (
         /// @brief The accumulated text. The builder stays usable.
         .Pure
         export override let to_string = func -> string {
-            let [valid, text] = string.from_utf8(bytes);
-            if (not valid) {
+            let (valid, text) = string.from_utf8(bytes);
+            if (!valid) {
                 trap_with_message("invalid state: string builder holds invalid UTF-8");
             }
             return text;

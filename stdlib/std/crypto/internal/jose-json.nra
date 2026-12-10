@@ -19,22 +19,22 @@ export let JoseJson = module (
     /// @brief The members of a JSON object text, or `Custom` code `code`: not JSON, not an object, or a repeated
     /// member name.
     export let parse_object = func(text: string, code: string, reject_nested_duplicates: bool = false)
-        -> Result<[string, json.JsonValue][list]> {
+        -> Result<(string, json.JsonValue)[list]> {
         match (json.parse(text)) {
             Result.Err(_) => {
-                return fail<[string, json.JsonValue][list]>(code, "not valid JSON");
+                return fail<(string, json.JsonValue)[list]>(code, "not valid JSON");
             },
             Result.Ok(value) => {
                 match (value) {
                     json.JsonValue.Object(members) => {
-                        last parsed_names = reject_nested_duplicates ? tree_names(value) : members.length;
+                        last parsed_names = if (reject_nested_duplicates) tree_names(value) else members.length;
                         if (text_names(text, reject_nested_duplicates) != parsed_names) {
-                            return fail<[string, json.JsonValue][list]>(code, "repeated member name");
+                            return fail<(string, json.JsonValue)[list]>(code, "repeated member name");
                         }
-                        return Result<[string, json.JsonValue][list]>.Ok(members);
+                        return Result<(string, json.JsonValue)[list]>.Ok(members);
                     },
                     _ => {
-                        return fail<[string, json.JsonValue][list]>(code, "not a JSON object");
+                        return fail<(string, json.JsonValue)[list]>(code, "not a JSON object");
                     },
                 }
             },
@@ -43,10 +43,10 @@ export let JoseJson = module (
 
     /// @brief `parse_object` of UTF-8 bytes; bytes that are not UTF-8 fail with the code.
     export let parse_object_bytes = func(bytes: uint8[list], code: string, reject_nested_duplicates: bool = false)
-        -> Result<[string, json.JsonValue][list]> {
+        -> Result<(string, json.JsonValue)[list]> {
         match (utf8.decode(bytes)) {
             Result.Err(_) => {
-                return fail<[string, json.JsonValue][list]>(code, "not UTF-8");
+                return fail<(string, json.JsonValue)[list]>(code, "not UTF-8");
             },
             Result.Ok(text) => {
                 return parse_object(text, code, reject_nested_duplicates);
@@ -112,7 +112,7 @@ export let JoseJson = module (
     };
 
     /// @brief Whether the object has a member of the name.
-    export let has = func(members: [string, json.JsonValue][list], name: string) -> bool {
+    export let has = func(members: (string, json.JsonValue)[list], name: string) -> bool {
         for (let entry in members) {
             if (entry[0] == name) {
                 return true;
@@ -123,7 +123,7 @@ export let JoseJson = module (
 
     /// @brief The string member: Ok(None) when absent, Ok(Some(text)) when a string, and `Custom` code `code`
     /// when present with another type.
-    export let string_member = func(members: [string, json.JsonValue][list], name: string, code: string)
+    export let string_member = func(members: (string, json.JsonValue)[list], name: string, code: string)
         -> Result<Optional<string>> {
         match (json.member(members, name)) {
             Optional.None => {
@@ -143,7 +143,7 @@ export let JoseJson = module (
     };
 
     /// @brief The string member, or "" when absent; another type fails with the code.
-    export let text_member = func(members: [string, json.JsonValue][list], name: string, code: string) -> Result<string> {
+    export let text_member = func(members: (string, json.JsonValue)[list], name: string, code: string) -> Result<string> {
         match (string_member(members, name, code)) {
             Result.Err(e) => {
                 return Result<string>.Err(e);
@@ -158,9 +158,9 @@ export let JoseJson = module (
     };
 
     /// @brief The required string member; absent or another type fails with the code.
-    export let required_text = func(members: [string, json.JsonValue][list], name: string, code: string)
+    export let required_text = func(members: (string, json.JsonValue)[list], name: string, code: string)
         -> Result<string> {
-        if (not has(members, name)) {
+        if (!has(members, name)) {
             return fail<string>(code, "member \"" .. name .. "\" is missing");
         }
         return text_member(members, name, code);
@@ -168,7 +168,7 @@ export let JoseJson = module (
 
     /// @brief The bytes of a required base64url member (unpadded, strict); absent, another type or bad
     /// base64url fails with the code.
-    export let required_bytes = func(members: [string, json.JsonValue][list], name: string, code: string)
+    export let required_bytes = func(members: (string, json.JsonValue)[list], name: string, code: string)
         -> Result<uint8[list]> {
         match (required_text(members, name, code)) {
             Result.Err(e) => {

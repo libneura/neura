@@ -33,7 +33,7 @@ let BulletproofsAggregateTests = module (
         let original: merlin.Transcript = new(label);
         last expected = byte_rows(rows[offset + 5]);
         last material = bytes(rows[offset + 4]);
-        let [commitments, proof] = test.assert_ok(bulletproofs.prove_aggregate_with(transcript, bits,
+        let (commitments, proof) = test.assert_ok(bulletproofs.prove_aggregate_with(transcript, bits,
             values(rows[offset + 2]), byte_rows(rows[offset + 3]), material));
         test.assert_equal_int32(count, commitments.length);
         for (let i = 0; i < count; i++) {

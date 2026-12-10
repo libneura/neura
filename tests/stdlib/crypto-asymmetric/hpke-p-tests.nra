@@ -101,14 +101,14 @@ let HpkePTests = module (
             last suite = new hpke.Suite(kem, kdf_of(rows[i + 3]), aead);
             // The KEM alone: Encap / AuthEncap and the shared secret.
             last dhkem = suite.key_encapsulation();
-            last encapsulation = senders.length == 1
-                ? test.assert_ok(dhkem.auth_encapsulate_with(recipient.public_key(), senders[0], ephemeral))
-                : test.assert_ok(dhkem.encapsulate_with(recipient.public_key(), ephemeral));
+            last encapsulation = if (senders.length == 1)
+                test.assert_ok(dhkem.auth_encapsulate_with(recipient.public_key(), senders[0], ephemeral))
+                else test.assert_ok(dhkem.encapsulate_with(recipient.public_key(), ephemeral));
             test.assert_equal_string(rows[i + 18], hex.encode(encapsulation.shared_secret.expose()));
             test.assert_equal_string(rows[i + 17], hex.encode(encapsulation.ciphertext));
-            last decapsulated = senders.length == 1
-                ? test.assert_ok(dhkem.auth_decapsulate(recipient, encapsulation.ciphertext, sender_publics[0]))
-                : test.assert_ok(dhkem.decapsulate(recipient, encapsulation.ciphertext));
+            last decapsulated = if (senders.length == 1)
+                test.assert_ok(dhkem.auth_decapsulate(recipient, encapsulation.ciphertext, sender_publics[0]))
+                else test.assert_ok(dhkem.decapsulate(recipient, encapsulation.ciphertext));
             test.assert(decapsulated.ct_equals(encapsulation.shared_secret));
             // The contexts.
             last sender_context = test.assert_ok(suite.setup_sender_with(mode, recipient.public_key(), info, psk, psk_id,

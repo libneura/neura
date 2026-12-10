@@ -49,6 +49,6 @@ let App = module:program.Entry (
         Writes.alias(node);
         Writes.through_call(node);
         Writes.through_value(node, func(item: Node) {});
-        return if (Writes.reads(node) > 0) -> program.ExitCode.Ok else -> program.ExitCode.Ok;
+        return if (Writes.reads(node) > 0) program.ExitCode.Ok else program.ExitCode.Ok;
     };
 );

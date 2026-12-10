@@ -79,7 +79,7 @@ export let Ebpf = module (
 
         /// @brief Equal when the name, attach point, license and bytecode are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: EbpfProgram) {
+            if (other !is that: EbpfProgram) {
                 return false;
             }
             if (name != that.name || attach_point != that.attach_point || license != that.license
@@ -130,7 +130,7 @@ export let Ebpf = module (
 
         /// @brief Equal when every field is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: RedirectMap) {
+            if (other !is that: RedirectMap) {
                 return false;
             }
             return name == that.name && kind == that.kind && key_size == that.key_size
@@ -161,7 +161,7 @@ export let Ebpf = module (
 
         /// @brief Equal when the handles are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: LoadedProgram) {
+            if (other !is that: LoadedProgram) {
                 return false;
             }
             return handle == that.handle;
@@ -191,7 +191,7 @@ export let Ebpf = module (
 
         /// @brief Equal when the handles are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: LoadedMap) {
+            if (other !is that: LoadedMap) {
                 return false;
             }
             return handle == that.handle;
@@ -208,22 +208,22 @@ export let Ebpf = module (
     /// without NUL; 1 to 1000000 whole 8-byte instructions.
     .NoDiscard
     export let validate = func(program: EbpfProgram) -> Result<Unit> {
-        return invalid("program name must be 1 to 15 letters, digits, '_' or '.'") unless is_valid_name(program.name);
+        return unless (is_valid_name(program.name)) invalid("program name must be 1 to 15 letters, digits, '_' or '.'");
         if (program.license.byte_length == 0 || has_nul(program.license)) {
             return invalid("license must be non-empty text");
         }
         if (program.instructions.length == 0 || program.instructions.length % InstructionBytes != 0) {
             return invalid("bytecode must be whole 8-byte instructions");
         }
-        return if (program.instruction_count() > MaxInstructions) -> invalid("more than 1000000 instructions")
-            else -> Result<Unit>.Ok(Unit.Value);
+        return if (program.instruction_count() > MaxInstructions) invalid("more than 1000000 instructions")
+            else Result<Unit>.Ok(Unit.Value);
     };
 
     /// @brief Checks a map: a valid name, at least one entry, and a key of 4 bytes for a SockMap or 1 to 512 bytes
     /// for a SockHash.
     .NoDiscard
     export let validate_map = func(map: RedirectMap) -> Result<Unit> {
-        return invalid("map name must be 1 to 15 letters, digits, '_' or '.'") unless is_valid_name(map.name);
+        return unless (is_valid_name(map.name)) invalid("map name must be 1 to 15 letters, digits, '_' or '.'");
         if (map.max_entries < 1) {
             return invalid("a map needs at least one entry");
         }
@@ -231,7 +231,7 @@ export let Ebpf = module (
             MapKind.SockMap => map.key_size == 4,
             MapKind.SockHash => map.key_size >= 1 && map.key_size <= 512,
         };
-        return invalid("key size " .. map.key_size.to_string() .. " does not suit a " .. map.kind.to_string()) unless key_ok;
+        return unless (key_ok) invalid("key size " .. map.key_size.to_string() .. " does not suit a " .. map.kind.to_string());
         return Result<Unit>.Ok(Unit.Value);
     };
 
@@ -321,7 +321,7 @@ export let Ebpf = module (
         }
         for (let i = 0; i < name.byte_length; i++) {
             last b = name.byte_at(i);
-            return false unless(b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 or 46;
+            return unless ((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 or 46) false;
         }
         return true;
     };
@@ -351,13 +351,13 @@ export let Ebpf = module (
 
     /// @brief Ok when `path` is absolute.
     let expect_path = func(path: string) -> Result<Unit> {
-        return invalid("the target path must be absolute") unless strings.starts_with(path, "/");
+        return unless (strings.starts_with(path, "/")) invalid("the target path must be absolute");
         return Result<Unit>.Ok(Unit.Value);
     };
 
     /// @brief The verifier's outcome (0 loaded, 1 rejected), the program's ID when loaded, and the verifier log
     /// when rejected, or an unsigned host error code.
-    let LoadOutcome = enum (Ok([int, int64, string]), Error(uint32));
+    let LoadOutcome = enum (Ok((int, int64, string)), Error(uint32));
     /// @brief A host ID, or an unsigned host error code.
     let IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Success without a value, or an unsigned host error code.
@@ -390,10 +390,10 @@ export let Ebpf = module (
     };
 
     /// @brief A loaded program, or the verifier's rejection with its log.
-    let loaded_program = func(loaded: [int, int64, string], program: EbpfProgram) -> Result<LoadedProgram> {
-        let [status, id, log] = loaded;
-        return if (status == 0) -> Result<LoadedProgram>.Ok(new LoadedProgram(id, program.attach_point))
-            else -> Result<LoadedProgram>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput,
+    let loaded_program = func(loaded: (int, int64, string), program: EbpfProgram) -> Result<LoadedProgram> {
+        let (status, id, log) = loaded;
+        return if (status == 0) Result<LoadedProgram>.Ok(new LoadedProgram(id, program.attach_point))
+            else Result<LoadedProgram>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput,
                 message: "ebpf: the verifier rejected " .. program.name .. ":\n" .. log, path: "" });
     };
 

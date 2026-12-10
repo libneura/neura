@@ -90,8 +90,8 @@ export let WorkerGroup = module (
         if (capacity < 0) {
             trap_with_message("invalid argument: capacity");
         }
-        let [jobs, next_job, closer] = channels.open<T>(capacity);
-        let [stops, stopped, stops_closer] = channels.open<int>(workers);
+        let (jobs, next_job, closer) = channels.open<T>(capacity);
+        let (stops, stopped, stops_closer) = channels.open<int>(workers);
         scope {
             for (let index: int = 0; index < workers; index++) {
                 spawn run_worker<T>(work, next_job, stops, index);
@@ -105,7 +105,7 @@ export let WorkerGroup = module (
     // Takes jobs until the queue is closed and empty, or this task is cancelled, then reports that it stopped.
     let run_worker = func<T>(work: func(T) -> void, next_job: channels.Receiver<T>, stops: channels.Sender<int>, index: int) {
         let running = true;
-        while (running && not cancellation.requested()) {
+        while (running && !cancellation.requested()) {
             match (next_job.receive()) {
                 channels.Received.Value(job) => {
                     work(job);

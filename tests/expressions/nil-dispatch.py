@@ -94,7 +94,7 @@ let Derived = class:library.Base (
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let d: library.Base = new Derived();
-        return library.wrap(d).ready ? program.ExitCode.Ok : program.ExitCode.Failure;
+        return if (library.wrap(d).ready) program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );
 """, encoding="utf-8")

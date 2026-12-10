@@ -17,13 +17,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Json** · [`export let JsonValue = enum ( Null, Boolean(bool), Number(string), Text(string), Array(JsonValue[list]), Object([string, JsonValue][list]) )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L28)
+- **Json** · [`export let JsonValue = enum ( Null, Boolean(bool), Number(string), Text(string), Array(JsonValue[list]), Object((string, JsonValue)[list]) )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L28)
   Represents null, booleans, number text, strings, arrays, and ordered object members. Since 0.1.0.
 - **Json** · [`export let number_of_int64 = func(v: int64) -> JsonValue`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L42)
   A Number with the integer's decimal text. Tagged `.Pure`, `.ThreadSafe`.
 - **Json** · [`export let number_of_float64 = func(v: float64) -> JsonValue`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L49)
   A Number with the float's shortest round-trip text (Stdlib.md section 7.5), which is valid JSON number text. NaN and the infinities trap with "invalid argument: number is not finite". Tagged `.Pure`, `.ThreadSafe`.
-- **Json** · [`export let member = func(members: [string, JsonValue][list], name: string) -> Optional<JsonValue>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L58)
+- **Json** · [`export let member = func(members: (string, JsonValue)[list], name: string) -> Optional<JsonValue>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L58)
   The value of the first member with the name. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Json** · [`export let number_to_int64 = func(text: string) -> Optional<int64>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L70)
   Some(the value) when the text is a JSON number with no fraction and no exponent whose value fits in int64; otherwise None, including for text that is not a JSON number. Tagged `.Pure`, `.ThreadSafe`.
@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
   Structural equality. Numbers are equal when their exact decimal values are, so 1, 1.0, 10e-1, and -0 versus 0 compare by value. Arrays compare element by element. Objects are equal when they have the same number of members and each member of either has a member with the same name and an equal value in the other, in any order. A Number whose text is not a JSON number traps with "invalid argument: number text". Tagged `.Pure`, `.ThreadSafe`.
 - **Json** · [`export let hash = func(value: JsonValue) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L238)
   A hash consistent with equals. Null is 1; Boolean(b) is Hash.combine(2, Hash.of_bool(b)); Number is Hash.combine(3, the hash of its canonical text); Text(s) is Hash.combine(4, s.hash_code()); Array starts at 5 and combines each element's hash in order; Object is Hash.combine(Hash.combine(6, member count), S), where S is the wrapping sum of the distinct values among the members' Hash.combine(name hash, value hash). The canonical text of a number is "0" for zero and otherwise an optional "-", the significant digits without leading or trailing zeros, "e", and the decimal exponent that makes them an integer: 120.50 is "1205e-1". Tagged `.ThreadSafe`.
-- **Json** · [`export let index = func(members: [string, JsonValue][list]) -> StringMap<JsonValue>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L250)
+- **Json** · [`export let index = func(members: (string, JsonValue)[list]) -> StringMap<JsonValue>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L250)
   A StringMap from each member name to its value, in member order. For a repeated name the last value wins and the name keeps its first position, as in parse. Tagged `.ThreadSafe`.
 - **Json** · [`export let Codec = interface<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/json.nra#L1178)
   Static signatures of a compiler-derived JSON codec for T.
@@ -72,7 +72,7 @@ Everything here needs T1 except the `Json` value type itself.
 | `Number` | `string`: the number's JSON text |
 | `Text` | `string` |
 | `Array` | A built-in list of `JsonValue` |
-| `Object` | A built-in list of `[string, JsonValue]`, in member order |
+| `Object` | A built-in list of `(string, JsonValue)`, in member order |
 
 - **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `StringMap<JsonValue>` when callers need repeated lookups.
 - **Numbers keep their text**, so no precision is lost in a round trip. The payload must be valid JSON number text; the writer checks it and traps with `invalid argument: number text` otherwise.

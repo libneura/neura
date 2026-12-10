@@ -17,7 +17,7 @@ let A = enum (Stop, X(B));
 let B = enum (Y(A), Z(int));
 
 // Through a tuple: each tuple payload is one box, shared by Sum and Product as a pool word.
-let Expression = enum (Number(int), Sum([Expression, Expression]), Product([Expression, Expression]));
+let Expression = enum (Number(int), Sum((Expression, Expression)), Product((Expression, Expression)));
 
 // Through a generic instance: Node's payload and Maybe<Branchy>'s Some are boxed.
 let Maybe = enum<T> (None, Some(T));
@@ -90,7 +90,7 @@ let depth_b = func(value: B) -> int => match (value) {
 
 let evaluate = func(expression: Expression) -> int => match (expression) {
     Expression.Number(value) => value,
-    Expression.Sum([left, right]) => evaluate(left) + evaluate(right),
+    Expression.Sum((left, right)) => evaluate(left) + evaluate(right),
     Expression.Product(pair) => evaluate(pair[0]) * evaluate(pair[1]),
 };
 
@@ -136,7 +136,7 @@ let Main = module:program.Entry (
         console.print_line(chain.to_string());
 
         // Through a tuple.
-        let expression = Expression.Sum([Expression.Number(2), Expression.Product([Expression.Number(3), Expression.Number(4)])]);
+        let expression = Expression.Sum((Expression.Number(2), Expression.Product((Expression.Number(3), Expression.Number(4)))));
         console.print_line("evaluate " + evaluate(expression).to_string());
         console.print_line(expression.to_string());
 

@@ -55,7 +55,7 @@ SOURCE_NAMES = {"CMakeLists.txt", "LICENSE"}
 NEURA_KEYWORDS = {
     "let", "const", "export", "override", "func", "module", "class", "import", "new", "destroy", "if", "else",
     "while", "do", "for", "in", "break", "continue", "return", "true", "false", "as", "is", "nil", "enum",
-    "match", "and", "or", "interface", "implements", "static", "singleton", "not", "typeof",
+    "match", "and", "or", "interface", "implements", "static", "singleton", "not", "typeof", "loop", "unless", "with",
 }
 NEURA_DIGITS = r"[0-9]+(?:'[0-9]+)*"
 NEURA_SUFFIX = r"(?:[su](?:8|16|32|64)|bf16|f(?:16|32|64))"
@@ -63,7 +63,7 @@ NEURA_NUMBER = rf"\b{NEURA_DIGITS}(?:\.{NEURA_DIGITS})?(?:[eE][+-]?{NEURA_DIGITS
 # A tag or group opener has its own mark. Dots are also used for member
 # access, so highlighting checks the preceding code token.
 NEURA_TOKEN = re.compile(
-    r'(?P<c>//[^\n]*|/\*.*?\*/)|(?P<s>"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')'
+    r'(?P<c>//[^\n]*|/\*.*?\*/)|(?P<s>"(?:\\.|[^"\\\n])*"|(?:(?<![A-Za-z0-9_])b)?\'(?:\\.|[^\'\\\n])*\')'
     r"|(?P<t>#[ \t]*(?:\[[ \t]*)?[A-Za-z_][A-Za-z0-9_]*|\.[ \t]*(?:\[[ \t]*)?[A-Z][A-Za-z0-9_]*|[#.][ \t]*\[)"
     rf"|(?P<n>{NEURA_NUMBER})|(?P<w>\b[A-Za-z_][A-Za-z0-9_]*\b)"
     r"|(?P<o>->|=>|[=!<>]=|&&|\|\||[-+*/%=<>!&|^~?])|(?P<p>[^\s])",
@@ -71,7 +71,7 @@ NEURA_TOKEN = re.compile(
 )
 # How the highlighter sorts keywords, as an editor theme does (the grammar in neura-vscode): control flow and the
 # word operators apart from declarations, and the constant values apart from both.
-CONTROL_KEYWORDS = {"if", "else", "while", "do", "for", "in", "break", "continue", "return", "match",
+CONTROL_KEYWORDS = {"if", "else", "while", "do", "loop", "for", "in", "break", "continue", "return", "unless", "match",
                     "and", "or", "not", "as", "is", "typeof"}
 CONSTANT_KEYWORDS = {"true", "false", "nil"}
 PRIMITIVE_TYPE = re.compile(r"u?int(?:8|16|32|64)?|byte|float(?:16|32|64)?|bfloat16|bool|string|void")

@@ -43,8 +43,8 @@ export let Dcap = module (
     .Since("0.3.0")
     export let Platform = enum (Sgx, Tdx);
 
-    let body_size = func(tee: Platform) -> int => tee == Platform.Sgx ? SgxReportLength : TdxReportLength;
-    let measurement_size = func(tee: Platform) -> int => tee == Platform.Sgx ? 32 : 48;
+    let body_size = func(tee: Platform) -> int => if (tee == Platform.Sgx) SgxReportLength else TdxReportLength;
+    let measurement_size = func(tee: Platform) -> int => if (tee == Platform.Sgx) 32 else 48;
 
     let fail = func<T>(code: string, text: string) -> Result<T> => Result<T>.Err(error.custom(code, text));
     let malformed = func<T>(text: string) -> Result<T> => fail<T>("crypto.malformed_dcap", text);
@@ -112,14 +112,14 @@ export let Dcap = module (
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .[NoDiscard, Since("0.3.0")]
         export let measurement = func -> uint8[list] {
-            last offset = platform == Platform.Sgx ? 64 : 136;
+            last offset = if (platform == Platform.Sgx) 64 else 136;
             return words.slice(body, offset, offset + measurement_size(platform));
         };
 
         /// @brief Whether the application's report indicates debug mode.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
         .[NoDiscard, Since("0.3.0")]
-        export let debug = func -> bool => platform == Platform.Sgx ? (body[48] & 2) != 0 : (body[120] & 1) != 0;
+        export let debug = func -> bool => if (platform == Platform.Sgx) (body[48] & 2) != 0 else (body[120] & 1) != 0;
 
         /// @brief Whether the original encodings are equal.
         /// @see [Std.Crypto.Enclave.Dcap](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Dcap)
@@ -184,7 +184,7 @@ export let Dcap = module (
             return fail<Evidence>("crypto.unsupported_dcap", "DCAP requires an ECDSA P-256 attestation key");
         }
         let vendor_id: uint8[list] = new([147, 154, 114, 51, 247, 156, 76, 169, 148, 10, 13, 179, 149, 127, 6, 7]);
-        if (not constant_time.ct_eq(words.slice(bytes, 12, 28), vendor_id)) {
+        if (!constant_time.ct_eq(words.slice(bytes, 12, 28), vendor_id)) {
             return malformed<Evidence>("DCAP quote has a non-Intel QE vendor identifier");
         }
         last signed_end = HeaderLength + body_size(platform);
@@ -240,7 +240,7 @@ export let Dcap = module (
     export let parse = func(quote: uint8[list]) -> Result<Quote> => Result<Quote>.Ok((read_quote(quote)?).quote);
 
     let read_pem_chain = func(data: uint8[list]) -> Result<uint8[list][list]> {
-        last end = data[data.length - 1] == 0 ? data.length - 1 : data.length;
+        last end = if (data[data.length - 1] == 0) data.length - 1 else data.length;
         for (let i = 0; i < end; i++) {
             if (data[i] == 0 || data[i] > 127) {
                 return malformed<uint8[list][list]>("invalid character in DCAP certificate chain");
@@ -289,7 +289,7 @@ export let Dcap = module (
     };
 
     let is_pck = func(pck: certificate.Certificate) -> bool {
-        if (pck.version != 3 || pck.is_ca() || not has_usage(pck, extensions.DigitalSignature)
+        if (pck.version != 3 || pck.is_ca() || !has_usage(pck, extensions.DigitalSignature)
             || pck.public_key.key_algorithm != public_keys.KeyAlgorithm.Ec
             || pck.public_key.parameter_set != "P-256") {
             return false;
@@ -313,21 +313,21 @@ export let Dcap = module (
         if (at.nanos < 0 || at.nanos >= 1000000000) {
             trap_with_message("invalid argument: DCAP verification needs a normalized instant");
         }
-        if (not crypto_policy.allows(Algorithm.P256) || not crypto_policy.allows(Algorithm.Sha256)) {
+        if (!crypto_policy.allows(Algorithm.P256) || !crypto_policy.allows(Algorithm.Sha256)) {
             return fail<uint8[list]>("crypto.attestation_policy", "DCAP P-256 and SHA-256 are denied by the crypto policy");
         }
         last chain = read_chain(evidence.quote)?;
-        if (not constant_time.ct_eq(chain[2], trusted_root_der)) {
+        if (!constant_time.ct_eq(chain[2], trusted_root_der)) {
             return fail<uint8[list]>("crypto.attestation_certificate", "DCAP embedded root differs from the configured root");
         }
         last pck = certificate.parse(chain[0])?;
         last issuer = certificate.parse(chain[1])?;
         last root = certificate.parse(trusted_root_der)?;
-        if (not is_pck(pck)) {
+        if (!is_pck(pck)) {
             return fail<uint8[list]>("crypto.attestation_certificate", "invalid Intel PCK signing certificate");
         }
-        if (not valid_serial(pck) || not valid_serial(issuer) || not valid_serial(root)
-            || not has_usage(issuer, extensions.KeyCertSign) || not has_usage(root, extensions.KeyCertSign)) {
+        if (!valid_serial(pck) || !valid_serial(issuer) || !valid_serial(root)
+            || !has_usage(issuer, extensions.KeyCertSign) || !has_usage(root, extensions.KeyCertSign)) {
             return fail<uint8[list]>("crypto.attestation_certificate", "invalid Intel DCAP certificate serial or CA key usage");
         }
         let options = new path.ValidationOptions(at);
@@ -337,13 +337,13 @@ export let Dcap = module (
         last pck_key = ecdsa.parse_public_key(ecdsa.Curve.P256, signer.public_key.key)?;
         last pck_verifier = new ecdsa.EcdsaVerifier(pck_key, Algorithm.Sha256);
         last qe_report = evidence.quote.qe_report();
-        if (not pck_verifier.verify_raw(qe_report, evidence.qe_signature)) {
+        if (!pck_verifier.verify_raw(qe_report, evidence.qe_signature)) {
             return fail<uint8[list]>("crypto.attestation_signature", "invalid DCAP QE report signature");
         }
 
         let qe_binding = sha2.sha256(words.concat(evidence.attestation_key, evidence.qe_authentication));
         words.append_all(qe_binding, words.zeros(32));
-        if (not constant_time.ct_eq(qe_binding, words.slice(qe_report, 320, 384))) {
+        if (!constant_time.ct_eq(qe_binding, words.slice(qe_report, 320, 384))) {
             return fail<uint8[list]>("crypto.attestation_signature", "DCAP QE report does not bind the quote attestation key");
         }
 
@@ -351,7 +351,7 @@ export let Dcap = module (
         words.append_all(sec1, evidence.attestation_key);
         last quote_key = ecdsa.parse_public_key(ecdsa.Curve.P256, sec1)?;
         last quote_verifier = new ecdsa.EcdsaVerifier(quote_key, Algorithm.Sha256);
-        if (not quote_verifier.verify_raw(evidence.signed_bytes, evidence.signature)) {
+        if (!quote_verifier.verify_raw(evidence.signed_bytes, evidence.signature)) {
             return fail<uint8[list]>("crypto.attestation_signature", "invalid DCAP quote signature");
         }
         return Result<uint8[list]>.Ok(chain[0]);
@@ -396,10 +396,10 @@ export let Dcap = module (
         last pck = authenticate(evidence, trusted_root_der, at)?;
         last claims = evidence.quote;
         if (claims.platform != expected_platform || claims.debug()
-            || not constant_time.ct_eq(claims.measurement(), expected_measurement)) {
+            || !constant_time.ct_eq(claims.measurement(), expected_measurement)) {
             return fail<Quote>("crypto.attestation_measurement", "DCAP platform, debug mode or measurement fails policy");
         }
-        if (not constant_time.ct_eq(claims.report_data(), expected_report_data)) {
+        if (!constant_time.ct_eq(claims.report_data(), expected_report_data)) {
             return fail<Quote>("crypto.attestation_nonce", "DCAP REPORTDATA differs from the expected challenge");
         }
         collateral.verify(claims, pck, words.copy(trusted_root_der), at)?;

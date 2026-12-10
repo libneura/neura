@@ -52,7 +52,7 @@ export let ForeignValue = module (
     export let as_int64 = func(value: ForeignValue) -> int64 {
         match (value) {
             ForeignValue.Bool(v) => {
-                return v ? 1 : 0;
+                return if (v) 1 else 0;
             },
             ForeignValue.Int8(v) => {
                 return v as int64;

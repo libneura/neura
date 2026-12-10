@@ -12,7 +12,7 @@ let OprfTests = module (
         if (name == "OPRF") {
             return oprf.Mode.Base;
         }
-        return name == "VOPRF" ? oprf.Mode.Verifiable : oprf.Mode.Partial;
+        return if (name == "VOPRF") oprf.Mode.Verifiable else oprf.Mode.Partial;
     };
 
     export let test_every_single_element_rfc_vector = func {

@@ -23,7 +23,7 @@ export let ReferenceUInt16 = module (
         let base = radix as uint16;
         let rest = v;
         let digits: uint8[list] = new;
-        do {
+        loop {
             digits.append(integer_text.digit_byte((rest % base) as int));
             rest /= base;
             if (rest == 0) {

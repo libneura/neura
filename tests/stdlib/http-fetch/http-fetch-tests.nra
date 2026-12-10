@@ -40,10 +40,10 @@ let FetchTests = module (
     };
 
     export let test_response_members = func() -> void {
-        let pairs: [string, string][list] = new;
-        pairs.append(["content-type", "text/plain"]);
-        pairs.append(["x-count", "2"]);
-        pairs.append(["X-Count", "3"]);
+        let pairs: (string, string)[list] = new;
+        pairs.append(("content-type", "text/plain"));
+        pairs.append(("x-count", "2"));
+        pairs.append(("X-Count", "3"));
         let response = new http.Response(404, pairs, strings.to_bytes("missing"));
         test.assert(!response.ok());
         test.assert_equal_string("missing", test.assert_ok<string>(response.text()));
@@ -51,14 +51,14 @@ let FetchTests = module (
         test.assert_none<string>(response.header("etag"));
         test.assert_equal_int32(3, response.headers().length);
         test.assert_equal_string("Response(404, 7 bytes)", response.to_string());
-        let empty: [string, string][list] = new;
+        let empty: (string, string)[list] = new;
         test.assert(new http.Response(204, empty, new).ok());
     };
 
     export let test_text_of_invalid_utf8_is_an_error = func() -> void {
         let bytes: uint8[list] = new;
         bytes.append(255);
-        let empty: [string, string][list] = new;
+        let empty: (string, string)[list] = new;
         test.assert_err<string>(new http.Response(200, empty, bytes).text());
     };
 

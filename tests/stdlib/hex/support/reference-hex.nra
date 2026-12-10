@@ -43,7 +43,7 @@ export let ReferenceHex = module (
             digits.append(high + 48 + ((high + 6) >> 4) * 39);
             digits.append(low + 48 + ((low + 6) >> 4) * 39);
         }
-        let [_, text] = string.from_utf8(digits);
+        let (_, text) = string.from_utf8(digits);
         return text;
     };
 

@@ -16,7 +16,7 @@ let Core = module (
     };
 
     export let describe = func(value: int32) -> string =>
-        (value > 0) ? "positive" : "zero or negative";
+        if (value > 0) "positive" else "zero or negative";
 
     /// @brief Names the sign of a value.
     /// @param value The value to classify.

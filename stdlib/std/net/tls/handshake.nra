@@ -22,7 +22,7 @@ import Std.Time.SystemClock as system_clock;
 .Since("0.3.0")
 export let Handshake = module (
     let IdOutcome = enum (Ok(int64), Error(uint32));
-    let StepOutcome = enum (Ok([int, uint8[list], uint8[list], uint32]), Error(uint32));
+    let StepOutcome = enum (Ok((int, uint8[list], uint8[list], uint32)), Error(uint32));
     let DoneOutcome = enum (Ok, Error(uint32));
     let ChainOutcome = enum (Ok(uint8[list][list]), Error(uint32));
     let engine_open = func(server: bool, name: string, alpn: string[list], ca: string, certificate: string,
@@ -32,7 +32,7 @@ export let Handshake = module (
         -> StepOutcome host("neura.net.tls.engine.exchange", 1);
 
     let engine_release = func(engine: int64) -> DoneOutcome host("neura.net.tls.engine.release", 1);
-    let DatagramStepOutcome = enum (Ok([int, uint8[list][list], uint8[list], int64, uint32]), Error(uint32));
+    let DatagramStepOutcome = enum (Ok((int, uint8[list][list], uint8[list], int64, uint32)), Error(uint32));
     let datagram_open = func(server: bool, name: string, alpn: string[list], ca: string, certificate: string,
         key: string, local_host: string, local_port: int, peer_host: string, peer_port: int, timeout: int64)
         -> IdOutcome host("neura.net.dtls.engine.open", 1);
@@ -75,20 +75,20 @@ export let Handshake = module (
         };
 
         export let receive = func -> Result<Optional<uint8[list]>> {
-            if (not opened) {
+            if (!opened) {
                 return Result<Optional<uint8[list]>>.Err(bytes.closed("TLS stream", ""));
             }
             return process(ReadStep, new, duration.of_nanos(0));
         };
 
         export let send = func(data: uint8[list]) -> Result<Unit> {
-            if (not opened) {
+            if (!opened) {
                 return Result<Unit>.Err(bytes.closed("TLS stream", ""));
             }
             let from = 0;
             while (from < data.length) {
                 last remaining = data.length - from;
-                last length = remaining < RecordSize ? remaining : RecordSize;
+                last length = if (remaining < RecordSize) remaining else RecordSize;
                 last chunk: uint8[list] = new;
                 for (let i in 0 .. length) {
                     chunk.append(data[from + i]);
@@ -100,7 +100,7 @@ export let Handshake = module (
         };
 
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless opened;
+            return unless (opened) bytes.ok();
             last notified = process(CloseStep, new, duration.of_nanos(0));
             last released = abort();
             return match (notified) {
@@ -134,7 +134,7 @@ export let Handshake = module (
                         return Result<Optional<uint8[list]>>.Err(host_error.io(code, "TLS record processing failed", ""));
                     },
                     StepOutcome.Ok(exchange) => {
-                        let [status, outgoing, received, failure] = exchange;
+                        let (status, outgoing, received, failure) = exchange;
                         if (failure != 0) {
                             if (outgoing.length != 0) {
                                 let _ = wire.write(outgoing);
@@ -180,7 +180,7 @@ export let Handshake = module (
         }
         last server = config.role == TlsRole.Server;
         let name = config.server_name;
-        if (not server && name.byte_length == 0) {
+        if (!server && name.byte_length == 0) {
             match (stream.peer_address()) {
                 Optional.Some(peer) => {
                     name = peer.host_text();
@@ -191,7 +191,7 @@ export let Handshake = module (
                 },
             }
         }
-        last ca = server ? config.client_ca_file : config.ca_file;
+        last ca = if (server) config.client_ca_file else config.ca_file;
         match (engine_open(server, name, config.alpn(), ca, config.certificate_file, config.key_file)) {
             IdOutcome.Error(code) => {
                 return Result<Transport<uint8[list], uint8[list]>>.Err(host_error.io(code, "TLS engine initialization failed", name));
@@ -232,7 +232,7 @@ export let Handshake = module (
         export let receive = func -> Result<Optional<uint8[list]>> => process(ReadStep, new, wire.read_timeout());
 
         export let verified_chain = func -> Result<uint8[list][list]> {
-            return Result<uint8[list][list]>.Err(bytes.closed("DTLS transport", peer.to_string())) unless opened;
+            return unless (opened) Result<uint8[list][list]>.Err(bytes.closed("DTLS transport", peer.to_string()));
             return match (peer_chain(id)) {
                 ChainOutcome.Ok(chain) => Result<uint8[list][list]>.Ok(chain),
                 ChainOutcome.Error(code) => Result<uint8[list][list]>.Err(
@@ -245,14 +245,14 @@ export let Handshake = module (
                 return Result<Unit>.Err(host_error.io(4, "DTLS message exceeds 1024 bytes", peer.to_string()));
             }
             if (data.length == 0) {
-                return opened ? bytes.ok() : Result<Unit>.Err(bytes.closed("DTLS transport", peer.to_string()));
+                return if (opened) bytes.ok() else Result<Unit>.Err(bytes.closed("DTLS transport", peer.to_string()));
             }
             process(WriteStep, data, duration.of_nanos(0))?;
             return bytes.ok();
         };
 
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless opened;
+            return unless (opened) bytes.ok();
             last notified = process(CloseStep, new, duration.of_nanos(0));
             last released = abort();
             return match (notified) {
@@ -262,7 +262,7 @@ export let Handshake = module (
         };
 
         export let abort = func -> Result<Unit> {
-            return bytes.ok() unless opened;
+            return unless (opened) bytes.ok();
             opened = false;
             last released = datagram_release(id);
             last closed = wire.close();
@@ -274,7 +274,7 @@ export let Handshake = module (
 
         let process = func(operation: int, message: uint8[list], timeout: duration.Duration)
             -> Result<Optional<uint8[list]>> {
-            if (not opened) {
+            if (!opened) {
                 return Result<Optional<uint8[list]>>.Err(bytes.closed("DTLS transport", peer.to_string()));
             }
             last original = wire.read_timeout();
@@ -302,7 +302,7 @@ export let Handshake = module (
                         return Result<Optional<uint8[list]>>.Err(host_error.io(code, "DTLS processing failed", peer.to_string()));
                     },
                     DatagramStepOutcome.Ok(exchange) => {
-                        let [status, outgoing, received, wait_nanos, failure] = exchange;
+                        let (status, outgoing, received, wait_nanos, failure) = exchange;
                         for (let packet in outgoing) {
                             // One host packet remains one UDP datagram, including handshake flights.
                             last sent = wire.send_to(packet, peer)?;
@@ -381,8 +381,8 @@ export let Handshake = module (
         }
         last local = socket.local_address()?;
         last server = config.role == TlsRole.Server;
-        last name = config.server_name.byte_length == 0 ? peer.host_text() : config.server_name;
-        last ca = server ? config.client_ca_file : config.ca_file;
+        last name = if (config.server_name.byte_length == 0) peer.host_text() else config.server_name;
+        last ca = if (server) config.client_ca_file else config.ca_file;
         match (datagram_open(server, name, config.alpn(), ca, config.certificate_file, config.key_file,
             local.host_text(), local.port, peer.host_text(), peer.port, config.handshake_timeout.to_nanos())) {
             IdOutcome.Error(code) => {
@@ -407,7 +407,7 @@ export let Handshake = module (
     /// from a transport returned by `dtls13`. A server without client verification returns PermissionDenied.
     .[NoDiscard, Since("0.3.1")]
     export let dtls_peer_certificate_chain = func(stream: Transport<uint8[list], uint8[list]>) -> Result<uint8[list][list]> {
-        if (stream is not datagram: DatagramTransport) {
+        if (stream !is datagram: DatagramTransport) {
             return Result<uint8[list][list]>.Err(host_error.io(4, "expected a DTLS transport", ""));
         }
         return datagram.verified_chain();

@@ -14,7 +14,7 @@ let Reader = class (
     };
 );
 let work = func() -> Result<Reader> {
-    using (source = open()) {
+    using (const source = open()) {
         last reader = new Reader(source);
         return Result<Reader>.Ok(reader);
     }

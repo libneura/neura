@@ -3,6 +3,6 @@
 import Std.Concurrent.Channel as channels;
 let Colour = enum (Red, Green);
 let run = func() {
-    let [out, incoming, closer] = channels.open<uint32>(4);
+    let (out, incoming, closer) = channels.open<uint32>(4);
     let colours = new channels.Receiver<Colour>(channels.Seal.Token, incoming.select_handle());
 };

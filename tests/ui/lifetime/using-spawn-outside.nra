@@ -15,7 +15,7 @@ let use = func(log: Log) -> void {
 
 let work = func() -> Result<int> {
     scope {
-        using (log = new Log()) {
+        using (const log = new Log()) {
             spawn use(log);
         }
     }

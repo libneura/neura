@@ -37,8 +37,8 @@ export let ExtendedConnect = module (
     /// does not, and any other value is a connection error (RFC 8441 section 3).
     .NoDiscard
     export let enables_extended_connect = func(value: int64) -> Result<bool> {
-        return if (value == 0 || value == 1) -> Result<bool>.Ok(value == 1)
-            else -> fail<bool>("SETTINGS_ENABLE_CONNECT_PROTOCOL must be 0 or 1, not " .. value.to_string());
+        return if (value == 0 || value == 1) Result<bool>.Ok(value == 1)
+            else fail<bool>("SETTINGS_ENABLE_CONNECT_PROTOCOL must be 0 or 1, not " .. value.to_string());
     };
 
     /// @brief The request fields of an extended CONNECT for a WebSocket (RFC 8441 section 5 and its example in
@@ -50,7 +50,7 @@ export let ExtendedConnect = module (
         last list: handshake.Header[list] = new;
         list.append(new handshake.Header(":method", "CONNECT"));
         list.append(new handshake.Header(":protocol", ProtocolToken));
-        list.append(new handshake.Header(":scheme", secure ? "https" : "http"));
+        list.append(new handshake.Header(":scheme", if (secure) "https" else "http"));
         list.append(new handshake.Header(":path", path));
         list.append(new handshake.Header(":authority", authority));
         if (protocols.length > 0) {
@@ -140,7 +140,7 @@ export let ExtendedConnect = module (
                     known = true;
                 }
             }
-            if (not known) {
+            if (!known) {
                 return fail<handshake.ServerAcceptance>("the server chose a subprotocol the client did not offer: "
                     .. chosen);
             }
@@ -155,7 +155,7 @@ export let ExtendedConnect = module (
                     known = true;
                 }
             }
-            if (not known) {
+            if (!known) {
                 return fail<handshake.ServerAcceptance>("the server accepted an extension the client did not offer: "
                     .. name);
             }
@@ -171,8 +171,8 @@ export let ExtendedConnect = module (
     .[NoDiscard, Since("0.3.1")]
     export let connect_http2 = func(secure: bool, authority: string, path: string, protocols: string[list],
         random: Random, options: ws.WebSocketOptions) -> Result<ws.WebSocket> {
-        last client = secure ? h2.connect_client(authority, new h2.H2Settings())?
-            : h2.connect_cleartext(authority, duration.of_seconds(30), new h2.H2Settings())?;
+        last client = if (secure) h2.connect_client(authority, new h2.H2Settings())?
+            else h2.connect_cleartext(authority, duration.of_seconds(30), new h2.H2Settings())?;
         match (open_on(client, path, protocols, random, options, true)) {
             Result.Ok(socket) => {
                 return Result<ws.WebSocket>.Ok(socket);
@@ -195,24 +195,24 @@ export let ExtendedConnect = module (
     let open_on = func(client: h2.H2Client, path: string, protocols: string[list], random: Random,
         options: ws.WebSocketOptions, owns: bool) -> Result<ws.WebSocket> {
         client.await_settings()?;
-        if (not client.extended_connect()) {
+        if (!client.extended_connect()) {
             return fail<ws.WebSocket>("the server does not allow extended CONNECT (SETTINGS_ENABLE_CONNECT_PROTOCOL)");
         }
-        last fields: [string, string][list] = new;
+        last fields: (string, string)[list] = new;
         for (let header in request_headers(client.scheme == "https", client.authority, path, protocols, "", "")) {
-            fields.append([header.name, header.value]);
+            fields.append((header.name, header.value));
         }
         last stream = client.open_stream(fields, false, 2147483647)?;
         match (stream.next()) {
             Result.Ok(h2.StreamEvent.Fields(list)) => {
                 last received: handshake.Header[list] = new;
                 for (let field in list) {
-                    let [name, value] = field;
+                    let (name, value) = field;
                     received.append(new handshake.Header(name, value));
                 }
                 match (validate_response(protocols, "", received)) {
                     Result.Ok(acceptance) => {
-                        last transport = owns ? new h2.H2StreamTransport(stream, client) : new h2.H2StreamTransport(stream);
+                        last transport = if (owns) new h2.H2StreamTransport(stream, client) else new h2.H2StreamTransport(stream);
                         return Result<ws.WebSocket>.Ok(ws.over_upgraded(transport, frames.Role.Client, random, options,
                             acceptance.protocol));
                     },

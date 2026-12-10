@@ -1,0 +1,10 @@
+error[E0265]: a narrowing binding is allowed only in the condition of an 'if'
+  --> $DIR/return-unless-narrowing.nra:10:25
+   |
+10 |     return unless (s is c: Circle) 0;
+   |                         ^ 'c' cannot be bound here
+   |
+   = note: the condition of 'unless' takes no narrowing binding
+   = help: write the guard as an 'if' that leaves, which binds the name after it, as in 'if (x !is c: T) { return v; }'
+
+For more information about this error, try `neura explain E0265`.

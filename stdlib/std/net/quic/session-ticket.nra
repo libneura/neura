@@ -95,7 +95,7 @@ export let SessionTicket = module (
 
         /// @brief Equal when every field is.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SessionTicket) {
+            if (other !is that: SessionTicket) {
                 return false;
             }
             return same_bytes(ticket, that.ticket) && server_name == that.server_name && alpn == that.alpn
@@ -109,7 +109,7 @@ export let SessionTicket = module (
 
         /// @brief Text such as "SessionTicket(example.com, h3, 7200 s, 0-RTT, ticket redacted)".
         export override let to_string = func -> string => "SessionTicket(" .. server_name .. ", " .. alpn .. ", "
-            .. lifetime_seconds.to_string() .. " s" .. (early_data ? ", 0-RTT" : "") .. ", ticket redacted)";
+            .. lifetime_seconds.to_string() .. " s" .. (if (early_data) ", 0-RTT" else "") .. ", ticket redacted)";
     );
 
     /// @brief A ticket from a NewSessionTicket: the opaque ticket (1 through 65,535 bytes), the server name and

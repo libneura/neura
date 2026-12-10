@@ -73,7 +73,7 @@ private:
              << " + " << literal(": " + std::string(code)) << "));";
     }
 
-    static std::string list_type(bool named) { return named ? "[string, CodecJson][list]" : "CodecJson[list]"; }
+    static std::string list_type(bool named) { return named ? "(string, CodecJson)[list]" : "CodecJson[list]"; }
 
     std::size_t temporary_{};
 
@@ -117,7 +117,8 @@ private:
             }
         }
         if (encoding) return "CodecJson.Array(" + array + ")";
-        out_ << "        " << tuple << " = [" << decoded << "];\n        }, _ => { ";
+        out_ << "        " << tuple << " = (" << decoded << (shape.slots.size() == 1 ? ",);" : ");")
+             << "\n        }, _ => { ";
         error(result, "type", path);
         out_ << " }, }\n";
         return tuple;
@@ -131,7 +132,7 @@ private:
             const auto path = "path + " + literal((variants ? ".payload" : "") + suffix(s, named, i));
             if (s.optional) out_ << "        match (" << value << ") { CodecOptional.Some(present) => {\n";
             const auto element = convert(s.shape, s.optional ? "present" : value, path, "CodecJson", true);
-            out_ << "        items.append(" << (named ? "[" + literal(s.wire) + ", " + element + "]" : element)
+            out_ << "        items.append(" << (named ? "(" + literal(s.wire) + ", " + element + ")" : element)
                  << ");\n";
             if (s.optional) out_ << "        }, CodecOptional.None => {}, }\n";
         }
@@ -150,14 +151,14 @@ private:
 
     void encode(const CodecShape& s) {
         if (s.type.kind == TypeKind::Enum) {
-            out_ << "        last object: [string, CodecJson][list] = new;\n        match (value) {\n";
+            out_ << "        last object: (string, CodecJson)[list] = new;\n        match (value) {\n";
             for (const auto& v : s.variants) {
                 out_ << "        " << s.spelling.substr(0, s.spelling.find('<')) << "." << v.name << variant_args(v) << " => {\n"
-                     << "        object.append([\"variant\", CodecJson.Text(" << literal(v.wire) << ")]);\n";
+                     << "        object.append((\"variant\", CodecJson.Text(" << literal(v.wire) << ")));\n";
                 if (!v.slots.empty()) {
                     encode_slots(v.slots, v.named, true);
-                    out_ << "        object.append([\"payload\", CodecJson." << (v.named ? "Object" : "Array")
-                         << "(items)]);\n";
+                    out_ << "        object.append((\"payload\", CodecJson." << (v.named ? "Object" : "Array")
+                         << "(items)));\n";
                 }
                 out_ << "        },\n";
             }

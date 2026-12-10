@@ -6,8 +6,8 @@ let discard_next = false;
 let hide_next = false;
 let View = interface (let number = func(i: int) -> int;);
 let Session = class implements View (
-    | get: { trace += "g"; return hide_next ? nil : instance; };
-    | set: { trace += "s"; return discard_next ? nil : value; };
+    | get: { trace += "g"; return if (hide_next) nil else instance; };
+    | set: { trace += "s"; return if (discard_next) nil else value; };
     export let number = func(i: int) -> int => i;
 );
 let Other = class ();
@@ -32,7 +32,7 @@ let App = module:program.Entry (
         let chosen = match.is (boxed) {
             no: Other => 0,
             x: Session if false => 1,
-            y: Session => y != nil ? 2 : 3,
+            y: Session => if (y != nil) 2 else 3,
             _ => 4,
         };
         if (chosen != 2) { return program.ExitCode.Failure; }

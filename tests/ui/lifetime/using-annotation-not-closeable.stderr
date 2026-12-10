@@ -1,0 +1,9 @@
+error[E0474]: 'any' does not implement Closeable
+  --> $DIR/using-annotation-not-closeable.nra:10:24
+   |
+10 |     using (const held: any = new Resource()) {
+   |                        ^^^ this has type 'any'
+   |
+   = help: bind an object whose class implements Std.Io.Closeable.Closeable
+
+For more information about this error, try `neura explain E0474`.

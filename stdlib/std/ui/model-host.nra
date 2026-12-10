@@ -366,7 +366,7 @@ export let ModelHost = module (
         };
 
         export let link = func(path: string) -> string {
-            return if (hash_routing) -> "#" .. path else -> path;
+            return if (hash_routing) "#" .. path else path;
         };
 
         export let focus = func(root: uint64, element_id: string) -> bool {
@@ -458,7 +458,7 @@ export let ModelHost = module (
             let line = "";
             if (logging) {
                 line = "commit " .. batch.sequence.to_string() .. " on root " .. root.to_string() .. ": "
-                    .. batch.rendered.length.to_string() .. (batch.rendered.length == 1 ? " render" : " renders");
+                    .. batch.rendered.length.to_string() .. (if (batch.rendered.length == 1) " render" else " renders");
             }
             if (fail_next) {
                 fail_next = false;
@@ -506,7 +506,7 @@ export let ModelHost = module (
 
         export let stats = func(root: uint64) -> ui.HostStats {
             last index = (root as int) - 1;
-            if (index < 0 || index >= open_roots.length || not open_roots[index] || index >= reconcilers.length) {
+            if (index < 0 || index >= open_roots.length || !open_roots[index] || index >= reconcilers.length) {
                 return new ui.HostStats(0, 0, 0, 0);
             }
             last reconciler = reconcilers[index];
@@ -554,7 +554,7 @@ export let ModelHost = module (
                 if (step.is_special) {
                     last special = step.special;
                     special(root);
-                } else if (not root.post(step.listener, step.target, step.coalesce, step.deliver)) {
+                } else if (!root.post(step.listener, step.target, step.coalesce, step.deliver)) {
                     refused += 1;
                 }
             }

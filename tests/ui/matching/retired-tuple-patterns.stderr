@@ -1,0 +1,38 @@
+error[E0276]: a tuple pattern in square brackets is retired; write '(p, q)'
+ --> $DIR/retired-tuple-patterns.nra:5:9
+  |
+5 |     [x, [y,
+  |         ^^^... a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+5 |     [x, (y,
+  |         ~
+7 |          flag)] if flag => x + y,
+  |              ~
+
+error[E0276]: a tuple pattern in square brackets is retired; write '(p, q)'
+ --> $DIR/retired-tuple-patterns.nra:5:5
+  |
+5 |     [x, [y,
+  |     ^^^^^^^... a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+5 |     (x, [y,
+  |     ~
+7 |          flag]) if flag => x + y,
+  |               ~
+
+error[E0276]: a tuple pattern in square brackets is retired; write '(p, q)'
+  --> $DIR/retired-tuple-patterns.nra:11:5
+   |
+11 |     [only] => only,
+   |     ^^^^^^ a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+11 |     (only,) => only,
+   |     ~    ~~
+
+For more information about this error, try `neura explain E0276`.

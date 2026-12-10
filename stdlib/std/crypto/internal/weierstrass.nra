@@ -90,7 +90,7 @@ export let Weierstrass = module (
         export let init = func(curve: CurveId) {
             id = curve;
             last c = constants(curve);
-            last limbs = curve == CurveId.P256 || curve == CurveId.Secp256k1 ? 8 : (curve == CurveId.P384 ? 12 : 17);
+            last limbs = if (curve == CurveId.P256 || curve == CurveId.Secp256k1) 8 else (if (curve == CurveId.P384) 12 else 17);
             field = new(mp.from_hex(c[0], limbs));
             order = new(mp.from_hex(c[3], limbs));
             size = (field.bits + 7) / 8;
@@ -255,7 +255,7 @@ export let Weierstrass = module (
             table.append(identity());
             table.append(p);
             for (let i in 2 .. 16) {
-                table.append(i % 2 == 0 ? double(table[i / 2]) : add(table[i - 1], p));
+                table.append(if (i % 2 == 0) double(table[i / 2]) else add(table[i - 1], p));
             }
             return table;
         };

@@ -54,13 +54,13 @@ export let LocalTime = module (
             if (nanos_of_day < other.nanos_of_day) {
                 return Ordering.Less;
             }
-            return if (nanos_of_day > other.nanos_of_day) -> Ordering.Greater else -> Ordering.Equal;
+            return if (nanos_of_day > other.nanos_of_day) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of nanosecond offsets from midnight.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: LocalTime) {
+            if (other !is that: LocalTime) {
                 return false;
             }
             return nanos_of_day == that.nanos_of_day;
@@ -109,7 +109,7 @@ export let LocalTime = module (
         last scan = new calendar.Scanner(text);
         last nanos = calendar.read_time(scan);
         scan.finish();
-        return result.Result<LocalTime>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<LocalTime>.Err(scan.failure());
         return result.Result<LocalTime>.Ok(new LocalTime(nanos));
     };
 );

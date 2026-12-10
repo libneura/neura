@@ -129,17 +129,17 @@ export let BigDecimal = module (
             let value = unscaled;
             let new_scale = scale as int64;
             last billion = big_integer.of_int64(1000000000);
-            do {
-                let [quotient, rest] = value.divide_and_remainder(billion);
-                if (not rest.is_zero()) {
+            loop {
+                let (quotient, rest) = value.divide_and_remainder(billion);
+                if (!rest.is_zero()) {
                     break;
                 }
                 value = quotient;
                 new_scale -= 9;
             }
-            do {
-                let [quotient, rest] = value.divide_and_remainder(big_integer.of_int64(10));
-                if (not rest.is_zero()) {
+            loop {
+                let (quotient, rest) = value.divide_and_remainder(big_integer.of_int64(10));
+                if (!rest.is_zero()) {
                     break;
                 }
                 value = quotient;
@@ -190,9 +190,9 @@ export let BigDecimal = module (
             } else {
                 denominator = d.shift_left(-shift);
             }
-            let [quotient, rest] = numerator.divide_and_remainder(denominator);
+            let (quotient, rest) = numerator.divide_and_remainder(denominator);
             last top = optional.expect<int64>(quotient.to_int64(), "quotient below 2^63") as uint64;
-            return rounding.compose(negative, top, -shift, not rest.is_zero());
+            return rounding.compose(negative, top, -shift, !rest.is_zero());
         };
 
         /// @brief Compares numerical values independently of scale without aligning widely separated scales.
@@ -201,7 +201,7 @@ export let BigDecimal = module (
             last sa = unscaled.sign();
             last sb = other.unscaled.sign();
             if (sa != sb) {
-                return if (sa < sb) -> Ordering.Less else -> Ordering.Greater;
+                return if (sa < sb) Ordering.Less else Ordering.Greater;
             }
             if (sa == 0) {
                 return Ordering.Equal;
@@ -213,7 +213,7 @@ export let BigDecimal = module (
                 last ea = (digit_count(unscaled) as int64) - (scale as int64);
                 last eb = (digit_count(other.unscaled) as int64) - (other.scale as int64);
                 if (ea != eb) {
-                    return if ((ea < eb) == (sa > 0)) -> Ordering.Less else -> Ordering.Greater;
+                    return if ((ea < eb) == (sa > 0)) Ordering.Less else Ordering.Greater;
                 }
             }
             if (gap >= 0) {
@@ -225,7 +225,7 @@ export let BigDecimal = module (
         /// @brief Numeric equality: 2.0 equals 2.00.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: BigDecimal) {
+            if (other !is that: BigDecimal) {
                 return false;
             }
             return compare_to(that) == Ordering.Equal;
@@ -247,7 +247,7 @@ export let BigDecimal = module (
                 text = "-";
             }
             if (scale <= 0) {
-                return if (unscaled.is_zero()) -> "0" else -> text + digits + zeros_text(-(scale as int64));
+                return if (unscaled.is_zero()) "0" else text + digits + zeros_text(-(scale as int64));
             }
             last length = digits.byte_length;
             if (length > scale) {
@@ -403,13 +403,13 @@ export let BigDecimal = module (
 
     /// @brief value * 10^k for k >= 0; k beyond the int range traps (reason 1).
     let times_power_of_ten = func(value: BigInteger, k: int64) -> BigInteger {
-        return if (k == 0 || value.is_zero()) -> value else -> value.multiply(power_of_ten(k as int));
+        return if (k == 0 || value.is_zero()) value else value.multiply(power_of_ten(k as int));
     };
 
     /// @brief The number of decimal digits of |value|; 1 for zero.
     let digit_count = func(value: BigInteger) -> int {
         last text = value.to_string();
-        return if (value.sign() < 0) -> text.byte_length - 1 else -> text.byte_length;
+        return if (value.sign() < 0) text.byte_length - 1 else text.byte_length;
     };
 
     /// @brief value / 10^k rounded with mode, for k >= 0. When 10^k has more digits than value the quotient is
@@ -427,7 +427,7 @@ export let BigDecimal = module (
 
     /// @brief numerator / denominator rounded with mode; the denominator is nonzero.
     let divide_rounded = func(numerator: BigInteger, denominator: BigInteger, mode: RoundingMode) -> BigInteger {
-        let [quotient, rest] = numerator.divide_and_remainder(denominator);
+        let (quotient, rest) = numerator.divide_and_remainder(denominator);
         if (rest.is_zero()) {
             return quotient;
         }
@@ -446,7 +446,7 @@ export let BigDecimal = module (
         } else if (mode == RoundingMode.Down) {
             away = false;
         } else if (mode == RoundingMode.Ceiling) {
-            away = not negative;
+            away = !negative;
         } else if (mode == RoundingMode.Floor) {
             away = negative;
         } else if (mode == RoundingMode.HalfUp) {
@@ -454,9 +454,9 @@ export let BigDecimal = module (
         } else if (mode == RoundingMode.HalfDown) {
             away = half == Ordering.Greater;
         } else {
-            away = half == Ordering.Greater || (half == Ordering.Equal && not truncated.is_even());
+            away = half == Ordering.Greater || (half == Ordering.Equal && !truncated.is_even());
         }
-        return truncated unless away;
+        return unless (away) truncated;
         if (negative) {
             return truncated.subtract(big_integer.of_int64(1));
         }

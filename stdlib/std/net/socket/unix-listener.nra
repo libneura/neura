@@ -43,7 +43,7 @@ export let UnixListener = module (
         /// the peer bound, or `None` for an unnamed peer (the usual case).
         .NoDiscard
         export let accept = func -> Result<UnixStream> {
-            return Result<UnixStream>.Err(bytes.closed("listener", bound.to_string())) unless open_now;
+            return unless (open_now) Result<UnixStream>.Err(bytes.closed("listener", bound.to_string()));
             return match (host.accept(id)) {
                 host.PeerOutcome.Ok(accepted) => Result<UnixStream>.Ok(accepted_stream(accepted)),
                 host.PeerOutcome.Error(code) => Result<UnixStream>.Err(
@@ -52,8 +52,8 @@ export let UnixListener = module (
         };
 
         /// @brief The stream of an accepted connection, with the peer's bound address when it has one.
-        let accepted_stream = func(accepted: [int64, string, int]) -> UnixStream {
-            let [accepted_id, path, _] = accepted;
+        let accepted_stream = func(accepted: (int64, string, int)) -> UnixStream {
+            let (accepted_id, path, _) = accepted;
             last peer = match (unix_addrs.parse(path)) {
                 Result.Ok(named) => Optional<UnixAddr>.Some(named),
                 Result.Err(_) => Optional<UnixAddr>.None,
@@ -64,7 +64,7 @@ export let UnixListener = module (
 
         /// @brief Releases the listener. Closing again returns Ok.
         export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),

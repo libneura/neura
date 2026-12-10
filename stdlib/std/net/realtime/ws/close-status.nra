@@ -53,8 +53,8 @@ export let CloseStatus = module (
         if (code >= 1000 && code <= 1003) {
             return true;
         }
-        return if (code >= 1007 && code <= 1011) -> true
-            else -> code >= 3000 && code <= 4999;
+        return if (code >= 1007 && code <= 1011) true
+            else code >= 3000 && code <= 4999;
     };
 
     /// @brief The status and reason of a close frame. Status 1005 stands for a frame without a body.
@@ -73,7 +73,7 @@ export let CloseStatus = module (
 
         /// @brief Equal when the code and reason are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: CloseReason) {
+            if (other !is that: CloseReason) {
                 return false;
             }
             return code == that.code && reason == that.reason;
@@ -85,7 +85,7 @@ export let CloseStatus = module (
 
         /// @brief `code reason`, or the code alone.
         export override let to_string = func -> string =>
-            reason.byte_length == 0 ? code.to_string() : code.to_string() .. " " .. reason;
+            if (reason.byte_length == 0) code.to_string() else code.to_string() .. " " .. reason;
     );
 
     /// @brief The error detail of a WebSocket failure: the status the connection closes with and a message.
@@ -111,7 +111,7 @@ export let CloseStatus = module (
 
         /// @brief Equal when the status and message are.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ProtocolFailure) {
+            if (other !is that: ProtocolFailure) {
                 return false;
             }
             return status == that.status && text == that.message();
@@ -134,7 +134,7 @@ export let CloseStatus = module (
     /// error.
     .NoDiscard
     export let status_of = func(problem: errors.Error) -> int => match (problem) {
-        errors.Error.Custom(detail) => detail is ProtocolFailure ? (detail as ProtocolFailure).status : InternalError,
+        errors.Error.Custom(detail) => if (detail is ProtocolFailure) (detail as ProtocolFailure).status else InternalError,
         _ => InternalError,
     };
 
@@ -142,7 +142,7 @@ export let CloseStatus = module (
     /// or the reason is longer than 123 bytes.
     .NoDiscard
     export let encode_body = func(code: int, reason: string) -> Result<uint8[list]> {
-        if (not is_valid_on_wire(code)) {
+        if (!is_valid_on_wire(code)) {
             return Result<uint8[list]>.Err(failure(ProtocolError, "close status " .. code.to_string()
                 .. " may not be sent"));
         }
@@ -170,12 +170,12 @@ export let CloseStatus = module (
             return Result<CloseReason>.Err(failure(ProtocolError, "close body of one byte"));
         }
         last code = (body[0] as int) * 256 + (body[1] as int);
-        return Result<CloseReason>.Err(failure(ProtocolError, "invalid close status " .. code.to_string())) unless is_valid_on_wire(code);
+        return unless (is_valid_on_wire(code)) Result<CloseReason>.Err(failure(ProtocolError, "invalid close status " .. code.to_string()));
         last reason_bytes: uint8[list] = new;
         for (let i = 2; i < body.length; i++) {
             reason_bytes.append(body[i]);
         }
-        return if (utf8.validate(reason_bytes) >= 0) -> Result<CloseReason>.Err(failure(InvalidPayload, "close reason is not UTF-8"))
-            else -> Result<CloseReason>.Ok(new CloseReason(code, strings.from_bytes_lossy(reason_bytes)));
+        return if (utf8.validate(reason_bytes) >= 0) Result<CloseReason>.Err(failure(InvalidPayload, "close reason is not UTF-8"))
+            else Result<CloseReason>.Ok(new CloseReason(code, strings.from_bytes_lossy(reason_bytes)));
     };
 );

@@ -141,9 +141,9 @@ let RequestTests = module (
     );
 
     let encode_part = func(part: Part) -> result.Result<string> {
-        last members: [string, json.JsonValue][list] = new;
-        members.append(["id", json.number_of_int64(part.id as int64)]);
-        members.append(["name", json.JsonValue.Text(part.name)]);
+        last members: (string, json.JsonValue)[list] = new;
+        members.append(("id", json.number_of_int64(part.id as int64)));
+        members.append(("name", json.JsonValue.Text(part.name)));
         return result.Result<string>.Ok(json.write(json.JsonValue.Object(members)));
     };
 
@@ -208,7 +208,7 @@ let RequestTests = module (
         test.assert_equal<int>(0, reply.headers.size());
         last other = new messages.HttpResponse<uint8[list]>(200, new http.Headers(), bytes_of(""), messages.Version.Http2);
         test.assert_equal<int>(0, other.trailers.size());
-        test.assert_equal_string("h2", test.assert_some<messages.Version>(messages.of_alpn("h2")) == messages.Version.Http2 ? "h2" : "?");
+        test.assert_equal_string("h2", if (test.assert_some<messages.Version>(messages.of_alpn("h2")) == messages.Version.Http2) "h2" else "?");
         test.assert_none<messages.Version>(messages.of_alpn("spdy/3"));
     };
 );

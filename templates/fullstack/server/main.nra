@@ -24,8 +24,8 @@ let Main = module:program.Entry (
             return Result<app.Response>.Ok(app.text(200, text));
         }
         if (request.path == "/parts" && request.method == "POST") {
-            last name = strings.starts_with(request.query, "name=")
-                ? request.query.slice(5, request.query.byte_length) : "";
+            last name = if (strings.starts_with(request.query, "name="))
+                request.query.slice(5, request.query.byte_length) else "";
             if (!parts.valid_name(name)) {
                 return Result<app.Response>.Ok(app.text(422, "rejected: a name has 1 to 40 bytes\n"));
             }

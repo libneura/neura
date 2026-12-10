@@ -19,7 +19,7 @@ let IteratorToStringTests = module (
         if (a < b) {
             return ordering.Ordering.Less;
         }
-        return a > b ? ordering.Ordering.Greater : ordering.Ordering.Equal;
+        return if (a > b) ordering.Ordering.Greater else ordering.Ordering.Equal;
     };
 
     export let test_list_like_iterators_show_their_position = func() -> void {

@@ -56,7 +56,7 @@ let serve = func(name: string, connection: accepted.AcceptedConnection, out: cha
                 }
             }
             if (failed == "") {
-                let pong: uint8[list] = new(['p', 'o', 'n', 'g']);
+                let pong: uint8[list] = new([b'p', b'o', b'n', b'g']);
                 let _ = stream.write(pong);
                 // The peer comes from the accept that accept_handle made (neura.net.accept version 3).
                 last peer = match (stream.peer_address()) {
@@ -79,12 +79,12 @@ let next = func(incoming: channels.Receiver<string>) -> string => match (incomin
 
 let run = func(mode: string, certificate: string, key: string) -> result.Result<string> {
     last builder = config.builder();
-    builder.set_certificate(certificate, mode == "badkey" ? key + ".missing" : key);
+    builder.set_certificate(certificate, if (mode == "badkey") key + ".missing" else key);
     builder.set_alpn(new(["h2"]));
-    builder.set_handshake_timeout(duration.of_seconds(mode == "silent" ? 1 : 30));
+    builder.set_handshake_timeout(duration.of_seconds(if (mode == "silent") 1 else 30));
     last listener = acceptors.bind(socket_addr.parse("127.0.0.1:0")?, builder.build_server()?)?;
     console.print_line(listener.address().to_string());
-    let [reports, reported, _] = channels.open<string>(2);
+    let (reports, reported, _) = channels.open<string>(2);
     scope {
         last silent = listener.accept_handle()?;
         if (mode == "pair") {
@@ -98,7 +98,7 @@ let run = func(mode: string, certificate: string, key: string) -> result.Result<
                 },
             }
         }
-        spawn serve(mode == "pair" ? "silent" : mode, silent, reports);
+        spawn serve(if (mode == "pair") "silent" else mode, silent, reports);
         if (mode == "pair") {
             last speaking = listener.accept_handle()?;
             spawn serve("speaking", speaking, reports);

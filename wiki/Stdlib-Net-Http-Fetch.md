@@ -30,11 +30,11 @@ The following public declarations are taken from the module source; each links t
   The HTTP status code.
 - **Fetch.Response** · [`export last body: uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L64)
   The response body.
-- **Fetch.Response** · [`export let init = func(code: int, header_pairs: [string, string][list], bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L68)
+- **Fetch.Response** · [`export let init = func(code: int, header_pairs: (string, string)[list], bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L68)
   Creates a response from its parts.
 - **Fetch.Response** · [`export let ok = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L76)
   Whether the status is 200 to 299. Tagged `.Pure`.
-- **Fetch.Response** · [`export let headers = func -> [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L80)
+- **Fetch.Response** · [`export let headers = func -> (string, string)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L80)
   The header pairs in the host's order. Tagged `.Pure`.
 - **Fetch.Response** · [`export let header = func(name: string) -> optional.Optional<string>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L90)
   The value of the first header with this name, compared without regard to ASCII case. Tagged `.Pure`.
@@ -54,9 +54,9 @@ The following public declarations are taken from the module source; each links t
   The longest the exchange may take. Zero or less uses the host's default.
 - **Fetch.Request** · [`export last credentials: Credentials`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L122)
   The credentials mode.
-- **Fetch.Request** · [`export let init = func(verb: string, target: string, header_pairs: [string, string][list], bytes: uint8[list], limit: Duration, mode: Credentials)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L126)
+- **Fetch.Request** · [`export let init = func(verb: string, target: string, header_pairs: (string, string)[list], bytes: uint8[list], limit: Duration, mode: Credentials)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L126)
   Creates a request from all of its parts.
-- **Fetch.Request** · [`export let headers = func -> [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L138)
+- **Fetch.Request** · [`export let headers = func -> (string, string)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L138)
   The header pairs in the order they were added. Tagged `.Pure`.
 - **Fetch.Request** · [`export let with_header = func(name: string, value: string) -> Request`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/fetch.nra#L142)
   The same request with one more header. Tagged `.Pure`.

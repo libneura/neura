@@ -1,0 +1,5 @@
+// `return unless;` returns a binding named `unless`, the name it may not
+// be: E0284 with its rename, not the guard's expected '('.
+let g = func(unless_: int32) -> int32 {
+    return unless_;
+};

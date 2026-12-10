@@ -91,7 +91,7 @@ let TasksTests = module (
     let message_of = func<T>(outcome: result.Result<T>) -> string => error.message(test.assert_err<T>(outcome));
 
     export let test_all_returns_results_in_call_order = func() -> void {
-        let [order, completed, closer] = channels.open<int>(8);
+        let (order, completed, closer) = channels.open<int>(8);
         let calls: (func() -> int)[list] = new([counting(order, 0, 5000), counting(order, 1, 2500), counting(order, 2, 10)]);
         let values = tasks.all<int>(calls);
         test.assert_equal_int32(3, values.length);
@@ -118,7 +118,7 @@ let TasksTests = module (
     };
 
     export let test_all_ok_returns_every_value_in_call_order = func() -> void {
-        let [order, completed, closer] = channels.open<int>(8);
+        let (order, completed, closer) = channels.open<int>(8);
         let calls: (func() -> result.Result<int>)[list] = new([
             outcome_after(order, 0, 3000, true), outcome_after(order, 1, 10, true), outcome_after(order, 2, 1500, true)
         ]);
@@ -138,8 +138,8 @@ let TasksTests = module (
     // The Err that completes first is returned, though a call earlier in the list fails later; the call that
     // would run until cancelled is cancelled, and it has finished before all_ok returns.
     export let test_all_ok_returns_the_first_error_by_completion_and_cancels_the_rest = func() -> void {
-        let [order, completed, closer] = channels.open<int>(8);
-        let [seen, saw, saw_closer] = channels.open<int>(8);
+        let (order, completed, closer) = channels.open<int>(8);
+        let (seen, saw, saw_closer) = channels.open<int>(8);
         let calls: (func() -> result.Result<int>)[list] = new([
             outcome_after(order, 0, 4000, false),
             outcome_after(order, 1, 10, false),
@@ -158,8 +158,8 @@ let TasksTests = module (
     };
 
     export let test_first_ok_returns_the_first_success_by_completion_and_cancels_the_rest = func() -> void {
-        let [order, completed, closer] = channels.open<int>(8);
-        let [seen, saw, saw_closer] = channels.open<int>(8);
+        let (order, completed, closer) = channels.open<int>(8);
+        let (seen, saw, saw_closer) = channels.open<int>(8);
         let calls: (func() -> result.Result<int>)[list] = new([
             outcome_after(order, 0, 4000, true),
             outcome_after(order, 1, 10, true),
@@ -175,7 +175,7 @@ let TasksTests = module (
     };
 
     export let test_first_ok_skips_failures_before_a_success = func() -> void {
-        let [order, completed, closer] = channels.open<int>(8);
+        let (order, completed, closer) = channels.open<int>(8);
         let calls: (func() -> result.Result<int>)[list] = new([
             outcome_after(order, 0, 10, false),
             outcome_after(order, 1, 2000, true),
@@ -186,7 +186,7 @@ let TasksTests = module (
     };
 
     export let test_first_ok_returns_the_last_error_when_every_call_fails = func() -> void {
-        let [order, completed, closer] = channels.open<int>(8);
+        let (order, completed, closer) = channels.open<int>(8);
         let calls: (func() -> result.Result<int>)[list] = new([
             outcome_after(order, 0, 3000, false),
             outcome_after(order, 1, 10, false),
@@ -208,10 +208,10 @@ let TasksTests = module (
 
     // A call parked on a channel operation is woken by the cancellation the helper requests.
     export let test_a_parked_call_is_woken_by_the_cancellation = func() -> void {
-        let [never, silent, silent_closer] = channels.open<int>(0);
-        let [seen, saw, saw_closer] = channels.open<int>(8);
-        let [begun, began, began_closer] = channels.open<int>(8);
-        let [order, completed, closer] = channels.open<int>(8);
+        let (never, silent, silent_closer) = channels.open<int>(0);
+        let (seen, saw, saw_closer) = channels.open<int>(8);
+        let (begun, began, began_closer) = channels.open<int>(8);
+        let (order, completed, closer) = channels.open<int>(8);
         let calls: (func() -> result.Result<int>)[list] = new([
             parked(silent, begun, seen, 7),
             outcome_after(order, 1, 10, false)
@@ -244,9 +244,9 @@ let TasksTests = module (
     };
 
     export let test_cancelling_the_caller_cancels_the_calls = func() -> void {
-        let [silent, never, never_closer] = channels.open<int>(0);
-        let [seen, saw, saw_closer] = channels.open<int>(8);
-        let [begun, began, began_closer] = channels.open<int>(8);
+        let (silent, never, never_closer) = channels.open<int>(0);
+        let (seen, saw, saw_closer) = channels.open<int>(8);
+        let (begun, began, began_closer) = channels.open<int>(8);
         let outcome: result.Result<int[list]> = result.Result<int[list]>.Ok(new);
         scope (outer) {
             let helper = spawn run_all_ok_in_a_task(never, begun, seen);

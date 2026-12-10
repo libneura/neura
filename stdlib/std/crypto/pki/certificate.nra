@@ -180,7 +180,7 @@ export let Certificate = module (
         export let serial_hex = func -> string => hex.encode(serial);
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: Certificate) {
+            if (other !is that: Certificate) {
                 return false;
             }
             if (that.der_bytes.length != der_bytes.length) {
@@ -224,7 +224,7 @@ export let Certificate = module (
     export let parse_amd_milan_ca = func(bytes: uint8[list]) -> Result<Certificate> {
         last cert = parse_certificate(bytes, true)?;
         last names = cert.subject.common_names();
-        if (not cert.is_ca() || names.length != 1 || (names[0] != "SEV-Milan" && names[0] != "ARK-Milan")) {
+        if (!cert.is_ca() || names.length != 1 || (names[0] != "SEV-Milan" && names[0] != "ARK-Milan")) {
             return fail<Certificate>(0, "expected an AMD Milan ASK or ARK certificate");
         }
         return Result<Certificate>.Ok(cert);
@@ -253,7 +253,7 @@ export let Certificate = module (
 
     let parse_certificate = func(bytes: uint8[list], amd_milan: bool) -> Result<Certificate> {
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return fail<Certificate>(0, "Certificate must be a SEQUENCE");
         }
         let p: CertificateParts = new;
@@ -272,7 +272,7 @@ export let Certificate = module (
         read_tbs(tbs, p, amd_milan)?;
         match (p.tbs_signature_algorithm) {
             Optional.Some(inner) => {
-                if (not inner.equals(outer_algorithm)) {
+                if (!inner.equals(outer_algorithm)) {
                     return fail<Certificate>(tbs.offset, "signature algorithms inside and outside the TBSCertificate differ");
                 }
             },
@@ -342,7 +342,7 @@ export let Certificate = module (
                     return fail<Unit>(x.offset, "extensions need v3");
                 }
                 last list = x.explicit_inner()?;
-                if (not list.is_universal(der.TagSequence)) {
+                if (!list.is_universal(der.TagSequence)) {
                     return fail<Unit>(list.offset, "Extensions must be a SEQUENCE");
                 }
                 for (let item in list.children()?) {

@@ -13,7 +13,7 @@ let consume = func(receiver: channels.Receiver<int>) {
 };
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        const [sender, receiver, closer] = channels.open<int>(1);
+        const (sender, receiver, closer) = channels.open<int>(1);
         scope {
             let values = [42];
             defer closer.close();

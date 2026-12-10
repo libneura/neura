@@ -13,13 +13,13 @@ export let Ordering = module (
         if (o == Ordering.Less) {
             return Ordering.Greater;
         }
-        return if (o == Ordering.Greater) -> Ordering.Less else -> Ordering.Equal;
+        return if (o == Ordering.Greater) Ordering.Less else Ordering.Equal;
     };
 
     /// @brief `first` unless it is Equal, for comparing by several keys.
     .[Pure, ThreadSafe]
     export let then = func(first: Ordering, second: Ordering) -> Ordering =>
-        first == Ordering.Equal ? second : first;
+        if (first == Ordering.Equal) second else first;
 
     /// @brief Tests whether the left operand precedes the right.
     .[Pure, ThreadSafe]

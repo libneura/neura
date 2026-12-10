@@ -20,7 +20,7 @@ let parse = func(text: string) -> Result<int> {
 
 let consume = func(receiver: channels.Receiver<int>) -> void {
     let sum = 0;
-    do {
+    loop {
         match (receiver.receive()) {
             channels.Received.Value(value) => {
                 sum = sum + value;
@@ -61,7 +61,7 @@ let ExitOrder = module:program.Entry (
     // join, which runs after the scope's deferred calls, can complete.
 
     let drain = func() -> int {
-        const [sender, receiver, closer] = channels.open<int>(4);
+        const (sender, receiver, closer) = channels.open<int>(4);
         defer say("after the join");
         scope {
             defer closer.close();

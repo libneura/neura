@@ -20,7 +20,7 @@ export let Offload = module (
     .Pure
     export let segment_count = func(length: int, segment_size: int) -> int {
         check(length, segment_size);
-        return length / segment_size + (length % segment_size != 0 ? 1 : 0);
+        return length / segment_size + (if (length % segment_size != 0) 1 else 0);
     };
 
     /// @brief Cuts `data` into datagrams of `segment_size` bytes; the last holds the rest. An empty buffer gives
@@ -31,7 +31,7 @@ export let Offload = module (
         let out: uint8[list][list] = new;
         let start = 0;
         while (start < data.length) {
-            last end = segment_size < data.length - start ? start + segment_size : data.length;
+            last end = if (segment_size < data.length - start) start + segment_size else data.length;
             let part: uint8[list] = new;
             let i = start;
             while (i < end) {

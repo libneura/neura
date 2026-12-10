@@ -32,14 +32,14 @@ let ForEachTests = module (
     };
 
     // The sum of the keys and the sum of the values of a map's entries.
-    let entry_sums = func<C: iterables.Iterable<[int, int]>>(entries: C) -> [int, int] {
+    let entry_sums = func<C: iterables.Iterable<(int, int)>>(entries: C) -> (int, int) {
         let keys = 0;
         let values = 0;
         for (let entry in entries) {
             keys += entry[0];
             values += entry[1];
         }
-        return [keys, values];
+        return (keys, values);
     };
 
     export let test_lists_and_queues = func {
@@ -92,7 +92,7 @@ let ForEachTests = module (
         sums = entry_sums<ordinal_map.OrdinalMap<int>>(ordinals);
         test.assert_equal_int32(3, sums[0]);
         test.assert_equal_int32(31, sums[1]);
-        let fixed = immutable_map.of<int, int>(new([[7, 70]]));
+        let fixed = immutable_map.of<int, int>(new([(7, 70)]));
         sums = entry_sums<immutable_map.ImmutableMap<int, int>>(fixed);
         test.assert_equal_int32(7, sums[0]);
         test.assert_equal_int32(70, sums[1]);

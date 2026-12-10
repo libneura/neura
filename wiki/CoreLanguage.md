@@ -7,7 +7,7 @@ This page defines the core of the language: bindings, functions, control flow, t
 
 ## Source and bindings
 
-Source files are UTF-8; `//` introduces a comment through the end of the line. Identifiers use letters, digits and underscores and cannot start with a digit. Keywords and the [reserved words](#reserved-words) are not names. A binding is introduced by `let`, `const`, or `last`, with an optional type annotation, and ends with `;`. String and character literals have the [escapes](#escapes) below; the exact Unicode identifier rules remain open.
+Source files are UTF-8; `//` introduces a comment through the end of the line. Identifiers use letters, digits and underscores and cannot start with a digit. Keywords and the [reserved words](#reserved-words) are not names. A binding is introduced by `let`, `const`, or `last`, with an optional type annotation, and ends with `;`. String and byte literals have the [escapes](#escapes) below; the exact Unicode identifier rules remain open.
 
 | Introducer | Assigned | Where |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ let describe = func(value: int32) -> string {
 };
 ```
 
-`last x = e;` and `last x: T = e;` behave like a local `const`: assigning `x` again is error `E0401`. `last x: T;` declares `x` without a value; its type is required (`E0444`). `last` is a [reserved word](#reserved-words). It introduces a declaration where a statement or member can start and an identifier follows it, as in `last x`, `export last x`, and `static last x`; it names only a member, so `items.last()` is a call and `let last = 3;` is [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md). `last` does not destructure: `last [a, b] = e;` and `last [a]: [T] = e;` are error `E0536`, because an index into a binding named `last` cannot contain `,` or be followed by `:`; destructure with `const [a, b] = e;` instead. `last [i] = e;` stays an assignment to an element of `last`.
+`last x = e;` and `last x: T = e;` behave like a local `const`: assigning `x` again is error `E0401`. `last x: T;` declares `x` without a value; its type is required (`E0444`). `last` is a [reserved word](#reserved-words). It introduces a declaration where a statement or member can start and an identifier follows it, as in `last x`, `export last x`, and `static last x`; it names only a member, so `items.last()` is a call and `let last = 3;` is [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md). `last` does not destructure: `last (a, b) = e;` and `last [a]: [T] = e;` are error `E0536`, because an index into a binding named `last` cannot contain `,` or be followed by `:`; destructure with `const (a, b) = e;` instead. `last [i] = e;` stays an assignment to an element of `last`.
 
 An annotation names the type, so the value need not repeat it. `new` without a class constructs the annotated type ([target-typed `new`](ObjectLifecycle#target-typed-new)), a destructuring declaration can annotate its names with a tuple type and give each name its own value ([typed and listed destructuring](Types#typed-and-listed-destructuring)), and a class body can be written where a type is expected ([anonymous classes](Types#anonymous-classes)).
 
@@ -46,7 +46,7 @@ let Counter = class (
 );
 
 let first: Counter = new;
-let [low, high]: [Counter, int] = new, 10;
+let (low, high): (Counter, int) = new, 10;
 let point: class (
     export let x: int = 0;
     export let y: int = 0;
@@ -63,7 +63,7 @@ Besides the keywords, these words are reserved: `record`, `last`, `virtual`, `ex
 
 - directly after `.` or `?.`, as in `items.last()` and `source.iterator()`;
 - as the declared name of such a member of a class, record, interface or module;
-- as a label that names a member or a payload field: a record component in `new Span(first: 1, last: 9)`, a field in `new with (span) { last: 9 }`, a variant's named payload in `Pair.Both { first: 1, last: 2 }` and in the pattern `Pair.Both { first: a, last: end }`.
+- as a label that names a member or a payload field: a record component in `new Span(first: 1, last: 9)`, a field in `with(span) { last: 9 }`, a variant's named payload in `Pair.Both { first: 1, last: 2 }` and in the pattern `Pair.Both { first: a, last: end }`.
 
 Anything else a program names with one (a local, a parameter, a file-level declaration, an enum variant, a generic parameter, an import alias or a pattern's binding) is [E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md). So is a declaration that introduces a type or a namespace (a class, record, interface, enum, type alias or module), even as a member of a module. A use of a member so named by its bare name, without a receiver, is E0284 too, `nameof(last)` included; `instance.last`, `Counter.last` for a static member and `Lists.select` for a member of a module reach it. The shorthand pattern `{ last }` binds a local named `last`, so it is E0284 too; write `{ last: end }`. A named argument of a function, `f(last: 1)`, is reported once, at the parameter. The fix that `neura check --fix` applies renames a local, a parameter, a global or a function and its uses, argument labels included, to the word with `_` appended; a type, a variant, a generic parameter, an import alias and a shorthand binding need a name chosen by hand. For a bare member use the fix writes the receiver in front (`instance.`, the class's name for a static member, the module's name for a member of a module) where that name reaches the member there.
 
@@ -248,7 +248,7 @@ let clamp = func(
 let same = func(a, b: class (export let count: int;)) {
     a.count = b.count;
 };
-let apply = func(f, g: func(int, int) -> int, pair: [int, string][]) -> int => f(1, 2) + g(3, 4);
+let apply = func(f, g: func(int, int) -> int, pair: (int, string)[]) -> int => f(1, 2) + g(3, 4);
 ```
 
 | Rule | Detail |
@@ -345,12 +345,12 @@ An `if` condition may open with one `let` declaration and a `;` before the condi
 
 <!-- example: check -->
 ```neura
-let lookup = func(key: int32) -> [bool, int32] {
-    return [key > 0, key * 2];
+let lookup = func(key: int32) -> (bool, int32) {
+    return (key > 0, key * 2);
 };
 
 let describe = func(key: int32) -> int32 {
-    if (let [found, value] = lookup(key); found) {
+    if (let (found, value) = lookup(key); found) {
         return value;
     } else {
         return -1;
@@ -362,7 +362,7 @@ The declaration is a `let` that binds one name or destructures, under the ordina
 
 ### Nil conditions
 
-A class or interface reference used as a condition is true when it refers to an instance and false when it is `nil`. `if (value)` is `if (value != nil)`, and `if (!value)` or `if (not value)` is `if (value == nil)`. The same test applies in `while`, in the condition of `? :`, and to an operand of `!` or `not`, whose result is a `bool`.
+A class or interface reference used as a condition is true when it refers to an instance and false when it is `nil`. `if (value)` is `if (value != nil)`, and `if (!value)` is `if (value == nil)`. The same test applies in `while`, in the condition of an `if` expression, and to an operand of `!`, whose result is a `bool`.
 
 <!-- example: check -->
 ```neura
@@ -471,11 +471,11 @@ let import_items = func(audit: Audit, count: int) -> int {
 
 ### using
 
-`using (name = value) { body }` binds a resource for its block and closes it on every exit from the block ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The value is evaluated once and bound to an immutable `name`, visible in the block only; its type implements `Std.Io.Closeable.Closeable` ([E0474](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0474.md)). A reference that is nil at run time fails with the nil-reference failure, and an acquisition that returns early through `?` or traps registers nothing. The bound reference is saved, and `close` is called exactly once on that object when the block is left, however it is left. Nested `using` blocks close in reverse order of acquisition, and a block's deferred calls and closes run last registered first, before the block's `scope`, if it is one, joins its tasks.
+`using (const name = value) { body }` binds a resource for its block and closes it on every exit from the block ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). The value is evaluated once and bound to the fixed `name`, visible in the block only. An annotation, `using (const name: Type = value)`, gives the value an expected type and is the binding's type. The binding's type implements `Std.Io.Closeable.Closeable` ([E0474](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0474.md)). A reference that is nil at run time fails with the nil-reference failure, and an acquisition that returns early through `?` or traps registers nothing. The bound reference is saved, and `close` is called exactly once on that object when the block is left, however it is left. Nested `using` blocks close in reverse order of acquisition, and a block's deferred calls and closes run last registered first, before the block's `scope`, if it is one, joins its tasks.
 
 A failed close is never ignored, so `using` is written in a function or lambda that returns `Result<T>` ([E0473](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0473.md)). Its `T` holds no storage that belongs to the frame, such as an array: a returned value passes through the close, which may replace it. This holds for `Result<int[]>` as written and for a generic `Result<T>` that a call such as `read<int[]>(...)` makes one; return a list instead. On a `return`, the returned value is combined with the close by the rule of `Std.Io.Closeable.release`: a successful close leaves it unchanged; a failed close after `Ok` returns the close error; a failed close after `Err` returns a `Context` error whose cause is the original error and whose message is `closing the resource also failed: ` and the close error's message. Two nested blocks apply the rule innermost first. On falling off the end, `break` or `continue`, a failed close returns its error from the function, after the cleanups of the enclosing blocks; execution does not go on as if it had succeeded. The resource stays closed when `close` fails.
 
-The resource may not leave its block ([E0475](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0475.md)): it is not returned, stored outside the block, sent on a channel, captured by a function value that a callee retains, or passed to a parameter whose [retention summary](IrOptimization#effect-summaries) is "retained elsewhere" or unknown. A value that retains it, such as a reader built over it, is scoped with it. A `spawn` that captures it belongs in a `scope` inside the `using` block, which joins the task before the close. The form binds one resource, without a type annotation, and its block takes no `;` ([E0220](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0220.md)). `using` is a [reserved word](#reserved-words): it begins this statement at the start of a statement before `(`, a name and `=`, or before a balanced `(...)` and `{`, and it names only a member.
+The resource may not leave its block ([E0475](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0475.md)): it is not returned, stored outside the block, sent on a channel, captured by a function value that a callee retains, or passed to a parameter whose [retention summary](IrOptimization#effect-summaries) is "retained elsewhere" or unknown. A value that retains it, such as a reader built over it, is scoped with it. A `spawn` that captures it belongs in a `scope` inside the `using` block, which joins the task before the close. The form binds one resource with `const`, never `let` or `last`, and its block takes no `;` ([E0220](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0220.md)). The form without `const`, `using (name = value)`, is retired: it is [E0282](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0282.md), and `neura check --fix` writes `const ` before the name. `using` is a [reserved word](#reserved-words): it begins this statement at the start of a statement before `(` and `const`, before `(`, a name and `=`, or before a balanced `(...)` and `{`, and it names only a member.
 
 <!-- example: check -->
 ```neura
@@ -484,7 +484,7 @@ import Std.Fs.Path as paths;
 import * from Std.Core.Result;
 
 let first_bytes = func(path: paths.Path) -> Result<int> {
-    using (source = files.open(path, files.OpenMode.Read)?) {
+    using (const source = files.open(path, files.OpenMode.Read)?) {
         let data = source.read(16)?;
         return Result<int>.Ok(data.length);
     }
@@ -556,7 +556,7 @@ let sum_to = func(limit: int32, names: string[list]) -> int32 {
 };
 ```
 
-**Post-test and infinite loops.** `do { body } while (condition);` runs the body at least once. The Boolean condition is evaluated after the body falls through or executes `continue`. The body's local bindings are scoped to the body. A `break` or `return` skips the condition. With no trailing `while` clause, `do { body }` repeats indefinitely until a `break`, a `return`, or a trap.
+**Post-test and endless loops.** `do { body } while (condition);` runs the body at least once. The Boolean condition is evaluated after the body falls through or executes `continue`. The body's local bindings are scoped to the body. A `break` or `return` skips the condition. `loop { body }` repeats its body until a `break`, a `return`, or a trap. `do` begins only the post-test loop: a `do` block that no `while` follows is retired, as [E0281](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0281.md), and `neura check --fix` writes `loop` for the word.
 
 **Three-part `for`.** `for (initializer; condition; step) { body }` runs the initializer once, then tests the condition before each iteration and runs the step after each iteration. The initializer is a binding, an assignment, an expression, or empty; a binding declared there is visible in the condition, the step, and the body, and not after the loop. The condition must be `bool`; when it is omitted, as in `for (;;)`, it is `true`. The step is an assignment, an expression, or empty, and cannot contain `break`, `continue`, or `return`. `continue` runs the step and then tests the condition; `break` leaves without running the step.
 
@@ -668,8 +668,8 @@ let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let [inbox_sender, inbox, inbox_closer] = channels.open<int>(1);
-        let [spare_sender, spare, spare_closer] = channels.open<int>(1);
+        let (inbox_sender, inbox, inbox_closer) = channels.open<int>(1);
+        let (spare_sender, spare, spare_closer) = channels.open<int>(1);
         inbox_sender.send(1);
         spare_sender.send(2);
         drain(inbox, spare);
@@ -721,8 +721,8 @@ Arithmetic operands must have the same type. Remainder applies to integers. Bool
 
 1. member access, optional access `?.`, indexing, calls, the postfix `?`, and the primaries `nameof(...)` and `typeof(...)`
 2. postfix `++` and `--`
-3. prefix `++`, `--`, `!`, `not`, `-`, and `~`
-4. `as`, `is`, and `is not`
+3. prefix `++`, `--`, `!`, `-`, and `~`
+4. `as`, `is`, and `!is`
 5. `*`, `/`, `%`
 6. `+`, `-`
 7. `<<`, `>>`
@@ -735,7 +735,7 @@ Arithmetic operands must have the same type. Remainder applies to integers. Bool
 14. `||`
 15. `??`, which associates to the right
 16. `..` and `..=` with an optional step in [range expressions](Collections#ranges), and `..` in [string chains](#string-chains)
-17. `? :`
+17. the [`if` expression](#conditional-values) `if (c) a else b`
 
 Assignments are statements. `=` stores a value and `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `^=`, `|=`, `<<=`, and `>>=` apply the corresponding binary operator before storing its result. Each compound assignment evaluates the destination's receiver and index once, reads the old value, then evaluates the right operand and stores the result. An operation that traps leaves the final store unexecuted.
 
@@ -753,14 +753,14 @@ let banner = func(name: string) -> string {
 
 Prefix and postfix increment and decrement require a mutable numeric binding, field, or element. They evaluate the destination once and add or subtract a one of its type. `++x` and `--x` yield the updated value. `x++` and `x--` yield the previous value. The usual arithmetic rules apply, including checked integer overflow. [Numbers](Numbers) specifies integer and floating-point arithmetic. `+` and `+=` also join strings, as a [string join](#string-chains).
 
-`not` is `!` spelled as a word ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#negation-words), implemented, proposed). It is a reserved word and a prefix operator at the level of `!`, with the same `bool` operand and the same result, so `not a && b` is `(not a) && b` and `not x == y` is `(not x) == y`; write `not (x == y)` for the other reading. `x is not T` is `!(x is T)`, with the type rules of `is`. Both build the same program as the `!` forms, and the formatter keeps the spelling that was written.
+`!` is the Boolean negation, a prefix operator on a `bool` or a class or interface reference, so `!a && b` is `(!a) && b` and `!x == y` is `(!x) == y`; write `!(x == y)` for the other reading. `x !is T` is `!(x is T)`, with the type rules of `is`: `!is` is one operator, the token `!` directly followed by `is`, with no space between (`x ! is T` is [E0201](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0201.md)). The words `not` and `is not` that could be written for them are retired: `not x` is [E0277](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0277.md) and `x is not T` is [E0291](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0291.md), and `neura check --fix` writes `!x` and `x !is T`, which build the same program.
 
 <!-- example: check -->
 ```neura
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let plain = func(shape: Shape, ready: bool) -> bool => shape is not Circle && not ready;
+let plain = func(shape: Shape, ready: bool) -> bool => shape !is Circle && !ready;
 ```
 
 `a === b` calls `a.equals(b)` and requires its result to be Boolean. This uses the normal method selection and dispatch rules, including class overrides and value members on built-in types.
@@ -774,13 +774,25 @@ let Point = record (x: int, y: int);
 let moved = func(from: Point, to: Point) -> bool => from !== to;
 ```
 
-A conditional expression `condition ? when_true : when_false` evaluates its Boolean condition and then evaluates only the selected arm. Both arm types must be assignable to the expression's expected type when one is available. Otherwise the first arm supplies the type, with contextual typing from the second arm for a first-arm `nil` or a numeric literal paired with a nonliteral. The conditional operator associates to the right.
+### Conditional values
+
+An `if` expression, `if (condition) when_true else when_false`, evaluates its Boolean condition and then evaluates only the selected arm. Both arm types must be assignable to the expression's expected type when one is available. Otherwise the first arm supplies the type, with contextual typing from the second arm for a first-arm `nil` or a numeric literal paired with a nonliteral. It is the loosest form: an arm extends as far right as it can, so `if (c) a else b + 1` is `if (c) a else (b + 1)`, and `else if` nests to the right. Both arms are required (`E0204` without `else`).
+
+An `if` expression stands wherever an expression does, except at the start of a statement, where `if` begins an `if` statement: `if (c) { f(); } else { g(); }` is a statement and `let x = if (c) 1 else 2;` is an expression. An arm is an expression: one that begins with `{` would be a block that yields a value, which waits for the lifetime milestone's `yield` ([E0289](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0289.md)), so a braced range used as an arm is written in parentheses, `if (c) ({0 .. n}) else ...`.
+
+<!-- example: check -->
+```neura
+let larger = func(a: int32, b: int32) -> int32 => if (a > b) a else b;
+let grade = func(x: int32) -> string => if (x > 9) "high" else if (x > 4) "mid" else "low";
+```
+
+The conditional operator `c ? a : b` is retired: it is [E0278](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0278.md), and `neura check --fix` writes `if (c) a else b`, which builds the same program. A conditional used as a whole statement, `c ? f() : g();`, becomes `if (c) { f(); } else { g(); }`.
 
 ### String chains
 
 `a .. b .. c` with `string` operands joins their text in written order ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#string-chains), implemented, proposed). The first operand decides the role of `..`: a `string` makes a chain, and an integer makes a [range](Collections#ranges). A chain has two or more operands, each a `string`; nothing is converted, so a value of another type is `E1100`, with the suggestion to call `to_string()`. The operands are evaluated once each, left to right, and a trap stops the chain before any later operand runs. Empty operands and every byte are kept.
 
-`..` binds more loosely than every binary operator and `??`, and more tightly than `? :`: `a .. b == c` is `a .. (b == c)` (`E1100` at the `bool`), so write `(a .. b) == c`, and `c ? a .. b : d` takes the chain as its middle arm. Parentheses group a chain but do not make it a separate join (see below). Adjacent string literals fold at compile time, so `"hi " .. "there"` is the constant `"hi there"`. A chain takes no step, braces do not group it, and `..=` does not join text in an expression (`E0263`); as a statement, `text ..= more;` appends to a string.
+`..` binds more loosely than every binary operator and `??`, and more tightly than an `if` expression: `a .. b == c` is `a .. (b == c)` (`E1100` at the `bool`), so write `(a .. b) == c`, and `if (c) a .. b else d` takes the chain as its first arm. Parentheses group a chain but do not make it a separate join (see below). Adjacent string literals fold at compile time, so `"hi " .. "there"` is the constant `"hi there"`. A chain takes no step, braces do not group it, and `..=` does not join text in an expression (`E0263`); as a statement, `text ..= more;` appends to a string.
 
 <!-- example: run -->
 ```neura
@@ -808,19 +820,20 @@ Hello, Ada! You have 3 messages.
 
 A string join tree is any nesting of string `+` and string `..`, with or without parentheses: `a + b + c`, `(a + b) + c`, `a + (b .. c)` and `(a .. b) .. c` are each one join. A join evaluates all its operands once each, left to right, and then builds its result once, copying each operand's bytes once, however many operands it has; parentheses group but do not add an allocation. Adjacent string constants in a join fold at compile time, so `name + "x" + "y"` joins two operands, and a static constant whose join has only constant operands is the joined constant. No user code runs as part of the join itself: a getter, a call or a conversion runs as the evaluation of its own operand, in that order. A result longer than the text length limit, or one the heap budget cannot hold, traps after every operand ran and stores nothing.
 
-### Character literals
+### Byte literals
 
-A character literal is one character between single quotes, `'A'`, and names one byte ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#character-literals), implemented, proposed). It is an integer literal whose value is that byte: where an integer type is expected it takes that type, as a decimal literal does, and without an expected type it is a `byte`, not an `int32`. So `let c = 'A';` is a `byte` of 65, `let i: int32 = 'A';` is 65, `'A' + 1` is a `byte` of 66, `b == 'A'` compares any integer `b` with 65, and `'a' .. 'z'` is a `byte[]`. A value that the expected type cannot hold is the literal range error `E0424`, as in `let s: int8 = '\xFF';`. A character literal builds the same program as the decimal literal of its byte.
+A byte literal is one character between single quotes after a `b`, `b'A'`, and names one byte ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#character-literals), implemented). Its type is `byte` wherever it stands: `let c = b'A';` is a `byte` of 65, `b'A' + 1` is a `byte` of 66, `b == b'A'` compares a `byte` `b` with 65, and `b'a' .. b'z'` is a `byte[]`. A `byte` does not widen to another integer type, so `let d: int32 = b'B';` is `E0403`; the integer is written `b'B' as int32`. The `b` begins the literal only where it begins a token and touches the quote: `ab'A'` is the name `ab` followed by a character literal, and so is `b 'A'`. A byte literal builds the same program as the decimal literal of its byte.
 
 | Form | Value |
 | --- | --- |
-| A printable ASCII character other than `'` and `\`, such as `'A'` or `'"'` | its code, 0x20 to 0x7E |
-| `'\n'`, `'\r'`, `'\t'`, `'\0'` | 10, 13, 9, 0 |
-| `'\\'`, `'\''`, `'\"'` | 92, 39, 34 |
-| `'\xHH'`, with exactly two hexadecimal digits | any byte, 0x00 to 0xFF |
-| `'\u{H}'`, with one to six hexadecimal digits and a value up to FF | that byte, so `'\u{E9}'` is 0xE9 |
+| A printable ASCII character other than `'` and `\`, such as `b'A'` or `b'"'` | its code, 0x20 to 0x7E |
+| `b'\n'`, `b'\r'`, `b'\t'`, `b'\0'` | 10, 13, 9, 0 |
+| `b'\\'`, `b'\''`, `b'\"'` | 92, 39, 34 |
+| `b'\xHH'`, with exactly two hexadecimal digits | any byte, 0x00 to 0xFF |
 
-A character outside ASCII, such as `'é'`, and a `\u{...}` escape above `\u{FF}` are `E0260`: use `Std.Core.Character` for a Unicode code point and a string literal for text. An empty literal, more than one character, a line or file end before the closing quote, a raw tab or control byte, and any other escape are `E0261`. A typographic quote `‘` or `’` is `E0101`.
+A character outside ASCII, such as `b'é'`, is `E0260`: use a string literal for text. A `\u{...}` escape, an empty literal, more than one character, a line or file end before the closing quote, a raw tab or control byte, and any other escape are `E0261`. A typographic quote `‘` or `’` is `E0101`.
+
+The character literal without the `b`, `'A'`, is retired in 0.3.1: every one is [E0290](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0290.md), and `neura check --fix` writes the byte literal with the type the literal had, `b'A'` for a `byte` and `b'A' as T` for another integer type `T`. Its `\u{H}` escapes become `\xHH`.
 
 <!-- example: run -->
 ```neura
@@ -839,10 +852,10 @@ let count = func(text: string, wanted: byte) -> int {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let letter = 'A';
-        let code: int32 = '\n';
+        let letter = b'A';
+        let code: int32 = b'\n' as int32;
         console.print_line((letter + 1).to_string() + " " + code.to_string() + " " +
-                           count("banana", 'a').to_string() + " " + ('a' .. 'z').length.to_string());
+                           count("banana", b'a').to_string() + " " + (b'a' .. b'z').length.to_string());
         return program.ExitCode.Ok;
     };
 );
@@ -854,17 +867,17 @@ export let Main = module : program.Entry (
 
 ### Escapes
 
-A backslash in a string, interpolated string or character literal starts an escape ([proposal](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#escapes), implemented, proposed). Every escape a character literal accepts is also accepted in a string.
+A backslash in a string, interpolated string or byte literal starts an escape ([proposal](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#escapes), implemented, proposed). Every escape a byte literal accepts is also accepted in a string.
 
-| Escape | String literal | Character literal |
+| Escape | String literal | Byte literal |
 | --- | --- | --- |
 | `\n`, `\r`, `\t` | newline, carriage return, tab | 10, 13, 9 |
 | `\0` | U+0000 | 0 |
 | `\\`, `\'`, `\"` | backslash, apostrophe, quote | 92, 39, 34 |
 | `\xHH`, exactly two hexadecimal digits | the byte 0xHH | the byte 0xHH |
-| `\u{H}`, one to six hexadecimal digits in either case | the code point, encoded as UTF-8 | the byte, for a value up to FF |
+| `\u{H}`, one to six hexadecimal digits in either case | the code point, encoded as UTF-8 | none: `E0261` |
 
-A string is UTF-8 text, so the bytes that a literal's `\x` escapes and characters write must together be valid UTF-8: `"\xC3\xA9"` is `"é"`, and a lone `"\xE9"` is `E0270`, whose fix is `\u{E9}`. A `\u` escape names a Unicode scalar value: a surrogate (`\u{D800}` to `\u{DFFF}`) or a value above `\u{10FFFF}` is `E0269`, and a `\u` without braces, with no digits or more than six, or without its `}` is `E0268`. Any other escape is `E0104` in a string and `E0261` in a character literal. The formatter keeps every escape as written.
+A string is UTF-8 text, so the bytes that a literal's `\x` escapes and characters write must together be valid UTF-8: `"\xC3\xA9"` is `"é"`, and a lone `"\xE9"` is `E0270`, whose fix is `\u{E9}`. A `\u` escape names a Unicode scalar value: a surrogate (`\u{D800}` to `\u{DFFF}`) or a value above `\u{10FFFF}` is `E0269`, and a `\u` without braces, with no digits or more than six, or without its `}` is `E0268`. Any other escape is `E0104` in a string and `E0261` in a byte literal. The formatter keeps every escape as written.
 
 <!-- example: run -->
 ```neura
@@ -875,7 +888,7 @@ export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let same = "caf\u{E9}" == "café" && "\xC3\xA9" == "\u{e9}" && "\u{1F600}" == "😀";
         console.print_line(same.to_string() + " " + "it\'s".byte_length.to_string() + " " + "a\0b".byte_length.to_string());
-        let latin: byte = '\u{E9}';
+        let latin: byte = b'\xE9';
         console.print_line(latin.to_string());
         return program.ExitCode.Ok;
     };
@@ -932,7 +945,7 @@ order:    3 items, 12.50 paid, {braces}
 | Rule | Detail |
 | --- | --- |
 | Outside holes the literal has the escapes of a string literal. | `{{` and `}}` are single braces, and a single `}` is `E0227`. An interpolated string without holes is a string literal. |
-| A hole holds one expression, and an optional specification after the first `:` outside parentheses, brackets and braces. | The specification is the text after the colon of a format field: fill, alignment, sign, `#`, `0`, width, precision and presentation. A conditional or a range with a step at the top of a hole is written in parentheses, `{(ok ? 1 : 2)}`. A width or precision may be a nested hole, `{value:>{width}}`, which holds an expression of an integer type and no specification. |
+| A hole holds one expression, and an optional specification after the first `:` outside parentheses, brackets and braces. | The specification is the text after the colon of a format field: fill, alignment, sign, `#`, `0`, width, precision and presentation. A range with a step at the top of a hole is written in parentheses; a choice is the `if` expression, `{if (ok) 1 else 2}`, which has no `:`. A width or precision may be a nested hole, `{value:>{width}}`, which holds an expression of an integer type and no specification. |
 | The whole literal is on one line. | A line end before its closing `"`, in text or in a hole, is `E0103`. A hole contains no comment, a `"` inside a hole begins an ordinary nested literal, and interpolated strings nest to a depth of eight (`E0227`). |
 | Every hole is evaluated once, in written order, before any text is formatted. | Nested holes included. A saved object is a reference: its `to_string()` runs during formatting, after every hole is evaluated, and sees what earlier formatting did. A value with a built-in `to_string()` that is not a scalar, text or object is turned into text when it is evaluated, as `Console.format` does; a hole of type `void` is `E0416`, and one without a text form is the error of `Console.format`. |
 | The specification is checked when the program is compiled. | Against the hole's type, with the rules and the messages of the library (`E0486`). A checked interpolated string fails to format only when a nested width or precision is negative or larger than the library allows, which traps as `Console.vformat` does. The `c` presentation, which the library checks against the value, is not used. |
@@ -996,7 +1009,7 @@ true
 | Rule | Detail |
 | --- | --- |
 | A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. A nil reference, or an `any` holding nil, is kind `Nil` with the name `nil`; `typeof` never traps. |
-| Every other value is described by its static type. | Scalars, `string`, tuples (`[int32, string]`), arrays (`int32[]`), lists (`int32[list]`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
+| Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`int32[list]`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
 | A type operand is described statically. | A built-in type name, a class, interface, record, enum or type parameter, a dotted path to one, an applied generic (`Box<int32>`), an array or a tuple type. A name that is both a type and a value is the type. |
 | `===` compares types. | `TypeInfo` is a record, so `typeof(a) === typeof(b)` compares kind and names and `==` compares identity. |
 | The description is program data. | The kind and names are constants of the image: they stay when names and source maps are stripped and are the same through `.nir`. |
@@ -1004,7 +1017,7 @@ true
 
 ### Return forms
 
-`return if` returns the value of the first arm whose condition holds, and `return value unless guard;` returns unless the guard holds ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#return-forms), implemented, proposed).
+`return if (c) a else b;` returns the value of an [`if` expression](#conditional-values), and `return unless (guard) value;` returns the value unless the guard holds ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Expressions030.md#return-forms), implemented, proposed).
 
 <!-- example: run -->
 ```neura
@@ -1012,13 +1025,13 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let sign = func(x: int) -> string {
-    return if (x > 0) -> "Positive";
-    else if (x == 0) -> "Zero";
-    else -> "Negative";
+    return if (x > 0) "Positive"
+    else if (x == 0) "Zero"
+    else "Negative";
 };
 
 let label = func(name: string) -> string {
-    return name unless name == "";
+    return unless (name == "") name;
     return "anonymous";
 };
 
@@ -1036,11 +1049,12 @@ Positive Zero Negative anonymous Ada
 
 | Rule | Detail |
 | --- | --- |
-| `return if (c1) -> v1; else if (c2) -> v2; else -> v3;` | It returns the value of the conditional `c1 ? v1 : c2 ? v2 : v3`: the conditions are evaluated in order until one holds, and only the selected value is evaluated and returned. Each arm is checked against the function's result type, which is the conditional's type, so arms of two classes that share an interface the function returns are accepted. An arm that leaves the function itself, such as one with postfix `?`, leaves from inside the arm. It behaves as `if (c1) { return v1; } else if (c2) { return v2; } else { return v3; }`. The `;` after a non-final arm is optional, so `return if (c) -> a else -> b;` is the same statement. The final `else` is required. |
-| `return v unless g;` | The `bool` guard is evaluated first; when it is true nothing happens, otherwise `v` is evaluated and returned. It is `if (!(g)) { return v; }`. The guard covers the whole value, including a `return if` or a `return match`. |
-| `unless` is a guard only after a complete return value. | It is a [reserved word](#reserved-words), so it names only a member. A bare `return;` takes no guard. |
+| `return if (c1) v1 else if (c2) v2 else v3;` | It returns the value of the `if` expression: the conditions are evaluated in order until one holds, and only the selected value is evaluated and returned. Each arm is checked against the function's result type, which is the expression's type, so arms of two classes that share an interface the function returns are accepted. An arm that leaves the function itself, such as one with postfix `?`, leaves from inside the arm. An `else` that begins a line may stand at the statement's indent. |
+| `return unless (g) v;` | The `bool` guard is evaluated first; when it is true nothing happens, otherwise `v` is evaluated and returned. It is `if (!(g)) { return v; }`. The value is read after the guard's `)`, so `return unless (g) (v);` returns `(v)`, and it may be a `return`'s whole value such as an `if` or a `match` expression. In a `void` function the value is omitted: `return unless (done);`. |
+| `unless` after `return` begins a guard. | It is a [reserved word](#reserved-words), so it names only a member, and `return unless g;` without the parentheses is an error. Directly before the `;`, as in `return unless;`, it is read as a name, so a binding called `unless` is reported where it is declared ([E0284](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0284.md)), and its fix renames this use with it. |
 | A guarded return can fall through. | It does not end a function that returns a value (`E0405`); a `return if` with its final `else` always returns. |
-| Arms are `-> value`. | A missing `->`, a missing final `else`, and an arm written as a block are `E0264`. Arms written as blocks that `yield` a value wait for the lifetime milestone. |
+| `return v unless g;` is retired. | It is [E0280](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0280.md), and `neura check --fix` writes `return unless (g) v;`, moving the value and the guard as they are written; with a comment between them it has no fix. |
+| `return if (c) -> a; else -> b;` is retired. | It is [E0279](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0279.md), and `neura check --fix` removes each `->` and each `;` between the arms. An old form that no `if` expression holds as written (no final `else`, a block arm) is `E0279` without a fix. |
 
 ### Comparison chains
 
@@ -1061,11 +1075,11 @@ A program is accepted or rejected by its text alone: the limits below are consta
 | Template elements inside one another | 255 | [E1015](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E1015.md) |
 | Generic specialization | 32 nested instances, 4,096 instances, 4,096 parts of one instance's type arguments | [E0808](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0808.md), see [Polymorphism](Polymorphism) |
 
-**Syntax nesting.** The parser counts one level for each expression, statement, declaration, type, pattern, tag argument, law proposition, proof step and template element that is inside another, and one more for each operator of a chain that it reads from left to right: each binary operator of `a + b + c`, each call, member access, optional access, index and postfix `?` of `a.b(c)[d]?`, each `as` and `is`, each `??`, and the `? :` of a conditional. A parenthesized expression counts as an expression, so the `1` of a file-level `let v = ((1));` is at level 5: its statement, its declaration, its initializer and one level for each parenthesis. For example, a file-level `let` holds at most 4,093 nested parentheses or a chain of 4,092 `+` operators, and the body of a program's `main` 4,090 nested calls, 1,363 nested lambdas called in place, or 2,045 chained `.to_string()` calls. The parser reports the first construct that would be level 4,097 and checks nothing after it. The holes of a template continue the count of the element that holds them. An [external template](HtmlFactories#external-templates) is counted as a file of its own: its outermost element is at level 1, where the same template written in the source file continues the count of the declaration that holds it.
+**Syntax nesting.** The parser counts one level for each expression, statement, declaration, type, pattern, tag argument, law proposition, proof step and template element that is inside another, and one more for each operator of a chain that it reads from left to right: each binary operator of `a + b + c`, each call, member access, optional access, index and postfix `?` of `a.b(c)[d]?`, each `as` and `is`, and each `??`. A parenthesized expression counts as an expression, so the `1` of a file-level `let v = ((1));` is at level 5: its statement, its declaration, its initializer and one level for each parenthesis. For example, a file-level `let` holds at most 4,093 nested parentheses or a chain of 4,092 `+` operators, and the body of a program's `main` 4,090 nested calls, 1,363 nested lambdas called in place, or 2,045 chained `.to_string()` calls. The parser reports the first construct that would be level 4,097 and checks nothing after it. The holes of a template continue the count of the element that holds them. An [external template](HtmlFactories#external-templates) is counted as a file of its own: its outermost element is at level 1, where the same template written in the source file continues the count of the declaration that holds it.
 
 **Lowering nesting.** Lowering counts one level for each expression, statement, type, pattern and law item it lowers inside another, one more for each `if`, and one for each declaration it lowers or resolves inside another. A declaration whose type or value is used before lowering has resolved it is resolved at its first use, inside the declaration that uses it, so a chain of such uses nests: in `let a = b; let b = c; ...`, or in enums declared before the enums they hold, each declaration of the chain is lowered inside the one before, and the levels of all of them count together. Declaring each declaration before its uses keeps the chain flat. A cycle of declarations, such as enums that hold one another, nests as deep as the cycle is long. The code that lowering produces may nest at most as deep, so the arms of one `match` and the comparisons of one comparison chain, which lower one inside the next, count one level each. For example, a chain of aliases `let A0 = A1; let A1 = A2; ...` declared before their targets may be 3,071 long, and so may a chain or a cycle of enums whose payloads name the next enum; a `match` may have 6,141 arms. Some statements lower into more levels than they parse into, so lowering's limit is the one they reach first: the body of `main` holds 3,070 nested `if` blocks, 3,069 nested `for` loops or 2,047 nested `match` expressions, and a chain of 3,070 `?.` accesses or `??` operators.
 
-**Guaranteed nesting.** The table gives the depth to which each construct can be relied on to nest, written in a file-level declaration or in the body of a function declared in a file-level module. Each number is the smallest boundary of its row, rounded down, so it holds on every platform and leaves room for the code around the construct; code that is itself nested deeply leaves fewer levels for what is inside it. Every construct in the table nests at least 1,000 deep. Constructs it does not name, such as array literals, index chains or `? :`, have no guaranteed depth beyond the syntax and lowering limits, and interpolated strings, template elements and generic instances keep the smaller limits of the first table.
+**Guaranteed nesting.** The table gives the depth to which each construct can be relied on to nest, written in a file-level declaration or in the body of a function declared in a file-level module. Each number is the smallest boundary of its row, rounded down, so it holds on every platform and leaves room for the code around the construct; code that is itself nested deeply leaves fewer levels for what is inside it. Every construct in the table nests at least 1,000 deep. Constructs it does not name, such as array literals, index chains or `if` expressions, have no guaranteed depth beyond the syntax and lowering limits, and interpolated strings, template elements and generic instances keep the smaller limits of the first table.
 
 | Construct | Guaranteed |
 | --- | --- |

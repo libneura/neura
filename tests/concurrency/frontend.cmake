@@ -418,7 +418,7 @@ check_rejection(native_library_with_a_channel "
 import Std.DynamicForeign.Linker as foreign;
 import Std.Concurrent.Channel as channels;
 " [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
 ]=] "8:42" "a program that uses a scope, a channel, or another scheduler operation cannot use Std.DynamicForeign or import c")
 
 # Hook dispatch follows all clause targets of the static type. A base
@@ -617,7 +617,7 @@ check_accepted(scope_named_cancel "${cancellation_import}" [=[
 ]=] "false\ntrue\ntrue\ntrue\nfalse\n")
 
 check_accepted(select_binding_arm "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         sender.send(5);
         select {
             let message = receiver.receive() => {
@@ -631,7 +631,7 @@ check_accepted(select_binding_arm "${channels_import}" [=[
 
 # An arm without a binding still commits its operation: the value is taken and dropped.
 check_accepted(select_arm_without_binding "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         sender.send(5);
         select {
             receiver.receive() => { console.print_line("ready"); },
@@ -643,7 +643,7 @@ check_accepted(select_arm_without_binding "${channels_import}" [=[
 ]=] "ready\nempty\n")
 
 check_accepted(select_const_binding "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         sender.send(6);
         select {
             const message = receiver.receive() => {
@@ -657,7 +657,7 @@ check_accepted(select_const_binding "${channels_import}" [=[
 
 # The plain send before the select resolves Sender.send; see select_send_arm_alone below.
 check_accepted(select_send_arm "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(2);
+        let (sender, receiver, closer) = channels.open<int>(2);
         sender.send(1);
         select {
             let outcome = sender.send(7) => { console.print_line("send " + outcome.to_string()); },
@@ -701,7 +701,7 @@ import Std.Time.Duration as durations;
 ]=] "timer Fired\n" --allow-clock)
 
 check_accepted(select_default_arm "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         select {
             let message = receiver.receive() => { console.print_line("received"); },
             _ => { console.print_line("nothing was ready"); },
@@ -715,7 +715,7 @@ check_accepted(select_default_arm "${channels_import}" [=[
 
 # A `_` arm that is not last still runs only when no other arm is ready.
 check_accepted(select_default_arm_first "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         select {
             _ => { console.print_line("nothing was ready"); },
             let message = receiver.receive() => { console.print_line("received"); },
@@ -728,8 +728,8 @@ check_accepted(select_default_arm_first "${channels_import}" [=[
 ]=] "nothing was ready\nreceived\n")
 
 check_accepted(select_nested "${channels_import}" [=[
-        let [first_sender, first, first_closer] = channels.open<int>(1);
-        let [second_sender, second, second_closer] = channels.open<int>(1);
+        let (first_sender, first, first_closer) = channels.open<int>(1);
+        let (second_sender, second, second_closer) = channels.open<int>(1);
         first_sender.send(1);
         second_sender.send(2);
         select {
@@ -764,7 +764,7 @@ let Box = class (
         Log.scope(chosen);
         let box = new Box();
         console.print_line((box.spawn + box.select + chosen).to_string());
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         sender.send(chosen);
         scope {
             select {
@@ -781,7 +781,7 @@ let Box = class (
 # block of N lines puts the first body line at N + 5.
 
 check_rejection(select_arm_not_a_call "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         select {
             let value = 5 => { },
         }
@@ -794,14 +794,14 @@ check_rejection(select_arm_plain_function_call "${channels_import}${work}" [=[
 ]=] "8:13" "a select arm is a call of send, receive, join, or wait")
 
 check_rejection(select_arm_not_selectable_member "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         select {
             receiver.try_receive() => { },
         }
 ]=] "8:13" "a select arm is a call of send, receive, join, or wait")
 
 check_rejection(select_arm_without_the_member "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         select {
             sender.receive() => { },
         }
@@ -815,7 +815,7 @@ check_rejection(select_arm_on_a_number "" [=[
 ]=] "7:13" "type int32 has no selectable member 'receive'")
 
 check_rejection(select_two_default_arms "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         select {
             let message = receiver.receive() => { },
             _ => { },
@@ -836,36 +836,36 @@ select {
 ]=] "" "3:1" "select is only allowed inside a function body")
 
 check_rejection(channel_of_class "${box_class}${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<Box>(1);
+        let (sender, receiver, closer) = channels.open<Box>(1);
 ]=] "10:42" "a value of type Box is not transferable, so it cannot be a channel's element type")
 
 check_rejection(channel_of_array "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int[]>(1);
+        let (sender, receiver, closer) = channels.open<int[]>(1);
 ]=] "6:42" "a value of type int32\\[\\] is not transferable, so it cannot be a channel's element type")
 
 check_rejection(channel_of_list "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<string[list]>(1);
+        let (sender, receiver, closer) = channels.open<string[list]>(1);
 ]=] "6:42" "a value of type string\\[list\\] is not transferable, so it cannot be a channel's element type")
 
 check_rejection(channel_of_task [=[
 import Std.Concurrent.Channel as channels;
 import Std.Concurrent.Task as tasks;
 ]=] [=[
-        let [sender, receiver, closer] = channels.open<tasks.Task<int>>(1);
+        let (sender, receiver, closer) = channels.open<tasks.Task<int>>(1);
 ]=] "7:56" "a value of type Task<int32> cannot leave its scope: it cannot be a type argument")
 
 check_rejection(channel_of_scope_handle [=[
 import Std.Concurrent.Channel as channels;
 import Std.Concurrent.Scope as scopes;
 ]=] [=[
-        let [sender, receiver, closer] = channels.open<scopes.Scope>(1);
+        let (sender, receiver, closer) = channels.open<scopes.Scope>(1);
 ]=] "7:56" "a value of type Scope cannot leave its scope: it cannot be a type argument")
 
 check_rejection(channel_of_big_integer [=[
 import Std.Concurrent.Channel as channels;
 import Std.Math.BigInteger as big_integers;
 ]=] [=[
-        let [sender, receiver, closer] = channels.open<big_integers.BigInteger>(1);
+        let (sender, receiver, closer) = channels.open<big_integers.BigInteger>(1);
 ]=] "7:42" "a value of type BigInteger is not transferable, so it cannot be a channel's element type")
 
 # Duration is #Immutable, so tasks share its instances (Types.md, immutable classes).
@@ -873,7 +873,7 @@ check_accepted(channel_of_duration [=[
 import Std.Concurrent.Channel as channels;
 import Std.Time.Duration as durations;
 ]=] [=[
-        let [sender, receiver, closer] = channels.open<durations.Duration>(1);
+        let (sender, receiver, closer) = channels.open<durations.Duration>(1);
         let _ = sender.send(durations.of_millis(1500));
         match (receiver.receive()) {
             channels.Received.Value(span) => { console.print_line(span.to_string()); },
@@ -885,7 +885,7 @@ import Std.Time.Duration as durations;
 # only transferable values (5.1, 5.2), so a channel of functions is accepted until the program makes a closure
 # over an object with the same type.
 check_accepted(channel_of_function_values "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<func() -> int>(1);
+        let (sender, receiver, closer) = channels.open<func() -> int>(1);
         let answer = func -> int => 42;
         sender.send(answer);
         match (receiver.receive()) {
@@ -897,13 +897,13 @@ check_accepted(channel_of_function_values "${channels_import}" [=[
 check_rejection(channel_of_function_values_with_a_capturing_closure "${box_class}${channels_import}" [=[
         let box = new Box(3);
         let read = new func -> int => box.value;
-        let [sender, receiver, closer] = channels.open<func() -> int>(1);
+        let (sender, receiver, closer) = channels.open<func() -> int>(1);
 ]=] "12:42" "a value of type func\\(\\) -> int32 is not transferable, so it cannot be a channel's element type")
 
 # A generic function is checked at each specialization, at the user's own call.
 check_rejection(channel_of_a_generic_argument "${box_class}${channels_import}\
 let relay = func<T>(value: T) {
-    let [sender, receiver, closer] = channels.open<T>(1);
+    let (sender, receiver, closer) = channels.open<T>(1);
     sender.send(value);
 };
 " [=[
@@ -1116,7 +1116,7 @@ check_labels(reader_in_a_task_beside_console_input
 
 # A send arm needs no earlier plain send to resolve Sender.send.
 check_accepted(select_send_arm_alone "${channels_import}" [=[
-        let [sender, receiver, closer] = channels.open<int>(1);
+        let (sender, receiver, closer) = channels.open<int>(1);
         select {
             let outcome = sender.send(7) => { console.print_line("send " + outcome.to_string()); },
         }

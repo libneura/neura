@@ -51,7 +51,7 @@ export let CrLite = module (
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
         export override let equals = func(other: class) -> bool {
-            if (other is not that: BloomLayer) {
+            if (other !is that: BloomLayer) {
                 return false;
             }
             return size == that.size && hash_count == that.hash_count && constant_time.ct_eq(bits, that.bits);
@@ -99,17 +99,17 @@ export let CrLite = module (
                         break;
                     }
                 }
-                if (not present) {
+                if (!present) {
                     break;
                 }
-                result = not result;
+                result = !result;
                 state.next_layer();
             }
-            return inverted ? not result : result;
+            return if (inverted) !result else result;
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: FilterCascade) {
+            if (other !is that: FilterCascade) {
                 return false;
             }
             if (that.encoded.length != encoded.length) {
@@ -286,7 +286,7 @@ export let CrLite = module (
             if (code < 1 || code > 3) {
                 return fail<FilterCascade>(at, "unknown hash algorithm");
             }
-            last which = code == 1 ? CascadeHash.MurmurHash3 : (code == 2 ? CascadeHash.Sha256Low32 : CascadeHash.Sha256Counter);
+            last which = if (code == 1) CascadeHash.MurmurHash3 else (if (code == 2) CascadeHash.Sha256Low32 else CascadeHash.Sha256Counter);
             if (layers.length == 0) {
                 algorithm = which;
             } else if (which != algorithm) {
@@ -374,8 +374,8 @@ export let CrLite = module (
                     }
                 }
             }
-            return Decision.NotCovered unless covered;
+            return unless (covered) Decision.NotCovered;
         }
-        return read_cascade.has(key_from(read_certificate, read_issuer)) ? Decision.Revoked : Decision.NotRevoked;
+        return if (read_cascade.has(key_from(read_certificate, read_issuer))) Decision.Revoked else Decision.NotRevoked;
     };
 );

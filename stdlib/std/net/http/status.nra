@@ -150,8 +150,8 @@ export let Status = module (
         if (code == 505) {
             return "HTTP Version Not Supported";
         }
-        return if (code == 511) -> "Network Authentication Required"
-            else -> "";
+        return if (code == 511) "Network Authentication Required"
+            else "";
     };
 
     /// @brief Whether `code` is in 100 through 599.

@@ -160,7 +160,7 @@ let TraceContextTests = module (
         // 32 members are allowed; 33 are not.
         let text = "";
         for (let i = 0; i < 32; i++) {
-            text += (i > 0 ? "," : "") + "k" + i.to_string() + "=v";
+            text += (if (i > 0) "," else "") + "k" + i.to_string() + "=v";
         }
         last full = test.assert_ok<states.TraceState>(states.parse(text));
         test.assert_equal<int>(32, full.size());
@@ -317,7 +317,7 @@ let TraceContextTests = module (
     // no trace metadata of its own.
     let rpc_get = func(request: calls.RpcRequest, name: string) -> optional.Optional<string> {
         last all = request.metadata.get_all(name);
-        return all.length == 0 ? optional.Optional<string>.None : optional.Optional<string>.Some(strings.join(all, ","));
+        return if (all.length == 0) optional.Optional<string>.None else optional.Optional<string>.Some(strings.join(all, ","));
     };
 
     let rpc_with = func(request: calls.RpcRequest, name: string, value: string) -> calls.RpcRequest {

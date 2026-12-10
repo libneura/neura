@@ -27,9 +27,9 @@ let PropagationCleanup = module:program.Entry (
     };
     let run = func(fail_inner: bool) -> Result<int> {
         defer log("outer defer");
-        using (outer = open("outer", false)?) {
+        using (const outer = open("outer", false)?) {
             defer log("inner defer");
-            using (inner = open("inner", fail_inner)?) {
+            using (const inner = open("inner", fail_inner)?) {
                 log("body");
                 let missing = open("missing", true)?;
                 return Result<int>.Ok(1);

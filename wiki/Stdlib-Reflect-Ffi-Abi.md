@@ -51,8 +51,8 @@ The following public declarations are taken from the module source; each links t
 - **Abi.AbiLayout** · [`export last target: Target`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L113)
 - **Abi.AbiLayout** · [`export last size: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L114)
 - **Abi.AbiLayout** · [`export last alignment: int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L115)
-- **Abi.AbiLayout** · [`export last offsets: [string, int][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L116)
-- **Abi.AbiLayout** · [`export let init = func(on: Target, bytes: int, align: int, at: [string, int][list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L118)
+- **Abi.AbiLayout** · [`export last offsets: (string, int)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L116)
+- **Abi.AbiLayout** · [`export let init = func(on: Target, bytes: int, align: int, at: (string, int)[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L118)
 - **Abi.AbiLayout** · [`export let offset = func(name: string) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L126)
   The byte offset of the member named `name`; an unknown name traps.
 - **Abi.AbiLayout** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L136)

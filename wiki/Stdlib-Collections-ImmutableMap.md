@@ -37,13 +37,13 @@ The following public declarations are taken from the module source; each links t
   Copies the keys to a new built-in list in construction order.
 - **ImmutableMap.ImmutableMap** · [`export let values = func -> V[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L48)
   Copies the values to a new built-in list in construction order.
-- **ImmutableMap.ImmutableMap** · [`export let entries = func -> [K, V][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L51)
+- **ImmutableMap.ImmutableMap** · [`export let entries = func -> (K, V)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L51)
   Copies the `[key, value]` tuples to a new built-in list in construction order.
 - **ImmutableMap.ImmutableMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L54)
   Tests whether `value.equals(held_value)` is true for any entry.
 - **ImmutableMap.ImmutableMap** · [`export let for_each = func(action: func(K, V) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L57)
   Calls `action` with the key and value of each entry in construction order.
-- **ImmutableMap.ImmutableMap** · [`export let iterator = func -> Iterator<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L62)
+- **ImmutableMap.ImmutableMap** · [`export let iterator = func -> Iterator<(K, V)>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L62)
   Returns an iterator over `[key, value]` tuples in construction order.
 - **ImmutableMap.ImmutableMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L66)
   Another ImmutableMap of the same size in which, for each of its entries, this map holds an equal value for the key.
@@ -51,7 +51,7 @@ The following public declarations are taken from the module source; each links t
   The wrapping sum over entries of the key hash exclusive-or the value hash.
 - **ImmutableMap.ImmutableMap** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L99)
   `{k: v, k2: v2}` in iteration order. The entries exist before the map, so it can never contain itself.
-- **ImmutableMap** · [`export let of = func<K, V>(entries: [K, V][list]) -> ImmutableMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L104)
+- **ImmutableMap** · [`export let of = func<K, V>(entries: (K, V)[list]) -> ImmutableMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/immutable-map.nra#L104)
   Copies `entries`. Traps with "invalid argument: duplicate key" when two entries have equal keys.
 <!-- END SOURCE API -->
 
@@ -78,7 +78,7 @@ Map<K, V> ── MutableMap<K, V>
 
 - Read-only and mutable interfaces are separate. A function that only reads takes the read-only interface, and no member simulates immutability by trapping.
 - Members that need only other members (`is_empty`, `first`, `contains_all`, `for_each`) become default methods written once in the interface.
-- `ImmutableList<T>`, `ImmutableSet<T>`, and `ImmutableMap<K, V>` are classes that copy their contents at construction and implement only the read-only interfaces. Their module functions `of` take a built-in list (for the map, a list of `[K, V]`; a duplicate key traps). They hold their contents in a list or a library collection, so they are not marked `#Immutable` and are not transferable.
+- `ImmutableList<T>`, `ImmutableSet<T>`, and `ImmutableMap<K, V>` are classes that copy their contents at construction and implement only the read-only interfaces. Their module functions `of` take a built-in list (for the map, a list of `(K, V)`; a duplicate key traps). They hold their contents in a list or a library collection, so they are not marked `#Immutable` and are not transferable.
 - Members that an interface declares, such as `size()` and `is_empty()`, stay methods in every class, because an interface cannot require an [accessor](Types#accessors); `ArrayList.items()` stays a method with them. The immutable classes and `Sequence` are `#Final` and `#NoDiscard`, and every query that returns an `Optional` (`get`, `first_or_none`, `peek`, `floor`, and the like) is `#NoDiscard` ([Tags](Tags)).
 - `Lists.same_elements`, `Sets.same_elements`, and `Maps.same_entries` compare collections of different classes through the read-only interfaces. They also need G3.
 - For-each accepts an `Iterable<T>` through G5.

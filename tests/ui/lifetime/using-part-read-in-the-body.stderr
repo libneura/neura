@@ -13,7 +13,7 @@ help: narrow the reference with an if condition
 error[E0475]: 'source' is closed at the end of its 'using' block and cannot be retained by 'the get clause of Part'
   --> $DIR/using-part-read-in-the-body.nra:42:17
    |
-41 |     using (source = make()) {
+41 |     using (const source = make()) {
    |     ----- 'source' is bound here, and closed when this block is left
 42 |         let p = source.part;
    |                 ^^^^^^^^^^^

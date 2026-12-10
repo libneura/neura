@@ -1,0 +1,70 @@
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+  --> $DIR/template-retired-holes.nra:10:24
+   |
+10 |     <section class={on ? "a" : "b"}>
+   |                        ^ retired conditional operator
+   |
+help: write an 'if' expression
+   |
+10 |     <section class={if (on) "a" else "b"}>
+   |                     ++++  ~     ~~~~
+
+error[E0277]: the operator 'not' is retired; write '!'
+  --> $DIR/template-retired-holes.nra:11:20
+   |
+11 |         <p hidden={not on}>x</p>
+   |                    ^^^ write '!' here
+   |
+help: replace 'not' with '!'
+   |
+11 |         <p hidden={!on}>x</p>
+   |                    ~
+
+error[E0277]: the operator 'not' is retired; write '!'
+  --> $DIR/template-retired-holes.nra:12:20
+   |
+12 |         <p hidden={not // a comment after 'not'
+   |                    ^^^ write '!' here
+   |
+help: replace 'not' with '!'
+   |
+12 |         <p hidden={! // a comment after 'not'
+   |                    ~
+
+error[E0291]: 'is not' is retired; write '!is'
+  --> $DIR/template-retired-holes.nra:14:22
+   |
+14 |         <p hidden={s is not Shape}>z</p>
+   |                      ^^^^^^ write '!is' here
+   |
+help: replace 'is not' with '!is'
+   |
+14 |         <p hidden={s !is Shape}>z</p>
+   |                      ~~~
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+  --> $DIR/template-retired-holes.nra:16:13
+   |
+16 |             ? u.name : "none"}</h1>
+   |             ^ retired conditional operator
+   |
+help: write an 'if' expression
+   |
+15 |         <h1>{if (count > 0)
+   |              ++++         +
+16 |             u.name else "none"}</h1>
+   |                    ~~~~
+
+error[E0283]: 'new with' is retired; write 'with(source) { ... }'
+  --> $DIR/template-retired-holes.nra:17:13
+   |
+17 |         <p>{new with(u) { name: "b" }.name}</p>
+   |             ^^^ remove 'new'
+   |
+help: remove 'new'
+   |
+17 |         <p>{new with(u) { name: "b" }.name}</p>
+   |             ----
+
+Some errors have detailed explanations: E0277, E0278, E0283, E0291.
+For more information about an error, try `neura explain E0277`.

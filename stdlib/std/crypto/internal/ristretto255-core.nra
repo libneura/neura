@@ -64,7 +64,7 @@ export let Ristretto255Core = module (
         let absolute = func(value: uint32[list]) -> uint32[list] =>
             mp.select(negative(value), field.neg(value), value);
 
-        let sqrt_ratio = func(u: uint32[list], v: uint32[list]) -> [uint32, uint32[list]] {
+        let sqrt_ratio = func(u: uint32[list], v: uint32[list]) -> (uint32, uint32[list]) {
             last v3 = field.mul(field.sqr(v), v);
             last v7 = field.mul(field.sqr(v3), v);
             last root = field.mul(field.mul(u, v3), field.pow(field.mul(u, v7), sqrt_exponent));
@@ -74,7 +74,7 @@ export let Ristretto255Core = module (
             last flipped = mp.equal(check, neg_u);
             last imaginary = mp.equal(check, field.mul(neg_u, sqrt_m1));
             last corrected = mp.select(flipped | imaginary, field.mul(sqrt_m1, root), root);
-            return [direct | flipped, absolute(corrected)];
+            return (direct | flipped, absolute(corrected));
         };
 
         /// @brief Decodes only canonical public encodings.
@@ -92,7 +92,7 @@ export let Ristretto255Core = module (
             last u2 = field.add(field.one, ss);
             last u2_sq = field.sqr(u2);
             last v = field.sub(field.neg(field.mul(d, field.sqr(u1))), u2_sq);
-            let [was_square, invsqrt] = sqrt_ratio(field.one, field.mul(v, u2_sq));
+            let (was_square, invsqrt) = sqrt_ratio(field.one, field.mul(v, u2_sq));
             last den_x = field.mul(invsqrt, u2);
             last den_y = field.mul(field.mul(invsqrt, den_x), v);
             last x = absolute(field.mul(field.add(s, s), den_x));
@@ -109,7 +109,7 @@ export let Ristretto255Core = module (
         export let encode = func(point: edwards.Point) -> uint8[list] {
             last u1 = field.mul(field.add(point.z, point.y), field.sub(point.z, point.y));
             last u2 = field.mul(point.x, point.y);
-            let [_, invsqrt] = sqrt_ratio(field.one, field.mul(u1, field.sqr(u2)));
+            let (_, invsqrt) = sqrt_ratio(field.one, field.mul(u1, field.sqr(u2)));
             last den1 = field.mul(invsqrt, u1);
             last den2 = field.mul(invsqrt, u2);
             last z_inv = field.mul(field.mul(den1, den2), point.t);
@@ -130,7 +130,7 @@ export let Ristretto255Core = module (
             last u = field.mul(field.add(r, field.one), one_minus_d_sq);
             last minus_one = field.neg(field.one);
             last v = field.mul(field.sub(minus_one, field.mul(r, d)), field.add(r, d));
-            let [was_square, root] = sqrt_ratio(u, v);
+            let (was_square, root) = sqrt_ratio(u, v);
             last s = mp.select(was_square, root, field.neg(absolute(field.mul(root, t))));
             last c = mp.select(was_square, minus_one, r);
             last n = field.sub(field.mul(field.mul(c, field.sub(r, field.one)), d_minus_one_sq), v);

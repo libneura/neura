@@ -1,4 +1,4 @@
 // A replacement list is not a bare comma (edge case 43).
 let User = record (id: int64, name: string, active: bool);
 let user = new User(7, "Ada", true);
-let copy = new with(user) { , };
+let copy = with(user) { , };

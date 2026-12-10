@@ -70,7 +70,7 @@ export let Optional = module (
                 return o;
             },
             Optional.Some(value) => {
-                return if (keep(value)) -> o else -> Optional<T>.None;
+                return if (keep(value)) o else Optional<T>.None;
             },
         }
     };

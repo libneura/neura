@@ -73,7 +73,7 @@ export let PublicKeyInfo = module (
                     if (parameter_set == "P-384") {
                         return 384;
                     }
-                    return if (parameter_set == "P-521") -> 521 else -> 256;
+                    return if (parameter_set == "P-521") 521 else 256;
                 },
                 KeyAlgorithm.Ed25519 => {
                     return 256;
@@ -98,10 +98,10 @@ export let PublicKeyInfo = module (
         export let policy_algorithm = func -> Optional<Algorithm> {
             match (key_algorithm) {
                 KeyAlgorithm.Rsa => {
-                    return Optional<Algorithm>.Some(modulus_bits(rsa_modulus) < 2048 ? Algorithm.Rsa1024 : Algorithm.RsaPkcs1v15);
+                    return Optional<Algorithm>.Some(if (modulus_bits(rsa_modulus) < 2048) Algorithm.Rsa1024 else Algorithm.RsaPkcs1v15);
                 },
                 KeyAlgorithm.RsaPss => {
-                    return Optional<Algorithm>.Some(modulus_bits(rsa_modulus) < 2048 ? Algorithm.Rsa1024 : Algorithm.RsaPss);
+                    return Optional<Algorithm>.Some(if (modulus_bits(rsa_modulus) < 2048) Algorithm.Rsa1024 else Algorithm.RsaPss);
                 },
                 KeyAlgorithm.Ec => {
                     if (parameter_set == "P-256") {
@@ -159,7 +159,7 @@ export let PublicKeyInfo = module (
         };
 
         export override let equals = func(other: class) -> bool {
-            if (other is not that: SubjectPublicKeyInfo) {
+            if (other !is that: SubjectPublicKeyInfo) {
                 return false;
             }
             if (that.der_bytes.length != der_bytes.length) {
@@ -177,7 +177,7 @@ export let PublicKeyInfo = module (
 
         /// @brief "SubjectPublicKeyInfo(<algorithm>[ <parameter set>], <n> key bytes)".
         export override let to_string = func -> string {
-            last set = parameter_set.byte_length > 0 ? (" " .. parameter_set) : "";
+            last set = if (parameter_set.byte_length > 0) (" " .. parameter_set) else "";
             return $"SubjectPublicKeyInfo({oids.name_of(algorithm.oid.dotted)}{set}, {key.length} key bytes)";
         };
     );
@@ -202,7 +202,7 @@ export let PublicKeyInfo = module (
     /// @brief Reads a SubjectPublicKeyInfo element.
     .[NoDiscard, Since("0.3.0")]
     export let parse = func(e: der.Element) -> Result<SubjectPublicKeyInfo> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<SubjectPublicKeyInfo>(e.offset, "SubjectPublicKeyInfo must be a SEQUENCE");
         }
         let r = e.reader();
@@ -225,7 +225,7 @@ export let PublicKeyInfo = module (
         if (dotted == oids.RsaEncryption || dotted == oids.RsaSsaPss) {
             if (dotted == oids.RsaEncryption) {
                 which = KeyAlgorithm.Rsa;
-                return fail<SubjectPublicKeyInfo>(at, "rsaEncryption parameters must be NULL") unless id.has_null_parameters();
+                return unless (id.has_null_parameters()) fail<SubjectPublicKeyInfo>(at, "rsaEncryption parameters must be NULL");
             } else {
                 which = KeyAlgorithm.RsaPss;
                 if (id.has_parameters()) {
@@ -233,7 +233,7 @@ export let PublicKeyInfo = module (
                 }
             }
             last rsa = der.parse(key)?;
-            if (not rsa.is_universal(der.TagSequence)) {
+            if (!rsa.is_universal(der.TagSequence)) {
                 return fail<SubjectPublicKeyInfo>(key_element.offset, "RSAPublicKey must be a SEQUENCE");
             }
             let rr = rsa.reader();
@@ -251,7 +251,7 @@ export let PublicKeyInfo = module (
                 return fail<SubjectPublicKeyInfo>(at, "id-ecPublicKey needs a named curve");
             }
             last curve_element = der.parse(id.parameters)?;
-            if (not curve_element.is_universal(der.TagOid)) {
+            if (!curve_element.is_universal(der.TagOid)) {
                 return fail<SubjectPublicKeyInfo>(at, "EC parameters must be a named curve");
             }
             last curve = (curve_element.oid()?).dotted;
@@ -271,7 +271,7 @@ export let PublicKeyInfo = module (
             } else {
                 return fail<SubjectPublicKeyInfo>(at, "unsupported named curve " .. curve);
             }
-            if (not ((key.length == 2 * field + 1 && key[0] == 4) || (key.length == field + 1 && (key[0] == 2 || key[0] == 3)))) {
+            if (!((key.length == 2 * field + 1 && key[0] == 4) || (key.length == field + 1 && (key[0] == 2 || key[0] == 3)))) {
                 return fail<SubjectPublicKeyInfo>(key_element.offset, "EC point has the wrong encoding or size");
             }
         } else {

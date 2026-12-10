@@ -68,7 +68,7 @@ export let Web = module (
             }
             at += count;
             last decoded = string.from_utf8(part);
-            if (not decoded[0]) {
+            if (!decoded[0]) {
                 trap_with_message("invalid UI event batch: text is not UTF-8");
             }
             return decoded[1];
@@ -103,7 +103,7 @@ export let Web = module (
 
         /// @brief `Mounted(` the selector and the browser's handle `)`.
         export override let to_string = func -> string =>
-            "Mounted(" .. selector .. ", " .. provider.to_string() .. (open ? ")" : ", closed)");
+            "Mounted(" .. selector .. ", " .. provider.to_string() .. (if (open) ")" else ", closed)");
     );
 
     // The most event records one wait takes from the browser; below the root's queue limit, so the root never
@@ -152,8 +152,8 @@ export let Web = module (
 
         /// @brief `RaceResult(` what the race saw `)`.
         export override let to_string = func -> string =>
-            "RaceResult(" .. (posted ? "posted" : "") .. (completed ? " completed " .. ticket.to_string() : "")
-            .. (failed ? " failed" : "") .. ")";
+            "RaceResult(" .. (if (posted) "posted" else "") .. (if (completed) " completed " .. ticket.to_string() else "")
+            .. (if (failed) " failed" else "") .. ")";
     );
 
     /// @brief The `ui.Host` of a browser page. Each instance serves the roots it opened; `mount` makes one per root.
@@ -198,7 +198,7 @@ export let Web = module (
         /// (`neura.ui.focus`); false when the root is closed or holds no such element.
         export let focus = func(root: uint64, element_id: string) -> bool {
             last mounted = entry(root);
-            if (not mounted.open) {
+            if (!mounted.open) {
                 return false;
             }
             match (host.focus(mounted.provider, element_id)) {
@@ -236,7 +236,7 @@ export let Web = module (
         /// encoded operations. A refused tree changes nothing; a browser failure faults the root.
         export let commit = func(root: uint64, batch: ui.Commit) -> result.Result<ui.RenderOutcome> {
             last mounted = entry(root);
-            if (not mounted.open) {
+            if (!mounted.open) {
                 return result.Result<ui.RenderOutcome>.Err(error.custom("ui.web", "the root is closed"));
             }
             last plan = mounted.reconciler.prepare_turn(batch.top, batch.rendered);
@@ -271,10 +271,10 @@ export let Web = module (
         /// posts it with `post_navigation`. False when the root was closed or the wait failed.
         export let wait = func(root: ui.Root) -> bool {
             last mounted = entry(root.host_handle());
-            if (not mounted.open || mounted.failed) {
+            if (!mounted.open || mounted.failed) {
                 return false;
             }
-            if (history_off || not root.listens_for_navigation()) {
+            if (history_off || !root.listens_for_navigation()) {
                 match (host.next_events(mounted.provider, BatchLimit)) {
                     host.BytesOutcome.Ok(bytes) => {
                         return post_batch(root, mounted, bytes) > 0;
@@ -286,7 +286,7 @@ export let Web = module (
                 }
             }
             // No command completes here: a channel that nothing sends on stands in for the completions.
-            const [_, nothing, _] = channels.open<uint64>(1);
+            const (_, nothing, _) = channels.open<uint64>(1);
             while (true) {
                 last seen = race(root, mounted, nothing);
                 if (seen.posted) {
@@ -306,7 +306,7 @@ export let Web = module (
         /// that arrived meanwhile is posted too, so no event is lost.
         export let wait_with = func(root: ui.Root, completions: channels.Receiver<uint64>) -> ui.Wake {
             last mounted = entry(root.host_handle());
-            if (not mounted.open || mounted.failed) {
+            if (!mounted.open || mounted.failed) {
                 return ui.Wake.Idle;
             }
             while (true) {
@@ -327,10 +327,10 @@ export let Web = module (
         // One race between the root's event wait, a navigation wait and `completions`.
         let race = func(root: ui.Root, mounted: Mounted, completions: channels.Receiver<uint64>) -> RaceResult {
             last seen = new RaceResult();
-            last listen = not history_off && root.listens_for_navigation();
+            last listen = !history_off && root.listens_for_navigation();
             last provider = mounted.provider;
             // Nothing is sent on the gate: the race's cancellation ends a navigation wait that does not listen.
-            const [_, gate, _] = channels.open<int>(0);
+            const (_, gate, _) = channels.open<int>(0);
             let events_taken = false;
             let path_taken = false;
             scope (waits) {
@@ -359,10 +359,10 @@ export let Web = module (
                 }
                 waits.cancel();
                 // A wait that the browser answered before its cancellation keeps its answer.
-                if (not events_taken) {
+                if (!events_taken) {
                     take_events(root, mounted, events.join(), seen);
                 }
-                if (not path_taken) {
+                if (!path_taken) {
                     take_path(root, paths.join(), seen);
                 }
             }
@@ -408,7 +408,7 @@ export let Web = module (
         /// @brief Empties a faulted root by closing it and opening a new one on the same element.
         export let reset = func(root: uint64) {
             last mounted = entry(root);
-            if (not mounted.open) {
+            if (!mounted.open) {
                 return;
             }
             host.close_root(mounted.provider);
@@ -427,7 +427,7 @@ export let Web = module (
         /// @brief Closes the root: the browser empties its element and detaches its listeners.
         export let close = func(root: uint64) {
             last mounted = entry(root);
-            if (not mounted.open) {
+            if (!mounted.open) {
                 return;
             }
             mounted.open = false;
@@ -528,7 +528,7 @@ export let Web = module (
                     trap_with_message("invalid UI event batch: unknown event kind " .. kind.to_string());
                 }
             }
-            if (not reader.done()) {
+            if (!reader.done()) {
                 trap_with_message("invalid UI event batch: trailing bytes");
             }
             return count;

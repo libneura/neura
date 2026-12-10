@@ -41,7 +41,7 @@ export let IntRange = module (
         /// @brief Progressions compare by their defining bounds and step.
         /// Reading the argument can run its class hook.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: IntRange) {
+            if (other !is that: IntRange) {
                 return false;
             }
             return start == that.start && end == that.end && step == that.step;
@@ -67,7 +67,7 @@ export let IntRange = module (
 
         /// @brief Reports whether the bounds leave no values in the stride's direction.
         .Pure
-        export let is_empty = func -> bool => (step > 0) ? start >= end : start <= end;
+        export let is_empty = func -> bool => if (step > 0) start >= end else start <= end;
 
         /// @brief Tests whether the value lies within the bounds and on a stride boundary.
         .Pure
@@ -149,11 +149,11 @@ export let IntRange = module (
 
         /// @brief Reports whether another value remains.
         .Pure
-        export let has_next = func -> bool => (stride > 0) ? current < stop : current > stop;
+        export let has_next = func -> bool => if (stride > 0) current < stop else current > stop;
 
         /// @brief Returns the next value and advances. Traps with `no such element` at exhaustion.
         export let next = func -> int {
-            if (not has_next()) {
+            if (!has_next()) {
                 trap_with_message("no such element");
             }
             last value = current as int;

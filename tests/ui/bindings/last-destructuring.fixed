@@ -5,6 +5,6 @@ let Counter = class (
 );
 
 let total = func() -> int {
-    const [first, second]: [Counter, Counter] = new, new;
+    const (first, second): (Counter, Counter) = new, new;
     return first.count + second.count;
 };

@@ -172,9 +172,9 @@ The following public declarations are taken from the module source; each links t
   Compresses regular header fields as an independent HPACK block. Names are lowercased. Unlike the former stub, encoding returns a Result. See `hpack_encode_fields` for limits and state. Tagged `.NoDiscard`. Since 0.3.1.
 - **H2** · [`export let hpack_decode = func(block: uint8[list]) -> Result<header_map.Headers>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L600)
   Decodes regular fields into Headers. A pseudo-header returns PROTOCOL_ERROR rather than reaching Headers' token-name trap; use `hpack_decode_fields` for complete HTTP/2 field sections. Tagged `.NoDiscard`. Since 0.3.1.
-- **H2** · [`export let hpack_encode_fields = func(fields: [string, string][list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L618)
+- **H2** · [`export let hpack_encode_fields = func(fields: (string, string)[list]) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L618)
   Compresses lowercase name/value pairs, including pseudo-header names. Each call uses a new encoder with dynamic table size zero and no indexing. At most 256 fields and 65,536 total name/value bytes or encoded bytes; a conservative encoder allocation bound also applies. Invalid field text is PROTOCOL_ERROR, limits are hpack.limit, and an HTTP/2-disabled provider returns typed Unsupported. Tagged `.NoDiscard`. Since 0.3.1.
-- **H2** · [`export let hpack_decode_fields = func(block: uint8[list]) -> Result<[string, string][list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L637)
+- **H2** · [`export let hpack_decode_fields = func(block: uint8[list]) -> Result<(string, string)[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L637)
   Decodes a complete independent block with an initial 4,096-byte dynamic table, including RFC 7541 Huffman strings and table references created within this block. No table state survives a call. Bounds are those of `hpack_encode_fields`; malformed text/encoding is COMPRESSION_ERROR. Tagged `.NoDiscard`. Since 0.3.1.
 - **H2** · [`export let H2Settings = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L697)
   What an HTTP/2 connection of `H2Client` or `serve_connection` advertises and enforces. Tagged `.Final`, `.Immutable`. Since 0.3.1.
@@ -216,7 +216,7 @@ The following public declarations are taken from the module source; each links t
   Closes the stream.
 - **H2.TcpTransport** · [`export override let to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L852)
   "TcpTransport(STREAM)".
-- **H2** · [`export let StreamEvent = enum ( Fields([string, string][list]), Data(uint8[list]), Trailers([string, string][list]), End )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L858)
+- **H2** · [`export let StreamEvent = enum ( Fields((string, string)[list]), Data(uint8[list]), Trailers((string, string)[list]), End )`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L858)
   What `H2Stream.next` returns: the response's header fields, a piece of its body, its trailers, or its end. Since 0.3.1.
 - **H2** · [`export let H2Stream = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L865)
   One request stream of an `H2Client`, sent and read in parts. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
@@ -268,9 +268,9 @@ The following public declarations are taken from the module source; each links t
   Reads frames until the server's first SETTINGS has arrived. A client may send before that, but its limits, and whether extended CONNECT is allowed, are known only after. Tagged `.NoDiscard`.
 - **H2.H2Client** · [`export let extended_connect = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1084)
   Whether the server allows extended CONNECT (SETTINGS_ENABLE_CONNECT_PROTOCOL, RFC 8441 section 3), as far as its SETTINGS arrived.
-- **H2.H2Client** · [`export let open_stream = func(fields: [string, string][list], end_stream: bool, max_body: int) -> Result<H2Stream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1089)
+- **H2.H2Client** · [`export let open_stream = func(fields: (string, string)[list], end_stream: bool, max_body: int) -> Result<H2Stream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1089)
   Opens a stream with `fields`, pseudo-fields first, all lowercase; it ends the request when `end_stream`. The response body is limited to `max_body` octets. Tagged `.NoDiscard`.
-- **H2.H2Client** · [`export let open_streaming = func(fields: [string, string][list], end_stream: bool) -> Result<H2Stream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1107)
+- **H2.H2Client** · [`export let open_streaming = func(fields: (string, string)[list], end_stream: bool) -> Result<H2Stream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1107)
   Opens a stream whose response is read as it arrives, for a streaming call: its body has no total limit, and its window comes back only as `H2Stream.next` takes its data, so at most one stream window of it is buffered. Otherwise as `open_stream`. Tagged `.NoDiscard`. Since 0.3.1.
 - **H2.H2Client** · [`export let exchange = func(request: messages.HttpRequest<uint8[list]>, max_body: int) -> Result<messages.HttpResponse<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1147)
   Sends `request` and reads its whole response, whose body may be at most `max_body` octets. The request's `host` field, or the client's authority, becomes `:authority`; fields an HTTP/2 message cannot carry (`connection`, `keep-alive`, `proxy-connection`, `transfer-encoding`, `upgrade`, and `te` other than `trailers`) are left out. Informational responses are skipped. Response fields that `Headers` cannot hold fail with `PROTOCOL_ERROR`; a body past `max_body` with `http.body_limit`. Tagged `.NoDiscard`.
@@ -306,7 +306,7 @@ The following public declarations are taken from the module source; each links t
   Created by `serve_streams`.
 - **H2.H2ServerStream** · [`export let id = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1878)
   The stream identifier.
-- **H2.H2ServerStream** · [`export let fields = func -> [string, string][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1881)
+- **H2.H2ServerStream** · [`export let fields = func -> (string, string)[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1881)
   The request's header fields as received, pseudo-fields first, names lowercase.
 - **H2.H2ServerStream** · [`export let set_read_timeout = func(timeout: duration.Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1884)
   As `H2Stream.set_read_timeout`, for the reads that `receive` and the sends do.
@@ -320,11 +320,11 @@ The following public declarations are taken from the module source; each links t
   Whether the client ended the request.
 - **H2.H2ServerStream** · [`export let reset_by_client = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1938)
   Whether the client reset the stream.
-- **H2.H2ServerStream** · [`export let send_headers = func(fields: [string, string][list], end_stream: bool) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1943)
+- **H2.H2ServerStream** · [`export let send_headers = func(fields: (string, string)[list], end_stream: bool) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1943)
   Sends the response's header fields, `:status` first, names lowercase; ends the stream when `end_stream`. Tagged `.NoDiscard`.
 - **H2.H2ServerStream** · [`export let send = func(data: uint8[list], end_stream: bool) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1956)
   Sends `data` as DATA, ending the stream when `end_stream`; waits for flow control as needed. Tagged `.NoDiscard`.
-- **H2.H2ServerStream** · [`export let send_trailers = func(fields: [string, string][list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1966)
+- **H2.H2ServerStream** · [`export let send_trailers = func(fields: (string, string)[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1966)
   Sends the trailer fields, which end the stream. Tagged `.NoDiscard`.
 - **H2.H2ServerStream** · [`export let cancel = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/http/h2.nra#L1969)
   Resets the stream with CANCEL; the client's late frames on it are discarded.

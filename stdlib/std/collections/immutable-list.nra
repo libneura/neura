@@ -160,7 +160,7 @@ export let ImmutableList = module (
         /// @brief Another ImmutableList with the same element type, size, and equal
         /// elements at each index.
         export override let equals = func(other: class) -> bool {
-            if (other is not that: ImmutableList<T>) {
+            if (other !is that: ImmutableList<T>) {
                 return false;
             }
             last count = storage.length;
@@ -168,7 +168,7 @@ export let ImmutableList = module (
                 return false;
             }
             for (let i = 0; i < count; i++) {
-                if (not (storage[i] === that.get(i))) {
+                if (!(storage[i] === that.get(i))) {
                     return false;
                 }
             }

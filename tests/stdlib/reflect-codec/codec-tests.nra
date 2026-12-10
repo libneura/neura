@@ -119,14 +119,14 @@ let Optionals = class (
     export let absent_layers: Node?? = nil;
     export let inner_absent: Node?? = Optional<Node?>.Some(nil);
     export let layers: Node?? = Optional<Node?>.Some(new Node());
-    export let nodes: Node?[list] = new;
+    export let nodes: List<Node?> = new;
     export let holding: Holding = Holding.Full(new Node());
     export let init = func { };
 );
 
 // Each value the walk enters, with its type, and `nil:` before an absent one.
 let Trail = class implements walks.ReflectVisitor (
-    export let seen: string[list] = new;
+    export let seen: List<string> = new;
     export let enter = func(path: string, value: variants.Variant, control: walks.WalkControl) -> walks.WalkControl {
         seen.append(path + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);
         return walks.WalkControl.Continue;
@@ -134,7 +134,7 @@ let Trail = class implements walks.ReflectVisitor (
     export let leave = func(path: string, value: variants.Variant) { };
 );
 
-const listed = func(items: string[list], entry: string) -> bool {
+const listed = func(items: List<string>, entry: string) -> bool {
     for (let item in items) {
         if (item == entry) {
             return true;
@@ -145,7 +145,7 @@ const listed = func(items: string[list], entry: string) -> bool {
 
 // Adds one to `count`, fills an absent `label`, and leaves everything else.
 let Fill = class implements walks.ReflectMutVisitor (
-    export let given: string[list] = new;
+    export let given: List<string> = new;
     export let visit_field = func(owner: variants.Variant, field: members.FieldInfo, value: variants.Variant)
         -> variants.Variant {
         given.append(field.name + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);

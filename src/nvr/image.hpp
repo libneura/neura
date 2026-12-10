@@ -19,9 +19,10 @@ inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
 // writes. The writer emits the lowest minor version whose features the image
 // uses, so images that need nothing newer stay byte-identical to 1.0.
-inline constexpr std::uint16_t minor_version = 15;
+inline constexpr std::uint16_t minor_version = 16;
 // The minor version that adds the class hook operations HookEnter and
-// HookLeave (docs/design/Hooks030.md). The lead may renumber it at merge.
+// HookLeave and the extended reference state forms (docs/design/Hooks030.md).
+// Images of 1.8 to 1.15, which 0.3.0 wrote, keep them.
 inline constexpr std::uint16_t hooks_minor_version = 8;
 // The minor version that adds ConcatText, the one-allocation string chain
 // (docs/design/Expressions030.md, String chains).
@@ -41,6 +42,10 @@ inline constexpr std::uint16_t started_request_minor_version = 14;
 // The minor version that adds the trap reasons NilReference and
 // AbsentOptional, the unwrap of an absent optional.
 inline constexpr std::uint16_t optional_minor_version = 15;
+// The minor version in which class hooks are gone (0.3.1): an image of it
+// holds neither a hook operation nor an extended reference state form. An
+// image that needs 1.15 is written as it, so a 0.3.0 loader refuses it.
+inline constexpr std::uint16_t no_hooks_minor_version = 16;
 inline constexpr std::uint32_t graph_profile = 1;
 
 enum class TypeKind : std::uint8_t {
@@ -230,7 +235,8 @@ enum class StateOp : std::uint8_t {
     // HookEnter(policy, handle) opens an event of kind `immediate` (0 get,
     // 1 set) on the task's stack of active events; HookLeave closes the
     // newest one, which the same frame opened. A hidden hook function runs
-    // them first and last.
+    // them first and last. Only images before no_hooks_minor_version hold
+    // them, and the numbers are never reused.
     HookEnter = 33, HookLeave = 34,
     // NVR 1.9 (concat_minor_version). ConcatText(text, text, ...) is the
     // text of its two or more text arguments in order, built with one
@@ -325,6 +331,8 @@ struct Exit {
 
 // NVR 1.8 can read an unwritten field/global with a typed fallback, commit
 // a consecutive run of words in one transition, or check a nil cast's policy.
+// These forms of class hooks exist only before no_hooks_minor_version, and
+// their argument counts keep that meaning.
 inline bool extended_reference_state(const Exit& exit) {
     switch (exit.operation) {
     case StateOp::ReadField: case StateOp::ClassCast: return exit.arguments.size() > 1;
@@ -465,6 +473,9 @@ struct Image {
 
 // The lowest minor version that can represent `image`.
 std::uint16_t required_minor_version(const Image& image);
+// Whether the image holds a class hook operation or an extended reference
+// state form, which only images before no_hooks_minor_version may.
+bool uses_class_hooks(const Image& image);
 // Whether `exit` is a select with a Request arm (NVR 1.14).
 bool selects_a_request(const Image& image, const Exit& exit);
 

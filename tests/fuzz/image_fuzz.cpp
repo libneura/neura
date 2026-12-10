@@ -541,7 +541,10 @@ private:
             }
             planted.result_slot = chance(90) ? nvr::absent : planted.result_slot;
             arity = chance(10) ? 1 : 0;
-            image.minor_version = std::max<std::uint16_t>(image.minor_version, nvr::hooks_minor_version);
+            // Hooks exist only before 1.16; 1.16 adds nothing else, so a
+            // newer seed is declared 1.15.
+            image.minor_version = std::clamp<std::uint16_t>(image.minor_version, nvr::hooks_minor_version,
+                                                            nvr::no_hooks_minor_version - 1);
             break;
         case Focus::Kernels: {
             // Half the time, an existing kernel exit with one operand swapped

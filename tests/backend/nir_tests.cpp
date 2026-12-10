@@ -1017,14 +1017,19 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
     clean.bodies.front().instructions.front().poll = false;
     check_equal(read_nir(write_nir(clean), "clean").bodies.size(), std::size_t{1}, "a plain node reads");
 
-    // The minor after the newest is newer than this reader.
-    const auto newest_text = "1." + std::to_string(nir_minor_version);
+    // The minor after the newest is newer than this reader, and the
+    // reserved minor (another step's, not landed here) is refused too.
+    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_reserved_minor - 1) + " and 1." +
+                          std::to_string(nir_reserved_minor + 1) + " through 1." + std::to_string(nir_minor_version);
     auto newer = bytes;
     newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
-    expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_minor_version + 1) +
-                                " is not supported; this reader accepts 1.0 through " + newest_text);
+    expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_minor_version + 1) + " is not supported; " +
+                                accepted);
     newer[6] = 200;
-    expect_nir_error(newer, "this reader accepts 1.0 through " + newest_text);
+    expect_nir_error(newer, accepted);
+    newer[6] = static_cast<std::uint8_t>(nir_reserved_minor);
+    expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_reserved_minor) + " is not supported; " +
+                                accepted);
 
     // An operation tag above the newest one. Operations after the 1.9 set
     // are those of 1.12 (docs/design/Matching030.md) and, after them, those

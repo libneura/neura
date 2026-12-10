@@ -19,6 +19,6 @@ Many{item: Many{item: Atom(5), min: 0, max: 1}, min: 2, max: 3}
 field 7 global 5
 list 7 6 5
 captured 7
-record false true
+record true true
 Plain(1, Named{value: 2, next: Plain(3, End)}) true true false false
 mixed hash 6914

@@ -28,26 +28,26 @@ let OptionalHashRoutes = module:program.Entry (
 
     let same_int = func(a: int?, b: int?) -> bool => a == b;
     let same_text = func(a: string?, b: string?) -> bool => a == b;
-    let same_box = func(a: Box?, b: Box?) -> bool => a === b;
+    let same_box = func(a: Box?, b: Box?) -> bool => a == b;
 
     let routes_int = func(value: int?) -> string {
         let direct = optionals.hash<int>(value);
         let agree = direct == generic_hash<int?>(value) &&
-            field_hash(direct) == new IntHolder(value).hash_code();
+            field_hash(direct) == IntHolder(value).hash_code();
         return direct.to_string() + " " + agree.to_string();
     };
 
     let routes_text = func(value: string?) -> string {
         let direct = optionals.hash<string>(value);
         let agree = direct == generic_hash<string?>(value) &&
-            field_hash(direct) == new TextHolder(value).hash_code();
+            field_hash(direct) == TextHolder(value).hash_code();
         return (direct == if (value == nil) 0u32 else value.hash_code()).to_string() + " " + agree.to_string();
     };
 
     let routes_box = func(value: Box?) -> string {
         let direct = optionals.hash<Box>(value);
         let agree = direct == generic_hash<Box?>(value) &&
-            field_hash(direct) == new BoxHolder(value).hash_code();
+            field_hash(direct) == BoxHolder(value).hash_code();
         return direct.to_string() + " " + agree.to_string();
     };
 
@@ -57,7 +57,7 @@ let OptionalHashRoutes = module:program.Entry (
         let absent_box: Box? = nil;
         console.print_line("int: " + routes_int(absent_int) + ", " + routes_int(12) + ", " + routes_int(-3));
         console.print_line("text: " + routes_text(absent_text) + ", " + routes_text("ab") + ", " + routes_text(""));
-        console.print_line("box: " + routes_box(absent_box) + ", " + routes_box(new Box(5)));
+        console.print_line("box: " + routes_box(absent_box) + ", " + routes_box(Box(5)));
 
         let ints = maps.create<int?, string>();
         ints.set(absent_int, "none");
@@ -79,13 +79,13 @@ let OptionalHashRoutes = module:program.Entry (
 
         let boxes = sets.create<Box?>();
         boxes.add(absent_box);
-        boxes.add(new Box(5));
+        boxes.add(Box(5));
         let boxes_by_library = sets.with_keys<Box?>(library_box, same_box);
         boxes_by_library.add(absent_box);
-        boxes_by_library.add(new Box(5));
-        console.print_line("box set: " + boxes.contains(nil).to_string() + " " + boxes.contains(new Box(5)).to_string()
+        boxes_by_library.add(Box(5));
+        console.print_line("box set: " + boxes.contains(nil).to_string() + " " + boxes.contains(Box(5)).to_string()
             + " " + boxes_by_library.contains(nil).to_string() + " "
-            + boxes_by_library.contains(new Box(5)).to_string());
+            + boxes_by_library.contains(Box(5)).to_string());
         return program.ExitCode.Ok;
     };
 );

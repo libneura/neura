@@ -1,6 +1,6 @@
 // The 0.3.0 expression forms (docs/design/Expressions030.md): `not` and
 // `is not`, `typeof`, character literals and escapes, inclusive ranges,
-// string chains and `..=`, `!==`, `return if` and `return ... unless`.
+// string chains and `..=`, `!=` on a record, `return if` and `return ... unless`.
 // Narrowing in `if` is shown in docs/lang/Types.md: it lowers as `match`
 // does, which the optimizer simplifies, and the examples hold only code the
 // structural passes leave alone (ir-optimization-structure).
@@ -61,7 +61,7 @@ let Expressions = module (
     };
 
     /// @brief Whether two descriptions differ by value.
-    export let differ = func(left: reflect.TypeInfo, right: reflect.TypeInfo) -> bool => left !== right;
+    export let differ = func(left: reflect.TypeInfo, right: reflect.TypeInfo) -> bool => left != right;
 
     /// @brief A greeting with a code point escape.
     export let wave = func(name: string) -> string => "Hello, " + name + " \u{1F44B}";

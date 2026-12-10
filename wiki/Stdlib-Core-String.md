@@ -71,7 +71,7 @@ The following public declarations are taken from the module source; each links t
   Counts Unicode scalars in a half-open UTF-8 byte range. Tagged `.Pure`, `.ThreadSafe`.
 - **String** · [`export let code_points = func(s: string) -> List<uint32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L172)
   Copies all Unicode scalars into a list in order. Tagged `.Pure`, `.ThreadSafe`.
-- **String** · [`export let characters = func(s: string) -> char[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L177)
+- **String** · [`export let characters = func(s: string) -> List<char>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L177)
   Copies the characters, one `char` per Unicode scalar, into a list in order (`chars` gives UTF-16 units, as Java's does). Tagged `.Pure`, `.ThreadSafe`. Since 0.3.1.
 - **String** · [`export let character_at = func(s: string, offset: int) -> char`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string.nra#L190)
   Returns the character beginning at a UTF-8 byte offset, as `code_point_at(s, offset) as char`. Traps with `invalid argument: offset is not a character boundary` for an offset inside a multi-byte sequence, and with the byte read's bounds trap for a negative offset or one at or past the end, as every offset of the empty string is. Tagged `.Pure`, `.ThreadSafe`. Since 0.3.1.

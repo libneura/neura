@@ -1279,6 +1279,80 @@ NEURA_TEST(format, a_region_token_is_not_a_task_or_channel_operand) {
     expect_invalid(spawn_with({nvr::ValueKind::Constant, 5, 1}, {}), "expects 0 argument(s)");
 }
 
+// NVR 1.13: eviction writes nil to field 0 of a registered soft cell, so the loader refuses a
+// register-soft-cell whose operand's layout is not an object reference and two bools. Before, an
+// image whose cell held a scalar, text or list loaded and ran.
+NEURA_TEST(format, soft_cells_hold_an_object_reference) {
+    // Type 2 is the target, type 1 the cell; function 0 allocates a cell and registers it.
+    const auto image = decompiler::assemble(R"(nvr 1.13 profile 1
+entry 0
+
+type 0 bool
+type 1 object 0
+type 2 object 1
+type 3 text
+type 4 array 3
+type 5 signed 32
+type 6 list 5
+layout 0 parent - fields [ 2 0 0 ] interfaces [ ]
+layout 1 parent - fields [ ] interfaces [ ]
+layout 2 parent 0 fields [ 2 0 0 ] interfaces [ ]
+constant 0 type 5 bytes 00000000
+
+graph 0 inputs 0 outputs [ ]
+
+function 0 parameters 1 result 5 frame [ 4 1 1 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state allocate-object immediate 0 arguments [ ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state register-soft-cell immediate 0 arguments [ slot:1:1 ] result 2 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:5:0 ] assign [ ]
+)");
+    check(nvr::load(nvr::encode(image)) == image, "a cell of an object reference and two bools loads");
+    const auto run = run_captured(image);
+    check(run.result.completed && run.result.status == 0, "and runs");
+    const auto mutated = [&](const std::function<void(nvr::Image&)>& change, std::string_view fragment,
+                             std::source_location where = std::source_location::current()) {
+        auto copy = image;
+        change(copy);
+        expect_invalid(copy, fragment, where);
+    };
+    constexpr std::string_view refused = "a soft cell is an object of three fields: an object reference and two bools";
+    for (const std::uint32_t target : {0U, 3U, 4U, 5U, 6U}) {
+        mutated([&](nvr::Image& m) {
+            m.layouts[0].fields[0] = target;
+            m.layouts[2].fields[0] = target;
+        }, refused);
+    }
+    mutated([&](nvr::Image& m) {
+        m.layouts[0].fields[1] = 5;
+        m.layouts[2].fields[1] = 5;
+    }, refused);
+    // The bools before the reference: field 0 is a bool and the reference is field 1.
+    mutated([&](nvr::Image& m) {
+        m.layouts[0].fields = {0, 2, 0};
+        m.layouts[2].fields = {0, 2, 0};
+    }, refused);
+    // An optional of two words, its tag and an int32, in place of the reference.
+    mutated([&](nvr::Image& m) {
+        m.types.push_back({nvr::TypeKind::Unsigned, 32});
+        const auto tag = static_cast<std::uint32_t>(m.types.size() - 1);
+        m.layouts[0].fields = {tag, 5, 0, 0};
+        m.layouts[2].fields = {tag, 5, 0, 0};
+    }, refused);
+    mutated([&](nvr::Image& m) {
+        m.layouts[0].fields.push_back(0);
+        m.layouts[2].fields.push_back(0);
+    }, refused);
+    // A layout derived from the cell's adds fields, so it is no cell either.
+    mutated([&](nvr::Image& m) {
+        m.layouts[2].fields.push_back(0);
+        m.types[1].reference = 2;
+        m.functions[0].blocks[0].exits[0].immediate = 2;
+    }, refused);
+}
+
 NEURA_TEST(format, region_images_round_trip_through_the_assembler) {
     for (const auto& image : {region_image(environment), region_tasks_image(environment),
                               region_tasks_image(environment, true)}) {

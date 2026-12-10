@@ -1023,6 +1023,109 @@ const pressure = func(rounds: int, size: int64) -> int {
                 self.run_modes(137, "", "heap limit exceeded", ("released",),
                                limits=("--max-heap-cells", str(limit - 1)))
 
+    def test_soft_pointer_eviction_for_every_target_kind(self):
+        # The runtime clears field 0 of every armed soft cell, which the
+        # library makes the optional of a class box for every T, so a target
+        # of each kind a SoftPointer takes (E0418 refuses the rest), a class,
+        # an interface, a list and an array, is cleared alike: after the
+        # eviction its SoftPointer gives None, nothing traps, and a target an
+        # owner claim holds keeps its value (NVR.md, Soft pointer cells).
+        source = program("""
+        let trigger = make(1000);
+        let cache: SoftPointer<Blob> = new(trigger);
+        trigger.release();
+        let strong_class = make(5);
+        let strong_shape = make_shape(7);
+        let strong_list = make_list(4);
+        let strong_array = make_array(2);
+        let soft_class: SoftPointer<Blob> = new(strong_class);
+        let soft_shape: SoftPointer<Shape> = new(strong_shape);
+        let soft_list: SoftPointer<List<int64>> = new(strong_list);
+        let soft_array: SoftPointer<int64[]> = new(strong_array);
+        strong_class.release();
+        strong_shape.release();
+        strong_list.release();
+        strong_array.release();
+        let owned_class = make(6);
+        let owned_shape = make_shape(8);
+        let owned_list = make_list(3);
+        let owned_array = make_array(1);
+        let held_class: SoftPointer<Blob> = new(owned_class);
+        let held_shape: SoftPointer<Shape> = new(owned_shape);
+        let held_list: SoftPointer<List<int64>> = new(owned_list);
+        let held_array: SoftPointer<int64[]> = new(owned_array);
+        console.println("{} {} {} {}", shown(soft_class, func(b: Blob) -> string => b.values.length.to_string()),
+            shown(soft_shape, func(t: Shape) -> string => t.size().to_string()),
+            shown(soft_list, func(l: List<int64>) -> string => l.length.to_string()),
+            shown(soft_array, func(a: int64[]) -> string => a.length.to_string()));
+        console.println("{} {}", pressure(20, 1000), cache.is_available());
+        console.println("{} {} {} {}", shown(soft_class, func(b: Blob) -> string => b.values.length.to_string()),
+            shown(soft_shape, func(t: Shape) -> string => t.size().to_string()),
+            shown(soft_list, func(l: List<int64>) -> string => l.length.to_string()),
+            shown(soft_array, func(a: int64[]) -> string => a.length.to_string()));
+        console.println("{} {} {} {}", shown(held_class, func(b: Blob) -> string => b.values.length.to_string()),
+            shown(held_shape, func(t: Shape) -> string => t.size().to_string()),
+            shown(held_list, func(l: List<int64>) -> string => l.length.to_string()),
+            shown(held_array, func(a: int64[]) -> string => a.length.to_string()));
+        console.println("{} {} {} {}", owned_class.read().values.length, owned_shape.read().size(), owned_list.read().length,
+            owned_array.read().length);
+""", self.SOFT_DECLARATIONS + """
+let Shape = interface (
+    let size = func -> int64;
+);
+
+let Sized = class implements Shape (
+    export last count: int64;
+    export let init = func(n: int64) {
+        count = n;
+    };
+
+    export let size = func -> int64 => count;
+);
+
+// Made in functions of their own, so that no slot of main holds the target.
+const make_shape = func(n: int64) -> SharedPointer<Shape> {
+    let shape: Shape = new Sized(n);
+    let made: SharedPointer<Shape> = new(shape);
+    return made;
+};
+
+const make_list = func(n: int64) -> SharedPointer<List<int64>> {
+    let values: List<int64> = new(0 .. n);
+    let made: SharedPointer<List<int64>> = new(values);
+    return made;
+};
+
+const make_array = func(n: int64) -> SharedPointer<int64[]> {
+    let values: int64[] = 0 .. n;
+    let made: SharedPointer<int64[]> = new(values);
+    return made;
+};
+
+const shown = func<T>(cache: SoftPointer<T>, show: func(T) -> string) -> string {
+    match (cache.fetch()) {
+        optional.Optional.Some(strong) => {
+            last text = show(strong.read());
+            strong.release();
+            return "hit " + text;
+        },
+        optional.Optional.None => {},
+    }
+    return "miss";
+};
+""")
+        before = "hit 5 hit 7 hit 4 hit 2\n"
+        kept = "hit 6 hit 8 hit 3 hit 1\n6 8 3 1\n"
+        for flags in ((), ("--no-optimize",)):
+            with self.subTest(flags=flags):
+                self.build(source, *flags)
+                limit = self.soft_limit(1000, 100000, lambda cells: self.run_tier0(cells).returncode == 0)
+                self.run_modes(0, before + "20000 false\nmiss miss miss miss\n" + kept,
+                               limits=("--max-heap-cells", str(limit)))
+                # With room, nothing is evicted.
+                self.run_modes(0, before + "20000 true\n" + before + kept,
+                               limits=("--max-heap-cells", "100000"))
+
     def test_soft_reads_around_an_evicting_allocation(self):
         # A hot loop reads is_available() on both sides of an allocation.
         # The live heap grows each round, so in the largest heap that still

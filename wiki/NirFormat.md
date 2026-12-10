@@ -322,7 +322,7 @@ These facts described source lowering in the compilation that produced the file.
 
 ## Revision 1.17: managed pointer storage
 
-Operation 76, `retain_cell_storage`, takes a live `Std.Core.Cell<T>` operand and gives the trusted pointer implementation a private handle of the same type. The operation preserves storage identity and can fail on a nil operand or exhausted handle budget. Only code in the trusted pointer module may issue it. The same revision adds the trusted `fail` names `view-bounds` and `stale-list-view`.
+Operation 76, `retain_cell_storage`, takes a live `Std.Core.Cell<T>` operand and gives the trusted pointer implementation a private handle of the same type. The operation preserves storage identity and can fail on a nil operand or exhausted handle budget. Only code in the trusted pointer module may issue it. The verifier refuses an operand of any other shape (`a soft cell is an object of three fields: an object reference and two bools`), as the NVR loader refuses the image. The same revision adds the trusted `fail` names `view-bounds` and `stale-list-view`.
 
 Generic foreign variadic packing retains its origin in the existing text field of a value-text or scoped-value node until specialization checks the actual argument. This annotation uses the existing operation encoding.
 
@@ -334,7 +334,7 @@ Operation 77, `retain_object_storage`, takes the target of a `SharedPointer<T>` 
 
 ## Revision 1.19: soft pointer cells
 
-Operation 78, `register_soft_cell`, takes the cell that holds a `SoftPointer<T>` target, a private object of the target and two `bool` fields, registers it with the runtime and yields it (NVR `register-soft-cell`, [NVR](NVR#soft-pointer-cells-113)). Only code in the trusted pointer module may issue it. A file that contains the operation, which includes every program that links `Std.Core.Pointer`, is written as 1.19; an image keeps only the functions the program reaches, so it needs NVR 1.13 only when the program constructs a `SoftPointer`.
+Operation 78, `register_soft_cell`, takes the cell that holds a `SoftPointer<T>` target, a private object of exactly three instance fields, an object reference that the runtime may clear to nil (a class or interface, or the one word of an optional of either) and two `bool` fields, registers it with the runtime and yields it (NVR `register-soft-cell`, [NVR](NVR#soft-pointer-cells-113)). Only code in the trusted pointer module may issue it. A file that contains the operation, which includes every program that links `Std.Core.Pointer`, is written as 1.19; an image keeps only the functions the program reaches, so it needs NVR 1.13 only when the program constructs a `SoftPointer`.
 
 ## Revision 1.20: started host requests
 

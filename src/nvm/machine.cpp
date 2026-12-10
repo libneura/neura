@@ -2087,9 +2087,9 @@ private:
         }
     }
 
-    // Clears every registered soft cell that is armed: its target (field 0)
-    // becomes nil when it is a reference, and `armed` (field 1) and `present`
-    // (field 2) become false. Reports whether it cleared any. The cells are
+    // Clears every registered soft cell that is armed: its target (field 0),
+    // an object reference by RegisterSoftCell's check, becomes nil, and
+    // `armed` (field 1) and `present` (field 2) become false. Reports whether it cleared any. The cells are
     // visited in registration order, and every armed one is cleared, so the
     // result depends only on the program's state. The writes are the
     // runtime's, as collection is, and are not in a tier-check heap log: a
@@ -2100,8 +2100,7 @@ private:
         for (const auto handle : soft_cells_) {
             const auto item = heap_.find(handle);
             if (!item || heap_.field(item, 1) == 0) continue;
-            const auto& fields = image_.layouts[heap_.type(item)].fields;
-            if (nvr::is_reference(type(fields[0]).kind)) heap_.set_field(item, 0, 0);
+            heap_.set_field(item, 0, 0);
             heap_.set_field(item, 1, 0);
             heap_.set_field(item, 2, 0);
             ++soft_evictions_;
@@ -4925,8 +4924,12 @@ private:
         case nvr::StateOp::RegisterSoftCell: {
             const auto item = typed_entry(args[0], types[0].type);
             const auto& fields = image_.layouts[heap_.type(item)].fields;
+            // The loader refuses an operand whose layout is not of this shape;
+            // an object of a derived layout, with more fields, still reaches
+            // here and is refused, as is any cell the loader did not see.
             if (heap_.kind(item) != EntryKind::Object || fields.size() != 3 ||
-                type(fields[1]).kind != nvr::TypeKind::Bool || type(fields[2]).kind != nvr::TypeKind::Bool)
+                type(fields[0]).kind != nvr::TypeKind::Object || type(fields[1]).kind != nvr::TypeKind::Bool ||
+                type(fields[2]).kind != nvr::TypeKind::Bool)
                 fault(TrapKind::InvalidHandle, "a soft cell is an object of a reference and two bool fields");
             if (heap_.in_region(item))
                 fault(TrapKind::InvalidRegion, "cannot register a soft cell owned by a region");

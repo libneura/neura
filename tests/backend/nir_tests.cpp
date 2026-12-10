@@ -3186,6 +3186,73 @@ NEURA_TEST(nir, writes_absent_reference_forges_for_the_cli) {
     list << "main.nra lib.nra:" << absent_reference_library_line << " stored\n";
 }
 
+// NVR 1.13 and NeuraIR 1.19: the runtime writes nil to field 0 of a
+// registered soft cell, so the verifier refuses a `.nir` whose registered
+// cell class is not three fields, a reference that holds nil and two bools,
+// at the file's own boundary, as the NVR loader refuses such an image.
+NEURA_TEST(nir, a_soft_cell_is_a_reference_and_two_bools) {
+    const auto directory = scratch_path("neura-nir-soft-cell");
+    fs::create_directories(directory);
+    std::ofstream(directory / "soft.nra", std::ios::binary) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
+
+let Box = class (
+    export let n: int = 1;
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let strong: SharedPointer<Box> = new(new Box());
+        let cache: SoftPointer<Box> = new(strong);
+        console.print_line(cache.is_available().to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto honest = lower_files({fs::canonical(directory / "soft.nra")});
+    SymbolId cell = no_symbol;
+    const std::function<void(const IrNode&)> find = [&](const IrNode& node) {
+        if (node.op == IrOp::RegisterSoftCell && cell == no_symbol) cell = node.type.symbol;
+        for (const auto* region : {&node.operands, &node.body, &node.alternative})
+            for (const auto& child : *region) find(child);
+    };
+    for (const auto& body : honest.bodies)
+        for (const auto& node : body.instructions) find(node);
+    check(cell != no_symbol, "the program registers a soft cell");
+    if (cell == no_symbol) return;
+    std::vector<SymbolId> fields;
+    for (SymbolId id = 0; id < honest.symbols.size(); ++id)
+        if (honest.symbols[id].kind == SymbolKind::Field && honest.symbols[id].owner == cell) fields.push_back(id);
+    check_equal(fields.size(), std::size_t{3}, "the cell has three fields");
+    if (fields.size() != 3) return;
+    constexpr std::string_view refused = "a soft cell is an object of three fields: an object reference and two bools";
+    for (const auto& issue : verify_ir(read_nir(write_nir(honest), "soft.nir")))
+        check(issue.message.find(refused) == std::string::npos, "the library's cell is accepted: " + issue.message);
+    const auto forged = [&](std::string_view what, const std::function<void(IrProgram&)>& change) {
+        auto program = honest;
+        change(program);
+        expect_issue(read_nir(write_nir(program), "soft.nir"), refused);
+        (void)what;
+    };
+    const IrType int64{TypeKind::Integer, "int64", no_symbol, {}};
+    forged("a scalar target", [&](IrProgram& m) { m.symbols[fields[0]].type = int64; });
+    forged("a text target", [&](IrProgram& m) { m.symbols[fields[0]].type = IrType{TypeKind::String, "string", no_symbol, {}}; });
+    forged("a list target", [&](IrProgram& m) { m.symbols[fields[0]].type = IrType{TypeKind::List, "List", no_symbol, {int64}}; });
+    forged("an optional of two words", [&](IrProgram& m) {
+        auto& target = m.symbols[fields[0]].type;
+        check(target.kind == TypeKind::Enum && target.arguments.size() == 1, "the target is an optional");
+        target.arguments = {int64};
+    });
+    forged("four fields", [&](IrProgram& m) {
+        auto extra = m.symbols[fields[2]];
+        extra.name = "extra";
+        m.symbols.push_back(std::move(extra));
+    });
+    forged("the bools first", [&](IrProgram& m) { std::swap(m.symbols[fields[0]].type, m.symbols[fields[1]].type); });
+    fs::remove_all(directory);
+}
+
 // Gap 11 and the check of an artifact's library files (docs/lang/Tooling.md,
 // E0707). Lowering attaches static.implements to a primitive's companion
 // function only when a program asks whether the primitive conforms to a

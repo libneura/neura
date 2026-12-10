@@ -1,0 +1,7 @@
+error[E1421]: proofs over machine numbers and strings is deferred to Phase 2
+ --> $DIR/interpolation-in-claim.nra:6:18
+  |
+6 |         claim: { $"{flag}" == $"{flag}" : string };
+  |                  ^^^^^^^^^
+
+For more information about this error, try `neura explain E1421`.

@@ -1,0 +1,25 @@
+// A .Pure function may interpolate: an interpolation without format
+// specifications is as pure as the to_string calls of its holes.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Size = class (
+    export last width: int;
+    export let init = func(width: int) {
+        instance.width = width;
+    };
+    .Pure
+    export override let to_string = func -> string => "size " + width.to_string();
+);
+
+.Pure
+let describe = func(n: int, ratio: float32, name: string, size: Size = nil) -> string =>
+    $"{name}: {n} at {ratio}, {size}, {n % 2 == 0}";
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(describe(7, 0.5, "seven", new Size(3)));
+        console.print_line(describe(-2, -0.0, "", nil));
+        return program.ExitCode.Ok;
+    };
+);

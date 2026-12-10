@@ -54,8 +54,9 @@ let Purity = module (
         return first - second;
     };
 
-    // Reused: a method that nothing overrides is a fixed target, and nothing
-    // writes the box between the calls.
+    // Kept: read is pure, and a method that nothing overrides is a fixed
+    // target, but the effect analysis treats a method call on a class
+    // receiver as one of unknown effect, so neither call is reused.
     export let reuse_method_call = func(x: int8) -> int8 {
         let box = new Box();
         box.value = x;

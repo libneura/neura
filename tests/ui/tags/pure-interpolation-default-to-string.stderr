@@ -1,0 +1,15 @@
+error[E0917]: .Pure function 'label' is not pure: it reaches 'to_string', which uses an object's identity
+ --> $DIR/pure-interpolation-default-to-string.nra:8:1
+  |
+8 | .Pure
+  | ^^^^^ the function is marked .Pure here
+9 | let label = func(item: Plain) -> string => $"item {item}";
+  |                                                    ---- calls 'to_string'
+ ::: <class>:1:1
+  = <class>:1:1: uses an object's identity here
+  |
+  = note: a .Pure function may allocate and trap, but it writes only objects it allocates, reads no reassignable state, and calls only pure functions
+  = help: a class that does not override to_string writes the object's identity: override to_string in the class, or use a value read from the object
+  = help: remove .Pure, or move the effect to the caller
+
+For more information about this error, try `neura explain E0917`.

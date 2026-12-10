@@ -1,0 +1,74 @@
+// Every kind of hole that an interpolation formats without a specification,
+// at the edge values of its type: each line must read as the library's
+// formatter wrote it before interpolations were lowered to direct text.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Named = class (
+    export override let to_string = func -> string => "named";
+);
+
+let Point = record (x: int, y: int);
+
+let Light = enum (Red, Green);
+
+// A zero the compiler does not see, so that the special values below are
+// computed when the program runs.
+let zero = func() -> float64 => 0.0;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last i8_low: int8 = -128;
+        last i8_high: int8 = 127;
+        last i16_low: int16 = -32768;
+        last i16_high: int16 = 32767;
+        last i32_low: int32 = -2147483647 - 1;
+        last i32_high: int32 = 2147483647;
+        last i64_low: int64 = -9223372036854775807 - 1;
+        last i64_high: int64 = 9223372036854775807;
+        console.print_line($"signed {i8_low} {i8_high} {i16_low} {i16_high} {i32_low} {i32_high} {i64_low} {i64_high}");
+        last u8_high: uint8 = 255;
+        last u16_high: uint16 = 65535;
+        last u32_high: uint32 = 4294967295;
+        last u64_high: uint64 = 18446744073709551615;
+        last u_zero: uint64 = 0;
+        last b: byte = 7;
+        console.print_line($"unsigned {u_zero} {u8_high} {u16_high} {u32_high} {u64_high} {b}");
+        last infinity = 1.0 / zero();
+        last nan = zero() / zero();
+        last negative_zero = -zero();
+        last f64_tenth: float64 = 0.1;
+        last f64_max: float64 = 1.7976931348623157e308;
+        last f64_tiny: float64 = 5e-324;
+        last f64_large: float64 = 1e21;
+        last f64_small: float64 = 1e-7;
+        last f64_whole: float64 = 100.0;
+        last f64_long: float64 = 123456789.125;
+        console.print_line($"float64 {f64_tenth} {negative_zero} {nan} {infinity} {-infinity} {f64_max} {f64_tiny}");
+        console.print_line($"float64 {f64_large} {f64_small} {f64_whole} {f64_long}");
+        last f32_tenth: float32 = 0.1;
+        last f32_max: float32 = 3.4028235e38;
+        last f32_tiny: float32 = 1e-45;
+        console.print_line($"float32 {f32_tenth} {negative_zero as float32} {nan as float32} {infinity as float32} {-infinity as float32} {f32_max} {f32_tiny}");
+        last f16_third: float16 = 0.333;
+        last f16_max: float16 = 65504.0;
+        last f16_tiny: float16 = 6e-8;
+        console.print_line($"float16 {f16_third} {negative_zero as float16} {nan as float16} {infinity as float16} {-infinity as float16} {f16_max} {f16_tiny}");
+        last bf_tenth: bfloat16 = 0.1;
+        last bf_large: bfloat16 = 3e38;
+        console.print_line($"bfloat16 {bf_tenth} {negative_zero as bfloat16} {nan as bfloat16} {infinity as bfloat16} {bf_large}");
+        last yes = true;
+        last no = false;
+        console.print_line($"bool {yes} {no}");
+        last empty = "";
+        last braces = "{x} }{";
+        console.print_line($"string [{empty}] [{braces}] [{"é"}]");
+        last absent: Named = nil;
+        last present = new Named();
+        console.print_line($"class {absent} {present}");
+        console.print_line($"values {new Point(1, -2)} {Light.Green} {(1, "a")}");
+        console.print_line($"nested {$"inner {i8_low}"} {{literal}} end");
+        console.print_line($"{yes}");
+        return program.ExitCode.Ok;
+    };
+);

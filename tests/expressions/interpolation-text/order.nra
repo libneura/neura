@@ -1,0 +1,72 @@
+// The order of an interpolation's work, with holes that print when they are
+// evaluated and objects that print when they are turned into text: each
+// hole is evaluated once, in written order, before any object's to_string
+// runs; the objects' to_string calls then run in written order, each seeing
+// what the earlier ones did; a tuple's text, which the tuple builds from
+// its elements, is made as the hole is evaluated, as before.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let note = func(text: string, value: int) -> int {
+    console.print_line("evaluate " + text);
+    return value;
+};
+
+let Counter = class (
+    export let count: int = 0;
+    export override let to_string = func -> string {
+        count += 1;
+        console.print_line("text counter " + count.to_string());
+        return "counter " + count.to_string();
+    };
+);
+
+let Watcher = class (
+    let watched: Counter;
+    export let init = func(watched: Counter) {
+        instance.watched = watched;
+    };
+    export override let to_string = func -> string {
+        console.print_line("text watcher");
+        return "sees " + watched.count.to_string();
+    };
+);
+
+let Base = class (
+    export override let to_string = func -> string => "base";
+);
+
+let Derived = class : Base (
+    export override let to_string = func -> string {
+        console.print_line("text derived");
+        return "derived";
+    };
+);
+
+let counted = func(counter: Counter) -> Counter {
+    console.print_line("evaluate counter");
+    return counter;
+};
+
+let paired = func(counter: Counter) -> (Counter, int) {
+    console.print_line("evaluate pair");
+    return (counter, 0);
+};
+
+let absent = func() -> Counter {
+    console.print_line("evaluate absent");
+    return nil;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{note("first", 1)} then {note("second", 2)}");
+        let counter = new Counter();
+        let watcher = new Watcher(counter);
+        console.print_line($"{counted(counter)}, {note("middle", 3)}, {watcher}, {counted(counter)}");
+        console.print_line($"{paired(counter)} {note("after pair", 4)} {absent()} {counter}");
+        last shape: Base = new Derived();
+        console.print_line($"{shape} {note("last", 5)}");
+        return program.ExitCode.Ok;
+    };
+);

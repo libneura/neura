@@ -487,7 +487,7 @@ let import_items = func(audit: Audit, count: int) -> int {
 
 ### using
 
-`using (const name = value) { body }` binds a resource for its block and closes it on every exit from the block ([design](../design/Lifetime030.md), implemented, proposed). The value is evaluated once and bound to the fixed `name`, visible in the block only. An annotation, `using (const name: Type = value)`, gives the value an expected type and is the binding's type. The binding's type implements `Std.Io.Closeable.Closeable` ([E0474](../diagnostics/E0474.md)). A reference that is nil at run time fails with the nil-reference failure, and an acquisition that returns early through `?` or traps registers nothing. The bound reference is saved, and `close` is called exactly once on that object when the block is left, however it is left. Nested `using` blocks close in reverse order of acquisition, and a block's deferred calls and closes run last registered first, before the block's `scope`, if it is one, joins its tasks.
+`using (const name = value) { body }` binds a resource for its block and closes it on every exit from the block ([design](../design/Lifetime030.md), implemented, proposed). The value is evaluated once and bound to the fixed `name`, visible in the block only. An annotation, `using (const name: Type = value)`, gives the value an expected type and is the binding's type. The binding's type implements `Std.Io.Closeable.Closeable` ([E0474](../diagnostics/E0474.md)), so it is never absent: a resource that may be absent, of type `C?`, is tested for nil first, and `using` binds the present value, as in `if (found != nil) { using (const r = found) { ... } }`. An acquisition that returns early through `?` or traps registers nothing. The bound reference is saved, and `close` is called exactly once on that object when the block is left, however it is left. Nested `using` blocks close in reverse order of acquisition, and a block's deferred calls and closes run last registered first, before the block's `scope`, if it is one, joins its tasks.
 
 A failed close is never ignored, so `using` is written in a function or lambda that returns `Result<T>` ([E0473](../diagnostics/E0473.md)). Its `T` holds no storage that belongs to the frame, such as an array: a returned value passes through the close, which may replace it. This holds for `Result<int[]>` as written and for a generic `Result<T>` that a call such as `read<int[]>(...)` makes one; return a list instead. On a `return`, the returned value is combined with the close by the rule of `Std.Io.Closeable.release`: a successful close leaves it unchanged; a failed close after `Ok` returns the close error; a failed close after `Err` returns a `Context` error whose cause is the original error and whose message is `closing the resource also failed: ` and the close error's message. Two nested blocks apply the rule innermost first. On falling off the end, `break` or `continue`, a failed close returns its error from the function, after the cleanups of the enclosing blocks; execution does not go on as if it had succeeded. The resource stays closed when `close` fails.
 
@@ -971,7 +971,25 @@ order:    3 items, 12.50 paid, {braces}
 | The specification is checked when the program is compiled. | Against the hole's type, with the rules and the messages of the library (`E0486`). A checked interpolated string fails to format only when a nested width or precision is negative or larger than the library allows, which traps as `Console.vformat` does. The `c` presentation, which the library checks against the value, is not used. |
 | A format string computed at run time stays with `Console.format`. | An interpolated string is a literal: its text and its specifications are fixed. |
 
-`$` begins an interpolated string only directly before `"`; anywhere else it is `E0101`. An interpolated string lowers to a call of `Std.Io.Console.vformat` with a constant pattern that numbers the holes and an array of the packed values, so it adds no NeuraIR operation; a program that uses none builds as before.
+`$` begins an interpolated string only directly before `"`; anywhere else it is `E0101`.
+
+An interpolated string whose holes have no specification is the text of its pieces joined: each hole is evaluated once, in written order, into a constant, and then each is turned into text in written order, a string as it is, a class or interface reference as `nil` or by its `to_string()`, chosen by the hole's static type, and any other value by its `to_string()`. `$"{name}: {count} of {item}"` is `name + ": " + count.to_string() + " of " + (if (item == nil) "nil" else item.to_string())` with the holes evaluated first, and writes the same text as the formatter. It therefore does what those calls do and nothing more: a [`.Pure`](Tags.md#pure) function or the worker of a [parallel map](Concurrency.md#12-multicore-parallelmap) may interpolate scalars, strings, tuples, records, enums and objects whose class overrides `to_string()` without effects. An object whose class does not override `to_string()` is written with its identity, which a `.Pure` function and a parallel worker cannot use (`E0917`, `E0601`); override `to_string()` or interpolate a value read from the object.
+
+An interpolated string with a specification or a nested hole, or with a hole whose type is a type parameter, is a call of `Std.Io.Console.vformat` with a constant pattern that numbers the holes and an array of the packed values. `vformat` formats an object argument with whatever `to_string()` its class has, so such an interpolation can reach any class's `to_string()`, and a `.Pure` function or a parallel worker cannot use it; turn the value into text before the interpolation, or write the hole without a specification.
+
+<!-- example: check -->
+```neura
+let Size = class (
+    export last width: int;
+    export let init = func(width: int) {
+        instance.width = width;
+    };
+    export override let to_string = func -> string => "size " + width.to_string();
+);
+
+.Pure
+let describe = func(name: string, count: int, size: Size) -> string => $"{name}: {count} at {size}";
+```
 
 ### nameof
 

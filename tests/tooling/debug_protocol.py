@@ -2294,4 +2294,5 @@ let App = module:program.Entry (
 
 
 if __name__ == '__main__':
-    unittest.main()
+    # The slowest tests are listed (Python 3.12 and later): the Windows debug build runs this file for minutes.
+    unittest.main(**({'durations': 10} if sys.version_info >= (3, 12) else {}))

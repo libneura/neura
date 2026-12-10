@@ -304,6 +304,13 @@ LawTerm Lowering::law_term(const IrNode& input, LawEnvironment& env) {
     case IrOp::Float:
     case IrOp::String:
         unsupported_law(input.span, "proofs over machine numbers and strings", 2);
+    case IrOp::ScopedValue:
+        // An interpolated string lowered to its holes and their text
+        // (direct_interpolation) is text, as its call of the formatter was.
+        if (input.type == string_type && !input.body.empty() && input.body.front().op == IrOp::Initialize &&
+            input.body.front().symbol != no_symbol && symbol(input.body.front().symbol).name == "$hole")
+            unsupported_law(input.span, "proofs over machine numbers and strings", 2);
+        bad_law_type(input.span, "expression is unavailable in Phase 1 law propositions");
     default:
         bad_law_type(input.span, "expression is unavailable in Phase 1 law propositions");
     }

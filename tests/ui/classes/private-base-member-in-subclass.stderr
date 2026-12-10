@@ -1,0 +1,7 @@
+error[E0304]: unknown name 'helper'
+ --> $DIR/private-base-member-in-subclass.nra:9:41
+  |
+9 |     export let twice = func() -> int => helper() * 2;
+  |                                         ^^^^^^ not found in this scope
+
+For more information about this error, try `neura explain E0304`.

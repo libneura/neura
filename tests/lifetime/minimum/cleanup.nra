@@ -1,0 +1,16 @@
+// minor: 14
+// older: invalid operation tag 70
+// A deferred call is a cleanup operation (NeuraIR 1.14). The module names no
+// class, interface or `any`, so nothing else raises its version.
+export let Cleanup = module (
+    let total: int = 0;
+    let add = func(n: int) {
+        total += n;
+    };
+
+    export let run = func(n: int) -> int {
+        defer add(1);
+        total = n;
+        return total;
+    };
+);

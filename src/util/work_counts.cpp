@@ -26,6 +26,10 @@ const char* name(Count count) noexcept {
     case Count::LineCharactersMeasured: return "line-characters-measured";
     case Count::TypeKeyCharacters: return "type-key-characters";
     case Count::SpecializedTypeNodes: return "specialized-type-nodes";
+    case Count::AnalysesRun: return "analyses-run";
+    case Count::DocumentsParsed: return "documents-parsed";
+    case Count::CompletionTokensRead: return "completion-tokens-read";
+    case Count::RenameMappingSteps: return "rename-mapping-steps";
     case Count::Size: break;
     }
     return "?";

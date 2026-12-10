@@ -1,0 +1,15 @@
+// minor: 4
+// older: statements in a scoped value require NeuraIR format 1.4
+// A loop with a scoped value and no lifetime operation keeps the version its
+// operations need (NeuraIR 1.4), below the lifetime operations' 1.14.
+export let Work = module (
+    let square = func(n: int) -> int => n * n;
+
+    export let sum = func(n: int) -> int {
+        let total = 0;
+        for (let i = 0; i < n; i++) {
+            total += square(i);
+        }
+        return total;
+    };
+);

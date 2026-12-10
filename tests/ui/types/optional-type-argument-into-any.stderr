@@ -7,7 +7,6 @@ error[E0492]: a value of type Box? cannot be held in any
 9 |         let packed = pack<Box?>(box);
   |                      --------------- instantiated here
   |
-  = note: instantiated as 'pack<Box?>'
   = note: an any is never absent, and here T is Box?, which may be absent
   = help: instantiate the function with the payload type, or take a T? and return any?
 

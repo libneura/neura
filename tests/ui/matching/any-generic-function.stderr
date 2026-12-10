@@ -7,7 +7,6 @@ error[E0492]: a value of type func(int32) -> int32 cannot be held in any
 8 |         let v = wrap(func(x: int) -> int => x);
   |                 ------------------------------ instantiated here
   |
-  = note: instantiated as 'wrap<func(int32) -> int32>'
   = help: hold it in a class and pack the reference
 
 For more information about this error, try `neura explain E0492`.

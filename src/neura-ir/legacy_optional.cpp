@@ -290,7 +290,7 @@ private:
     // receiver's type gives them: its own, or those of the application of
     // a generic interface that the receiver's class implements, as a
     // `Numbers` that implements `Iterable<int>` gives `int` to `iterator()`,
-    // lifted as every type a body reads.
+    // when they name no class type.
     std::vector<IrType> receiver_arguments(const IrType& receiver, SymbolId member) const {
         if (member >= program_.symbols.size() || receiver.kind != TypeKind::Object) return receiver.arguments;
         const auto owner = program_.symbols[member].owner;
@@ -308,6 +308,12 @@ private:
         };
         auto found = find(receiver.symbol, 0);
         if (!found) return receiver.arguments;
+        // An application that names a class type is refused as before: the
+        // class's own members keep the class there, so a lifted argument
+        // would let an absent value reach them.
+        for (const auto& argument : *found) {
+            if (names_nullable(argument)) return receiver.arguments;
+        }
         // The declaration writes them as the file does; a use reads them lifted.
         for (auto& argument : *found) argument = lift(argument);
         return *found;

@@ -6,7 +6,5 @@ error[E0403]: a managed pointer is not a native value in Std.DynamicForeign
 ...
 22 |     invoke_generic<SharedPointer<Thing>>(ptr);
    |     ----------------------------------------- instantiated here
-   |
-   = note: instantiated as 'invoke_generic<SharedPointer<Thing>>'
 
 For more information about this error, try `neura explain E0403`.

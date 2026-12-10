@@ -1,0 +1,6 @@
+// `nil` is the absent value of an optional: on an `any`, which is never
+// absent, a `nil` arm is E0425. Only `any?` has an absent value to match.
+const classify = func(value: any) -> int => match (value) {
+    nil => 0,
+    _ => 1,
+};

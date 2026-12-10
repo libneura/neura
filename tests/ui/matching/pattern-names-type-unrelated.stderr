@@ -1,0 +1,9 @@
+error[E0499]: 'Other' names a type, not a new binding
+  --> $DIR/pattern-names-type-unrelated.nra:10:6
+   |
+10 |     (Other, n) => n,
+   |      ^^^^^ a name in a pattern binds the value; this one names the type Other
+   |
+   = help: write '_: Other' to test the type, or bind it with a name that is not used in the pattern, as 'name: Other'
+
+For more information about this error, try `neura explain E0499`.

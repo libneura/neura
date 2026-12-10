@@ -8012,6 +8012,23 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         if (wildcard)
             throw Diagnostic(arm.span, "a wildcard match arm must be last").with_code("E0412");
         wildcard = arm.variant == "_";
+        // A `_` after arms for every variant is unreachable (E0491), as in
+        // the general match; a plain one is reported and dropped, and the
+        // match stays one without a default arm.
+        if (wildcard && seen.size() == enum_variants(enum_type.symbol).size()) {
+            const auto head = [](const MatchArm& item) {
+                if (item.pattern) return item.pattern->span;
+                return Span{item.span.file, item.span.line, item.span.column, item.span.offset, item.variant.size()};
+            };
+            auto error = Diagnostic(head(arm), "unreachable match arm").with_code("E0491")
+                .label("no value reaches this arm")
+                .label(head(stmt.arms.front()), "the arms from here on cover every value it matches");
+            error.help("remove the arm, or move it before the arms that cover it");
+            if (!fallback_fix(error, arm)) throw error;
+            report_retired_form(std::move(error));
+            wildcard = false;
+            break;
+        }
         const auto variant = wildcard       ? no_symbol
                              : nil_arm(arm) ? library_variant(enum_type.symbol, "None", arm.span)
                                             : arm_variant(arm.variant, arm.span, context, enum_type);

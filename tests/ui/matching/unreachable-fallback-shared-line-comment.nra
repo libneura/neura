@@ -1,0 +1,8 @@
+// A line comment follows a plain fallback '_' that shares its line with
+// another arm: removing the arm would move the comment to that arm, so the
+// error carries no fix.
+let Shape = class (
+    export let sides: int = 0;
+);
+const classify = func(shape: Shape) -> int => match (shape) { Shape => 2, _ => -1, // never
+};

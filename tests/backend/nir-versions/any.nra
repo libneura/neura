@@ -16,7 +16,6 @@ let Values = module:program.Entry (
         int64 => 2,
         text: string => 3,
         shape: Shape => shape.sides,
-        nil => 5,
         _ => 6,
     };
     let test = func(value: any) -> bool => value is Shape || value is float64;

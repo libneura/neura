@@ -675,11 +675,25 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
         // A name in a sub-position binds; one that names a type would read
         // as a type test and is not taken as a binding (E0499).
         if (variant_of(pattern.name, pattern.name_span, context, type) == no_symbol)
-            if (const auto named = named_type(pattern.name, pattern.name_span, context))
-                throw Diagnostic(pattern.name_span, "'" + pattern.name + "' names a type, not a new binding")
+            if (const auto named = named_type(pattern.name, pattern.name_span, context)) {
+                auto error = Diagnostic(pattern.name_span, "'" + pattern.name + "' names a type, not a new binding")
                     .with_code("E0499").label("a name in a pattern binds the value; this one names the type " +
                                               describe(*named))
-                    .help("write '_: " + pattern.name + "' to test the type or 'n: " + pattern.name + "' to bind it");
+                    .help("write '_: " + pattern.name + "' to test the type, or bind it with a name that is not " +
+                          "used in the pattern, as 'name: " + pattern.name + "'");
+                // The fix writes the type test, and is offered only where
+                // that test is one the subject's type admits, so the fixed
+                // file checks.
+                const auto& subject = optional_payload(type) ? *optional_payload(type) : type;
+                const bool admitted = *named == subject ||
+                    (class_reference(*named) && class_reference(subject) && !optional_payload(*named) &&
+                     (assignable(*named, receiver_type(subject)) || assignable(receiver_type(subject), *named)));
+                if (admitted && user_source(pattern.name_span.file))
+                    if (const auto written = source_text(pattern.name_span); written && *written == pattern.name)
+                        error.suggest("test the type, binding nothing", pattern.name_span, "_: " + pattern.name,
+                                      Applicability::MachineApplicable);
+                throw error;
+            }
         if (type.kind == TypeKind::Void)
             throw Diagnostic(pattern.span, "a pattern cannot bind a value of type void").with_code("E0416");
         const auto local = pattern_binding(pattern, type, declarations, context, owner);
@@ -690,7 +704,6 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
         return is_pattern(pattern, value, steps, declarations, context, owner);
     case Kind::Nil: {
         // The absent value of the outermost layer: Optional's None.
-        if (type.kind == TypeKind::Any) return is_pattern(pattern, value, steps, declarations, context, owner);
         if (!optional_payload(type))
             throw Diagnostic(pattern.span, "nil requires an optional type").with_code("E0425")
                 .label("the matched value has type " + describe(type) + ", which is never absent");
@@ -897,10 +910,10 @@ Lowering::CoverPattern Lowering::literal_pattern(const PatternSyntax& pattern, c
                                        (literal_kind == TypeKind::String ? "a string" :
                                         literal_kind == TypeKind::Bool ? "a Boolean" : "an integer"))
             .with_code("E0490").label("the matched value has type " + describe(type));
+    // A literal whose suffix names another type than the value's is E0403
+    // here, as an initializer of that type would be: no widening or
+    // narrowing between integer types is assignable.
     auto literal = this->value(written, context, &type);
-    if (literal.type != type)
-        throw Diagnostic(pattern.span, "a value of type " + describe(type) + " is never " + article(describe(literal.type)))
-            .with_code("E0490").label("the literal has type " + describe(literal.type));
     const auto key = literal_key(literal);
     if (!key)
         throw Diagnostic(pattern.span, "a literal pattern must be a constant").with_code("E0231")
@@ -1248,13 +1261,6 @@ Lowering::CoverPattern Lowering::any_pattern(const PatternSyntax& pattern, const
                                              Context& context, SymbolId owner) {
     using Kind = PatternSyntax::Kind;
     const auto local = value.symbol;
-    if (pattern.kind == Kind::Nil) {
-        steps.push_back({any_tag_is(local, any_reference_tag, pattern.span), std::nullopt});
-        const auto root = symbol(root_class()).type;
-        steps.push_back({equals(any_unpack(local, root, pattern.span), node(IrOp::Nil, pattern.span, root), pattern.span),
-                         std::nullopt});
-        return CoverPattern::of_literal("nil");
-    }
     auto tested = type(*pattern.type, context);
     // `a: any` matches every value an `any` holds: it tests nothing.
     if (tested.kind == TypeKind::Any) {
@@ -1325,37 +1331,62 @@ bool Lowering::plain_fallback(const MatchArm& arm) const {
     return text && text->find("//") == std::string::npos && text->find("/*") == std::string::npos;
 }
 
-// The fix for E0491 at a plain fallback `_` arm: remove it, with its comma,
-// and its line when it is alone on it. Whether the fix was attached.
+// The fix for E0491 at a plain fallback `_` arm: remove it, with its comma
+// (the comma before it when it is the last arm and has none), and its whole
+// line, with a line comment that ends the line, when it is alone on the line.
+// The fix declines where a line comment follows an arm that shares its line,
+// since the comment would move to another arm. Whether the fix was attached.
 bool Lowering::fallback_fix(Diagnostic& error, const MatchArm& arm) const {
     const auto file = SourceMap::global().find(arm.span.file);
     if (!file || !user_source(arm.span.file) || !plain_fallback(arm)) return false;
     const auto& text = file->text();
-    auto begin = arm.span.offset;
-    auto end = arm.span.offset + arm.span.length;
-    auto after = end;
-    while (after < text.size() && (text[after] == ' ' || text[after] == '\t')) ++after;
-    if (after < text.size() && text[after] == ',') {
-        end = after + 1;
-    } else {
-        // The last arm without a comma: take the comma before it instead.
+    const auto blank = [&](std::size_t at) { return at < text.size() && (text[at] == ' ' || text[at] == '\t'); };
+    const auto begin = arm.span.offset;
+    const auto arm_end = begin + arm.span.length;
+    // After the arm: its comma, blanks, then a line comment, the end of the
+    // line or other text.
+    auto after = arm_end;
+    while (blank(after)) ++after;
+    const bool comma = after < text.size() && text[after] == ',';
+    const auto end = comma ? after + 1 : arm_end;
+    auto next = end;
+    while (blank(next)) ++next;
+    const bool comment = text.compare(next, 2, "//") == 0;
+    auto line_end = next;  // The '\n' that ends the line, or the end of the file.
+    if (comment) {
+        while (line_end < text.size() && text[line_end] != '\n') ++line_end;
+    } else if (line_end < text.size() && text[line_end] == '\r') {
+        ++line_end;
+    }
+    const bool at_end = comment || line_end >= text.size() || text[line_end] == '\n';
+    auto line_start = begin;
+    while (line_start > 0 && blank(line_start - 1)) --line_start;
+    const bool alone = at_end && (line_start == 0 || text[line_start - 1] == '\n');
+    if (comment && !alone) return false;
+    auto from = begin;
+    auto to = next;
+    if (alone) {
+        from = line_start;
+        to = std::min(text.size(), line_end + 1);
+    } else if (at_end) {
+        from = line_start;
+        to = end;
+    }
+    std::string kept;
+    if (!comma) {
+        // The last arm without a comma: the comma before it goes instead,
+        // and the blanks and line breaks between that comma and the arm's
+        // line stay when the arm's line goes.
         auto before = begin;
         while (before > 0 && std::string_view(" \t\r\n").find(text[before - 1]) != std::string_view::npos) --before;
         if (before == 0 || text[before - 1] != ',') return false;
-        begin = before - 1;
+        if (alone) kept = text.substr(before, from - before);
+        else to = arm_end;
+        from = before - 1;
     }
-    // A line that holds only the arm goes with it.
-    auto line_start = begin;
-    while (line_start > 0 && (text[line_start - 1] == ' ' || text[line_start - 1] == '\t')) --line_start;
-    auto line_end = end;
-    while (line_end < text.size() && (text[line_end] == ' ' || text[line_end] == '\t' || text[line_end] == '\r')) ++line_end;
-    if ((line_start == 0 || text[line_start - 1] == '\n') && line_end < text.size() && text[line_end] == '\n') {
-        begin = line_start;
-        end = line_end + 1;
-    }
-    const auto removed = source_span(arm.span.file, begin, end - begin);
+    const auto removed = source_span(arm.span.file, from, to - from);
     if (!removed) return false;
-    error.suggest("remove the arm: the arms before it cover every value", *removed, "",
+    error.suggest("remove the arm: the arms before it cover every value", *removed, kept,
                   Applicability::MachineApplicable);
     return true;
 }

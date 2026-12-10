@@ -1,0 +1,12 @@
+// A type that the element's type can never be gets no fix: '_: Other' would
+// be E0490 there.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Other = class (
+    export let name: string = "";
+);
+const classify = func(pair: (Shape, int)) -> int => match (pair) {
+    (Other, n) => n,
+    _ => 0,
+};

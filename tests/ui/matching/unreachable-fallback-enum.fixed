@@ -1,0 +1,10 @@
+// A `_` after arms for every variant of an enum is unreachable (E0491), on
+// a fieldless enum and on one with payloads alike, and its fix removes it.
+// The fixed match has no default arm.
+const Light = enum (Red, Green);
+const Shape = enum (Circle(int), Square(int));
+const level = func(light: Light) -> int => match (light) {
+    Light.Red => 1,
+    Light.Green => 2,
+};
+const size = func(shape: Shape) -> int => match (shape) { Shape.Circle(r) => r, Shape.Square(x) => x, };

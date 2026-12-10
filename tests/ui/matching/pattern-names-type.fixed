@@ -1,0 +1,12 @@
+// A name in a sub-pattern that names a visible type is not taken as a new
+// binding (E0499): '_: T' tests the type, 'n: T' binds it.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+const first = func(pair: (Shape, int)) -> int => match (pair) {
+    (_: Circle, n) => n,
+    _ => 0,
+};

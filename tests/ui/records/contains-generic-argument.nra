@@ -1,0 +1,3 @@
+// A cycle that a type argument closes is refused at the record whose declaration writes that argument.
+const Box = record <T> (v: T?);
+const Node = record (n: int, next: Box<Node>);

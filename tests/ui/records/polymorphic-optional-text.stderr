@@ -1,11 +1,10 @@
-error[E0808]: generic specialization does not terminate: the type arguments of 'R<...>' grow past 4096 parts
- --> $DIR/polymorphic-optional-text.nra:2:29
+error[E0448]: the record R contains itself
+ --> $DIR/polymorphic-optional-text.nra:2:1
   |
 2 | const R = record <T> (v: T, r: R<(T, T)>?);
-  |                             ^^^^^^^^^^^^^ instantiates 'R<...>' with larger type arguments
-3 | const text = func(a: R<int>) -> string => a.to_string();
-  |                   - in this instantiation of 'R<int32>'
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a record is stored inline, so it would have no finite size
   |
-  = note: each instantiation here instantiates one with larger type arguments, so specialization would never finish
+  = note: it holds itself through r: R<(T, T)>?
+  = help: link through a class, a list, or an enum of your own, which boxes a payload that holds the enum; a record and 'T?' are never boxed
 
-For more information about this error, try `neura explain E0808`.
+For more information about this error, try `neura explain E0448`.

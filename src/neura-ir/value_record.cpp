@@ -2,6 +2,7 @@
 
 #include "attributes.hpp"
 #include "inline_limit.hpp"
+#include "optional_layout.hpp"
 
 #include <map>
 #include <optional>
@@ -320,6 +321,15 @@ private:
 
     // A type as written: an optional instance as `T?`.
     std::string spell(const IrType& type) const {
+        if (const auto payload = written_optional(type)) return spell(*payload) + "?";
+        // A generic declaration's type, written with its arguments.
+        if ((type.kind == TypeKind::Record || type.kind == TypeKind::Object || type.kind == TypeKind::Enum) &&
+            !type.arguments.empty() && type.symbol < program_.symbols.size() &&
+            !anonymous_record_name(program_.symbols[type.symbol].name)) {
+            std::string text = program_.symbols[type.symbol].name + "<";
+            for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + spell(type.arguments[i]);
+            return text + ">";
+        }
         if (type.kind == TypeKind::Enum)
             if (const auto found = program_.optional_instances.find(type.symbol);
                 found != program_.optional_instances.end())
@@ -345,7 +355,9 @@ private:
             return components(type);
         }
         // An optional holds its payload inline; a payload enum boxes the
-        // payload that closes a cycle through it.
+        // payload that closes a cycle through it. In a generic record's
+        // declaration an optional is still the library's generic enum.
+        if (const auto payload = written_optional(type)) return holds(*payload);
         if (type.kind == TypeKind::Enum) {
             const auto found = program_.optional_instances.find(type.symbol);
             if (found == program_.optional_instances.end() || !seen_.insert(type.symbol).second) return false;
@@ -354,28 +366,42 @@ private:
         return false;
     }
 
+    // `T?` before specialization: the library's Optional<T>.
+    std::optional<IrType> written_optional(const IrType& type) const {
+        if (type.kind != TypeKind::Enum || type.arguments.size() != 1 || !is_library_optional(program_, type.symbol))
+            return std::nullopt;
+        return type.arguments.front();
+    }
+
     const IrProgram& program_;
     SymbolId start_;
     std::set<SymbolId> seen_;
     std::vector<std::string> path_;
 };
 
+void report_record_cycle(const IrProgram& program, SymbolId id) {
+    const auto path = RecordCycle(program, id).find();
+    if (!path) return;
+    const auto& record = program.symbols[id];
+    std::string through;
+    for (const auto& step : *path) through += (through.empty() ? "" : ", then ") + step;
+    throw Diagnostic(record.span, "the record " + record.name + " contains itself").with_code("E0448")
+        .label("a record is stored inline, so it would have no finite size")
+        .note("it holds itself through " + through)
+        .help("link through a class, a list, or an enum of your own, which boxes a payload that "
+              "holds the enum; a record and 'T?' are never boxed");
+}
+
 } // namespace
 
 void check_record_containment(const IrProgram& program) {
-    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
-        if (!record_declaration(program, id) || !program.symbols[id].generics.empty()) continue;
-        const auto path = RecordCycle(program, id).find();
-        if (!path) continue;
-        const auto& record = program.symbols[id];
-        std::string through;
-        for (const auto& step : *path) through += (through.empty() ? "" : ", then ") + step;
-        throw Diagnostic(record.span, "the record " + record.name + " contains itself").with_code("E0448")
-            .label("a record is stored inline, so it would have no finite size")
-            .note("it holds itself through " + through)
-            .help("link through a class, a list, or an enum of your own, which boxes a payload that "
-                  "holds the enum; a record and 'T?' are never boxed");
-    }
+    for (SymbolId id = 0; id < program.symbols.size(); ++id)
+        if (record_declaration(program, id) && program.symbols[id].generics.empty()) report_record_cycle(program, id);
+}
+
+void check_generic_record_containment(const IrProgram& program) {
+    for (SymbolId id = 0; id < program.symbols.size(); ++id)
+        if (record_declaration(program, id) && !program.symbols[id].generics.empty()) report_record_cycle(program, id);
 }
 
 } // namespace neura

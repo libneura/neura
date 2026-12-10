@@ -102,6 +102,14 @@ std::string record_qualified_name(const IrProgram& program, SymbolId record);
 // instance of a generic record is checked on its own.
 void check_record_containment(const IrProgram& program);
 
+// specialize(), before any instance is made: a generic record that holds
+// itself inline whatever its type arguments, through the types its
+// declaration writes, is E0448 at its declaration, used or not. A type
+// parameter holds nothing here; a cycle that its argument closes passes
+// through a record that writes it, whose declaration or instance this or
+// check_record_containment reports.
+void check_generic_record_containment(const IrProgram& program);
+
 // specialize(): after typeof and reflection are expanded, a record's
 // construction becomes a Tuple of the record type, a component read a
 // Project of its position, and each record method a static function of the

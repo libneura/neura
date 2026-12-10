@@ -2085,6 +2085,10 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // Std.Reflect (docs/design/Reflect030.md): calls of the trusted
     // intrinsics become Reflect nodes, which specialization makes concrete.
     const bool reflects = prepare_reflection(program);
+    // A generic record that holds itself whatever its arguments is refused
+    // at its declaration, before an instance of it, which may grow without
+    // end (E0808), is made.
+    check_generic_record_containment(program);
     Specializer specializer(program, limits);
     specializer.run();
     const auto origins = specializer.origins();

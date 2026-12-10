@@ -1,0 +1,4 @@
+// A generic record that holds its type argument inline, a list of itself, or an optional of another instance's list, is finite.
+const Box = record <T> (v: T?);
+const Tree = record <T> (v: T, children: Tree<T>[list], parent: Box<Tree<T>[list]>);
+const make = func() -> Tree<int> => Tree<int>(1, new, Box<Tree<int>[list]>(nil));

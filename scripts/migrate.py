@@ -633,8 +633,10 @@ def load_script(path: Path):
 
 def neura_command(neura: Path, arguments: list[str], cwd: Path, stdin: str | None = None):
     environment = dict(os.environ, NEURA_GPU="off")
+    # A diagnostic quotes the source, which may hold bytes that are not
+    # UTF-8 (a test of an invalid literal); they are read as U+FFFD.
     return subprocess.run([str(neura), *arguments], cwd=cwd, input=stdin, capture_output=True, text=True,
-                          timeout=TIMEOUT, env=environment)
+                          errors="replace", timeout=TIMEOUT, env=environment)
 
 
 def skipped(category: Category, path: str) -> bool:

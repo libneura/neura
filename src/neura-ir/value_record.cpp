@@ -1,0 +1,247 @@
+#include "value_record.hpp"
+
+#include "attributes.hpp"
+#include "inline_limit.hpp"
+
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace neura {
+
+std::string record_qualified_name(const IrProgram& program, SymbolId record) {
+    std::string qualified = program.symbols[record].name;
+    for (auto owner = program.symbols[record].owner;
+         owner != no_symbol && program.symbols[owner].kind != SymbolKind::File; owner = program.symbols[owner].owner) {
+        if (!is_static_scope(program.symbols[owner])) qualified = program.symbols[owner].name + "." + qualified;
+    }
+    return qualified;
+}
+
+namespace {
+
+IrNode make_node(IrOp op, IrType type, const Span& span) {
+    IrNode node;
+    node.op = op;
+    node.type = std::move(type);
+    node.span = span;
+    return node;
+}
+
+class RecordEraser {
+public:
+    explicit RecordEraser(IrProgram& program) : program_(program) {}
+
+    void run() {
+        if (program_.records_erased) return;
+        program_.records_erased = true;
+        const auto original = program_.symbols.size();
+        for (SymbolId id = 0; id < original; ++id) {
+            if (!record_declaration(program_, id)) continue;
+            // A generic template has no values after specialization.
+            if (!program_.symbols[id].generics.empty()) continue;
+            records_.insert(id);
+        }
+        if (records_.empty()) return;
+        // Each method takes the record as its first parameter, `$instance`,
+        // and becomes a static function of the record.
+        for (SymbolId id = 0; id < original; ++id) {
+            auto& item = program_.symbols[id];
+            if (item.kind != SymbolKind::Function || !records_.contains(item.owner)) continue;
+            const auto record = item.owner;
+            if (item.name == "init") {
+                constructors_.insert(id);
+                continue;
+            }
+            IrSymbol parameter{};
+            parameter.kind = SymbolKind::Parameter;
+            parameter.name = "$instance";
+            parameter.span = item.span;
+            parameter.owner = id;
+            parameter.constant = true;
+            parameter.type = program_.symbols[record].type;
+            const auto added = static_cast<SymbolId>(program_.symbols.size());
+            program_.symbols.push_back(std::move(parameter));
+            auto& method = program_.symbols[id];
+            method.parameters.insert(method.parameters.begin(), added);
+            method.owner = static_scope(record);
+            method.overrides = no_symbol;
+            receivers_.emplace(id, added);
+            methods_.insert(id);
+        }
+        // A record is no class at run time: it implements nothing that
+        // dispatch could reach, and it has no constructor body.
+        for (const auto record : records_) {
+            program_.symbols[record].interfaces.clear();
+            program_.symbols[record].base = no_symbol;
+        }
+        std::erase_if(program_.bodies, [&](const IrBody& body) { return constructors_.contains(body.owner); });
+        for (auto& body : program_.bodies) {
+            owner_ = body.owner;
+            nodes(body.instructions);
+        }
+        owner_ = no_symbol;
+        for (auto& constant : program_.static_constants) node(constant.value);
+    }
+
+private:
+    // The `$static` scope of `record`, made when it has none.
+    SymbolId static_scope(SymbolId record) {
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+            if (program_.symbols[id].owner == record && is_static_scope(program_.symbols[id])) return id;
+        }
+        IrSymbol scope{};
+        scope.kind = SymbolKind::Module;
+        scope.name = static_scope_name;
+        scope.span = program_.symbols[record].span;
+        scope.owner = record;
+        scope.constant = true;
+        const auto id = static_cast<SymbolId>(program_.symbols.size());
+        program_.symbols.push_back(std::move(scope));
+        program_.symbols[id].type = {TypeKind::Module, static_scope_name, id, {}};
+        return id;
+    }
+
+    void nodes(std::vector<IrNode>& items) {
+        for (auto& item : items) node(item);
+    }
+
+    void node(IrNode& item) {
+        const bool record_operand = !item.operands.empty() && item.operands.front().type.kind == TypeKind::Record;
+        nodes(item.operands);
+        nodes(item.body);
+        nodes(item.alternative);
+        switch (item.op) {
+        case IrOp::Receiver:
+            if (!records_.contains(item.symbol)) break;
+            {
+                const auto found = receivers_.find(owner_);
+                if (found == receivers_.end())
+                    throw std::logic_error("a record's receiver outside its methods");
+                auto load = make_node(IrOp::Load, item.type, item.span);
+                load.symbol = found->second;
+                load.inline_site = item.inline_site;
+                item = std::move(load);
+            }
+            break;
+        case IrOp::Field:
+            if (!record_operand) break;
+            item.op = IrOp::Project;
+            item.text = std::to_string(record_component_index(program_, item.symbol));
+            item.symbol = no_symbol;
+            break;
+        case IrOp::Allocate:
+            if (!constructors_.contains(item.symbol)) break;
+            item.op = IrOp::Tuple;
+            item.symbol = no_symbol;
+            break;
+        case IrOp::VirtualCall:
+            if (methods_.contains(item.symbol)) item.op = IrOp::Call;
+            break;
+        default:
+            break;
+        }
+    }
+
+    IrProgram& program_;
+    std::set<SymbolId> records_;
+    std::set<SymbolId> constructors_;
+    std::set<SymbolId> methods_;
+    std::map<SymbolId, SymbolId> receivers_;
+    SymbolId owner_ = no_symbol;
+};
+
+} // namespace
+
+void erase_value_records(IrProgram& program) { RecordEraser(program).run(); }
+
+namespace {
+
+// A walk from one record through what it holds inline, to find it again.
+class RecordCycle {
+public:
+    RecordCycle(const IrProgram& program, SymbolId start) : program_(program), start_(start) {}
+
+    // The path back to the start, as "next: Node?", or nothing.
+    std::optional<std::vector<std::string>> find() {
+        seen_.insert(start_);
+        if (components(program_.symbols[start_].type)) return path_;
+        return std::nullopt;
+    }
+
+private:
+    bool components(const IrType& record) {
+        const auto fields = record_fields(program_, record.symbol);
+        const auto types = record_component_types(program_, record);
+        for (std::size_t i = 0; i < types.size(); ++i) {
+            path_.push_back(program_.symbols[fields[i]].name + ": " + spell(types[i]));
+            if (holds(types[i])) return true;
+            path_.pop_back();
+        }
+        return false;
+    }
+
+    // A type as written: an optional instance as `T?`.
+    std::string spell(const IrType& type) const {
+        if (type.kind == TypeKind::Enum)
+            if (const auto found = program_.optional_instances.find(type.symbol);
+                found != program_.optional_instances.end())
+                return spell(found->second) + "?";
+        if (type.kind == TypeKind::Tuple) {
+            std::string text = "(";
+            for (std::size_t i = 0; i < type.arguments.size(); ++i)
+                text += (i ? ", " : "") + spell(type.arguments[i]);
+            return text + (type.arguments.size() == 1 ? ",)" : ")");
+        }
+        return describe_shape(program_, type);
+    }
+
+    bool holds(const IrType& type) {
+        if (type.kind == TypeKind::Tuple) {
+            for (const auto& element : type.arguments)
+                if (holds(element)) return true;
+            return false;
+        }
+        if (type.kind == TypeKind::Record) {
+            if (type.symbol == start_) return true;
+            if (!seen_.insert(type.symbol).second) return false;
+            return components(type);
+        }
+        // An optional holds its payload inline; a payload enum boxes the
+        // payload that closes a cycle through it.
+        if (type.kind == TypeKind::Enum) {
+            const auto found = program_.optional_instances.find(type.symbol);
+            if (found == program_.optional_instances.end() || !seen_.insert(type.symbol).second) return false;
+            return holds(found->second);
+        }
+        return false;
+    }
+
+    const IrProgram& program_;
+    SymbolId start_;
+    std::set<SymbolId> seen_;
+    std::vector<std::string> path_;
+};
+
+} // namespace
+
+void check_record_containment(const IrProgram& program) {
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        if (!record_declaration(program, id) || !program.symbols[id].generics.empty()) continue;
+        const auto path = RecordCycle(program, id).find();
+        if (!path) continue;
+        const auto& record = program.symbols[id];
+        std::string through;
+        for (const auto& step : *path) through += (through.empty() ? "" : ", then ") + step;
+        throw Diagnostic(record.span, "the record " + record.name + " contains itself").with_code("E0448")
+            .label("a record is stored inline, so it would have no finite size")
+            .note("it holds itself through " + through)
+            .help("link through a class, a list, or an enum of your own, which boxes a payload that "
+                  "holds the enum; a record and 'T?' are never boxed");
+    }
+}
+
+} // namespace neura

@@ -56,10 +56,11 @@ inline constexpr std::uint16_t nir_non_null_minor = 21;
 // 1.11; in a file of 1.11 to 1.21 they are refused as removed. A file that
 // needs 1.21 is written as this version, so a 0.3.0 reader refuses it.
 inline constexpr std::uint16_t nir_no_hooks_minor = 22;
-// A minor version that another step of the 0.3.1 language revision takes
-// (value records) and this code does not implement: a file that declares
-// it is refused, though it lies below nir_minor_version.
-inline constexpr std::uint16_t nir_reserved_minor = 23;
+// NeuraIR 1.23 (Types.md, Records): the type kind Record, a value record
+// named by its declaration, a class symbol with class.record. Before it a
+// class.record class was a reference class; a reader of an older file
+// reads it as the ordinary final class it was (no class.record).
+inline constexpr std::uint16_t nir_value_records_minor = 23;
 // This minor adds the primitive type kind `char`, a Unicode scalar value
 // (docs/lang/Types.md, Characters). No new node operation.
 inline constexpr std::uint16_t nir_char_minor = 24;

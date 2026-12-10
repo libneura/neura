@@ -295,7 +295,7 @@ export let Model = module (
             qualified_name = unescape(head[3]);
             identity = unescape(head[4]);
             id = type_ids.of_identity(identity);
-            layout = new layouts.MemoryLayout(number(head[5]), layouts.form_of_text(head[6]), head[7] == "1",
+            layout = layouts.MemoryLayout(number(head[5]), layouts.form_of_text(head[6]), head[7] == "1",
                 number(head[8]));
             policy = policies.of_text(head[9]);
             base_ordinal = number(head[10]);

@@ -34,6 +34,8 @@
 #include "static_initialization.hpp"
 #include "tags.hpp"
 #include "visibility.hpp"
+#include "value_layout.hpp"
+#include "value_record.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
 #include "lexer/builtin_types.hpp"
@@ -1134,8 +1136,13 @@ private:
     std::vector<TagSyntax> declared_tags(const Declaration& decl, SymbolId lexical) const;
     void check_closed_declaration(const Declaration& decl, const Declaration* owner);
     void check_closed_declarations(const Declaration& decl, const Declaration* owner);
-    std::optional<std::string> record_ineligible(const IrType& type, IrType& inner, std::vector<IrType> path = {}) const;
     void check_record(SymbolId id);
+    IrNode record_equality(IrNode left, IrNode right, const Span& span, bool equal);
+    void reject_record_identity(const Expr& expr, const IrType& type);
+    std::optional<std::string> record_comparison_problem(const IrType& type, std::set<std::string>& seen);
+    IrNode construct_record(const Expr& expr, Context& context, const IrType& type, std::size_t first);
+    void retired_record_new(const Expr& expr, const IrType* expected = nullptr);
+    IrType written_record_type(const Expr& expr, Context& context, IrType record, const IrType* expected);
     void reject_record_destroy(const IrNode& object) const;
     static void record_call_help(const Expr& initializer, Diagnostic& error);
     IrNode copy(const Expr& expr, Context& context);
@@ -2216,6 +2223,14 @@ void Lowering::require_type(const IrType& actual, const IrType& expected, const 
                             const ExpectedOrigin* origin) const {
     if (origin && origin->native_boundary && contains_pointer_type(program_, actual))
         throw Diagnostic(span, "a managed pointer is not a native value in Std.DynamicForeign").with_code("E0403");
+    // A record is a value: no class or interface reference holds one (E0596).
+    if (actual.kind == TypeKind::Record && expected.kind == TypeKind::Object && !is_primitive_reference(expected)) {
+        auto error = Diagnostic(span, "a record is not converted to " + describe(expected)).with_code("E0596")
+                         .label(describe(actual) + " is a value, and " + describe(expected) + " is a reference");
+        if (origin && !origin->span.file.empty()) error.label(origin->span, origin->text);
+        error.help("hold the record in a class field, or take a type parameter bound by the interface");
+        throw error;
+    }
     if (assignable(actual, expected)) return;
     if ((contains_pointer_type(program_, actual) && contains_native_type(program_, expected)) ||
         (contains_native_type(program_, actual) && contains_pointer_type(program_, expected)))
@@ -2257,7 +2272,7 @@ Substitution Lowering::receiver_arguments(const IrType& type, SymbolId owner) co
         if (view == views.end()) return result;
         nominal = *view;
     }
-    if (nominal.kind == TypeKind::Object) {
+    if (nominal.kind == TypeKind::Object || nominal.kind == TypeKind::Record) {
         const auto& parameters = symbol(nominal.symbol).generics;
         for (std::size_t i = 0; i < std::min(parameters.size(), nominal.arguments.size()); ++i)
             result.emplace(parameters[i], nominal.arguments[i]);
@@ -2755,7 +2770,9 @@ void Lowering::resolve(SymbolId id) {
         requirement_scope_ = symbol(symbol(id).owner).owner;
     auto ctx = context(id);
     if (class_or_interface(symbol(id).kind) || decl.kind == DeclKind::Module) {
-        auto kind = decl.kind == DeclKind::Module ? TypeKind::Module : TypeKind::Object;
+        auto kind = decl.kind == DeclKind::Module ? TypeKind::Module
+                  : decl.record                   ? TypeKind::Record
+                                                  : TypeKind::Object;
         symbol(id).type = {kind, decl.name, id, {}};
         if (const auto instance = entries_[id].singleton_instance; instance != no_symbol)
             symbol(instance).type = symbol(id).type;
@@ -2778,6 +2795,10 @@ void Lowering::resolve(SymbolId id) {
                 base = symbol(base).type.symbol;
             if (symbol(base).kind != symbol(id).kind)
                 throw Diagnostic(decl.base->span, "base must have the same declaration kind").with_code("E0503");
+            if (record_class(base))
+                throw Diagnostic(decl.base->span, "a record cannot be extended").with_code("E0503")
+                    .label("'" + symbol(base).name + "' is a record, a value type")
+                    .help("hold the record in a field of the class instead");
             if (entries_[base].singleton_instance != no_symbol)
                 throw Diagnostic(decl.base->span, "a singleton cannot be extended").with_code("E0503");
             if (symbol(base).kind == SymbolKind::Module && symbol(base).constant)
@@ -2786,6 +2807,8 @@ void Lowering::resolve(SymbolId id) {
                 !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "generic inheritance is not supported").with_code("E0503");
             symbol(id).base = base;
+        } else if (decl.record) {
+            // A record is a value: it has no base, not even `class`.
         } else if (class_or_interface(symbol(id).kind)) {
             if (decl.base && !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "a base must be a class type").with_code("E0421");
@@ -3658,7 +3681,7 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
     if (nominal.kind == TypeKind::Char && expr.text == "code_point" && receiver.op != IrOp::Reference)
         return retired_code_point(expr, std::move(receiver));
     if (nominal.kind != TypeKind::Object && nominal.kind != TypeKind::Module &&
-        nominal.kind != TypeKind::Enum) {
+        nominal.kind != TypeKind::Enum && nominal.kind != TypeKind::Record) {
         if (for_call && primitive_wrapper(nominal) && receiver.op != IrOp::Reference)
             return wrapped_member(expr, nominal, context, std::move(receiver));
         if (receiver.op == IrOp::Reference && receiver.symbol != no_symbol &&
@@ -4273,6 +4296,10 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
         }
         return result;
     }
+    // `R(...)`: a record is constructed without `new` (Types.md, Records).
+    if (callee.op == IrOp::Reference && callee.type.kind == TypeKind::Record && record_class(callee.symbol) &&
+        callee.operands.empty())
+        return construct_record(expr, context, written_record_type(expr, context, callee.type, expected), 1);
     if (callee.type.kind != TypeKind::Callable)
         throw Diagnostic(expr.operands.front().span, "expression is not callable").with_code("E0423");
     auto target = callee.symbol;
@@ -5050,6 +5077,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         // Otherwise `a.equals(b)`, with the lookup, dispatch and argument
         // checks of an explicit call, on the operand already evaluated.
         auto left = value(expr.operands[0], context);
+        reject_record_identity(expr, left.type);
         if (optional_payload(left.type)) {
             IrNode right;
             try {
@@ -5185,6 +5213,11 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         auto result = arithmetic(op, expr.span, std::move(left), std::move(right));
         if (result.type.kind == TypeKind::String) return concatenate_text(std::move(result.operands), expr.span);
         return result;
+    }
+    // `==` of two records compares their components (record_equality).
+    if (equality && left.type.kind == TypeKind::Record) {
+        require_type(right.type, left.type, rhs.span);
+        return record_equality(std::move(left), std::move(right), expr.span, op == "==");
     }
     if (!comparable(program_, receiver_type(left.type), op))
         throw Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
@@ -8983,12 +9016,20 @@ IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* exp
         mark_binding_annotation(*expr.type);
         auto object = type(*expr.type, context);
         if (object.kind == TypeKind::List) return construct_list(expr, context, object);
+        if (object.kind == TypeKind::Record) {
+            retired_record_new(expr);
+            return construct_record(expr, context, object, 0);
+        }
         if (structural_class(object))
             return construct_structural(expr, context, object,
                                         plain_anonymous(*expr.type) ? expr.type->anonymous.get() : nullptr);
         return allocate(expr, context, &object);
     }
     if (expected && expected->kind == TypeKind::List) return construct_list(expr, context, *expected);
+    if (expected && expected->kind == TypeKind::Record) {
+        retired_record_new(expr, expected);
+        return construct_record(expr, context, *expected, 0);
+    }
     const auto problem = [&]() -> std::string {
         if (!expected) return {};
         if (expected->kind == TypeKind::TypeParameter) return "a type parameter";

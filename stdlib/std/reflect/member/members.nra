@@ -41,7 +41,7 @@ export let Members = module (
     /// @brief The flags of a field.
     .Since("0.3.0")
     export let flags = func(field: FieldInfo) -> FieldFlags =>
-        new FieldFlags(field.is_const, field.is_last, field.is_property(),
+        FieldFlags(field.is_const, field.is_last, field.is_property(),
             model.find_attribute(field.attributes, "Sensitive") != nil,
             model.find_attribute(field.attributes, "Skip") != nil);
 

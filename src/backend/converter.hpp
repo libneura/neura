@@ -56,6 +56,10 @@ struct FunctionOrigin {
         // The UTF-8 text of one character, a Unicode scalar value.
         CharText,
         ValueEquals, ValueHash, ValueText,
+        // `==` of a record (value_record.hpp): its components compared as
+        // `==` compares them, floats by IEEE 754 and class references by
+        // identity, at any depth of inline values.
+        ValueCompare,
         // Program start: runs top-level statements and module initializers
         // that are not literals, then calls the entry function `symbol`.
         Start,

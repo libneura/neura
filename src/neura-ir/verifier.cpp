@@ -1,4 +1,5 @@
 #include "verifier.hpp"
+#include "value_record.hpp"
 #include "optional_layout.hpp"
 #include "visibility.hpp"
 
@@ -47,6 +48,7 @@ std::string_view kind_name(TypeKind kind) {
     case TypeKind::Tuple: return "tuple";
     case TypeKind::Any: return "any";
     case TypeKind::Char: return "char";
+    case TypeKind::Record: return "record";
     }
     return "<invalid>";
 }
@@ -441,6 +443,12 @@ private:
             (!valid(type.symbol) || symbol(type.symbol).kind != SymbolKind::Enum ||
              type.arguments.size() != symbol(type.symbol).generics.size())) {
             report(span, "an enum type must name an enum declaration with its type arguments");
+        }
+        // A record type names a record declaration with its type arguments.
+        if (type.kind == TypeKind::Record &&
+            (!record_declaration(program_, type.symbol) ||
+             type.arguments.size() != symbol(type.symbol).generics.size())) {
+            report(span, "a record type must name a record declaration with its type arguments");
         }
         for (const auto& argument : type.arguments) {
             check_type_references(argument, span);
@@ -1624,6 +1632,9 @@ private:
         }
         case IrOp::Load: check_load(node, context); break;
         case IrOp::Field:
+            if (program_.records_erased && node.operands.size() == 1 &&
+                node.operands.front().type.kind == TypeKind::Record)
+                report(node.span, "a record's component is read by projection once records are erased");
             check_symbol_kind(node, {SymbolKind::Field}, "field");
             if (node.operands.size() > 1) {
                 report(node.span, "field access has more than one receiver");
@@ -1676,15 +1687,25 @@ private:
                                    node.operands[1].span, "element");
             }
             break;
-        case IrOp::Tuple:
-            if (node.type.kind != TypeKind::Tuple ||
-                !expect_operands(node, node.type.arguments.size(), "tuple construction")) {
-                if (node.type.kind != TypeKind::Tuple) report(node.span, "tuple construction needs a tuple type");
+        case IrOp::Tuple: {
+            // After erase_value_records a record is built as a tuple of
+            // its components (value_record.hpp).
+            const bool record = node.type.kind == TypeKind::Record && program_.records_erased;
+            if (record && !record_declaration(program_, node.type.symbol)) {
+                report(node.span, "tuple construction of a record type that names no record");
+                break;
+            }
+            const auto parts = aggregate_parts(program_, node.type);
+            if ((node.type.kind != TypeKind::Tuple && !record) ||
+                !expect_operands(node, parts.size(), "tuple construction")) {
+                if (node.type.kind != TypeKind::Tuple && !record)
+                    report(node.span, "tuple construction needs a tuple type");
                 break;
             }
             for (std::size_t i = 0; i < node.operands.size(); ++i)
-                require_assignable(node.operands[i].type, node.type.arguments[i], node.operands[i].span, "tuple element");
+                require_assignable(node.operands[i].type, parts[i], node.operands[i].span, "tuple element");
             break;
+        }
         case IrOp::Project:
         case IrOp::EnumProject:
             check_projection(node);
@@ -1827,6 +1848,11 @@ private:
             }
             break;
         case IrOp::Allocate:
+            if (node.type.kind == TypeKind::Record) {
+                if (program_.records_erased) report(node.span, "a record is built as a tuple once records are erased");
+                else check_record_construction(node);
+                break;
+            }
             expect_type(node, TypeKind::Object, "allocation");
             if (const auto allocated = valid(node.symbol) ? symbol(node.symbol).owner : node.type.symbol;
                 valid(allocated) && closure_environment(symbol(allocated)) &&
@@ -1940,6 +1966,28 @@ private:
     // among its nominal views: the converter reads and writes a field, and
     // dispatches a method, by its index in the owner, whatever object the
     // receiver holds.
+    // A record's construction (value_record.hpp): its header constructor,
+    // one argument per component, each of the component's type.
+    void check_record_construction(const IrNode& node) {
+        if (!record_declaration(program_, node.type.symbol)) {
+            report(node.span, "a construction of " + describe(node.type) + ", which is not a record");
+            return;
+        }
+        if (!valid(node.symbol) || symbol(node.symbol).owner != node.type.symbol || symbol(node.symbol).name != "init") {
+            report(node.span, "a record's construction names its record's constructor");
+            return;
+        }
+        const auto components = record_component_types(program_, node.type);
+        if (node.operands.size() != components.size()) {
+            report(node.span, "a construction of " + describe(node.type) + " has " +
+                                  std::to_string(node.operands.size()) + " component(s), expected " +
+                                  std::to_string(components.size()));
+            return;
+        }
+        for (std::size_t i = 0; i < components.size(); ++i)
+            require_assignable(node.operands[i].type, components[i], node.operands[i].span, "component");
+    }
+
     void check_member_receiver(const IrNode& node, const IrNode& receiver, std::string_view what) {
         if (!valid(node.symbol)) return;
         const auto owner = symbol(node.symbol).owner;
@@ -2444,9 +2492,11 @@ private:
     void check_projection(const IrNode& node) {
         if (!expect_operands(node, 1, "projection")) return;
         const auto& source = node.operands.front().type;
-        const auto* fields = &source.arguments;
+        const auto parts = aggregate_parts(program_, source);
+        const auto* fields = &parts;
         if (node.op == IrOp::Project) {
-            if (source.kind != TypeKind::Tuple) {
+            const bool record = source.kind == TypeKind::Record && program_.records_erased;
+            if (source.kind != TypeKind::Tuple && !record) {
                 report(node.span, "tuple projection requires a tuple");
                 return;
             }

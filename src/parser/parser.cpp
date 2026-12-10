@@ -2850,45 +2850,12 @@ private:
                               "'super.init(...)' first");
                 // The body is optional after a header.
                 if (!header || at("(")) {
-                const auto body_open = cursor_;
-                expect("(");
-                const auto open = cursor_ - 1;
-                const ClassBody class_body(*this);
-                removed_hook_clauses(result.kind == Declaration::Kind::Class       ? "a class"
-                                     : result.kind == Declaration::Kind::Interface ? "an interface"
-                                                                                   : "a module");
-                // Set when a member's error reached the end of the file.
-                bool member_failed_at_end = false;
-                bool member_failed = false;
-                std::size_t convert_members = 0;
-                while (!at_end() && !at(")")) {
-                    const auto member_start = cursor_;
-                    if (startup_member(result)) continue;
-                    Declaration member;
-                    try {
-                        member = tagged_declaration(result.kind);
-                    } catch (const Diagnostic& error) {
-                        recover(error, member_start);
-                        skip_accessor_clauses();
-                        member_failed_at_end = at_end();
-                        member_failed = true;
-                        continue;
-                    }
-                    if (!took_retired_cast(member, member_start) && member.name == "convert") ++convert_members;
-                    result.members.push_back(std::move(member));
-                }
-                report_retired_casts(result, open, convert_members, member_failed);
-                // Edge case 143 (docs/design/Records030.md): a member whose
-                // error ran to the end of the file has reported it; the body
-                // keeps its other members, as a record does (edge case 141).
-                // A body around such a member, or around such a record,
-                // stops in the same way.
-                if ((member_failed_at_end || unfinished_at_end_) && at_end())
-                    unfinished_at_end_ = true;
-                else
-                    expect(")");
-                if (!header && result.kind == Declaration::Kind::Class && !unfinished_at_end_)
-                    retired_set_shorthands(result, ShorthandPlace{class_token, header_place, body_open, cursor_ - 1});
+                    const auto body_open = cursor_;
+                    declaration_body(result, result.kind == Declaration::Kind::Class       ? "a class"
+                                             : result.kind == Declaration::Kind::Interface ? "an interface"
+                                                                                           : "a module");
+                    if (!header && result.kind == Declaration::Kind::Class && !unfinished_at_end_)
+                        retired_set_shorthands(result, ShorthandPlace{class_token, header_place, body_open, cursor_ - 1});
                 }
                 expand_constructor_shorthands(result);
             } else if (next_is_word(0, "derive") && cursor_ + 1 < tokens_.size() &&
@@ -3208,6 +3175,46 @@ private:
             if (i < tokens_.size() && tokens_[i].kind == TokenKind::Symbol && tokens_[i].text == "(") skip("(", ")");
         }
         return i < tokens_.size() && tokens_[i].kind == TokenKind::Symbol && tokens_[i].text == "|";
+    }
+
+    // The body of a class, interface, module or record, `( member* )`,
+    // from its '(' (Types.md, Classes). `kind` names the declaration in
+    // the removed hook clauses' error, such as "a record".
+    void declaration_body(Declaration& result, const char* kind) {
+        expect("(");
+        const auto open = cursor_ - 1;
+        const ClassBody class_body(*this);
+        removed_hook_clauses(kind);
+        // Set when a member's error reached the end of the file.
+        bool member_failed_at_end = false;
+        bool member_failed = false;
+        std::size_t convert_members = 0;
+        while (!at_end() && !at(")")) {
+            const auto member_start = cursor_;
+            if (startup_member(result)) continue;
+            Declaration member;
+            try {
+                member = tagged_declaration(result.kind);
+            } catch (const Diagnostic& error) {
+                recover(error, member_start);
+                skip_accessor_clauses();
+                member_failed_at_end = at_end();
+                member_failed = true;
+                continue;
+            }
+            if (!took_retired_cast(member, member_start) && member.name == "convert") ++convert_members;
+            result.members.push_back(std::move(member));
+        }
+        report_retired_casts(result, open, convert_members, member_failed);
+        // Edge case 143 (docs/design/Records030.md): a member whose
+        // error ran to the end of the file has reported it; the body
+        // keeps its other members, as a record does (edge case 141).
+        // A body around such a member, or around such a record,
+        // stops in the same way.
+        if ((member_failed_at_end || unfinished_at_end_) && at_end())
+            unfinished_at_end_ = true;
+        else
+            expect(")");
     }
 
     void removed_hook_clauses(const char* kind) {
@@ -4867,6 +4874,8 @@ private:
             }
             nesting::wrap(op_span);
             auto binary = make_expression(Expr::Kind::Binary, span_from(start), op);
+            // The operator of `===` and `!==`, which a record refuses (E0597).
+            if (op == "===" || op == "!==") binary.operator_span = op_span;
             binary.operands.push_back(std::move(left));
             binary.operands.push_back(std::move(right));
             left = std::move(binary);

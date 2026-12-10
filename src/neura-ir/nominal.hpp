@@ -56,7 +56,7 @@ inline std::vector<IrType> nominal_views(const IrProgram& program, const IrType&
                 pending.push_back({*bound});
             }
             if (declaration.bound) pending.push_back({*declaration.bound});
-        } else if (type.kind == TypeKind::Object) {
+        } else if (type.kind == TypeKind::Object || type.kind == TypeKind::Record) {
             for (auto interface = declaration.interfaces.rbegin(); interface != declaration.interfaces.rend(); ++interface) {
                 pending.push_back({substitute_type(*interface, declaration.generics, type.arguments)});
             }

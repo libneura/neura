@@ -1,14 +1,13 @@
-// Records (docs/design/Records030.md, Records).
+// Records (docs/lang/Types.md, Records).
 //
 // Included by lowering.cpp inside its anonymous namespace: these are members
-// of Lowering. The parser built a record's fields and its expanded
-// constructor. Here a record becomes a class: it is declared from a copy of
-// its declaration that has three more members, the value members `equals`,
-// `hash_code` and `to_string`, whose bodies are written as source would write
-// them once the field types are known (fill_record_members). A hand-written
-// class with the same members builds the same image apart from names. The
-// record implies #Final and #Immutable, carries class.record, and its
-// generated members carry `generated`.
+// of Lowering. A record is declared as a class symbol carrying class.record,
+// so that its components (the header's fields), its methods, its static
+// members and its interfaces are found as a class's are, but its type has
+// the kind Record: a value, never a reference (value_record.hpp). Its one
+// constructor is the header's; a construction is written without `new`.
+// `equals`, `hash_code` and `to_string` are the intrinsic value members, as
+// a tuple's are, so a record declares none of them.
 
 namespace record_syntax {
 
@@ -138,7 +137,20 @@ void Lowering::check_record_syntax(const Declaration& decl) const {
     static constexpr std::string_view reserved[] = {"init", "deinit", "equals", "hash_code", "to_string", "instance"};
     std::map<std::string, const Declaration*> seen;
     for (const auto& member : decl.members) {
-        if (member.kind != DeclKind::Binding) continue;
+        const auto where = member.name_span.value_or(member.span);
+        if (member.kind == DeclKind::Function && !member.generated &&
+            std::ranges::find(reserved, member.name) != std::end(reserved))
+            throw Diagnostic(where, "invalid record declaration").with_code("E0570")
+                .label(member.name == "init" || member.name == "deinit"
+                           ? "a record has no '" + member.name + "': its header is its one constructor"
+                           : "'" + member.name + "' is a record's own value member")
+                .help(member.name == "init" || member.name == "deinit" ? "remove it, or declare a class"
+                                                                       : "rename the method");
+        if (member.kind == DeclKind::Binding && !member.component && !member.static_member)
+            throw Diagnostic(where, "invalid record declaration").with_code("E0570")
+                .label("a record's instance fields are its components")
+                .help("declare '" + member.name + "' as a component in the header, or make it 'static'");
+        if (member.kind != DeclKind::Binding || !member.component) continue;
         const auto at = member.name_span.value_or(member.span);
         if (std::ranges::find(reserved, member.name) != std::end(reserved))
             throw Diagnostic(at, "invalid record declaration").with_code("E0570")
@@ -160,26 +172,12 @@ void Lowering::check_record_syntax(const Declaration& decl) const {
 }
 
 // After the record's class symbol and its written members are declared:
-// declares the value members, whose bodies check_record writes, and the
-// record's attributes.
+// the record's attribute, which names its header constructor.
 void Lowering::declare_record(SymbolId id, const Declaration& decl) {
     const auto& at = decl.record->keyword;
-    auto& members = record_members_[id];
-    auto& equals = generated_declarations_.emplace_back(record_syntax::method(at, "equals", "bool"));
-    Parameter other{};
-    other.span = at;
-    other.name = "other";
-    other.type = record_syntax::type(at, "class");
-    equals.parameters.push_back(std::move(other));
-    members.push_back(&equals);
-    members.push_back(&generated_declarations_.emplace_back(record_syntax::method(at, "hash_code", "uint32")));
-    members.push_back(&generated_declarations_.emplace_back(record_syntax::method(at, "to_string", "string")));
-    for (const auto* member : members) declare(*member, id, SymbolKind::Field);
     const auto init = own_member(id, "init");
     set_attribute(symbol(id), AttributeId::ClassRecord, attribute_symbol(init));
-    const auto generated = attribute_list({attribute_text("record"), attribute_span(at)});
-    set_attribute(symbol(init), AttributeId::Generated, generated);
-    for (const auto* member : members) set_attribute(symbol(own_member(id, member->name)), AttributeId::Generated, generated);
+    set_attribute(symbol(init), AttributeId::Generated, attribute_list({attribute_text("record"), attribute_span(at)}));
 }
 
 void Lowering::lower_record_members(SymbolId id) {
@@ -188,10 +186,11 @@ void Lowering::lower_record_members(SymbolId id) {
     for (const auto* member : found->second) lower_declaration(own_member(id, member->name));
 }
 
-// The written tags of a record and the #Final and #Immutable it implies.
+// The written tags of a record and the #Final it implies: no class
+// extends a record.
 std::vector<TagSyntax> Lowering::record_tags(const Declaration& decl) const {
     auto tags = decl.tags;
-    for (const auto* implied : {"Final", "Immutable"}) {
+    for (const auto* implied : {"Final"}) {
         if (std::ranges::any_of(tags, [&](const TagSyntax& tag) { return tag.name == implied; })) continue;
         TagSyntax tag{};
         tag.span = decl.record->keyword;
@@ -339,188 +338,33 @@ void Lowering::check_closed_declarations(const Declaration& decl, const Declarat
     for (const auto& member : decl.members) check_closed_declarations(member, &decl);
 }
 
-// Why a field of type `type` cannot be held by a record, or nothing when it
-// can (Records030.md, the record-eligible types). `inner` names the part of
-// the type that fails, when it is not the type itself.
-std::optional<std::string> Lowering::record_ineligible(const IrType& type, IrType& inner,
-                                                       std::vector<IrType> path) const {
-    switch (type.kind) {
-    case TypeKind::Bool:
-    case TypeKind::Integer:
-    case TypeKind::Char:
-    case TypeKind::Float:
-    case TypeKind::String:
-        return std::nullopt;
-    case TypeKind::Tuple:
-        for (const auto& element : type.arguments) {
-            if (auto reason = record_ineligible(element, inner, path)) return reason;
-        }
-        return std::nullopt;
-    case TypeKind::Enum: {
-        if (!has_enum_payload(program_, type.symbol)) return std::nullopt;
-        // A finite nested application (Box<Box<T>>) descends into a
-        // written argument. Other revisits are inline cycles, checked by
-        // containment once the program is specialized.
-        const auto contains = [&](const auto& self, const IrType& parent) -> bool {
-            return std::ranges::any_of(parent.arguments, [&](const IrType& part) {
-                return part == type || self(self, part);
-            });
-        };
-        for (const auto& parent : path)
-            if (parent.symbol == type.symbol && !contains(contains, parent)) return std::nullopt;
-        path.push_back(type);
-        const auto arguments = enum_arguments(type);
-        for (const auto& item : program_.symbols) {
-            if (item.kind != SymbolKind::Variant || item.owner != type.symbol) continue;
-            for (const auto& payload : item.payload_types) {
-                const auto concrete = substitute(payload, arguments);
-                if (concrete == type) continue;
-                if (auto reason = record_ineligible(concrete, inner, path)) return reason;
-            }
-        }
-        return std::nullopt;
-    }
-    case TypeKind::Object:
-        if (record_class(type.symbol)) return std::nullopt;
-        inner = type;
-        if (type.name.starts_with('&')) return "a reference, which is not a value";
-        if (type.symbol < program_.symbols.size() && program_.symbols[type.symbol].kind == SymbolKind::Interface)
-            return "an interface, whose implementations need not be records";
-        if (type.symbol == root_class_) return "the umbrella type 'class', which holds any class";
-        if (is_function_value(type)) return "a function, which has no value equality";
-        return "a class that is not a record, whose fields need not be immutable values";
-    case TypeKind::Array:
-    case TypeKind::List:
-        inner = type;
-        return "mutable";
-    default:
-        inner = type;
-        if (is_function_value(type) || type.kind == TypeKind::Callable) return "a function, which has no value equality";
-        return "not a value a record can hold";
-    }
-}
-
-// Checks the field types of a record (E0571) and writes the bodies of its
-// value members, which depend on them.
+// Resolves the components of a record and checks their types (E0571): a
+// component holds any value but a primitive reference, which is not a
+// value of its own.
 void Lowering::check_record(SymbolId id) {
-    const auto found = record_members_.find(id);
-    if (found == record_members_.end()) return;
     const auto& decl = *entries_[id].declaration;
-    struct Field {
-        std::string name;
-        bool reference;
-    };
-    std::vector<Field> fields;
     for (const auto& member : decl.members) {
-        if (member.kind != DeclKind::Binding) continue;
+        if (member.kind != DeclKind::Binding || !member.component) continue;
         const auto field = own_member(id, member.name);
-        try {
-            resolve(field);
-        } catch (Diagnostic& error) {
-            // `let x = record(count: limit);` is a record: `record` is reserved.
-            if (error.code() == "E0421" && member.type && error.span.offset == member.type->span.offset)
-                error.help("a record component is 'name: Type'; 'record' is a reserved word, so 'record(...)' "
-                           "always begins a record");
-            throw;
-        }
+        resolve(field);
         const auto& type = symbol(field).type;
-        IrType inner = type;
-        if (const auto reason = record_ineligible(type, inner)) {
-            const auto at = member.type ? member.type->span : member.name_span.value_or(member.span);
-            auto error = Diagnostic(at, "field '" + member.name + "' has type '" + describe(type) +
-                                            "', which a record cannot hold").with_code("E0571");
-            if (inner != type) error.label("it holds '" + describe(inner) + "', " + *reason);
-            else error.label(*reason == "mutable" ? "a collection is mutable" : "'" + describe(type) + "' is " + *reason);
-            const bool immutable_class = inner.kind == TypeKind::Object && inner.symbol < program_.symbols.size() &&
-                program_.symbols[inner.symbol].kind == SymbolKind::Class &&
-                has_tag(program_.symbols[inner.symbol], TagId::Immutable);
-            if (immutable_class)
-                error.help("declare '" + describe(inner) + "' as a record, so that a record can hold it");
-            else
-                error.help("hold a record, a tuple or an enum of eligible types, or declare '" + decl.name +
-                           "' as an .Immutable class and not as a record");
-            throw error;
-        }
-        fields.push_back({member.name, type.kind == TypeKind::Object});
-    }
-    // The qualified name, as the runtime writes a class's name.
-    std::string qualified = symbol(id).name;
-    for (auto owner = symbol(id).owner; owner != no_symbol && symbol(owner).kind != SymbolKind::File;
-         owner = symbol(owner).owner) {
-        if (!is_static_scope(symbol(owner))) qualified = symbol(owner).name + "." + qualified;
-    }
-    namespace rs = record_syntax;
-    const auto& at = decl.record->keyword;
-    const auto self = [&](const std::string& field) { return rs::field(at, "$instance", field); };
-    // A class field is never absent, and an optional field is compared,
-    // hashed and printed as one value, absence included.
-    const auto value_member = [](Expr receiver, const std::string& name) {
-        auto result = rs::member(std::move(receiver), name);
-        result.implicit = true;
-        return result;
-    };
-    for (auto* generated : found->second) {
-        auto& member = *generated;
-        member.body.clear();
-        if (member.name == "equals") {
-            // if (!(other is R)) { return false; }
-            Statement guard{};
-            guard.kind = StmtKind::If;
-            guard.span = at;
-            guard.expressions.push_back(rs::make(ExprKind::Unary, at, "!", {rs::cast(rs::name(at, "other"), rs::type(at, decl.name), true)}));
-            guard.body.push_back(rs::expression_statement(StmtKind::Return, rs::make(ExprKind::Boolean, at, "false")));
-            member.body.push_back(std::move(guard));
-            // const $that = other as R;
-            member.body.push_back(rs::binding(at, "$that", std::nullopt, rs::cast(rs::name(at, "other"), rs::type(at, decl.name)), true));
-            std::optional<Expr> result;
-            for (const auto& item : fields) {
-                auto mine = self(item.name);
-                auto theirs = rs::field(at, "$that", item.name);
-                auto equal = rs::call(value_member(std::move(mine), "equals"), {std::move(theirs)});
-                result = result ? rs::binary("&&", std::move(*result), std::move(equal)) : std::move(equal);
-            }
-            member.body.push_back(rs::expression_statement(StmtKind::Return, std::move(*result)));
-        } else if (member.name == "hash_code") {
-            // Start with 1; for each field, 31 times the hash plus the field's
-            // hash, wrapping at 32 bits, computed in uint64 where nothing
-            // overflows.
-            member.body.push_back(rs::binding(at, "$hash", rs::type(at, "uint32"), rs::integer(at, "1"), false));
-            for (const auto& item : fields) {
-                auto hash = rs::call(value_member(self(item.name), "hash_code"));
-                auto wide = rs::cast(std::move(hash), rs::type(at, "uint64"));
-                auto product = rs::binary("*", rs::cast(rs::name(at, "$hash"), rs::type(at, "uint64")), rs::integer(at, "31"));
-                auto sum = rs::binary("+", std::move(product), std::move(wide));
-                auto masked = rs::binary("&", std::move(sum), rs::integer(at, "4294967295"));
-                member.body.push_back(rs::assignment(rs::name(at, "$hash"), rs::cast(std::move(masked), rs::type(at, "uint32"))));
-            }
-            member.body.push_back(rs::expression_statement(StmtKind::Return, rs::name(at, "$hash")));
-        } else {
-            // "R(a: text, b: text)"
-            std::optional<Expr> text;
-            const auto append = [&](Expr piece) {
-                text = text ? rs::binary("+", std::move(*text), std::move(piece)) : std::move(piece);
-            };
-            bool first = true;
-            for (const auto& item : fields) {
-                append(rs::string(at, (first ? qualified + "(" : std::string(", ")) + item.name + ": "));
-                first = false;
-                auto piece = rs::call(value_member(self(item.name), "to_string"));
-                append(std::move(piece));
-            }
-            append(rs::string(at, ")"));
-            member.body.push_back(rs::expression_statement(StmtKind::Return, std::move(*text)));
-        }
+        if (!is_primitive_reference(type)) continue;
+        const auto at = member.type ? member.type->span : member.name_span.value_or(member.span);
+        throw Diagnostic(at, "component '" + member.name + "' has type '" + describe(type) +
+                                 "', which a record cannot hold").with_code("E0571")
+            .label("'" + describe(type) + "' is a reference to storage, not a value")
+            .help("hold the value itself; a method that changes a record's component is declared 'mut'");
     }
 }
 
-// `destroy` of a record (E0514): copies share their children, so the
-// collector owns every record.
+// `destroy` of a record (E0514): a record is a value, stored in its words
+// wherever it is held, and owns no allocation of its own.
 void Lowering::reject_record_destroy(const IrNode& object) const {
-    if (object.type.kind != TypeKind::Object || !record_class(object.type.symbol)) return;
+    if (object.type.kind != TypeKind::Record) return;
     throw Diagnostic(object.span, "a record cannot be destroyed").with_code("E0514")
-        .label("'" + symbol(object.type.symbol).name + "' is a record")
-        .note("a copy shares the values of its source, so the collector owns every record")
-        .help("remove the 'destroy'; the record is collected when nothing refers to it");
+        .label("'" + describe(object.type) + "' is a record, a value")
+        .note("a record is stored in its words wherever it is held; nothing is allocated for it")
+        .help("remove the 'destroy'");
 }
 
 // `let P = record ();` and `let P = record (x, y: T);` are calls by the
@@ -536,19 +380,17 @@ void Lowering::record_call_help(const Expr& initializer, Diagnostic& error) {
         error.help("a record's components are not grouped: write 'a: T, b: T'");
 }
 
-// `with(source) { f: e, ... }` (Types.md, Records). The
-// copy is a scoped value: the source in a temporary; the read of its first
-// field, which traps as a field read through nil does before any
-// replacement runs and is the first field's value when it is not replaced;
-// the replacements in written order; the other fields that have no
-// replacement, read from the source in declaration order; and the generated
-// constructor with the values in declaration order. Nothing else allocates,
-// so the copy is one allocation, and it shares every child with its source.
+// `with(source) { f: e, ... }` (Types.md, Records). The copy is a scoped
+// value: the source in a temporary; the replacements in written order; the
+// components that have no replacement, read from the source in declaration
+// order; and the record's construction with the values in declaration
+// order. A record is a value, so nothing is allocated, and a component that
+// holds a reference holds the same object as the source's.
 IrNode Lowering::copy(const Expr& expr, Context& context) {
     const auto& source_expr = expr.operands.front();
     auto source = value(source_expr, context);
     const auto type = source.type;
-    if (type.kind != TypeKind::Object || !record_class(type.symbol)) {
+    if (type.kind != TypeKind::Record) {
         std::string what = describe(type);
         if (source.op == IrOp::Nil || source_expr.kind == ExprKind::Nil) what = "nil";
         else if (type.kind == TypeKind::TypeParameter) what = "the type parameter '" + describe(type) + "'";
@@ -561,7 +403,7 @@ IrNode Lowering::copy(const Expr& expr, Context& context) {
             .label("not a value of a record type");
         if (type.kind == TypeKind::Object && type.symbol < program_.symbols.size() &&
             symbol(type.symbol).kind == SymbolKind::Class && type.symbol != root_class_)
-            error.help("construct the class with 'new', or declare it as a record");
+            error.help("construct the class with 'new', or declare a record");
         else
             error.help("copy a value whose static type is a record");
         throw error;
@@ -569,11 +411,9 @@ IrNode Lowering::copy(const Expr& expr, Context& context) {
     const auto record = type.symbol;
     // The copy is a new record: its class is held to what `new` holds it to.
     check_constructed(record, expr.span, context, nullptr);
-    std::vector<SymbolId> fields;
-    for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
-        if (symbol(id).kind == SymbolKind::Field && symbol(id).owner == record) fields.push_back(id);
-    }
+    const auto fields = record_fields(program_, record);
     for (const auto field : fields) resolve(field);
+    const auto arguments = receiver_arguments(type, record);
     // Replacements: each names a field, once.
     std::map<std::string, std::size_t> replaced;
     for (std::size_t i = 1; i < expr.operands.size(); ++i) {
@@ -606,21 +446,18 @@ IrNode Lowering::copy(const Expr& expr, Context& context) {
     auto& body = result.body;
     auto held = save_temporary(std::move(source), body, context, "$copy.source", true);
     const auto read = [&](SymbolId field) {
-        auto place = node(IrOp::Field, expr.span, symbol(field).type);
+        auto place = node(IrOp::Field, expr.span, substitute(symbol(field).type, arguments));
         place.symbol = field;
         place.operands.push_back(held);
         return place;
     };
     std::vector<std::optional<IrNode>> values(fields.size());
-    // The read of the first field is the nil check.
-    auto first = save_temporary(read(fields.front()), body, context, "$copy.check", true);
-    if (!replaced.contains(symbol(fields.front()).name)) values.front() = std::move(first);
     for (std::size_t i = 1; i < expr.operands.size(); ++i) {
         const auto index = static_cast<std::size_t>(
             std::ranges::find_if(fields, [&](SymbolId id) { return symbol(id).name == expr.labels[i]; }) -
             fields.begin());
         // A copy: lowering the value can add symbols and move the table.
-        const auto field_type = symbol(fields[index]).type;
+        const auto field_type = substitute(symbol(fields[index]).type, arguments);
         expected_origin_ = ExpectedOrigin{name_span(fields[index]), "field '" + symbol(fields[index]).name +
                                                                         "' is declared here"};
         auto replacement = value(expr.operands[i], context, &field_type, true);
@@ -741,4 +578,188 @@ void Lowering::lower_header_constructor(SymbolId id, std::vector<IrNode>& initia
         body->instructions.push_back(std::move(store));
     }
     initializers = std::move(absent);
+}
+
+// A construction of record `type` (Types.md, Records): the header's
+// constructor with the arguments from `expr.operands[first]` on, named
+// arguments and defaults as for any call, evaluated in written order.
+IrNode Lowering::construct_record(const Expr& expr, Context& context, const IrType& type, std::size_t first) {
+    const auto id = type.symbol;
+    check_constructed(id, expr.span, context, nullptr);
+    const auto target = own_member(id, "init");
+    resolve(target);
+    auto result = node(IrOp::Allocate, expr.span, type);
+    result.symbol = select_overload(target, expr, first, receiver_arguments(type), context, result);
+    return finish_call(std::move(result));
+}
+
+// `new R(...)` and a `new` whose place expects a record (E0585): a record is
+// a value and is constructed without `new`. The construction is lowered on
+// as `R(...)`. The fix removes `new` and the blanks after it where the
+// record is written; a target-typed `new` names no record to write, so it
+// has no fix.
+void Lowering::retired_record_new(const Expr& expr, const IrType* expected) {
+    auto error = Diagnostic(Span{expr.span.file, expr.span.line, expr.span.column, expr.span.offset, 3},
+                            "a record is constructed without 'new'").with_code("E0585");
+    if (expected) {
+        error.label("this 'new' would construct the record " + describe(*expected))
+            .help("write the record's name in place of 'new', as in 'Point(1, 2)'");
+        report_retired_form(std::move(error));
+        return;
+    }
+    error.label("remove 'new'").note("a record is a value: it is stored in its words wherever it is held");
+    const auto& type_span = expr.type->span;
+    if (type_span.file == expr.span.file && type_span.offset > expr.span.offset) {
+        if (const auto removed = source_span(expr.span.file, expr.span.offset, type_span.offset - expr.span.offset))
+            error.suggest("remove 'new'", *removed, "", Applicability::MachineApplicable);
+    }
+    report_retired_form(std::move(error));
+}
+
+// `a == b` of two records of one type (Types.md, Records): their components
+// compared in declaration order, each as `==` compares its type, at any
+// depth of records, tuples, payload enums and optionals (an optional by
+// absence first), a float by IEEE 754 (`-0.0 == 0.0`, NaN unequal to
+// itself), and a class or interface reference as class `==` compares it.
+// A ValueEquals whose text is "==" carries that comparison; without the
+// text it is the value member `equals`, which compares floats by bit
+// pattern and class references with `equals`.
+IrNode Lowering::record_equality(IrNode left, IrNode right, const Span& span, bool equal) {
+    std::set<std::string> seen;
+    if (const auto problem = record_comparison_problem(left.type, seen))
+        throw Diagnostic(span, std::string("operator '") + (equal ? "==" : "!=") + "' is not defined for " +
+                                   describe(left.type))
+            .with_code("E0413")
+            .label(*problem)
+            .help("compare with 'a.equals(b)', which compares every component");
+    auto result = node(IrOp::ValueEquals, span, bool_type);
+    result.text = "==";
+    result.operands.push_back(std::move(left));
+    result.operands.push_back(std::move(right));
+    if (equal) return result;
+    auto negated = node(IrOp::Unary, span, bool_type);
+    negated.text = "!";
+    negated.operands.push_back(std::move(result));
+    return negated;
+}
+
+// Whether `==` and `.equals()` can differ on values of `type`: a float
+// (IEEE 754 against bit patterns) or a class or interface reference
+// (identity against `equals`) at any depth of its inline parts, a record's
+// components, a tuple's elements, an optional's payload and an enum's
+// payloads.
+static bool equality_differs(const IrProgram& program, const IrType& type, std::set<std::string>& seen) {
+    if (type.kind == TypeKind::Float) return true;
+    if (type.kind == TypeKind::Object) return !is_primitive_reference(type);
+    if (type.kind == TypeKind::Tuple) {
+        for (const auto& part : type.arguments)
+            if (equality_differs(program, part, seen)) return true;
+        return false;
+    }
+    if (type.kind == TypeKind::Record) {
+        if (!seen.insert(type_identity(type)).second) return false;
+        for (const auto& part : record_component_types(program, type))
+            if (equality_differs(program, part, seen)) return true;
+        return false;
+    }
+    if (type.kind == TypeKind::Enum && type.symbol < program.symbols.size()) {
+        if (!seen.insert(type_identity(type)).second) return false;
+        const auto& generics = program.symbols[type.symbol].generics;
+        for (const auto& item : program.symbols) {
+            if (item.kind != SymbolKind::Variant || item.owner != type.symbol) continue;
+            for (const auto& payload : item.payload_types)
+                if (equality_differs(program, substitute_type(payload, generics, type.arguments), seen)) return true;
+        }
+    }
+    return false;
+}
+
+// `===` or `!==` with a record operand, or an optional of one (E0597): a
+// record has no identity. The fix writes `==` (`!=`), which compares the
+// same components the same way, when no float and no class or interface
+// reference occurs at any depth of the type; otherwise `==` and `.equals()`
+// differ there, so the help names both and nothing is rewritten.
+void Lowering::reject_record_identity(const Expr& expr, const IrType& type) {
+    const auto* payload = optional_payload(type);
+    const auto& value = payload ? *payload : type;
+    if (value.kind != TypeKind::Record) return;
+    const bool negated = expr.operator_span && source_text(*expr.operator_span) == std::optional<std::string>("!==");
+    const std::string written = negated ? "!==" : "===";
+    auto error = Diagnostic(expr.operator_span.value_or(expr.span), "'" + written + "' is not defined for a record")
+                     .with_code("E0597")
+                     .label(describe(type) + " is a value and has no identity");
+    std::set<std::string> seen;
+    if (equality_differs(program_, value, seen)) {
+        error.note("'==' compares a float component by IEEE 754 and a class component by identity; "
+                   "'.equals()' compares a float by its bits and a class component with its 'equals'")
+            .help(std::string("compare with '") + (negated ? "!" : "") + "a.equals(b)' to keep this comparison, or "
+                  "with '" + (negated ? "!=" : "==") + "'");
+    } else if (expr.operator_span) {
+        error.suggest(std::string("compare the components with '") + (negated ? "!=" : "==") + "'",
+                      *expr.operator_span, negated ? "!=" : "==", Applicability::MachineApplicable);
+    }
+    throw error;
+}
+
+// Why `==` cannot compare records of `type`, or nothing: a component, at any
+// depth of records, tuples, optionals and payload enums, whose type `==`
+// does not compare (a list, an array, `any`, a function value, or a type
+// parameter, whose argument is not known here).
+std::optional<std::string> Lowering::record_comparison_problem(const IrType& type, std::set<std::string>& seen) {
+    const auto parts = [&](const std::vector<IrType>& types) -> std::optional<std::string> {
+        for (const auto& part : types)
+            if (auto problem = record_comparison_problem(part, seen)) return problem;
+        return std::nullopt;
+    };
+    switch (type.kind) {
+    case TypeKind::Integer:
+    case TypeKind::Float:
+    case TypeKind::Bool:
+    case TypeKind::String:
+        return std::nullopt;
+    case TypeKind::Object:
+        if (class_reference(type)) return std::nullopt;
+        break;
+    case TypeKind::Tuple:
+        return parts(type.arguments);
+    case TypeKind::Record:
+        if (!seen.insert(type_identity(type)).second) return std::nullopt;
+        return parts(record_component_types(program_, type));
+    case TypeKind::Enum: {
+        if (type.symbol >= program_.symbols.size() || !seen.insert(type_identity(type)).second) return std::nullopt;
+        const auto& generics = symbol(type.symbol).generics;
+        for (const auto& item : program_.symbols) {
+            if (item.kind != SymbolKind::Variant || item.owner != type.symbol) continue;
+            for (const auto& payload : item.payload_types)
+                if (auto problem = record_comparison_problem(substitute_type(payload, generics, type.arguments), seen))
+                    return problem;
+        }
+        return std::nullopt;
+    }
+    default:
+        break;
+    }
+    return "'==' does not compare a component of type " + describe(type);
+}
+
+// The record type that `R<A>(...)` constructs: the record with the call's
+// type arguments, or, for a generic record written without them, the
+// expected type when it is an instance of that record. A generic record
+// with neither is refused (E0417): its type arguments are not inferred
+// from the components here.
+IrType Lowering::written_record_type(const Expr& expr, Context& context, IrType record, const IrType* expected) {
+    const auto& generics = symbol(record.symbol).generics;
+    if (!expr.type_arguments.empty()) {
+        if (expr.type_arguments.size() != generics.size())
+            throw Diagnostic(expr.span, "the record " + record.name + " takes " + std::to_string(generics.size()) +
+                                            " type argument(s)").with_code("E0417");
+        record.arguments.clear();
+        for (const auto& argument : expr.type_arguments) record.arguments.push_back(type(argument, context));
+        return record;
+    }
+    if (generics.empty() || !record.arguments.empty()) return record;
+    if (expected && expected->kind == TypeKind::Record && expected->symbol == record.symbol) return *expected;
+    throw Diagnostic(expr.span, "the generic record " + record.name + " needs its type arguments here")
+        .with_code("E0417")
+        .help("write them after the name, as in '" + record.name + "<int>(...)'");
 }

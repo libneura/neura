@@ -135,6 +135,7 @@ bool never_absent_type(const IrType& type) {
 
 std::uint16_t type_minor(const IrType& type) {
     if (type.kind == TypeKind::Char) return nir_char_minor;
+    if (type.kind == TypeKind::Record) return nir_value_records_minor;
     if (never_absent_type(type)) return nir_non_null_minor;
     if (type.kind == TypeKind::Object && type.name.starts_with('&')) return 7;
     if (is_function_value(type) || (type.kind == TypeKind::Enum && !type.arguments.empty())) return 3;
@@ -776,10 +777,9 @@ public:
         position_ = magic.size();
         const auto major = u16();
         minor_ = u16();
-        if (major != nir_major_version || minor_ > nir_minor_version || minor_ == nir_reserved_minor) {
+        if (major != nir_major_version || minor_ > nir_minor_version) {
             fail("NeuraIR format " + std::to_string(major) + "." + std::to_string(minor_) +
-                 " is not supported; this reader accepts 1.0 through 1." + std::to_string(nir_reserved_minor - 1) +
-                 " and 1." + std::to_string(nir_reserved_minor + 1) + " through 1." + std::to_string(nir_minor_version));
+                 " is not supported; this reader accepts 1.0 through 1." + std::to_string(nir_minor_version));
         }
         // 1.11 and 1.12 belong to milestones merged beside this one and add
         // no operation here.
@@ -1085,10 +1085,11 @@ private:
     IrType type(std::size_t depth) {
         enter(depth);
         IrType value;
-        const auto max_kind = minor_ >= nir_char_minor ? TypeKind::Char
-                            : minor_ >= nir_any_minor  ? TypeKind::Any
-                            : aggregates_              ? TypeKind::Tuple
-                                                       : TypeKind::Callable;
+        const auto max_kind = minor_ >= nir_char_minor          ? TypeKind::Char
+                              : minor_ >= nir_value_records_minor ? TypeKind::Record
+                              : minor_ >= nir_any_minor           ? TypeKind::Any
+                              : aggregates_                       ? TypeKind::Tuple
+                                                                  : TypeKind::Callable;
         value.kind = static_cast<TypeKind>(tag(static_cast<std::uint8_t>(max_kind), "type kind"));
         value.name = text();
         value.symbol = reference();
@@ -1224,6 +1225,11 @@ private:
                 if (has_attribute(value, AttributeId::GeneratorResume) && minor_ < nir_lifetime_minor)
                     fail("symbol '" + value.name + "': generator.resume requires NeuraIR format 1." +
                          std::to_string(nir_lifetime_minor));
+                // A record before 1.23 was a final reference class, and is
+                // read as one: its values stay references, as written.
+                if (minor_ < nir_value_records_minor)
+                    std::erase_if(value.attributes,
+                                  [](const IrAttribute& item) { return item.id == AttributeId::ClassRecord; });
             }
         }
         return value;

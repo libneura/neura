@@ -29,6 +29,7 @@
 #include "neura-ir/pointer_safety.hpp"
 #include "neura-ir/task_analysis.hpp"
 #include "neura-ir/value_layout.hpp"
+#include "neura-ir/value_record.hpp"
 #include "neura-ir/verifier.hpp"
 #include "nvr/format.hpp"
 #include "nvr/names.hpp"
@@ -298,7 +299,9 @@ private:
     // The operands of a node that carries one word for each value, evaluated
     // left to right, an inline value boxed.
     std::vector<Operand> boxed_operands(const IrNode& node);
-    Operand value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span);
+    Operand value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span,
+                         bool compare = false);
+    Operand class_identity(const Values& operands);
     Values external_call(const IrNode& node);
     Values bound_host_call(const IrNode& node);
     Values kernel_call(const IrNode& node);
@@ -333,7 +336,7 @@ private:
     void compile_concatenate();
     void compile_hash_text();
     void compile_char_text();
-    void compile_value_member(IrOp op);
+    void compile_value_member(IrOp op, bool compare = false);
     void compile_boundary();
     void compile_unbox_collection();
     void append_text_bytes(const Operand& buffer, const Operand& text, const Span& span);
@@ -467,7 +470,7 @@ public:
     std::uint32_t kernel_entry(SymbolId function, const Span& where);
     std::uint32_t function(const FunctionOrigin& origin);
     FunctionOrigin constructor(SymbolId cls, SymbolId selected = no_symbol) const;
-    FunctionOrigin value_function(IrOp op, const IrType& type, const Span& span);
+    FunctionOrigin value_function(IrOp op, const IrType& type, const Span& span, bool compare = false);
     // The function that a one-word boundary calls for `origin`: itself, or a
     // boundary function when it takes or returns an inline value.
     FunctionOrigin boundary_origin(const FunctionOrigin& origin);
@@ -745,6 +748,7 @@ std::uint32_t Converter::type_of(const IrType& type, const Span& where) {
             .with_code("E0801");
     case TypeKind::Any:
     case TypeKind::Tuple:
+    case TypeKind::Record:
     case TypeKind::Module:
     case TypeKind::Callable:
         break;
@@ -863,7 +867,7 @@ std::uint32_t Converter::box_layout(const IrType& type, const Span& where) {
     // One field for each element, an element that is inline being a box of
     // its own, or for each word of an enum.
     for (const auto& field : parts)
-        result.fields.push_back(type.kind == TypeKind::Tuple && inline_value(field) ? boxed_type(field, where) : type_of(field, where));
+        result.fields.push_back(is_aggregate(type) && inline_value(field) ? boxed_type(field, where) : type_of(field, where));
     image_.layouts[index] = std::move(result);
     return index;
 }
@@ -874,7 +878,7 @@ std::uint32_t Converter::boxed_type(const IrType& value, const Span& where) {
 
 std::uint32_t Converter::payload_box_type(const IrType& payload, const Span& where) {
     // An enum's box layout is already one field per value word.
-    if (payload.kind != TypeKind::Tuple) return boxed_type(payload, where);
+    if (!is_aggregate(payload)) return boxed_type(payload, where);
     const auto existing = std::ranges::find(payload_boxes_, payload, &std::pair<IrType, std::uint32_t>::first);
     if (existing != payload_boxes_.end()) return type_index({nvr::TypeKind::Object, 0, existing->second});
     // Reserve the index first: a field may be a box word of this payload.
@@ -1146,12 +1150,12 @@ std::uint32_t Converter::kernel_entry(SymbolId function, const Span& where) {
     return index;
 }
 
-FunctionOrigin Converter::value_function(IrOp op, const IrType& type, const Span& span) {
+FunctionOrigin Converter::value_function(IrOp op, const IrType& type, const Span& span, bool compare) {
     using Entry = std::pair<IrType, Span>;
     const auto found = std::ranges::find(value_types_, type, &Entry::first);
     const auto id = static_cast<SymbolId>(found - value_types_.begin());
     if (found == value_types_.end()) value_types_.emplace_back(type, span);
-    const auto role = op == IrOp::ValueEquals ? Role::ValueEquals :
+    const auto role = op == IrOp::ValueEquals ? (compare ? Role::ValueCompare : Role::ValueEquals) :
         op == IrOp::ValueHash ? Role::ValueHash : Role::ValueText;
     return {role, id, no_symbol};
 }
@@ -2004,6 +2008,7 @@ void Converter::names() {
         case Role::HashText: names.functions.push_back("string hash_code"); break;
         case Role::CharText: names.functions.push_back("char to_string"); break;
         case Role::ValueEquals: names.functions.push_back("aggregate equals"); break;
+        case Role::ValueCompare: names.functions.push_back("record =="); break;
         case Role::ValueHash: names.functions.push_back("aggregate hash_code"); break;
         case Role::ValueText: names.functions.push_back("aggregate to_string"); break;
         case Role::Start: names.functions.push_back("start " + qualified(origin.symbol)); break;
@@ -2112,7 +2117,8 @@ std::optional<bool> Converter::declared_nullability(SymbolId id, const IrType& t
 }
 
 bool Converter::value_member(Role role) {
-    return role == Role::ValueEquals || role == Role::ValueHash || role == Role::ValueText;
+    return role == Role::ValueEquals || role == Role::ValueCompare || role == Role::ValueHash ||
+           role == Role::ValueText;
 }
 
 void Converter::source_map() {
@@ -2567,7 +2573,7 @@ Operand FunctionCompiler::box_words(const IrType& value, const Values& words, st
     std::vector<Operand> fields;
     const auto parts = c_.box_fields(value, span);
     for (const auto& part : parts) {
-        if (value.kind == TypeKind::Tuple && c_.inline_value(part)) fields.push_back(box_words(part, words, cursor, span));
+        if (is_aggregate(value) && c_.inline_value(part)) fields.push_back(box_words(part, words, cursor, span));
         else fields.push_back(words[cursor++]);
     }
     const auto type = c_.boxed_type(value, span);
@@ -2590,7 +2596,7 @@ Values FunctionCompiler::unbox(const IrType& value, Operand handle, const Span& 
     const auto parts = c_.box_fields(value, span);
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const auto& part = parts[i];
-        const bool nested = value.kind == TypeKind::Tuple && c_.inline_value(part);
+        const bool nested = is_aggregate(value) && c_.inline_value(part);
         const auto type = nested ? c_.boxed_type(part, span) : c_.type_of(part, span);
         const auto field = state(nvr::StateOp::ReadField, static_cast<std::uint32_t>(i), {resolve(handle)}, type, span);
         if (nested) {
@@ -2675,7 +2681,7 @@ bool FunctionCompiler::needs_region(const IrNode& node) {
     if (node.op == IrOp::Allocate && local_object(node)) return true;
     if (node.op == IrOp::Block || node.op == IrOp::TaskScope || node.op == IrOp::Loop) return false;
     if (!c_.has_managed_backing(node) &&
-        (node.type.kind == TypeKind::Array || node.type.kind == TypeKind::Tuple || node.type.kind == TypeKind::Enum) &&
+        (node.type.kind == TypeKind::Array || is_aggregate(node.type) || node.type.kind == TypeKind::Enum) &&
         (node.op == IrOp::Collection || node.op == IrOp::RepeatCollection || node.op == IrOp::Call ||
          node.op == IrOp::VirtualCall || node.op == IrOp::SchedulerCall) &&
         has_array_word(result_types(node.type, node.span))) return true;
@@ -3554,7 +3560,9 @@ Operand FunctionCompiler::expression(const IrNode& node) {
     case IrOp::ValueEquals:
     case IrOp::ValueHash:
     case IrOp::ValueText:
-        return value_member(node.op, node.operands.front().type, sequence(node.operands), node.span);
+        // A ValueEquals whose text is "==" is a record's `==`.
+        return value_member(node.op, node.operands.front().type, sequence(node.operands), node.span,
+                            node.op == IrOp::ValueEquals && node.text == "==");
     case IrOp::Nil:
         return immediate(c_.type_of(node.type, node.span), 0);
     case IrOp::ClassHash:
@@ -4377,8 +4385,28 @@ std::string describe_value_type(const IrType& type) {
     return type.name;
 }
 
-Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span) {
+// The one place a record's `==` compares a class or interface reference
+// (or an optional one, nil being its absent form): by identity, the handles'
+// lanes, as class `==` compares them. A policy-carrying reference has a
+// second word, which is not compared.
+Operand FunctionCompiler::class_identity(const Values& operands) {
+    const auto& left = operands.front();
+    const auto& right = operands[operands.size() / 2];
+    const auto boolean = c_.scalar(nvr::TypeKind::Bool);
+    return described(bits(boolean, {equal(current().synth.circuit(), lanes(left), lanes(right))}),
+                     binary_form("==", boolean, left, right));
+}
+
+Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span,
+                                       bool compare) {
     const bool equality = op == IrOp::ValueEquals;
+    if (compare && type.kind == TypeKind::Object) return class_identity(operands);
+    if (compare && type.kind == TypeKind::Float) {
+        const auto boolean = c_.scalar(nvr::TypeKind::Bool);
+        return described(bits(boolean, {float_compare(current().synth.circuit(), lanes(operands[0]), lanes(operands[1]),
+                                                      float_of(type), FloatComparison::Equal)}),
+                         binary_form("==", boolean, operands[0], operands[1]));
+    }
     // A generic value member reaches conversion with its specialized operand
     // type. Only reachable code is converted, so an unused generic member,
     // such as an interface method copied for dispatch, is not rejected.
@@ -4392,7 +4420,7 @@ Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<
     // An inline value or a collection is compared, hashed and printed by a
     // function over its words or elements.
     if ((type.kind != TypeKind::Object && c_.inline_value(type)) || type.kind == TypeKind::Array || type.kind == TypeKind::List)
-        return invoke(c_.value_function(op, type, span), std::move(operands), result_type, span);
+        return invoke(c_.value_function(op, type, span, compare), std::move(operands), result_type, span);
     if (type.kind != TypeKind::Object) return scalar_member(op, type, std::move(operands), span);
 
     if (c_.inline_value(type)) operands.erase(operands.begin() + 1);
@@ -4930,13 +4958,20 @@ void FunctionCompiler::append_text_bytes(const Operand& buffer, const Operand& s
     begin(next, span);
 }
 
-void FunctionCompiler::compile_value_member(IrOp op) {
+void FunctionCompiler::compile_value_member(IrOp op, bool compare) {
     const auto [type, span] = c_.value_type(origin_.symbol);
     const bool equality = op == IrOp::ValueEquals;
     const bool hashing = op == IrOp::ValueHash;
     const bool inline_value = c_.inline_value(type);
     const bool enumeration = type.kind == TypeKind::Enum;
-    const bool tuple = type.kind == TypeKind::Tuple;
+    const bool tuple = is_aggregate(type);
+    // A record (value_record.hpp) prints as `Name(x: 1, y: 2)`, with its
+    // qualified name, as its type's text does.
+    const bool record = type.kind == TypeKind::Record;
+    std::vector<std::string> component_names;
+    if (record)
+        for (const auto field : record_fields(c_.program(), type.symbol))
+            component_names.push_back(c_.symbol(field).name);
     // An inline value arrives as its words, and an equality takes the words
     // of both operands; a collection arrives as one handle.
     const auto input = inline_value ? c_.word_types(type, span) : std::vector<std::uint32_t>{c_.type_of(type, span)};
@@ -4961,6 +4996,9 @@ void FunctionCompiler::compile_value_member(IrOp op) {
         Values contents;
         // A tuple is written as the source spells it, `(1, "a")` and `(7,)`;
         // an array or a list in brackets.
+        if (record)
+            for (const char ch : record_qualified_name(c_.program(), type.symbol))
+                contents.push_back(immediate(byte, static_cast<unsigned char>(ch)));
         if (!enumeration) contents.push_back(immediate(byte, tuple ? '(' : '['));
         buffer = state(nvr::StateOp::AllocateCollection, list, std::move(contents), list, span);
     }
@@ -4974,7 +5012,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     };
     // One element or component of the operand(s): its words, left then right.
     const auto process = [&](const IrType& field, Values operands) {
-        const auto value = value_member(op, field, std::move(operands), span);
+        const auto value = value_member(op, field, std::move(operands), span, compare);
         if (equality) {
             require_equal(value);
         } else if (hashing) {
@@ -5224,6 +5262,11 @@ void FunctionCompiler::compile_value_member(IrOp op) {
                 append(',');
                 append(' ');
             }
+            if (!equality && !hashing && record && i < component_names.size()) {
+                for (const char ch : component_names[i]) append(static_cast<unsigned char>(ch));
+                append(':');
+                append(' ');
+            }
             component(layout.parts[i], layout.elements[i]);
         }
     } else {
@@ -5294,7 +5337,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     } else if (hashing) {
         return_value(slot_operand(hash));
     } else {
-        if (tuple && type.arguments.size() == 1) append(',');
+        if (type.kind == TypeKind::Tuple && type.arguments.size() == 1) append(',');
         if (!enumeration) append(tuple ? ')' : ']');
         return_value(state(nvr::StateOp::ConstructText, text, {buffer}, text, span));
     }
@@ -5625,6 +5668,7 @@ void FunctionCompiler::compile() {
     case Role::HashText: compile_hash_text(); break;
     case Role::CharText: compile_char_text(); break;
     case Role::ValueEquals: compile_value_member(IrOp::ValueEquals); break;
+    case Role::ValueCompare: compile_value_member(IrOp::ValueEquals, true); break;
     case Role::ValueHash: compile_value_member(IrOp::ValueHash); break;
     case Role::ValueText: compile_value_member(IrOp::ValueText); break;
     case Role::Start: compile_start(); break;

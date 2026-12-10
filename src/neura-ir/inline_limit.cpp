@@ -1,4 +1,5 @@
 #include "inline_limit.hpp"
+#include "value_record.hpp"
 
 #include <algorithm>
 #include <set>
@@ -40,6 +41,11 @@ const IrType* oversized(ValueLayouts& layouts, const IrProgram& program, const I
             }
         }
         walking.erase(type.symbol);
+    }
+    // A record that holds an oversized component names that component.
+    if (type.kind == TypeKind::Record) {
+        for (const auto& component : record_component_types(program, type))
+            if (const auto* inner = oversized(layouts, program, component, walking)) return inner;
     }
     return &type;
 }
@@ -85,6 +91,7 @@ std::string describe_shape(const IrProgram& program, const IrType& type) {
         break;
     case TypeKind::Object:
     case TypeKind::Enum:
+    case TypeKind::Record:
         if (type.symbol < program.symbols.size()) return program.symbols[type.symbol].name;
         break;
     default:
@@ -96,13 +103,15 @@ std::string describe_shape(const IrProgram& program, const IrType& type) {
 Diagnostic inline_limit_diagnostic(const IrProgram& program, const IrType& type, const Span& span) {
     const auto shape = describe_shape(program, type);
     const auto words = ValueLayouts(program).value_words(type);
-    const auto kind = type.kind == TypeKind::Enum ? "the enum " : "the tuple ";
+    const auto kind = type.kind == TypeKind::Enum ? "the enum " : type.kind == TypeKind::Record ? "the record " : "the tuple ";
     auto error = Diagnostic(span, kind + shape + " has " + std::to_string(words) +
                                       " value words, more than the inline limit of " + std::to_string(max_inline_words))
                      .with_code("E0449");
     error.label("this type is stored inline");
     if (type.kind == TypeKind::Enum)
         error.help("hold the payloads of the largest variants in a class, which is a reference");
+    else if (type.kind == TypeKind::Record)
+        error.help("hold some of the components in a class, which is a reference; a record is never boxed");
     else
         error.help("hold the elements in a class, which is a reference, or group them in smaller tuples held by a class");
     return error;
@@ -121,11 +130,17 @@ void check_inline_limit(const IrProgram& program) {
         case SymbolKind::Global:
         case SymbolKind::Function:
         case SymbolKind::Variant:
+        case SymbolKind::Class:
             break;
         default:
             continue;
         }
         if (in_template(program, id)) continue;
+        if (item.kind == SymbolKind::Class) {
+            // A record is checked where it is declared, used or not.
+            if (record_declaration(program, id)) check_type(layouts, program, item.type, item.span);
+            continue;
+        }
         check_type(layouts, program, item.type, item.span);
         for (const auto& payload : item.payload_types) check_type(layouts, program, payload, item.span);
     }

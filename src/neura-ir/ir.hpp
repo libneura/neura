@@ -27,10 +27,18 @@ enum class TypeKind {
     // NeuraIR 1.12 (docs/design/Matching030.md): one value of a fixed set
     // of types together with which type it is (any.hpp).
     Any,
+    // NeuraIR nir_value_records_minor (value_record.hpp): a value record,
+    // a nominal value type whose words are its components'. `symbol` is the
+    // record's declaration (a class symbol carrying class.record) and
+    // `arguments` its type arguments (none after specialization, which
+    // names the record's instance). Its words are laid out as the tuple of
+    // its components' types.
+    Record,
     // NeuraIR minor nir_char_minor (docs/lang/Types.md, Characters): one Unicode scalar
     // value, a code point in 0..0x10FFFF that is not a surrogate. It is not
     // an integer: no arithmetic, and `as` converts it only to and from
-    // uint32. The converter gives it one uint32 word.
+    // uint32. The converter gives it one uint32 word. The kinds are in the
+    // order of their minors, so a reader's highest kind follows its minor.
     Char
 };
 
@@ -412,6 +420,9 @@ struct IrProgram {
     // information from lowering, for navigation and rename; not part of a
     // .nir file, and later stages leave it as lowering wrote it.
     std::vector<std::pair<Span, SymbolId>> name_uses{};
+    // Set by erase_value_records (value_record.hpp), after which a record
+    // is built by Tuple and read by Project; not part of a .nir file.
+    bool records_erased = false;
     std::vector<DerivedCodec> derived_codecs{};
     // Stylesheets and assets of the program's stylesheet forms and templates,
     // each once, and the stylesheets index.html links, in cascade order. Not

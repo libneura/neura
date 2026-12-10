@@ -1,4 +1,5 @@
 #include "specialize.hpp"
+#include "value_record.hpp"
 #include "optional_layout.hpp"
 
 #include "frozen.hpp"
@@ -519,7 +520,8 @@ private:
     // type that grows inside a generic wrapper such as W<[T, T]> is counted
     // as it grows. The count saturates.
     std::size_t parts(const IrType& type) const {
-        if (type.arguments.empty() && (type.kind == TypeKind::Object || type.kind == TypeKind::Enum)) {
+        if (type.arguments.empty() &&
+            (type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record)) {
             if (const auto found = instance_parts_.find(type.symbol); found != instance_parts_.end())
                 return found->second;
         }
@@ -614,7 +616,8 @@ private:
         if (is_function_value(result) && std::ranges::all_of(result.arguments, concrete)) {
             return callable_type(result, where);
         }
-        if ((result.kind == TypeKind::Object || result.kind == TypeKind::Enum) && result.symbol < original_symbols_ &&
+        if ((result.kind == TypeKind::Object || result.kind == TypeKind::Enum || result.kind == TypeKind::Record) &&
+            result.symbol < original_symbols_ &&
             !program_.symbols[result.symbol].generics.empty() && !result.arguments.empty() &&
             std::ranges::all_of(result.arguments, concrete)) {
             const auto instance = nominal_instance(result.symbol, result.arguments, where, context);
@@ -1780,8 +1783,12 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     for (const auto& instance : program.instances)
         if (instance.arguments.size() == 1 && is_library_optional(program, instance.generic))
             program.optional_instances.emplace(instance.instance, instance.arguments.front());
+    check_record_containment(program);
     expand_type_of(program);
     if (reflects) expand_reflection(program, &origins);
+    // A record is its components' words from here on (value_record.hpp),
+    // before a one-word optional is chosen: R? stays a tag and words.
+    erase_value_records(program);
     // C? is one word from here on (optional_layout.hpp), before anything
     // below reads a type's layout.
     if (limits.one_word_optionals) erase_reference_optionals(program);

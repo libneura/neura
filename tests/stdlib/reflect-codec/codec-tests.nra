@@ -221,13 +221,13 @@ let CodecTests = module (
             text);
         // A type that reaches itself is defined once.
         last node = schemas.json_schema_text(types.of<Node>());
-        test.assert(node.contains("\"next\":{\"$ref\":\"#/$defs/Node\"}"));
+        test.assert(node.contains("\"next\":{\"anyOf\":[{\"type\":\"null\"},{\"$ref\":\"#/$defs/Node\"}]}"));
     };
 
     export let test_protobuf_schema = func() -> void {
         last text = schemas.protobuf_schema(types.of<Order>());
         test.assert_equal_string(
-            "syntax = \"proto3\";\n\nmessage Address {\n    string city = 1;\n    int32 zip = 2;\n}\n\nenum Status {\n    STATUS_OPEN = 0;\n    STATUS_CLOSED = 1;\n}\n\nmessage Order {\n    int64 id = 1;\n    repeated string items = 2;\n    optional double discount = 3;\n    Address ship_to = 4;\n    Status status = 5;\n    uint32 small = 6;\n}\n",
+            "syntax = \"proto3\";\n\nmessage Address {\n    string city = 1;\n    int32 zip = 2;\n}\n\nenum Status {\n    STATUS_OPEN = 0;\n    STATUS_CLOSED = 1;\n}\n\nmessage Order {\n    int64 id = 1;\n    repeated string items = 2;\n    optional double discount = 3;\n    optional Address ship_to = 4;\n    Status status = 5;\n    uint32 small = 6;\n}\n",
             text);
     };
 

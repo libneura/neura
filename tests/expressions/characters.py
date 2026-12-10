@@ -255,9 +255,9 @@ class CharacterTests(unittest.TestCase):
         self.assertLess(minor('without-char', 'let n: uint32 = 65;\n'), CHAR_MINOR)
 
     def test_image_version(self):
-        # An image whose NAME section marks a char word declares NVR 1.15;
+        # An image whose NAME section marks a char word declares NVR 1.18;
         # one without the section, or without a char, keeps its lower
-        # version. A reader runs the marked image declared at 1.14 too:
+        # version. A reader runs the marked image declared at 1.16 too:
         # NAME is not read by execution.
         def minor(path):
             data = (self.root / path).read_bytes()
@@ -280,6 +280,30 @@ class CharacterTests(unittest.TestCase):
         (self.root / 'older.nvr').write_bytes(data[:6] + (CHAR_NVR_MINOR - 2).to_bytes(2, 'little') + data[8:])
         for image in ('marked.nvr', 'unmarked.nvr', 'older.nvr'):
             self.assertEqual(self.neura('run', image).stdout.replace('\r\n', '\n'), 'A\n', image)
+
+    def test_a_char_only_in_an_any_needs_no_newer_image(self):
+        # A char that only reaches an `any` carries the tag 15, which the
+        # converter writes as a constant and no runtime interprets
+        # (docs/runtime/NVR.md, Types): the image declares the version the
+        # same program declares with a uint32 there, marks no word, and so
+        # runs on a runtime older than char.
+        def minor(path):
+            return int.from_bytes((self.root / path).read_bytes()[6:8], 'little')
+        images = {}
+        for name, value in (('held', "'Z'"), ('number', '90u32')):
+            source = self.root / f'{name}.nra'
+            source.write_text('import Std.Io.Console as console;\nimport Std.Program as program;\n'
+                              'const kind = func(value: any) -> string => match.is (value) {\n'
+                              '    u: uint32 => "uint32 " + u.to_string(),\n    _ => "other",\n};\n'
+                              'let App = module:program.Entry (\n'
+                              '    export override let main = func(args: string[]) -> program.ExitCode {\n'
+                              f'        let held: any = {value};\n'
+                              '        console.print_line(kind(held));\n' + FOOTER, encoding='utf-8')
+            self.neura('build', '--no-optimize', source, '-o', f'{name}.nvr')
+            images[name] = self.neura('run', f'{name}.nvr').stdout.replace('\r\n', '\n')
+        self.assertEqual(images, {'held': 'other\n', 'number': 'uint32 90\n'})
+        self.assertEqual(minor('held.nvr'), minor('number.nvr'))
+        self.assertLess(minor('held.nvr'), CHAR_NVR_MINOR)
 
     def test_format_specs(self):
         for spec in ('x', 'c', 'd'):

@@ -201,7 +201,7 @@ const selected = func(entry: Entry?, skip_nil: bool) -> bool {
 
 const exhaustive = func(entry: Entry?) -> bool => match (entry) {
     nil => false,
-    _ => (entry as Entry).ready,  // maybe-nil entry
+    _ => entry.ready,  // non-nil entry
 };
 
 const rejects_nil_pattern = func(entry: Entry) -> bool => match (entry) {

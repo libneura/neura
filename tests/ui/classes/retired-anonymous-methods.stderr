@@ -1,0 +1,19 @@
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-methods.nra:3:12
+  |
+3 | let first: class (
+  |            ^^^^^ an anonymous class
+  |
+  = note: an anonymous class with methods, accessors, tags, a base, interfaces or fields that are not exported 'let' fields is a class of its own
+  = help: declare a named class, a record or a closure in its place
+
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-methods.nra:7:13
+  |
+7 | let second: class (
+  |             ^^^^^ an anonymous class
+  |
+  = note: an anonymous class with methods, accessors, tags, a base, interfaces or fields that are not exported 'let' fields is a class of its own
+  = help: declare a named class, a record or a closure in its place
+
+For more information about this error, try `neura explain E0298`.

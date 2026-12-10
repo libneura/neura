@@ -115,8 +115,11 @@ public:
     // The text under the primary span.
     Diagnostic& label(std::string text) & { edit().primary_label = std::move(text); return *this; }
     Diagnostic&& label(std::string text) && { return std::move(label(std::move(text))); }
-    // A secondary label, which may be in another file.
+    // A secondary label, which may be in another file. The generated file
+    // of an anonymous record has no text to show (Types.md, Anonymous
+    // records), so a label there is dropped.
     Diagnostic& label(Span at, std::string text) & {
+        if (at.file.starts_with("<anonymous record ")) return *this;
         edit().labels.push_back({std::move(at), std::move(text), false});
         return *this;
     }

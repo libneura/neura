@@ -58,7 +58,7 @@ let Meter = class (
 - **Not allowed** before a statement (`while`, `if`, an expression), a destructuring declaration, or `_`: `E0909` `expected a declaration after tags`.
 - Arguments are positional in the signature's order or named (`name: value`); a positional argument cannot follow a named one. A warning name accepts `unused_result` or `"unused-result"` or its code `W0003`.
 - Tag validation: unknown tag `E0900` (the fix suggests the right name), wrong target `E0901`, bad arguments `E0902`–`E0905`, repeated `E0906`, contradictory pair such as `Inline` with `NoInline` `E0907`, reserved `E0908`.
-- A tag on a member of an anonymous class makes that body a class of its own (it no longer matches the same fields written elsewhere).
+- An anonymous record's fields take documentation tags only (`E0570`); declare a named record for any other tag.
 
 ## What the compiler does with a tag
 

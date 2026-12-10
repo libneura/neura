@@ -244,8 +244,8 @@ let CoreTests = module (
     // The descriptor of a value agrees with typeof, which describes an object of a class it cannot name by its
     // static type (Expressions030 ec829ffd).
     export let test_descriptor_agrees_with_typeof = func() -> void {
-        last anonymous: Base = new class : Base ( export let extra: int32 = 1; )();
-        test.assert(types.of_value(anonymous).info() == typeof(anonymous));
+        last derived: Base = new Circle();
+        test.assert(types.of_value(derived).info() == typeof(derived));
         test.assert(types.of_value(Holder.kept).info() == typeof(Holder.kept));
         last shape: Shape = new Circle();
         test.assert(types.of_value(shape).info() == typeof(shape));

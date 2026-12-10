@@ -1,0 +1,10 @@
+error[E0570]: invalid record declaration
+ --> $DIR/anonymous-observed-tag.nra:1:39
+  |
+1 | const elapsed = func(reading: record (.Unit("ms") elapsed: int)) -> int => reading.elapsed;
+  |                                       ^^^^^^^^^^^ reflection and codecs read the tag 'Unit' of a field
+  |
+  = note: every anonymous record with these field names is one type, whose fields keep no tags; only documentation tags may be written on them
+  = help: declare a named record, as in 'const Reading = record (.Unit("ms") elapsed: int);'
+
+For more information about this error, try `neura explain E0570`.

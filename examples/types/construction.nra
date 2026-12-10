@@ -1,4 +1,4 @@
-// Target-typed new, typed destructuring, and anonymous classes.
+// Target-typed new, typed destructuring, and anonymous records.
 // backend-cli builds and runs it; see docs/lang/ObjectLifecycle.md and
 // docs/lang/Types.md.
 import Std.Io.Console as console;
@@ -15,12 +15,9 @@ let Account = class (
     };
 );
 
-// A parameter can repeat the fields of an anonymous class: every
-// fields-only body with the same fields is the same class.
-const summary = func(totals: class (
-    export let count: int;
-    export let sum: int;
-)) -> string {
+// A parameter can repeat the fields of an anonymous record: every
+// anonymous record type with the same fields is the same type.
+const summary = func(totals: record (count: int, sum: int)) -> string {
     return totals.count.to_string() + " accounts, " + totals.sum.to_string() + " in total";
 };
 
@@ -36,14 +33,10 @@ let Construction = module:program.Entry (
         let savings: Account = new("Ada", 250);
         let checking, spare: Account = open_account("Grace"), new;
 
-        // An anonymous class: its field initializers run when `new` creates it.
-        let totals: class (
-            export let count: int = 0;
-            export let sum: int = 0;
-        ) = new;
+        // An anonymous record: a value, copied with a field replaced.
+        let totals = record { count: 0, sum: 0 };
         for (let account: Account in [empty, savings, checking, spare]) {
-            totals.count += 1;
-            totals.sum += account.balance;
+            totals = with(totals) { count: totals.count + 1, sum: totals.sum + account.balance };
         }
         console.print_line(savings.owner + " has " + savings.balance.to_string());
         console.print_line(checking.owner + " has " + checking.balance.to_string());

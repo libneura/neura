@@ -2,7 +2,8 @@
 // Target-typed new; Types.md, Accessors): a `last` field initialized with
 // `new(...)`, a setter given `new` (the field's type is the expected type, and
 // the setter runs once), typed destructuring of two `new` values updated
-// through accessors, and an anonymous class with `const` and `last` fields.
+// through accessors, an anonymous record, and a class with `const` and
+// `last` fields.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -50,6 +51,19 @@ let Ledger = class (
     };
 );
 
+let Ticket = class (
+    export const prefix = "T-";
+    export last id: int;
+    export last issued: Account = new("kay");
+    export let label: string = "";
+        | get: prefix + label;
+        | set: label = value;
+
+    export let init = func() {
+        id = 7;
+    };
+);
+
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         last first: Account = new;
@@ -68,21 +82,10 @@ let Main = module:program.Entry (
         b.count++;
         console.print_line(a.count.to_string() + " " + b.count.to_string());
 
-        last point: class (export let x: int = 1; export let y: int = 2;) = new;
+        last point: record (x: int, y: int) = record { x: 1, y: 2 };
         console.print_line("point " + point.x.to_string() + "," + point.y.to_string());
 
-        let ticket: class (
-            export const prefix = "T-";
-            export last id: int;
-            export last issued: Account = new("kay");
-            export let label: string = "";
-                | get: prefix + label;
-                | set: label = value;
-
-            export let init = func() {
-                id = 7;
-            };
-        ) = new;
+        let ticket: Ticket = new;
         ticket.label = "seven";
         console.print_line(ticket.label + " " + ticket.id.to_string() + " " + ticket.issued.name);
         return program.ExitCode.Ok;

@@ -1,6 +1,0 @@
-// An assignment cannot run the field initializers that the binding's
-// anonymous class writes (E0533).
-let point: class (export let x: int = 1;) = new;
-const reset = func() {
-    point = new;
-};

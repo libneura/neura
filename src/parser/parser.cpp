@@ -682,6 +682,8 @@ private:
             expect(")");
             expect("->");
             result.arguments.push_back(type());
+        } else if (at_anonymous_record_type()) {
+            result = anonymous_record_type();
         } else if (at_anonymous_class()) {
             result = anonymous_class();
         } else if (match("class")) {
@@ -849,7 +851,9 @@ private:
             body->members.push_back(std::move(member));
         }
         report_retired_casts(*body, open, convert_members, false);
+        const auto close = cursor_;
         expect(")");
+        retired_anonymous_class(*body, start, close);
         retired_set_shorthands(*body, ShorthandPlace{start, std::nullopt, std::nullopt, std::nullopt});
         expand_constructor_shorthands(*body);
         body->span = span_from(start);
@@ -5641,6 +5645,7 @@ private:
         // its parentheses, which is the copy's error. Elsewhere, as in the
         // call `with(3)`, it is read as the name it may not be, and lowering
         // reports E0284 with its rename.
+        if (at_record_value()) return record_value(start);
         if (at_contextual("with") && (copy_follows() ||
                                       (cursor_ + 1 < tokens_.size() &&
                                        tokens_[cursor_ + 1].kind == TokenKind::Identifier)))

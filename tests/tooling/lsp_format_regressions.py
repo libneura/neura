@@ -52,15 +52,15 @@ class EditorFormattingTests(unittest.TestCase):
                            and notification['params']['uri'] == path.as_uri()]
                 self.assertTrue(reports[-1])
 
-    def test_valid_shorthand_and_anonymous_class_still_format(self):
+    def test_valid_shorthand_and_anonymous_record_still_format(self):
         path = self.root / 'valid.nra'
         source = ('const run=func->int=>1;'
-                  'let value:class(export let count:int=1;)=new;')
+                  'let value:record(count:int)=record{count:1};')
         self.client.open(path, source)
         edits = self.formatting(path, 'textDocument/formatting')
         self.assertEqual(len(edits), 1)
         self.assertIn('func -> int => 1;', edits[0]['newText'])
-        self.assertIn(') = new;', edits[0]['newText'])
+        self.assertIn('let value: record (count: int) = record { count: 1 };', edits[0]['newText'])
 
     def test_dot_tags_format_and_the_retired_hash_sigil_is_left_alone(self):
         path = self.root / 'tags.nra'

@@ -1,0 +1,13 @@
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-type.nra:3:25
+  |
+3 | const area = func(size: class (export let width: int; export let height: int;)) -> int {
+  |                         ^^^^^ an anonymous class
+  |
+  = note: a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and 'record { x: 1 }' a value of it, whose fields are 'last'
+help: write the anonymous record type
+  |
+3 | const area = func(size: record (width: int, height: int)) -> int {
+  |                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0298`.

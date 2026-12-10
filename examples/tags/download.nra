@@ -1,4 +1,4 @@
-// Tags together with `last` fields, accessors, and anonymous classes
+// Tags together with `last` fields, accessors, and anonymous records
 // (docs/lang/Tags.md, docs/lang/Types.md). The tags go above a declaration;
 // a field's accessor clauses stay indented under it.
 import Std.Io.Console as console;
@@ -39,6 +39,13 @@ let Download = class (
     };
 );
 
+// A tagged field with an accessor needs a class of its own.
+let Backoff = class (
+    .Unit("ms")
+    export let delay: int = 250;
+        | get: delay;
+);
+
 let Example = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let download = new Download("https://example.com/data");
@@ -47,20 +54,10 @@ let Example = module:program.Entry (
         .Unit("bytes")
         last limit: int = 1024;
 
-        // Fields only: the same class wherever these fields are written.
-        let progress: class (
-            export let done: int = 0;
-            export let total: int = 0;
-        ) = new;
-        progress.total = limit;
-        progress.done = limit / 4;
+        // An anonymous record: the same type wherever these fields are written.
+        let progress: record (done: int, total: int) = record { done: limit / 4, total: limit };
 
-        // A tagged member makes this body a class of its own.
-        let backoff: class (
-            .Unit("ms")
-            export let delay: int = 250;
-                | get: delay;
-        ) = new;
+        let backoff: Backoff = new;
 
         console.print_line(download.describe());
         console.print_line(progress.done.to_string() + "/" + progress.total.to_string());

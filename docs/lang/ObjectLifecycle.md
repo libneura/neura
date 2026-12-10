@@ -158,7 +158,7 @@ const make = func() -> Point {
 };
 ```
 
-[Anonymous classes](Types.md#anonymous-classes) describe which field initializers `new` runs for a class written in a type position.
+An [anonymous record](Types.md#anonymous-records) is a value written `record { x: 1 }`, never with `new`.
 
 ## Destruction
 

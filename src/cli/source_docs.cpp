@@ -541,6 +541,9 @@ std::string doxygen_type(const TypeSyntax& type) {
     } else if (type.name == "class" || type.anonymous) {
         // An anonymous class has no name to give Doxygen.
         result = "NeuraObject";
+    } else if (type.record_fields) {
+        // Nor has an anonymous record; it is a value.
+        result = "NeuraValue";
     } else {
         for (const auto character : type.name) {
             if (character == '.') result += "::";

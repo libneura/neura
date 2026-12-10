@@ -213,6 +213,11 @@ std::string describe(const IrType& type) {
         return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     if (type.arguments.empty()) return type.name;
+    if (type.kind == TypeKind::Record && anonymous_record_name(type.name)) {
+        std::vector<std::string> arguments;
+        for (const auto& argument : type.arguments) arguments.push_back(describe(argument));
+        return anonymous_record_text(type.name, arguments);
+    }
     // The library optional is written `T?`. A message has no program to tell it
     // from another enum named Optional, so it goes by name and shape.
     if (type.kind == TypeKind::Enum && type.name == "Optional" && type.arguments.size() == 1)
@@ -484,25 +489,12 @@ private:
     // Construction); every other one where a list is expected is E0450.
     std::set<const Expr*> constructed_lists_;
 
-    // Anonymous classes (Types.md, Anonymous classes). A fields-only
-    // class is interned by its fields; any other is one class per written
-    // occurrence. Bodies written as a binding's own annotation may give
-    // field initializers to a fields-only class.
-    std::map<std::string, SymbolId, std::less<>> structural_classes_;
-    std::map<const Declaration*, SymbolId> occurrence_classes_;
-    std::set<const Declaration*> binding_bodies_;
+    // The generic records of anonymous records declared during lowering,
+    // lowered after the files (lowering_records.inc).
     std::vector<SymbolId> pending_anonymous_;
-    std::map<SymbolId, std::size_t> anonymous_ordinals_;
-    std::map<SymbolId, std::string> anonymous_owners_;
     std::map<SymbolId, std::size_t> closure_ordinals_;
-    void mark_binding_annotation(const TypeSyntax& syntax);
-    IrType anonymous_class(const TypeSyntax& syntax, const Context& context);
-    std::string structural_key(SymbolId cls) const;
     std::string canonical_type(const IrType& type, bool lexical = false) const;
-    bool structural_class(const IrType& type) const;
     IrNode construct(const Expr& expr, Context& context, const IrType* expected);
-    IrNode construct_structural(const Expr& expr, Context& context, const IrType& object,
-                                const Declaration* body);
     IrNode construct_list(const Expr& expr, Context& context, const IrType& list);
     void require_new_for_list(const Expr& expr, const IrType* expected) const;
     IrNode destructure_source(const Statement& stmt, Context& context, std::vector<std::optional<IrType>>& declared);
@@ -1147,6 +1139,14 @@ private:
     bool record_class(SymbolId cls) const;
     void check_record_syntax(const Declaration& decl) const;
     void declare_record(SymbolId id, const Declaration& decl);
+    // Anonymous records (Types.md, Anonymous records); lowering_records.inc.
+    // The generic record of each set of field names, by its name.
+    std::map<std::string, SymbolId, std::less<>> anonymous_records_;
+    void check_anonymous_fields(const std::vector<std::pair<std::string, Span>>& fields, const Span& at) const;
+    void check_anonymous_field_type(const IrType& type, const std::string& name, const Span& at) const;
+    IrType anonymous_record(std::vector<std::pair<std::string, IrType>> fields);
+    IrType anonymous_record_type(const TypeSyntax& syntax, const Context& context);
+    IrNode record_value(const Expr& expr, Context& context, const IrType* expected);
     // Class headers (Types.md, Class headers); lowering_records.inc.
     std::map<SymbolId, SymbolId> header_constructors_;
     // The number of instructions of a header's constructor that it writes
@@ -2074,8 +2074,11 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
         std::vector<IrType> signature;
         for (const auto& part : syntax.arguments) signature.push_back(type(part, context));
         result = callable_type(std::move(signature), syntax.span);
+    } else if (syntax.record_fields) {
+        result = anonymous_record_type(syntax, context);
     } else if (syntax.anonymous) {
-        result = anonymous_class(syntax, context);
+        // The parser reports every anonymous class (E0298).
+        throw Diagnostic(syntax.span, "the anonymous class is retired").with_code("E0298");
     } else if (syntax.name == "class") {
         result = symbol(root_class()).type;
     } else if (auto builtin = primitive(syntax.name)) {
@@ -2341,15 +2344,6 @@ void Lowering::require_type(const IrType& actual, const IrType& expected, const 
                                                           *optional_payload(*payload) == actual)
         error.help("a lift adds exactly one optional layer: cast to " + describe(*payload) + " first, 'value as " +
                    describe(*payload) + "'");
-    const auto distinct = [&](const IrType& type) {
-        return type.kind == TypeKind::Object && type.symbol < program_.symbols.size() && !structural_class(type) &&
-               has_attribute(symbol(type.symbol), AttributeId::ClassAnonymous);
-    };
-    if (distinct(actual) || distinct(expected)) {
-        error.note("an anonymous class with methods, a constructor, accessors, const or last fields, tagged "
-                   "members, a base, or interfaces is a type of its own at each place it is written")
-            .help("declare a named class and use it in both places");
-    }
     throw error;
 }
 
@@ -2429,8 +2423,6 @@ std::string Lowering::closure_owner_name(SymbolId owner) const {
     }
     if (item.kind == SymbolKind::Class && item.name.starts_with(stable_closure_prefix))
         return item.name.substr(stable_closure_prefix.size());
-    if (const auto found = anonymous_owners_.find(owner); found != anonymous_owners_.end())
-        return found->second;
 
     auto name = closure_name_component(item.name);
     if (item.overload_group != no_symbol) {
@@ -2771,7 +2763,6 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
         return;
     }
     if (!decl.type) throw Diagnostic(decl.span, "declaration needs a type or initializer").with_code("E0205");
-    if (decl.initializer) mark_binding_annotation(*decl.type);
     const auto retired_sites = retired_character_sites_.size();
     auto declared = type(*decl.type, ctx);
     if (const auto site = retired_character_since(retired_sites)) {
@@ -6305,6 +6296,8 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return construct(expr, context, expected);
     case ExprKind::Copy:
         return copy(expr, context);
+    case ExprKind::RecordValue:
+        return record_value(expr, context, expected);
     case ExprKind::NamedVariant: {
         const auto target = expression(expr.operands.front(), context);
         if (target.op != IrOp::Reference || target.symbol == no_symbol ||
@@ -7468,7 +7461,6 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         std::optional<IrType> declared;
         std::optional<Span> retired_site;
         if (declaration.type) {
-            mark_binding_annotation(*declaration.type);
             const auto sites = retired_character_sites_.size();
             declared = type(*declaration.type, context);
             retired_site = retired_character_since(sites);
@@ -8678,11 +8670,13 @@ void Lowering::seed(LinkedImports linked) {
         if (group != no_symbol && symbol(group).kind == SymbolKind::Function)
             entries_[group].overloads.push_back(id);
     }
-    // A fields-only anonymous class from a linked module is the class that
-    // the same fields written here denote.
+    // An anonymous record's generic record from a linked module is the one
+    // that the same field names written here denote.
     for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
-        if (structural_class(symbol(id).type) && symbol(id).type.symbol == id)
-            structural_classes_.emplace(structural_key(id), id);
+        if (record_class(id) && anonymous_record_name(symbol(id).name) && symbol(id).owner != no_symbol &&
+            symbol(symbol(id).owner).kind == SymbolKind::File &&
+            symbol(symbol(id).owner).name.starts_with(anonymous_record_file_prefix))
+            anonymous_records_.emplace(symbol(id).name, id);
     }
 }
 
@@ -8900,48 +8894,6 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 // Anonymous classes and target-typed `new` (Types.md, Anonymous classes;
 // ObjectLifecycle.md, Target-typed new).
 
-bool plain_anonymous(const TypeSyntax& syntax) {
-    return syntax.anonymous && syntax.suffixes.empty() && !syntax.reference;
-}
-
-// A body whose members are all plain `let` instance fields denotes a
-// structural class. A method, lifecycle function, static member, cast, base,
-// or interface, and also a `const` or `last` field, an accessor clause, or a
-// tag on a member (Tags.md), gives the class behaviour or attributes of its
-// own, so such a body is a class of its own at each place it is written. A
-// structural class has no tags, so two bodies with the same fields never
-// merge two different sets of tags.
-bool fields_only(const Declaration& body) {
-    if (body.base || !body.interfaces.empty()) return false;
-    return std::ranges::all_of(body.members, [](const Declaration& member) {
-        return member.kind == DeclKind::Binding && !member.static_member && !member.override_member &&
-               !member.constant && member.accessors.empty() && member.tags.empty() &&
-               !member.promote_import && member.overloads.empty() &&
-               member.name != "_" && member.name != "init" && member.name != "deinit" &&
-               !(member.initializer && member.initializer->kind == ExprKind::Import);
-    });
-}
-
-bool has_type_parameter(const IrType& type) {
-    return type.kind == TypeKind::TypeParameter || std::ranges::any_of(type.arguments, has_type_parameter);
-}
-
-// The identity of a type in a structural key: its symbol, not its name.
-std::string identity_key(const IrType& type) {
-    std::string result = std::to_string(static_cast<int>(type.kind)) + ":" + type.name + "#" +
-                         (type.symbol == no_symbol ? std::string("-") : std::to_string(type.symbol));
-    if (!type.arguments.empty()) {
-        result += "<";
-        for (const auto& argument : type.arguments) result += identity_key(argument) + ",";
-        result += ">";
-    }
-    return result;
-}
-
-std::string field_key(bool constant, const std::string& name, const IrType& type) {
-    return (constant ? "const " : "let ") + name + ":" + identity_key(type) + ";";
-}
-
 Span join_spans(const Span& first, const Span& last) {
     auto result = first;
     result.length = last.offset + last.length - first.offset;
@@ -8950,35 +8902,13 @@ Span join_spans(const Span& first, const Span& last) {
 
 #include "lowering_multiple.inc"
 
-void Lowering::mark_binding_annotation(const TypeSyntax& syntax) {
-    if (plain_anonymous(syntax)) binding_bodies_.insert(syntax.anonymous.get());
-}
-
-bool Lowering::structural_class(const IrType& type) const {
-    if (type.kind != TypeKind::Object || type.symbol >= program_.symbols.size()) return false;
-    const auto* found = find_attribute(symbol(type.symbol), AttributeId::ClassAnonymous);
-    return found && found->value.kind == AttributeValueKind::List && !found->value.items.empty() &&
-           found->value.items.front().kind == AttributeValueKind::Bool && found->value.items.front().integer != 0;
-}
-
 std::string Lowering::canonical_type(const IrType& type, bool lexical) const {
     // A type as every compilation spells it: a declared type by the identity
     // of its file and its qualified name, never by a symbol number.
     std::string result = std::to_string(static_cast<int>(type.kind)) + ":";
     if (type.symbol != no_symbol && type.symbol < program_.symbols.size() &&
         (type.kind == TypeKind::Object || type.kind == TypeKind::Enum)) {
-        if (lexical && structural_class(type)) {
-            // The generated file for a structural class can encode absolute
-            // source identities in its hash. Use its fields for closure names.
-            result += "class(";
-            for (const auto& field : program_.symbols) {
-                if (field.owner == type.symbol && field.kind == SymbolKind::Field) {
-                    result += field.constant ? "const " : "let ";
-                    result += field.name + ":" + canonical_type(field.type, true) + ";";
-                }
-            }
-            result += ")";
-        } else if (lexical) {
+        if (lexical) {
             result += closure_owner_name(type.symbol);
         } else {
             std::string qualified = symbol(type.symbol).name;
@@ -9002,150 +8932,6 @@ std::string Lowering::canonical_type(const IrType& type, bool lexical) const {
     return result;
 }
 
-std::string Lowering::structural_key(SymbolId cls) const {
-    std::string result;
-    for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
-        const auto& field = symbol(id);
-        if (field.owner == cls && field.kind == SymbolKind::Field)
-            result += field_key(field.constant, field.name, field.type);
-    }
-    return result;
-}
-
-IrType Lowering::anonymous_class(const TypeSyntax& syntax, const Context& context) {
-    auto& body = *syntax.anonymous;
-    if (const auto found = occurrence_classes_.find(&body); found != occurrence_classes_.end())
-        return symbol(found->second).type;
-    // The body sees the names of the module or file that encloses it.
-    auto owner = lexical_owner(context);
-    while (owner != no_symbol && symbol(owner).kind != SymbolKind::File &&
-           (symbol(owner).kind != SymbolKind::Module || is_static_scope(symbol(owner))))
-        owner = symbol(owner).owner;
-    const bool structural = fields_only(body);
-    const bool binding = binding_bodies_.contains(&body);
-    std::string fields;
-    std::string key;
-    std::vector<std::pair<const Declaration*, IrType>> resolved;
-    for (const auto& member : body.members) {
-        if (member.kind != DeclKind::Binding || member.static_member) continue;
-        const auto at = member.name_span.value_or(member.span);
-        if (structural) {
-            if (!member.type)
-                throw Diagnostic(at, "field '" + member.name + "' of a fields-only anonymous class needs a type")
-                    .with_code("E0534")
-                    .label("'" + member.name + "' has no type annotation")
-                    .note("the types of its fields are what identify a fields-only anonymous class")
-                    .help("write the type after the name, as in '" + member.name + ": int'");
-            if (!member.exported)
-                throw Diagnostic(at, "field '" + member.name + "' of a fields-only anonymous class is not exported")
-                    .with_code("E0532")
-                    .label("nothing can read or write '" + member.name + "'")
-                    .note("only the methods of a class can use its unexported fields, and this class has none")
-                    .suggest("export the field",
-                             Span{member.span.file, member.span.line, member.span.column, member.span.offset, 0},
-                             "export ", Applicability::MachineApplicable);
-            if (member.initializer && !binding)
-                throw Diagnostic(member.initializer->span,
-                                 "this field initializer of a fields-only anonymous class never runs")
-                    .with_code("E0530")
-                    .label("never evaluated")
-                    .label(syntax.span, "this class is not the annotation of a binding that 'new' initializes")
-                    .note("a fields-only anonymous class takes its field initializers from the annotation of the "
-                          "'let', 'const', or 'last' binding that a 'new' initializes; written anywhere else, they "
-                          "would never run")
-                    .help("remove the initializer, and write it where a binding declared with this class is "
-                          "initialized with 'new'");
-        }
-        if (member.type && member.initializer) mark_binding_annotation(*member.type);
-        std::optional<IrType> field;
-        if (member.type) {
-            field = type(*member.type, context);
-            if (has_type_parameter(*field))
-                throw Diagnostic(member.type->span,
-                                 "an anonymous class cannot use a type parameter of an enclosing declaration")
-                    .with_code("E0531")
-                    .label("the type of '" + member.name + "' uses a type parameter")
-                    .note("an anonymous class is not generic, and it is not part of the generic declaration "
-                          "that encloses it")
-                    .help("declare a generic class, as in 'let Box = class<T> ( ... );', and use 'Box<T>' here");
-            if (field->kind == TypeKind::Void)
-                throw Diagnostic(member.type->span, "a field cannot have type void").with_code("E0416");
-        }
-        const std::string keyword = member.last ? "last " : member.constant ? "const " : "";
-        fields += (fields.empty() ? "" : ", ") + keyword + member.name +
-                  (field ? ": " + describe(*field) : std::string());
-        if (structural) {
-            key += field_key(member.constant, member.name, *field);
-            resolved.emplace_back(&member, *field);
-        }
-    }
-    auto name = "class(" + fields + ")";
-    if (structural) {
-        if (const auto found = structural_classes_.find(key); found != structural_classes_.end()) {
-            occurrence_classes_.emplace(&body, found->second);
-            return symbol(found->second).type;
-        }
-        // The class belongs to a file of its own, named after a hash of its
-        // fields, with every span at the start of that file. Every program
-        // and prebuilt module that writes these fields then declares the
-        // same file, and linking coalesces it like any shared file.
-        std::string canonical;
-        for (const auto& [member, field_type] : resolved)
-            canonical += "let " + member->name + ":" + canonical_type(field_type) + ";";
-        std::uint64_t hash = 14695981039346656037ull;
-        for (const auto byte : canonical) {
-            hash ^= static_cast<unsigned char>(byte);
-            hash *= 1099511628211ull;
-        }
-        constexpr std::string_view digits = "0123456789abcdef";
-        std::string file_name = "<anonymous class ";
-        for (int shift = 60; shift >= 0; shift -= 4) file_name += digits[(hash >> shift) & 15];
-        file_name += ">";
-        const Span at{file_name, 1, 1, 0, 0};
-        const auto file = add(SymbolKind::File, file_name, at);
-        const auto cls = add(SymbolKind::Class, name, at, file);
-        symbol(cls).type = {TypeKind::Object, name, cls, {}};
-        symbol(cls).base = root_class();
-        name_spans_.emplace(cls, body.name_span.value_or(body.span));
-        for (const auto& [member, field_type] : resolved) {
-            const auto field = add(SymbolKind::Field, member->name, at, cls);
-            symbol(field).type = field_type;
-            symbol(field).constant = member->constant;
-            symbol(field).exported = true;
-            name_spans_.emplace(field, member->name_span.value_or(member->span));
-            if (const auto [earlier, added] = entries_[cls].names.emplace(member->name, field); !added)
-                throw Diagnostic(member->name_span.value_or(member->span),
-                                 "duplicate declaration of '" + member->name + "'")
-                    .with_code("E0302")
-                    .label("'" + member->name + "' is declared again here")
-                    .label(name_span(earlier->second), "'" + member->name + "' is first declared here")
-                    .help("rename one of them");
-        }
-        add_attribute(symbol(cls), AttributeId::ClassAnonymous, anonymous_class_payload(true, name, at));
-        structural_classes_.emplace(std::move(key), cls);
-        occurrence_classes_.emplace(&body, cls);
-        return symbol(cls).type;
-    }
-    // Any other body is a class of its own, named after where it is written.
-    auto file_name = std::string_view(body.span.file);
-    if (const auto slash = file_name.find_last_of("/\\"); slash != std::string_view::npos)
-        file_name.remove_prefix(slash + 1);
-    name += "@" + std::string(file_name) + ":" + std::to_string(body.span.line) + ":" +
-            std::to_string(body.span.column);
-    body.name = name;
-    const auto id = declare(body, owner, SymbolKind::Class);
-    entries_[owner].names.erase(name);
-    occurrence_classes_.emplace(&body, id);
-    const auto lexical = closure_owner(context);
-    const auto ordinal = ++anonymous_ordinals_[lexical];
-    anonymous_owners_.emplace(id, closure_owner_name(lexical) + "/$class" + std::to_string(ordinal));
-    add_attribute(symbol(id), AttributeId::ClassAnonymous, anonymous_class_payload(false, name, body.span));
-    for (const auto& member : body.members) prepare_promotions(member, id);
-    resolve(id);
-    pending_anonymous_.push_back(id);
-    return symbol(id).type;
-}
-
 IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* expected) {
     std::optional<ExpectedOrigin> origin;
     if (new_origin_ && new_origin_->first == &expr) origin = std::move(new_origin_->second);
@@ -9154,17 +8940,12 @@ IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* exp
     if (!expr.type && expected && expected->kind == TypeKind::Char) return retired_character_new(expr, context);
     if (expr.type) {
         if (names_retired_character(*expr.type, context)) return retired_character_new(expr, context);
-        // `new class ( ... )()`: the body written here is constructed.
-        mark_binding_annotation(*expr.type);
         auto object = type(*expr.type, context);
         if (object.kind == TypeKind::List) return construct_list(expr, context, object);
         if (object.kind == TypeKind::Record) {
             retired_record_new(expr);
             return construct_record(expr, context, object, 0);
         }
-        if (structural_class(object))
-            return construct_structural(expr, context, object,
-                                        plain_anonymous(*expr.type) ? expr.type->anonymous.get() : nullptr);
         return allocate(expr, context, &object);
     }
     if (expected && expected->kind == TypeKind::List) return construct_list(expr, context, *expected);
@@ -9197,32 +8978,6 @@ IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* exp
         error.help("name the class to construct, as in 'new T(...)'");
         throw error;
     }
-    if (structural_class(*expected)) {
-        const Declaration* body = nullptr;
-        if (origin && origin->syntax && plain_anonymous(*origin->syntax)) {
-            const auto found = occurrence_classes_.find(origin->syntax->anonymous.get());
-            if (found != occurrence_classes_.end() && found->second == expected->symbol)
-                body = origin->syntax->anonymous.get();
-        }
-        const bool initialized = body && std::ranges::any_of(body->members, [](const Declaration& member) {
-            return member.initializer.has_value();
-        });
-        if (!body || (initialized && !origin->initializes)) {
-            auto error = Diagnostic(expr.span, "this 'new' cannot tell which field initializers of " +
-                                               describe(*expected) + " to run")
-                .with_code("E0533")
-                .label("constructs a fields-only anonymous class");
-            if (origin && !origin->span.file.empty()) error.label(origin->span, origin->text);
-            error.note("a fields-only anonymous class takes its field initializers from the class body written in "
-                       "the annotation of the 'let', 'const', or 'last' binding that 'new' initializes, and here the "
-                       "type arrives without that body");
-            error.help("declare a binding with the class and initialize it with 'new', as in "
-                       "'let value: class ( ... ) = new;', or write the body after 'new', as in "
-                       "'new class ( ... )()'");
-            throw error;
-        }
-        return construct_structural(expr, context, *expected, origin->initializes ? body : nullptr);
-    }
     check_constructed(expected->symbol, expr.span, context, origin ? &*origin : nullptr);
     return allocate(expr, context, expected);
 }
@@ -9234,6 +8989,8 @@ IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* exp
 // file is named after is reached from another file.
 SymbolId Lowering::unnameable(SymbolId id, SymbolId scope) const {
     const auto file = source_file(program_, id);
+    // An anonymous record's file: every program writes its type.
+    if (file != no_symbol && symbol(file).name.starts_with(anonymous_record_file_prefix)) return no_symbol;
     for (auto item = id; item != no_symbol && item != file; item = symbol(item).owner) {
         const auto& entry = symbol(item);
         if (is_static_scope(entry)) continue;
@@ -9367,35 +9124,6 @@ void Lowering::require_new_for_list(const Expr& expr, const IrType* expected) co
         }
     }
     throw error;
-}
-
-IrNode Lowering::construct_structural(const Expr& expr, Context& context, const IrType& object,
-                                      const Declaration* body) {
-    auto allocation = allocate(expr, context, &object);
-    if (!body || std::ranges::none_of(body->members, [](const Declaration& member) {
-            return member.initializer.has_value();
-        }))
-        return allocation;
-    // Allocate, then run the initializers of this body in field order.
-    auto result = node(IrOp::ScopedValue, expr.span, object);
-    auto instance = save_temporary(std::move(allocation), result.body, context, "$object");
-    for (const auto& member : body->members) {
-        if (!member.initializer) continue;
-        const auto field = own_member(object.symbol, member.name);
-        auto place = node(IrOp::Field, member.initializer->span, symbol(field).type);
-        place.symbol = field;
-        place.operands.push_back(instance);
-        expected_origin_ = ExpectedOrigin{member.type->span, "expected because of this type", &*member.type, true};
-        // A copy: lowering the initializer can add symbols.
-        const auto field_type = symbol(field).type;
-        auto initial = value(*member.initializer, context, &field_type);
-        auto store = node(IrOp::Store, member.span);
-        store.operands.push_back(std::move(place));
-        store.operands.push_back(std::move(initial));
-        result.body.push_back(std::move(store));
-    }
-    result.body.push_back(std::move(instance));
-    return result;
 }
 
 // The tuple a destructuring takes apart: its single value. A tuple written

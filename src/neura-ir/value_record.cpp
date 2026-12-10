@@ -21,6 +21,33 @@ std::string record_qualified_name(const IrProgram& program, SymbolId record) {
     return qualified;
 }
 
+bool anonymous_record_name(std::string_view name) {
+    if (!name.starts_with(anonymous_record_prefix) || !name.ends_with(")")) return false;
+    return name.find(':') == std::string_view::npos;
+}
+
+std::vector<std::string> anonymous_record_fields(std::string_view name) {
+    std::vector<std::string> result;
+    if (!anonymous_record_name(name)) return result;
+    name.remove_prefix(anonymous_record_prefix.size());
+    name.remove_suffix(1);
+    while (!name.empty()) {
+        const auto comma = name.find(", ");
+        result.emplace_back(name.substr(0, comma));
+        if (comma == std::string_view::npos) break;
+        name.remove_prefix(comma + 2);
+    }
+    return result;
+}
+
+std::string anonymous_record_text(std::string_view name, const std::vector<std::string>& arguments) {
+    const auto fields = anonymous_record_fields(name);
+    if (fields.size() != arguments.size()) return std::string(name);
+    std::string result(anonymous_record_prefix);
+    for (std::size_t i = 0; i < fields.size(); ++i) result += (i ? ", " : "") + fields[i] + ": " + arguments[i];
+    return result + ")";
+}
+
 namespace {
 
 IrNode make_node(IrOp op, IrType type, const Span& span) {

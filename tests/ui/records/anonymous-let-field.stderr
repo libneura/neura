@@ -1,0 +1,13 @@
+error[E0570]: invalid record declaration
+ --> $DIR/anonymous-let-field.nra:1:42
+  |
+1 | const origin = func() -> record (x: int, let y: int) => record { x: 0, y: 0 };
+  |                                          ^^^ an anonymous record's fields are 'last'
+  |
+  = note: a field written 'let' could be assigned; an anonymous record has no such field
+help: remove 'let'
+  |
+1 | const origin = func() -> record (x: int, let y: int) => record { x: 0, y: 0 };
+  |                                          ----
+
+For more information about this error, try `neura explain E0570`.

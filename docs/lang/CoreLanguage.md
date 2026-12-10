@@ -34,7 +34,7 @@ const describe = func(value: int32) -> string {
 
 `last x = e;` and `last x: T = e;` behave like a local `const`: assigning `x` again is error `E0401`. `last x: T;` declares `x` without a value; its type is required (`E0444`). `last` is a [reserved word](#reserved-words). It introduces a declaration where a statement or member can start and an identifier follows it, as in `last x`, `export last x`, and `static last x`; it names only a member, so `items.last()` is a call and `let last = 3;` is [E0284](../diagnostics/E0284.md). `last` does not destructure: `last (a, b) = e;` and `last [a]: (T,) = e;` are error `E0536`, because an index into a binding named `last` cannot contain `,` or be followed by `:`; destructure with `const (a, b) = e;` instead. `last [i] = e;` stays an assignment to an element of `last`.
 
-An annotation names the type, so the value need not repeat it. `new` without a class constructs the annotated type ([target-typed `new`](ObjectLifecycle.md#target-typed-new)), a [multiple declaration](#multiple-declarations) gives each name its own type and value, and a destructuring declaration can annotate its names with a tuple type ([typed destructuring](Types.md#typed-destructuring)), and a class body can be written where a type is expected ([anonymous classes](Types.md#anonymous-classes)).
+An annotation names the type, so the value need not repeat it. `new` without a class constructs the annotated type ([target-typed `new`](ObjectLifecycle.md#target-typed-new)), a [multiple declaration](#multiple-declarations) gives each name its own type and value, and a destructuring declaration can annotate its names with a tuple type ([typed destructuring](Types.md#typed-destructuring)), and `record (x: int, y: int)` is a record type written where it is used ([anonymous records](Types.md#anonymous-records)).
 
 <!-- example: check -->
 ```neura
@@ -44,13 +44,10 @@ let Counter = class (
 
 let first: Counter = new;
 let low: Counter, high: int = new, 10;
-let point: class (
-    export let x: int = 0;
-    export let y: int = 0;
-) = new;
+let point: record (x: int, y: int) = record { x: 0, y: 0 };
 ```
 
-A declaration may be preceded by [tags](Tags.md), such as `#Deprecated(use_instead: "next")` or `#[Inline(always: true), Since("0.2.0")]`, on the lines above it. A tag tells the compiler how to treat the declaration: to warn at its uses, to restrict who may extend or use it, to require that its result be used, or to inline it. Tags apply to `let`, `const`, and `last` declarations alike, including a field written with [accessor clauses](Types.md#accessors) (the tags go above the field, the clauses below it) and the members of an [anonymous class](Types.md#anonymous-classes). `neura tags` lists them.
+A declaration may be preceded by [tags](Tags.md), such as `#Deprecated(use_instead: "next")` or `#[Inline(always: true), Since("0.2.0")]`, on the lines above it. A tag tells the compiler how to treat the declaration: to warn at its uses, to restrict who may extend or use it, to require that its result be used, or to inline it. Tags apply to `let`, `const`, and `last` declarations alike, including a field written with [accessor clauses](Types.md#accessors) (the tags go above the field, the clauses below it) and the fields of an [anonymous record](Types.md#anonymous-records), which take documentation tags only. `neura tags` lists them.
 
 Bindings are visible from their declaration to the end of their enclosing block; nested blocks introduce scopes. Duplicate names in the same scope are errors. A nested block, and a function body, may declare a name that an enclosing scope or a parameter already has; the new binding hides the outer one for the rest of its block. Whether shadowing stays allowed is an open language decision ([Status](Status.md#open-language-decisions)). Exported module and class members form their public interface; unexported members are accessible within their declaring module or class. Visibility and inheritance rules beyond these are not specified.
 
@@ -346,16 +343,14 @@ const clamp = func(
     return value;
 };
 
-// A group takes a type of any shape, and one anonymous class is one class.
-const same = func(a, b: class (export let count: int;)) {
-    a.count = b.count;
-};
+// A group takes a type of any shape.
+const same = func(a, b: record (count: int)) -> bool => a == b;
 const apply = func(f, g: func(int, int) -> int, pair: (int, string)[]) -> int => f(1, 2) + g(3, 4);
 ```
 
 | Rule | Detail |
 | --- | --- |
-| The type is parsed once. | Every parameter of a group has that one type, so an [anonymous class](Types.md#anonymous-classes) written in a group is one class, not one per name. |
+| The type is parsed once. | Every parameter of a group has that one type. |
 | Each parameter keeps its own name and tags. | A [tag](Tags.md) before a name applies to that name only. Diagnostics name the parameter, and the group's type keeps its own span. |
 | Grouping applies to every parameter list. | Functions, methods, constructors, function values and lambdas, and each alternative of an [overload group](#function-overloads). |
 | A variadic parameter is a group of one name, and it is last. | `func(a, b: int, items: ...string)` is valid. `func(a, items: ...string)` is `E0207`, because `a` would take the variadic type. |

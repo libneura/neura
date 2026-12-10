@@ -1,0 +1,6 @@
+const wide = func(point: record (x: int64, y: int64)) -> int64 => point.x;
+
+const call = func() -> int64 {
+    let point: record (x: int, y: int) = record { x: 1, y: 2 };
+    return wide(point);
+};

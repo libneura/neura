@@ -1101,7 +1101,9 @@ private:
             // skipped, as if the class derived from the next one up.
             for (auto above = item.base; valid(above) && above != root_ && base <= 0; above = symbol(above).base)
                 base = std::max(0, ord_or_any(symbol(above).type));
-            const auto open = item.name.find('<');
+            // An anonymous record is no generic instance to the program
+            // (Types.md, Anonymous records): its text names its fields.
+            const auto open = item.name.starts_with(anonymous_record_prefix) ? std::string::npos : item.name.find('<');
             if (open != std::string::npos) origin = item.name.substr(0, open);
         }
         if (type.kind == TypeKind::Enum && valid(type.symbol)) {

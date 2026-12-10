@@ -855,3 +855,180 @@ bool accessor_clause_form(AccessorClause& clause, Declaration::Kind owner) {
     advance();
     return true;
 }
+
+// Anonymous records (Types.md, Anonymous records). `record` begins an
+// anonymous record type in a type position when '(' follows it; a '{' there
+// is the value syntax written where a type goes, which is reported. Lowering
+// checks the fields (E0570): the parser reads a `let` word, a default value
+// and tags so that each is reported where it is written.
+//   type  := 'record' '(' field {',' field} [','] ')'
+//   field := {tag} ['let'] name ':' type ['=' expression]
+bool at_anonymous_record_type() const {
+    return at_contextual("record") && (next_is(1, "(") || next_is(1, "{"));
+}
+
+TypeSyntax anonymous_record_type() {
+    advance(); // record
+    if (at("{"))
+        throw Diagnostic(current().span, "an anonymous record type lists its fields in parentheses").with_code("E0202")
+            .label("'{' begins a record value, not a type")
+            .help("write the type as 'record (x: int, y: int)'; 'record { x: 1, y: 2 }' is a value of it");
+    expect("(");
+    auto fields = std::make_shared<std::vector<RecordTypeField>>();
+    TypeSyntax result{};
+    while (!at_end() && !at(")")) {
+        const nesting::Level level(current().span);
+        RecordTypeField field{};
+        field.tags = tag_list();
+        if (next_keyword(0, "let")) field.let_word = advance().span;
+        const auto& name = declared_name();
+        field.name = name.text;
+        field.name_span = name.span;
+        if (!at(":")) {
+            throw Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
+                             "expected ':' and a type after the field name")
+                .with_code("E0202")
+                .label(current().kind == TokenKind::End ? "expected ':' before the end of the file"
+                                                        : "expected ':', " + found_text(current()))
+                .help("an anonymous record's fields are written 'name: Type', as in 'record (x: int, y: int)'");
+        }
+        advance();
+        result.arguments.push_back(type());
+        if (at("=")) {
+            const auto equals = cursor_;
+            advance();
+            (void)expression();
+            field.default_value = span_from(equals);
+        }
+        fields->push_back(std::move(field));
+        if (!match(",")) break;
+    }
+    expect(")");
+    result.name = "[record]";
+    result.record_fields = std::move(fields);
+    return result;
+}
+
+// At `record` in an expression: a record value follows when '{' does, and
+// then '}' or a field name and ':'. `record` stays a name anywhere else.
+bool at_record_value() const {
+    if (!at_contextual("record") || !next_is(1, "{")) return false;
+    if (next_is(2, "}")) return true;
+    return cursor_ + 3 < tokens_.size() && tokens_[cursor_ + 2].kind == TokenKind::Identifier && next_is(3, ":");
+}
+
+// `record { name: value, ... }`: the values in written order.
+Expr record_value(std::size_t start) {
+    advance(); // record
+    advance(); // {
+    auto result = make_expression(Expr::Kind::RecordValue, tokens_[start].span);
+    while (!at("}")) {
+        if (current().kind != TokenKind::Identifier) {
+            if (current().kind == TokenKind::End) expected("'}'", "}");
+            throw Diagnostic(current().span, "expected a field name").with_code("E0202")
+                .label("expected a field name, " + found_text(current()))
+                .help("a record value lists its fields as 'name: value'");
+        }
+        const auto& name = advance();
+        if (!at(":")) {
+            throw Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
+                             "expected ':' after the field name").with_code("E0202")
+                .label(current().kind == TokenKind::End ? "expected ':' before the end of the file"
+                                                        : "expected ':', " + found_text(current()))
+                .help("a record value lists its fields as 'name: value'");
+        }
+        advance();
+        result.field_names.push_back(name.text);
+        result.field_spans.push_back(name.span);
+        result.operands.push_back(expression());
+        if (!match(",")) break;
+    }
+    expect("}");
+    result.span = span_from(start);
+    return result;
+}
+
+// Whether an anonymous class body holds only exported, typed `let` instance
+// fields: the body an anonymous record replaces (E0298).
+static bool fields_only_body(const Declaration& body) {
+    if (body.base || !body.interfaces.empty() || !body.hooks.empty() || body.members.empty()) return false;
+    return std::ranges::all_of(body.members, [](const Declaration& member) {
+        return member.kind == Declaration::Kind::Binding && !member.static_member && !member.override_member &&
+               !member.constant && !member.last && member.exported && member.type && member.accessors.empty() &&
+               member.tags.empty() && !member.promote_import && !member.cast_target && member.overloads.empty() &&
+               !member.component && member.name != "_" &&
+               !(member.initializer && member.initializer->kind == Expr::Kind::Import);
+    });
+}
+
+// The anonymous class is retired (E0298). `start` and `close` are the
+// tokens of `class` and of the ')' that ends the body. A fields-only body is
+// an anonymous record: the fix writes its type where no field has an
+// initializer; where every field has one and the class is constructed right
+// here, by `new class (...)()` or as the annotation of `= new`, it writes the
+// record value with the initializers, in written order, and the type. Any
+// other body has no fix: a named class, a record or a closure is the author's
+// choice.
+void retired_anonymous_class(const Declaration& body, std::size_t start, std::size_t close) {
+    const auto& keyword = tokens_[start].span;
+    auto error = Diagnostic(keyword, "the anonymous class is retired").with_code("E0298")
+                     .label("an anonymous class");
+    const auto file = SourceMap::global().find(keyword.file);
+    if (!fields_only_body(body) || !file) {
+        error.note("an anonymous class with methods, accessors, tags, a base, interfaces or fields that are not "
+                   "exported 'let' fields is a class of its own")
+            .help("declare a named class, a record or a closure in its place");
+        record(error);
+        return;
+    }
+    error.note("a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and "
+               "'record { x: 1 }' a value of it, whose fields are 'last'");
+    const auto text = [&](const Span& span) { return std::string(file_text(*file, span)); };
+    std::string type_text = "record (";
+    std::string value_text = "record { ";
+    std::size_t initialized = 0;
+    for (const auto& member : body.members) {
+        const bool first = &member == &body.members.front();
+        type_text += (first ? "" : ", ") + member.name + ": " + text(member.type->span);
+        value_text += (first ? "" : ", ") + member.name + ": " +
+                      (member.initializer ? text(member.initializer->span) : std::string("..."));
+        if (member.initializer) ++initialized;
+    }
+    type_text += ")";
+    value_text += " }";
+    const auto through = [&](std::size_t from, std::size_t to) {
+        auto span = tokens_[from].span;
+        span.length = tokens_[to].span.offset + tokens_[to].span.length - span.offset;
+        return span;
+    };
+    const bool all = initialized == body.members.size();
+    const bool constructed = start > 0 && tokens_[start - 1].kind == TokenKind::Keyword &&
+                             tokens_[start - 1].text == "new" && close + 2 < tokens_.size() &&
+                             tokens_[close + 1].text == "(" && tokens_[close + 2].text == ")";
+    const auto after_new = [&](std::size_t index) {
+        if (index >= tokens_.size()) return false;
+        const auto& token = tokens_[index];
+        return token.kind == TokenKind::End ||
+               (token.kind == TokenKind::Symbol &&
+                (token.text == ";" || token.text == "," || token.text == ")" || token.text == "]" ||
+                 token.text == "}"));
+    };
+    const bool annotation = close + 3 < tokens_.size() && tokens_[close + 1].text == "=" &&
+                            tokens_[close + 2].kind == TokenKind::Keyword && tokens_[close + 2].text == "new" &&
+                            after_new(close + 3);
+    if (constructed && all) {
+        error.suggest("construct the anonymous record", {{through(start - 1, close + 2), value_text}},
+                      Applicability::MachineApplicable);
+    } else if (annotation && all) {
+        error.suggest("write the anonymous record type and a value of it",
+                      {{through(start, close), type_text}, {tokens_[close + 2].span, value_text}},
+                      Applicability::MachineApplicable);
+    } else if (initialized == 0 && !constructed && !annotation) {
+        error.suggest("write the anonymous record type", through(start, close), type_text,
+                      Applicability::MachineApplicable);
+    } else {
+        error.help("write the type as '" + type_text + "', and construct each value with every field, as in '" +
+                   value_text + "'");
+    }
+    record(error);
+}

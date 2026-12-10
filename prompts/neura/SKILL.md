@@ -1,6 +1,6 @@
 ---
 name: neura
-description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, import statements, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), anonymous classes, `#` tags (`#NoDiscard`, `#Pure`, `synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
+description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, import statements, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), records and anonymous records, `#` tags (`#NoDiscard`, `#Pure`, `synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
 ---
 
 # Neura
@@ -27,7 +27,7 @@ Read the reference that matches the task before writing code. They are in `refer
 | File | Read it when |
 | --- | --- |
 | [references/syntax.md](references/syntax.md) | Writing any code: bindings and `last`, functions, overloads, variadics, closures, control flow, loops, operators, `===`, comparison chains, ranges, tuples and destructuring, enums, `match`, classes, statics, singletons, interfaces, generics, casts, primitive references, `nil`, `destroy`, tags, doc comments. |
-| [references/classes.md](references/classes.md) | Writing a class: choosing a field's form, `last` fields, accessors, target-typed `new`, typed destructuring, anonymous classes, and their error codes. |
+| [references/classes.md](references/classes.md) | Writing a class: choosing a field's form, `last` fields, accessors, target-typed `new`, typed destructuring, anonymous records, and their error codes. |
 | [references/tags.md](references/tags.md) | Any `#` tag: syntax and placement, what each implemented tag checks, informational and reserved tags, and which tags a public API carries. |
 | [references/modules.md](references/modules.md) | Import statements, `import * from` and wildcards, module interfaces and inheritance, multi-file projects, `#Internal`, the program entry point and exit codes, initialization order, prebuilt `.nir` modules. |
 | [references/stdlib.md](references/stdlib.md) | Using `Std.*`: the module-per-type pattern, which members are fields, `#NoDiscard`, console output and formatting, strings, `Optional`/`Result`/`Error`, collections, files, JSON, time, randomness, environment, logging, tests. |
@@ -116,11 +116,7 @@ let App = module:program.Entry (
             summary = board.open_count().to_string() + " open";
         }
 
-        let stats: class (
-            export let shown: int = 0;
-            export let label: string = "board";
-        ) = new;
-        stats.shown = board.limit;
+        let stats = record { shown: board.limit, label: "board" };
 
         console.println("{}: {} of {}, added both: {}", stats.label, summary, stats.shown, added);
         return program.ExitCode.Ok;

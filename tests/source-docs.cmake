@@ -210,58 +210,26 @@ if(NOT original_count EQUAL stub_count OR NOT stubs MATCHES "/// Read-only outsi
     message(FATAL_ERROR "Doxygen filter mishandled accessor clauses\n${stubs}")
 endif()
 
-# An anonymous class is summarized by its fields with their written types,
-# and a typed destructuring declaration gives each name its element type.
+# An anonymous record type is shown as written, and a typed destructuring
+# declaration gives each name its element type.
 set(anonymous "${TEST_DIR}/anonymous.nra")
 file(WRITE "${anonymous}" [=[
 /// A point.
-let point: class (
-    export let x: int = 1;
-    export let label: string = "p";
-) = new;
+let point: record (x: int, label: string) = record { x: 1, label: "p" };
 /// Shows a point.
-const show = func(p: class (export let x: int; export let label: string;)) -> string => p.label;
+const show = func(p: record (x: int, label: string)) -> string => p.label;
 /// A pair.
-let count: int, items: class (export let v: int;)[] = 1, [];
+let count: int, items: record (v: int)[] = 1, [];
 ]=])
 run_docs(index "${anonymous}")
-expect_json("let point: class(x: int, label: string)" files 0 symbols 0 signature)
-expect_json("show = func(p: class(x: int, label: string)) -> string" files 0 symbols 1 signature)
+expect_json("let point: record (x: int, label: string)" files 0 symbols 0 signature)
+expect_json("show = func(p: record (x: int, label: string)) -> string" files 0 symbols 1 signature)
 expect_json("let count: int" files 0 symbols 2 signature)
-expect_json("let items: class(v: int)[]" files 0 symbols 3 signature)
+expect_json("let items: record (v: int)[]" files 0 symbols 3 signature)
 run_docs(stubs --doxygen "${anonymous}")
-if(NOT stubs MATCHES "/// A point[.]\nNeuraObject point;" OR
-   NOT stubs MATCHES "/// Shows a point[.]\nstring show[(]NeuraObject p[)];")
-    message(FATAL_ERROR "Doxygen filter lost an anonymous class type\n${stubs}")
-endif()
-
-# An anonymous class with accessors, `last`, and `const` fields lists each
-# field with its keyword and its accessors, as a field signature does.
-set(anonymous_accessors "${TEST_DIR}/anonymous-accessors.nra")
-file(WRITE "${anonymous_accessors}" [=[
-/// The owner's record.
-let my_data: class (
-    export let data: string = "";
-        | set: data = value;
-        | get: data;
-
-    export let code = "XY729H08";
-        | get: code;
-) = new;
-/// A ticket.
-let ticket: class (export last id: int = 1; export const prefix = "T";) = new;
-]=])
-run_docs(index "${anonymous_accessors}")
-expect_json("let my_data: class(data: string { get; set }, code { get })" files 0 symbols 0 signature)
-expect_json("let ticket: class(last id: int, const prefix)" files 0 symbols 1 signature)
-run_docs(stubs --doxygen "${anonymous_accessors}")
-file(READ "${anonymous_accessors}" original)
-string(REGEX MATCHALL "\n" original_newlines "${original}")
-string(REGEX MATCHALL "\n" stub_newlines "${stubs}")
-list(LENGTH original_newlines original_count)
-list(LENGTH stub_newlines stub_count)
-if(NOT original_count EQUAL stub_count OR NOT stubs MATCHES "/// A ticket[.]\nNeuraObject ticket;")
-    message(FATAL_ERROR "Doxygen filter mishandled an anonymous class with accessors\n${stubs}")
+if(NOT stubs MATCHES "/// A point[.]\nNeuraValue point;" OR
+   NOT stubs MATCHES "/// Shows a point[.]\nstring show[(]NeuraValue p[)];")
+    message(FATAL_ERROR "Doxygen filter lost an anonymous record type\n${stubs}")
 endif()
 
 # Tags (docs/lang/Tags.md): a documentation comment before the tags, among

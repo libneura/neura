@@ -1,11 +1,12 @@
-// The accessor example of Types.md, Accessors, exactly as the language owner
-// specified it: an anonymous class whose fields have accessors, two of them
-// without a type annotation. Only the trap call is filled in.
+// The accessor example of Types.md, Accessors, as the language owner
+// specified it, with the anonymous class it was written with declared as a
+// named class (the anonymous class is retired): fields with accessors, two
+// of them without a type annotation. Only the trap call is filled in.
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Core.Failure as failure;
 
-let my_data: class (
+let MyData = class (
     export let data: string = "";
         | set: data = value;
         | get: data;
@@ -21,7 +22,9 @@ let my_data: class (
             }
             non_zero = value;
         };
-) = new;
+);
+
+let my_data = new MyData();
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

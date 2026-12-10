@@ -120,6 +120,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0294](E0294.md) | retired modifier tag |
 | [E0295](E0295.md) | removed class hook clause |
 | [E0296](E0296.md) | retired constructor shorthand |
+| [E0298](E0298.md) | retired anonymous class |
 | [E0297](E0297.md) | retired list suffix |
 | [E0299](E0299.md) | retired match.is |
 | [E0301](E0301.md) | duplicate local binding |

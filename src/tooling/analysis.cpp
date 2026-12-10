@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cctype>
 #include <fstream>
+#include <deque>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -2901,6 +2902,27 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
     };
     std::function<Target(Target, unsigned)> nominal;
     std::function<Target(const EditorDocument &, std::string_view, std::size_t, unsigned)> resolve;
+    // An anonymous record type, `record (x: int)`, has its fields as members.
+    std::deque<Declaration> anonymous_records;
+    const auto anonymous_record = [&](const TypeSyntax &type, const EditorDocument *document) {
+        auto &record = anonymous_records.emplace_back();
+        record.kind = Declaration::Kind::Class;
+        record.span = type.span;
+        record.exported = true;
+        for (std::size_t i = 0; i < type.record_fields->size() && i < type.arguments.size(); ++i) {
+            const auto &field = (*type.record_fields)[i];
+            Declaration member{};
+            member.kind = Declaration::Kind::Binding;
+            member.span = field.name_span;
+            member.name_span = field.name_span;
+            member.name = field.name;
+            member.exported = true;
+            member.constant = member.last = true;
+            member.type = type.arguments[i];
+            record.members.push_back(std::move(member));
+        }
+        return Target{&record, document, nullptr, nullptr, true};
+    };
     std::function<std::vector<Target>(Target, unsigned)> members;
     members = [&](Target target, unsigned depth) {
         std::vector<Target> result;
@@ -2947,6 +2969,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         if (target.annotation) {
             if (target.annotation->anonymous)
                 return Target{target.annotation->anonymous.get(), target.document, nullptr, nullptr, true};
+            if (target.annotation->record_fields) return anonymous_record(*target.annotation, target.document);
             auto type = resolve(*target.document, target.annotation->name, target.annotation->span.offset, depth + 1);
             type.instance = true;
             return type;
@@ -2959,6 +2982,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         if (declaration.type) {
             if (declaration.type->anonymous)
                 return Target{declaration.type->anonymous.get(), target.document, nullptr, nullptr, true};
+            if (declaration.type->record_fields) return anonymous_record(*declaration.type, target.document);
             auto type = resolve(*target.document, declaration.type->name, declaration.type->span.offset, depth + 1);
             type.instance = true;
             return type;

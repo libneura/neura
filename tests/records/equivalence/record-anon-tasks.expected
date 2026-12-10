@@ -1,0 +1,4 @@
+record (id: int32, text: string)(id: 8, text: seed!)
+record (id: int32, text: string)(id: 5, text: changed)
+received record (id: int32, text: string)(id: 8, text: sent)
+1

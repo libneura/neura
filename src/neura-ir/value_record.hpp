@@ -5,6 +5,7 @@
 #include "nominal.hpp"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace neura {
@@ -66,6 +67,29 @@ inline std::vector<IrType> aggregate_parts(const IrProgram& program, const IrTyp
 inline bool is_aggregate(const IrType& type) {
     return type.kind == TypeKind::Tuple || type.kind == TypeKind::Record;
 }
+
+// Anonymous records (Types.md, Anonymous records). `record (x: A, y: B)` is
+// the instance at <A, B> of one generic record per set of field names,
+// declared in a file of its own: `record (x, y)`, whose components `x: $x`
+// and `y: $y` are in canonical order, by name. Its name, its file and
+// everything in them depend on the names only, so every compilation that
+// writes the same names declares the same file, and linking pairs them.
+inline constexpr std::string_view anonymous_record_prefix = "record (";
+inline constexpr std::string_view anonymous_record_file_prefix = "<anonymous record ";
+
+// Whether `name` is the name of an anonymous record's generic record,
+// `record (x, y)`, as against an instance's text `record (x: A, y: B)`.
+bool anonymous_record_name(std::string_view name);
+
+// The field names of the generic record `record (x, y)`, in canonical order.
+std::vector<std::string> anonymous_record_fields(std::string_view name);
+
+// The text of the anonymous record type whose generic record is `name` and
+// whose type arguments are spelled `arguments`: `record (x: A, y: B)`, the
+// type syntax with the fields in canonical order (Types.md, Anonymous
+// records). A message, typeof, a default to_string and reflection name an
+// anonymous record type by it.
+std::string anonymous_record_text(std::string_view name, const std::vector<std::string>& arguments);
 
 // The record's qualified name, as the runtime writes a class's: the names
 // of its enclosing modules and classes, then its own, joined by '.'.

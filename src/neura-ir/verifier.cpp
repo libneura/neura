@@ -65,6 +65,11 @@ std::string describe(const IrType& type) {
         }
         return result + ") -> " + describe(type.arguments.back());
     }
+    if (type.kind == TypeKind::Record && !type.arguments.empty() && anonymous_record_name(type.name)) {
+        std::vector<std::string> arguments;
+        for (const auto& argument : type.arguments) arguments.push_back(describe(argument));
+        return anonymous_record_text(type.name, arguments);
+    }
     std::string result = type.name.empty() ? std::string(kind_name(type.kind)) : type.name;
     if (!type.arguments.empty()) {
         result += '<';

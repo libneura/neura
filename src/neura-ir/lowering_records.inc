@@ -799,3 +799,200 @@ bool Lowering::value_members_supported(const IrType& type) {
     resolve_records(type, seen);
     return supports_value_members(program_, type);
 }
+
+// Anonymous records (Types.md, Anonymous records; value_record.hpp).
+
+// The field names of an anonymous record type or value, each with where it
+// is written: at least one, each once, none a record's own value member.
+void Lowering::check_anonymous_fields(const std::vector<std::pair<std::string, Span>>& fields,
+                                      const Span& at) const {
+    if (fields.empty())
+        throw Diagnostic(at, "invalid record declaration").with_code("E0570")
+            .label("an anonymous record needs at least one field")
+            .help("write its fields, as in 'record (x: int)' for the type or 'record { x: 1 }' for a value");
+    static constexpr std::string_view reserved[] = {"init", "deinit", "equals", "hash_code", "to_string", "instance"};
+    std::map<std::string, Span> seen;
+    for (const auto& [name, span] : fields) {
+        if (std::ranges::find(reserved, name) != std::end(reserved))
+            throw Diagnostic(span, "invalid record declaration").with_code("E0570")
+                .label("a record field cannot be named '" + name + "'")
+                .help("rename the field");
+        if (const auto [earlier, added] = seen.emplace(name, span); !added)
+            throw Diagnostic(span, "duplicate field '" + name + "'").with_code("E0303")
+                .label("'" + name + "' is written again here")
+                .label(earlier->second, "'" + name + "' is first written here")
+                .help("write each field once");
+    }
+}
+
+// A field's type, as a record component's is checked (check_record).
+void Lowering::check_anonymous_field_type(const IrType& type, const std::string& name, const Span& at) const {
+    if (type.kind == TypeKind::Void)
+        throw Diagnostic(at, "a field cannot have type void").with_code("E0416");
+    if (is_primitive_reference(type))
+        throw Diagnostic(at, "field '" + name + "' has type '" + describe(type) + "', which a record cannot hold")
+            .with_code("E0571")
+            .label("'" + describe(type) + "' is a reference to storage, not a value")
+            .help("hold the value itself");
+}
+
+// The anonymous record type of `fields`: the instance of the generic record
+// of their names at their types, both in canonical order. The generic
+// record is declared once per compilation, or taken from a linked module,
+// as `const record (x, y) = record<$x, $y> (x: $x, y: $y);` in the file
+// `<anonymous record x, y>`, every span at the start of that file.
+IrType Lowering::anonymous_record(std::vector<std::pair<std::string, IrType>> fields) {
+    std::ranges::sort(fields, {}, &std::pair<std::string, IrType>::first);
+    std::string names;
+    for (const auto& field : fields) names += (names.empty() ? "" : ", ") + field.first;
+    const auto name = std::string(anonymous_record_prefix) + names + ")";
+    auto found = anonymous_records_.find(name);
+    if (found == anonymous_records_.end()) {
+        const auto file_name = std::string(anonymous_record_file_prefix) + names + ">";
+        const Span at{file_name, 1, 1, 0, 0};
+        const auto file = add(SymbolKind::File, file_name, at);
+        auto& decl = generated_declarations_.emplace_back();
+        decl.kind = DeclKind::Class;
+        decl.name = name;
+        decl.span = at;
+        decl.name_span = at;
+        decl.introducer = at;
+        decl.constant = true;
+        decl.exported = true;
+        decl.generated = true;
+        decl.header_open = at;
+        decl.header_close = at;
+        decl.record = std::make_shared<RecordSyntax>(RecordSyntax{at, at});
+        for (const auto& field : fields) {
+            GenericParameter generic{};
+            generic.span = at;
+            generic.name = "$" + field.first;
+            decl.generics.push_back(std::move(generic));
+            Declaration member{};
+            member.kind = DeclKind::Binding;
+            member.component = true;
+            member.constant = member.last = true;
+            member.exported = true;
+            member.name = field.first;
+            member.name_span = at;
+            member.introducer = at;
+            member.span = at;
+            member.type = record_syntax::type(at, "$" + field.first);
+            decl.members.push_back(std::move(member));
+            Parameter parameter{};
+            parameter.span = at;
+            parameter.name = field.first;
+            parameter.type = record_syntax::type(at, "$" + field.first);
+            decl.components.push_back(std::move(parameter));
+        }
+        const auto id = declare(decl, file, SymbolKind::Class);
+        resolve(id);
+        pending_anonymous_.push_back(id);
+        found = anonymous_records_.emplace(name, id).first;
+    }
+    auto result = symbol(found->second).type;
+    result.arguments.clear();
+    for (auto& field : fields) result.arguments.push_back(std::move(field.second));
+    return result;
+}
+
+// `record (x: int, y: string)` in a type position. Its fields are `last`;
+// a `let` field, a default value, and a tag that reflection or a codec reads
+// are refused (E0570): the generic record is shared by every type with these
+// names, so a field keeps nothing of one occurrence. A documentation tag is
+// checked and kept nowhere.
+IrType Lowering::anonymous_record_type(const TypeSyntax& syntax, const Context& context) {
+    const auto& written = *syntax.record_fields;
+    std::vector<std::pair<std::string, Span>> names;
+    for (const auto& field : written) names.emplace_back(field.name, field.name_span);
+    check_anonymous_fields(names, syntax.span);
+    std::vector<std::pair<std::string, IrType>> fields;
+    for (std::size_t i = 0; i < written.size(); ++i) {
+        const auto& field = written[i];
+        if (field.let_word)
+            throw Diagnostic(*field.let_word, "invalid record declaration").with_code("E0570")
+                .label("an anonymous record's fields are 'last'")
+                .note("a field written 'let' could be assigned; an anonymous record has no such field")
+                .suggest("remove 'let'",
+                         Span{field.let_word->file, field.let_word->line, field.let_word->column,
+                              field.let_word->offset, field.name_span.offset - field.let_word->offset},
+                         "", Applicability::MachineApplicable);
+        if (field.default_value)
+            throw Diagnostic(*field.default_value, "invalid record declaration").with_code("E0570")
+                .label("an anonymous record's field has no default value")
+                .help("write the value where the record is constructed: 'record { " + field.name + ": ... }'");
+        for (const auto& tag : field.tags) {
+            const auto* info = find_tag(tag.name);
+            if (info && info->group == TagGroup::Documentation && (info->targets & tag_targets::Field)) continue;
+            throw Diagnostic(tag.span, "invalid record declaration").with_code("E0570")
+                .label(info ? "reflection and codecs read the tag '" + tag.name + "' of a field"
+                            : "'" + tag.name + "' is not a tag")
+                .note("every anonymous record with these field names is one type, whose fields keep no tags; "
+                      "only documentation tags may be written on them")
+                .help("declare a named record, as in 'const Reading = record (.Unit(\"ms\") elapsed: int);'");
+        }
+        auto field_type = type(syntax.arguments[i], context);
+        check_anonymous_field_type(field_type, field.name, syntax.arguments[i].span);
+        fields.emplace_back(field.name, std::move(field_type));
+    }
+    return anonymous_record(std::move(fields));
+}
+
+// `record { x: 1, y: f() }`: the values evaluated in written order, the
+// record built from them in canonical order. Its type is the anonymous
+// record type of the values' types; where the expected type is an anonymous
+// record with the same field names, each value takes that field's type as
+// its expected type.
+IrNode Lowering::record_value(const Expr& expr, Context& context, const IrType* expected) {
+    std::vector<std::pair<std::string, Span>> names;
+    for (std::size_t i = 0; i < expr.field_names.size(); ++i)
+        names.emplace_back(expr.field_names[i], expr.field_spans[i]);
+    check_anonymous_fields(names, expr.span);
+    std::map<std::string, IrType> expected_fields;
+    if (expected) {
+        const auto* payload = optional_payload(*expected);
+        const auto& wanted = payload ? *payload : *expected;
+        if (wanted.kind == TypeKind::Record && anonymous_record_name(wanted.name)) {
+            const auto fields = anonymous_record_fields(wanted.name);
+            auto sorted = expr.field_names;
+            std::ranges::sort(sorted);
+            if (fields == sorted && wanted.arguments.size() == fields.size())
+                for (std::size_t i = 0; i < fields.size(); ++i) expected_fields.emplace(fields[i], wanted.arguments[i]);
+        }
+    }
+    std::vector<IrNode> values;
+    std::vector<std::pair<std::string, IrType>> fields;
+    for (std::size_t i = 0; i < expr.operands.size(); ++i) {
+        const auto& name = expr.field_names[i];
+        const auto found = expected_fields.find(name);
+        // A copy: lowering the value can add symbols and move the table.
+        std::optional<IrType> field_type;
+        if (found != expected_fields.end()) field_type = found->second;
+        auto value = this->value(expr.operands[i], context, field_type ? &*field_type : nullptr);
+        if (field_type) require_type(value.type, *field_type, expr.operands[i].span);
+        check_anonymous_field_type(value.type, name, expr.operands[i].span);
+        fields.emplace_back(name, field_type ? *field_type : value.type);
+        values.push_back(std::move(value));
+    }
+    const auto type = anonymous_record(fields);
+    const auto record = type.symbol;
+    const auto constructor = own_member(record, "init");
+    resolve(constructor);
+    std::vector<std::size_t> order(fields.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::ranges::sort(order, {}, [&](std::size_t i) -> const std::string& { return fields[i].first; });
+    auto allocation = node(IrOp::Allocate, expr.span, type);
+    allocation.symbol = constructor;
+    if (std::ranges::is_sorted(order)) {
+        for (auto& value : values) allocation.operands.push_back(std::move(value));
+        return allocation;
+    }
+    // Written out of canonical order: each value is held in written order.
+    auto result = node(IrOp::ScopedValue, expr.span, type);
+    std::vector<IrNode> held;
+    for (std::size_t i = 0; i < values.size(); ++i)
+        held.push_back(save_temporary(std::move(values[i]), result.body, context, "$record." + fields[i].first, true));
+    for (const auto i : order) allocation.operands.push_back(std::move(held[i]));
+    result.body.push_back(std::move(allocation));
+    return result;
+}

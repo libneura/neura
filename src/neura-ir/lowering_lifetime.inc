@@ -150,7 +150,6 @@ IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
     // binding's type.
     std::optional<IrType> declared;
     if (stmt.binding_type) {
-        mark_binding_annotation(*stmt.binding_type);
         declared = type(*stmt.binding_type, context);
         expected_origin_ = ExpectedOrigin{stmt.binding_type->span, "expected because of this type", &*stmt.binding_type, true};
     }

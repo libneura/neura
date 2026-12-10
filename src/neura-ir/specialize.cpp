@@ -140,6 +140,11 @@ std::string display(const IrType& type) {
         for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + display(type.arguments[i]);
         return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
+    if (type.kind == TypeKind::Record && !type.arguments.empty() && anonymous_record_name(type.name)) {
+        std::vector<std::string> arguments;
+        for (const auto& argument : type.arguments) arguments.push_back(display(argument));
+        return anonymous_record_text(type.name, arguments);
+    }
     std::string result = type.name;
     if (!type.arguments.empty()) {
         result += "<";
@@ -828,6 +833,32 @@ private:
         return symbol(layout_id).type;
     }
 
+    // A type as the source writes it, for the text of an anonymous record
+    // type: display(), with an instance of the library optional as `T?`.
+    std::string written(const IrType& type) const {
+        if (type.kind == TypeKind::Enum && type.arguments.empty())
+            if (const auto found = instance_of_.find(type.symbol);
+                found != instance_of_.end() && found->second.second.size() == 1 &&
+                is_library_optional(program_, found->second.first))
+                return written(found->second.second.front()) + "?";
+        if (type.kind == TypeKind::Enum && type.arguments.size() == 1 && type.symbol < program_.symbols.size() &&
+            is_library_optional(program_, type.symbol))
+            return written(type.arguments.front()) + "?";
+        if (type.kind == TypeKind::Record && !type.arguments.empty() && anonymous_record_name(type.name)) {
+            std::vector<std::string> arguments;
+            for (const auto& argument : type.arguments) arguments.push_back(written(argument));
+            return anonymous_record_text(type.name, arguments);
+        }
+        if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
+            return written(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
+            std::string text = "(";
+            for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + written(type.arguments[i]);
+            return text + (type.arguments.size() == 1 ? ",)" : ")");
+        }
+        return display(type);
+    }
+
     SymbolId nominal_instance(SymbolId generic, const std::vector<IrType>& arguments, const Span& where,
                               const Context& context) {
         check_size(generic, arguments, where, context);
@@ -837,7 +868,10 @@ private:
             return found->second;
         }
         IrSymbol copy = program_.symbols[generic];
-        const auto display_name = copy.name + display(arguments);
+        // An anonymous record's instance is named by its type's text,
+        // `record (x: A, y: B)`, which typeof and to_string print.
+        const auto display_name = kind == TypeKind::Record && anonymous_record_name(copy.name)
+            ? written(IrType{kind, copy.name, generic, arguments}) : copy.name + display(arguments);
         const Origin origin =
             context.copying ? context.origin : Origin{where, display_name, shown_instance(generic, arguments)};
         check_limits(display_name, 1 + depth(arguments), where, origin);

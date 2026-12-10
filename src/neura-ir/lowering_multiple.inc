@@ -38,7 +38,6 @@ std::vector<std::optional<IrType>> Lowering::listed_types(const Statement& stmt,
             continue;
         }
         group = &*written;
-        mark_binding_annotation(*written);
         auto declared = type(*written, context);
         if (declared.kind == TypeKind::Void)
             throw Diagnostic(written->span, "a binding cannot have type void").with_code("E0416");

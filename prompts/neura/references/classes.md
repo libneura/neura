@@ -1,6 +1,6 @@
-# Classes: fields, `last`, accessors, construction, and anonymous classes
+# Classes: fields, `last`, accessors, construction, and anonymous records
 
-How 0.2.0 writes classes. [syntax.md](syntax.md#classes) has the basics (members, `init`, `instance`, inheritance, interfaces); this page covers the features that change how a class is written. Specification: [Types, Accessors](https://github.com/libneura/neura/blob/main/docs/lang/Types.md#accessors), [Anonymous classes](https://github.com/libneura/neura/blob/main/docs/lang/Types.md#anonymous-classes), [Object lifecycle](https://github.com/libneura/neura/blob/main/docs/lang/ObjectLifecycle.md).
+How 0.2.0 writes classes. [syntax.md](syntax.md#classes) has the basics (members, `init`, `instance`, inheritance, interfaces); this page covers the features that change how a class is written. Specification: [Types, Accessors](https://github.com/libneura/neura/blob/main/docs/lang/Types.md#accessors), [Anonymous records](https://github.com/libneura/neura/blob/main/docs/lang/Types.md#anonymous-records), [Object lifecycle](https://github.com/libneura/neura/blob/main/docs/lang/ObjectLifecycle.md).
 
 ## Contents
 
@@ -9,7 +9,7 @@ How 0.2.0 writes classes. [syntax.md](syntax.md#classes) has the basics (members
 - [Accessors](#accessors)
 - [Target-typed `new`](#target-typed-new)
 - [Multiple declarations and destructuring](#multiple-declarations-and-destructuring)
-- [Anonymous classes](#anonymous-classes)
+- [Anonymous records](#anonymous-records)
 
 ## Choosing a field's form
 
@@ -164,32 +164,22 @@ let (a, b) = (1, 2);                            // names in parentheses: one tup
 - Both work with `let` and `const`, in blocks and at file level, not as a module or class member. `last` does not take a tuple apart (`E0536`): use `const (a, b) = pair;`, or `last a, b = x, y;`.
 - `a, b = b, a;` assigns several places: their receivers and indices first, then the values, then the stores, left to right. Only `=`; the same place twice is `E0598`.
 
-## Anonymous classes
+## Anonymous records
 
-A class body can be written wherever a type is expected:
+A record type can be written where it is used, and a value of it without a name:
 
 <!-- example: check -->
 ```neura
-const describe = func(point: class (export let x: int; export let y: int;)) -> string {
+const describe = func(point: record (x: int, y: int)) -> string {
     return point.x.to_string() + "," + point.y.to_string();
 };
 
-let origin: class (
-    export let x: int = 0;
-    export let y: int = 0;
-) = new;                                       // runs the annotation's field initializers
-
-let text = describe(origin);                   // the same fields: the same class
-
-let settings: class (
-    export let retries: int = 3;
-        | get: retries;                         // an accessor: a class of its own
-    export last name: string = "default";
-) = new;
+let origin = record { x: 0, y: 0 };            // fields evaluated in written order
+let text = describe(origin);                   // the same fields: the same type
+let moved = with(origin) { y: 4 };             // a copy with a field replaced
 ```
 
-- **Fields-only** body (only `export let name: Type` fields, no accessors, tags, `last`, `const`, methods, base, or interfaces): one class everywhere it is written, identified by its fields' order, names, and types. Every field must be exported (`E0532`) and typed (`E0534`).
-- **Any other** body is a class of its own at that spot, and accepts every member a declared class accepts.
-- `new` runs the field initializers of the body in the annotation of the binding it initializes, or the body after `new` (`new class (export let x: int = 1;)()`). Initializers written elsewhere, such as in a parameter type, never run: `E0530`. A target-typed `new` whose type has no body with initializers at hand: `E0533`.
-- An anonymous class is not generic: its field types cannot use an enclosing type parameter (`E0531`).
-- Use one for a small group of fields passed between one or two places, or a single settings object; declare a named class for anything with methods or shared across modules.
+- The type is its set of fields: `record (y: int, x: int)` is the same type, in every module. Fields are `last`; no `let` field or default value (`E0570`). It is a value: `==` compares fields, and it is never `nil`.
+- A field type may use an enclosing type parameter: `record (item: T)`.
+- Only documentation tags on its fields (`E0570` otherwise); declare a named record or class for tags, methods, or accessors.
+- `class ( ... )` in a type position and `new class ( ... )()` are retired (`E0298`); `neura check --fix` writes an anonymous record for a body of exported `let` fields.

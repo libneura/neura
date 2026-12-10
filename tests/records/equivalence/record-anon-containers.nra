@@ -1,0 +1,49 @@
+// Anonymous records in containers, enum payloads, generic code and library
+// collections: an anonymous record type is the same type wherever its fields
+// are written, so a value made in one function is the key another finds.
+import Std.Io.Console as console;
+import Std.Collections.HashMap as hash_map;
+import Std.Collections.HashSet as hash_set;
+import Std.Program as program;
+
+const Shape = enum (Dot(record (x: int, y: int)), Empty);
+
+const first = func<A, B>(pair: record (a: A, b: B)) -> A => pair.a;
+
+const swap = func<A, B>(pair: record (a: A, b: B)) -> record (a: B, b: A) => record { b: pair.a, a: pair.b };
+
+const key = func(x: int) -> record (y: int, x: int) => record { x: x, y: x * 2 };
+
+const Holder = record (point: record (x: int, y: int), count: int);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(Shape.Dot(record { x: 3, y: 4 }).to_string());
+        let pair = record { a: 1, b: "one" };
+        console.print_line(first(pair).to_string() + " " + swap(pair).to_string() + " " + typeof(swap(pair)).to_string());
+        let items: record (x: int, y: int)[list] = new([record { x: 1, y: 2 }, key(5)]);
+        items.append(record { y: 0, x: 0 });
+        let sum = 0;
+        for (let item in items) {
+            sum += item.x * 10 + item.y;
+        }
+        console.print_line(items.length.to_string() + " " + sum.to_string() + " " + items[1].to_string());
+        let fixed: record (k: int)[] = [record { k: 1 }, record { k: 2 }];
+        console.print_line(fixed[1].k.to_string());
+        let map = hash_map.create<record (x: int, y: int), string>();
+        map.put(key(1), "one");
+        map.put(record { x: 2, y: 4 }, "two");
+        console.print_line((map.get(record { y: 2, x: 1 }) ?? "-") + " " + (map.get(key(2)) ?? "-") + " " +
+            (map.get(key(3)) ?? "-"));
+        let set = hash_set.create<record (name: string, age: int?)>();
+        console.print_line(set.add(record { name: "a", age: nil }).to_string() + " " +
+            set.add(record { age: nil, name: "a" }).to_string() + " " +
+            set.add(record { name: "a", age: 3 }).to_string());
+        let holder = Holder(record { x: 7, y: 8 }, 1);
+        console.print_line(holder.to_string() + " " + (holder.point == key(4)).to_string());
+        let tuple: (record (v: int), string) = (record { v: 9 }, "t");
+        let (inside, text) = tuple;
+        console.print_line(inside.v.to_string() + text);
+        return program.ExitCode.Ok;
+    };
+);

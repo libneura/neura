@@ -599,6 +599,8 @@ const sum = func(first: Node?) -> int {
 | `T?` in a generic body | `T` | one layer, at every instantiation | absent: as the row the instantiation selects |
 | `nil` | `T?` | the absent value | never |
 
+In these rows `C`, `B` and `D` are classes or interfaces, the root `class` included: their optionals are one word. `any` is a `V`.
+
 Any other cast through an optional layer is [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md): `C??` to `C` (write `(e as C?) as C`), `V?` to a numeric `U` (write `(e as V) as U`), a conversion method through an optional, `C` to `C??`, and an optional to `any`, which needs `??`, a test, or an expected `any?`. `nil as C` is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md).
 
 `e is T` is true exactly when `e as T` would not trap: `x is D` with `x: B?` is present and a `D`, `x is D?` is absent or a `D`, `o is C?` with `o: C??` is the outer layer present, and `v is V` with `v: V?` is present. `v is T` with `v: any?` and a type `T` an `any` can hold is false when `v` is absent and the test of an `any` on its value otherwise, though `v as T` is [E0493](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0493.md). A row that converts or lifts is not a test, and an optional `T` on an `e` that is never absent is [E0415](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0415.md), with the fix that removes the `?`. `if (x is v: D?)` binds `v` as a `D?`. In `match.is` on an optional reference, `nil` matches its absence and a type pattern a present reference of that type.

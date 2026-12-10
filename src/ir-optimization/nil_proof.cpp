@@ -1,5 +1,7 @@
 #include "nil_proof.hpp"
 
+#include "integer_folding.hpp"
+
 #include "neura-ir/dispatch.hpp"
 #include "neura-ir/module_dispatch.hpp"
 #include "neura-ir/reference_storage.hpp"
@@ -18,11 +20,20 @@ namespace {
 
 // A slot that holds the tag of a one-word optional slot, as specialization
 // reads it from a nil test: `(subject == nil) ? absent : present`.
+// Two integers of one format, compared by value: a literal's text is not
+// canonical (`00`, `-0`, a forged spelling), so it never decides.
+bool same_value(const IntegerConstant& left, const IntegerConstant& right) {
+    return left.format.bits == right.format.bits && left.format.is_signed == right.format.is_signed &&
+           compare(left, right) == 0;
+}
+
 struct Tag {
     SymbolId subject = no_symbol;
-    std::string absent;
-    std::string present;
-    bool operator==(const Tag&) const = default;
+    IntegerConstant absent;
+    IntegerConstant present;
+    bool operator==(const Tag& other) const {
+        return subject == other.subject && same_value(absent, other.absent) && same_value(present, other.present);
+    }
 };
 
 struct Flow {
@@ -139,18 +150,22 @@ private:
     }
 
     // `(L == nil) ? a : b`, with L a reference slot of this function and a
-    // and b two different integers: the tag of the optional L.
+    // and b integers of the select's type whose values differ, read as
+    // constant folding reads them: the tag of the optional L.
     std::optional<Tag> tag_of(const IrNode& value, const Body& scan) const {
         if (value.op != IrOp::SelectValue || value.operands.size() != 1 || value.body.size() != 1 ||
-            value.alternative.size() != 1 || value.body.front().op != IrOp::Integer ||
-            value.alternative.front().op != IrOp::Integer || value.body.front().text == value.alternative.front().text)
+            value.alternative.size() != 1 || value.body.front().type != value.type ||
+            value.alternative.front().type != value.type)
             return std::nullopt;
+        const auto absent = integer_constant(value.body.front());
+        const auto present = integer_constant(value.alternative.front());
+        if (!absent || !present || same_value(*absent, *present)) return std::nullopt;
         const auto& test = value.operands.front();
         if (test.op != IrOp::Binary || test.text != "==" || test.operands.size() != 2 || test.operands[1].op != IrOp::Nil)
             return std::nullopt;
         const auto subject = reference_load(test.operands[0], scan);
         if (subject == no_symbol) return std::nullopt;
-        return Tag{subject, value.body.front().text, value.alternative.front().text};
+        return Tag{subject, *absent, *present};
     }
 
     // A write of `binding`: its facts, and the tags it holds or is the
@@ -291,8 +306,13 @@ private:
             if (const auto tag = edges.yes.tags.find(tested); tested != no_symbol && tag != edges.yes.tags.end()) {
                 const bool equal = test.text == "==";
                 Flow* present = nullptr;
-                if (value.text == tag->second.present) present = equal ? &edges.yes : &edges.no;
-                if (value.text == tag->second.absent) present = equal ? &edges.no : &edges.yes;
+                // k is read by value at its own type, which is the tag's: a
+                // k that does not parse, does not fit, or has another format
+                // decides nothing.
+                if (const auto k = integer_constant(value)) {
+                    if (same_value(*k, tag->second.present)) present = equal ? &edges.yes : &edges.no;
+                    if (same_value(*k, tag->second.absent)) present = equal ? &edges.no : &edges.yes;
+                }
                 if (present) present->non_nil.insert(tag->second.subject);
             }
             if (subject != no_symbol) {

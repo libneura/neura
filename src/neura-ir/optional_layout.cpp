@@ -3,6 +3,7 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "host_binding.hpp"
+#include "integer.hpp"
 #include "monitors.hpp"
 #include "pointer_safety.hpp"
 #include "reference_storage.hpp"
@@ -209,8 +210,12 @@ private:
             if (tag.op != IrOp::EnumTag || tag.operands.size() != 1 || ordinal.op != IrOp::Integer) continue;
             const auto* optional = erased(tag.operands.front().type);
             if (!optional) continue;
-            const bool none = ordinal.text == std::to_string(optional->none_ordinal);
-            if (!none && ordinal.text != std::to_string(optional->some_ordinal)) continue;
+            // k by value, as the verifier reads a literal: its text is not
+            // canonical (`00`).
+            const auto k = parse_integer_literal(ordinal.text);
+            if (!k || k->negative) continue;
+            const bool none = k->magnitude == optional->none_ordinal;
+            if (!none && k->magnitude != optional->some_ordinal) continue;
             auto reference = std::move(tag.operands.front());
             node(reference);
             const bool absent = none == (item.text == "==");

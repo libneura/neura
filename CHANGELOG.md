@@ -296,6 +296,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Fixed
 
+- An optimized build no longer removes the test of an unwrap because of a tag the program wrote whose two values are the same integer spelled differently, such as `if (x == nil) 0 else 00`: the nil proof and the optional and visibility rewrites compare integer literals by value at their type, not by spelling.
 - Linking the same NeuraIR artifact into a program twice adds nothing again: the import that lowering generates in a library file for a module it reaches by path (`$concurrent`, `$primitive`) is reused when an equal one is already there, where each link added another.
 - An optional of the root `class` (`class?`) is one word, as a named class's or an interface's optional is, so `e as class` on an absent one traps `nil class reference` (status 139), as `e as C` does. Before, `class?` kept the two-word enum form, and the unwrap trapped `absent optional value` (status 134). [Casts and optionals](docs/lang/Types.md#casts-and-optionals)
 - A class with a header that can be subclassed may store, from a field initializer, a closure that reads an earlier field, as a class with a written `init` or without a constructor may: the field initializers of a header's constructor are checked as initializers (E0593), not as code a subclass can reach (E0594). [Definite initialization](docs/lang/ObjectLifecycle.md#definite-initialization)

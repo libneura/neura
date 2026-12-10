@@ -27,7 +27,7 @@ let Tagged = class implements Label, Convertible<string> (
     export let convert = func -> string => label();
 );
 
-let main = func() -> int32 {
+const main = func() -> int32 {
     let r = new Reading(7);
     console.print_line(r as string);
     console.print_line((r as int64).to_string());

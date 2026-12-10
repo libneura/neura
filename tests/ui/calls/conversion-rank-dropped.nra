@@ -7,7 +7,7 @@ let Meters = class implements Convertible<int64> (
     export let convert = func() -> int64 => 3;
 );
 
-let pair = func(first: int64, second: int64) -> string => "converted"
+const pair = func(first: int64, second: int64) -> string => "converted"
     or func(first: any, second: int64) -> string => "packed";
 
-let use = func(meters: Meters) -> string => pair(meters, meters);
+const use = func(meters: Meters) -> string => pair(meters, meters);

@@ -2,4 +2,4 @@
 // declare 'convert' with.
 import { Convertible } from Std.Core.Convertible;
 
-let Point = record implements Convertible<string> (x: int64, y: int64);
+const Point = record implements Convertible<string> (x: int64, y: int64);

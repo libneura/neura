@@ -22,9 +22,9 @@ let Square = class:Shape implements Convertible<int64> (
     export let convert = func() -> int64 => 4;
 );
 
-let log = func(value: int64) -> string => "int64"
+const log = func(value: int64) -> string => "int64"
     or func(value: any) -> string => "any";
-let see = func(value: int64) -> string => "int64"
+const see = func(value: int64) -> string => "int64"
     or func(value: Shape) -> string => "shape";
 
 let Main = module:program.Entry (

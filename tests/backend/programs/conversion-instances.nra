@@ -8,9 +8,9 @@ import Std.Program as program;
 
 let Both = interface:Convertible<int64>, Convertible<string> ();
 
-let counter = singleton (
+const counter = singleton (
     let count: int64 = 0;
-    export let bump = func -> int64 => count++;
+    export const bump = func -> int64 => count++;
 );
 
 let Pair = class implements Both (
@@ -20,20 +20,20 @@ let Pair = class implements Both (
         or func() -> string => "five " + counter.bump().to_string();
 );
 
-let bounded = func<T: [Convertible<int64>, Convertible<string>]>(item: T) -> string {
+const bounded = func<T: [Convertible<int64>, Convertible<string>]>(item: T) -> string {
     let text: string = item.convert();
     let number: int64 = item.convert();
     return text + " " + (item as string) + " " + (number + (item as int64)).to_string();
 };
 
 .Pure
-let direct = func(pair: Pair) -> int64 => pair as int64;
+const direct = func(pair: Pair) -> int64 => pair as int64;
 
 .Pure
-let through = func(item: Convertible<int64>) -> int64 => item.convert();
+const through = func(item: Convertible<int64>) -> int64 => item.convert();
 
 .Pure
-let bound = func<T: Convertible<int64>>(item: T) -> int64 => item as int64;
+const bound = func<T: Convertible<int64>>(item: T) -> int64 => item as int64;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

@@ -10,16 +10,16 @@ help: write 'as (int64, string)'
 23 |     let text = pair(source as (int64, string));
    |                           +++++++++++++++++++
 
-error[E0584]: an argument is not converted implicitly; write 'as int32[list]'
+error[E0584]: an argument is not converted implicitly; write 'as List<int32>'
   --> $DIR/implicit-conversion-types.nra:24:18
    |
 24 |     return count(source) + apply(source) + small(source);
-   |                  ^^^^^^ converts to int32[list] only through its Convertible conformance
+   |                  ^^^^^^ converts to List<int32> only through its Convertible conformance
    |
    = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
-help: write 'as int32[list]'
+help: write 'as List<int32>'
    |
-24 |     return count(source as int32[list]) + apply(source) + small(source);
+24 |     return count(source as List<int32>) + apply(source) + small(source);
    |                        +++++++++++++++
 
 error[E0584]: an argument is not converted implicitly; write 'as func(int32) -> int32'

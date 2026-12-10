@@ -47,8 +47,8 @@ let Labelled = class:Pair (
     export override let convert = func() -> string => "labelled";
 );
 
-let number = func(item: Convertible<int64>) -> int64 => item.convert();
-let text = func(item: Convertible<string>) -> string => item.convert();
+const number = func(item: Convertible<int64>) -> int64 => item.convert();
+const text = func(item: Convertible<string>) -> string => item.convert();
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

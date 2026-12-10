@@ -3,23 +3,23 @@
 // the parameter declares it where that spelling names it here.
 import { Convertible } from Std.Core.Convertible;
 
-let Source = class implements Convertible<(int64, string)>, Convertible<int32[list]>,
+let Source = class implements Convertible<(int64, string)>, Convertible<List<int32>>,
     Convertible<func(int32) -> int32>, Convertible<int32> (
     export let convert = func() -> (int64, string) => (1, "one")
-        or func() -> int32[list] => new
+        or func() -> List<int32> => new
         or func() -> func(int32) -> int32 => func(x: int32) -> int32 => x + 1
         or func() -> int32 => 4;
 );
 
-let pair = func(value: (int64, string)) -> string {
+const pair = func(value: (int64, string)) -> string {
     let (number, text): (int64, string) = value;
     return text;
 };
-let count = func(items: int32[list]) -> int32 => items.length;
-let apply = func(step: func(int32) -> int32) -> int32 => step(1);
-let small = func(value: int) -> int => value;
+const count = func(items: List<int32>) -> int32 => items.length;
+const apply = func(step: func(int32) -> int32) -> int32 => step(1);
+const small = func(value: int) -> int => value;
 
-let use = func(source: Source) -> int32 {
+const use = func(source: Source) -> int32 {
     let text = pair(source);
     return count(source) + apply(source) + small(source);
 };

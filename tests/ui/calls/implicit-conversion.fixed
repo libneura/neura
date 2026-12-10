@@ -20,19 +20,19 @@ let Box = class (
     export let put = func(text: string) -> int64 => text.byte_length as int64;
 );
 
-let wide = func(value: int64) -> int64 => value;
-let both = func(count: int64, text: string) -> int64 => count + text.byte_length as int64;
-let pick = func(value: int64) -> int64 => value
+const wide = func(value: int64) -> int64 => value;
+const both = func(count: int64, text: string) -> int64 => count + text.byte_length as int64;
+const pick = func(value: int64) -> int64 => value
     or func(value: bool) -> int64 => 0;
 
-let main = func() -> int32 {
+const main = func() -> int32 {
     let near = new Meters(2);
     let far = new Meters(9);
     let flag = near as int64 > 1;
     let a = wide(near as int64);
     let b = wide(new Meters(3) as int64);
     let c = wide(if (flag) near as int64 else far as int64);
-    let spare: Meters = nil;
+    let spare: Meters? = nil;
     let g = wide((spare ?? far) as int64);
     let d = both(text: far as string, count: near as int64);
     let box = new Box(near as int64);

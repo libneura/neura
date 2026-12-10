@@ -3,10 +3,10 @@
 // 'convert' outside such a class is chosen by its arguments, as any other.
 import Std.Io.Console as console;
 
-let convert = func(a: int32, b: int64) -> string => "first"
+const convert = func(a: int32, b: int64) -> string => "first"
     or func(a: int64, b: int32) -> int32 => 2;
 
-let show = func() {
+const show = func() {
     let text: string = convert(1, 1);
     console.print_line(text);
 };

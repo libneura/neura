@@ -6,9 +6,9 @@ let Meters = class implements Convertible<int64> (
     export let convert = func -> int64 => 1;
 );
 
-let wide = func(value: int64) -> int64 => value;
+const wide = func(value: int64) -> int64 => value;
 
-let main = func() -> int32 {
+const main = func() -> int32 {
     let m = new Meters();
     let a = wide(m) + missing;
     return a as int32;

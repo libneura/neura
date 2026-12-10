@@ -4,6 +4,6 @@ import { Convertible } from Std.Core.Convertible;
 
 let Both = interface:Convertible<int64>, Convertible<string> ();
 
-let show = func(both: Both) {
+const show = func(both: Both) {
     let value = both.convert();
 };

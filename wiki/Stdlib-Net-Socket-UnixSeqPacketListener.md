@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **UnixSeqPacketListener** · [`export let UnixSeqPacketListener = class implements Listener<UnixAddr, UnixSeqPacketSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L24)
-  A listening Unix-domain sequenced-packet socket. Tagged `.Final`, `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
+  A listening Unix-domain sequenced-packet socket. Tagged `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
 - **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let address = func -> UnixAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L40)
   The bound address.
 - **UnixSeqPacketListener.UnixSeqPacketListener** · [`export let accept = func -> Result<UnixSeqPacketSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-seq-packet-listener.nra#L45)

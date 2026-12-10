@@ -2968,9 +2968,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     !candidate.overloads.empty() || candidate.cast_target || candidate.name == "init" || candidate.name == "deinit" ||
                     std::any_of(container.members.begin(), container.members.end(), [&](const Declaration &own) {
                         return own.name == candidate.name;
-                    }) || std::any_of(candidate.tags.begin(), candidate.tags.end(), [](const TagSyntax &tag) {
-                        return tag.name == "Final";
-                    })) continue;
+                    }) || (candidate.kind == Declaration::Kind::Function && candidate.constant && !candidate.last)) continue;
                 // An interface's requirement is implemented without
                 // `override`, in a class, a module or an extending interface
                 // alike: the word on it is E0591 (docs/lang/Polymorphism.md,

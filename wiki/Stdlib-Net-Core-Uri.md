@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Uri** · [`export let HostKind = enum (RegName, Ipv4, Ipv6, IpFuture)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L40)
   The form of a URI's host (RFC 3986 section 3.2.2). Since 0.3.0.
 - **Uri** · [`export let Uri = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L44)
-  A URI or relative reference, its components as written. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+  A URI or relative reference, its components as written. Tagged `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **Uri.Uri** · [`export last scheme: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L46)
   The scheme as written, without `:`; None for a relative reference.
 - **Uri.Uri** · [`export last userinfo: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L48)
@@ -83,7 +83,7 @@ The following public declarations are taken from the module source; each links t
 - **Uri** · [`export let default_port = func(scheme: string) -> int?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L344)
   The default port of http (80) and https (443), compared without case; None for other schemes. Tagged `.Pure`, `.ThreadSafe`. Since 0.3.0.
 - **Uri** · [`export let UriBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L357)
-  Collects URI components and builds a checked Uri. Setters without `raw` percent-encode their argument for the component; `raw` setters take text that is already encoded. The builder does not return itself from setters (the language has no receiver expression); call them as statements. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  Collects URI components and builds a checked Uri. Setters without `raw` percent-encode their argument for the component; `raw` setters take text that is already encoded. The builder does not return itself from setters (the language has no receiver expression); call them as statements. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **Uri.UriBuilder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L367)
   An empty builder: no components, empty path.
 - **Uri.UriBuilder** · [`export let set_scheme = func(scheme: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/uri.nra#L371)

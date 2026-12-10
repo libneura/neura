@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **AppHandler** · [`export let RouterHandler = class implements app.Handler`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/app-handler.nra#L31)
-  A router answering the requests `Std.App.Context.serve` receives. Tagged `.Final`, `.NotThreadSafe`.
+  A router answering the requests `Std.App.Context.serve` receives. Tagged `.NotThreadSafe`.
 - **AppHandler.RouterHandler** · [`export let init = func(routes: http.Router)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/app-handler.nra#L36)
   Wraps `routes`.
 - **AppHandler.RouterHandler** · [`export let handle = func(request: app.Request) -> Result<app.Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/app-handler.nra#L41)

@@ -16,7 +16,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **MethodHandle** · [`export let MethodHandle = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L24)
-  A native function address bound to a descriptor. Tagged `.Final`, `.NotThreadSafe`.
+  A native function address bound to a descriptor. Tagged `.NotThreadSafe`.
 - **MethodHandle.MethodHandle** · [`export let init = func(symbol: MemorySegment?, descriptor: FunctionDescriptor, variadic_index: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L35)
   Use Linker.downcall_handle.
 - **MethodHandle.MethodHandle** · [`export let descriptor = func -> FunctionDescriptor`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/method-handle.nra#L47)

@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **MlDsa** · [`export let signature_length = func(set: ParameterSet) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L69)
   The signature length in bytes: 2420, 3309 or 4627. Tagged `.NoDiscard`. Since 0.3.0.
 - **MlDsa** · [`export let MlDsaPublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L79)
-  An ML-DSA public key (rho || t1). Equal keys have equal bytes. Tagged `.Final`. Since 0.3.0.
+  An ML-DSA public key (rho || t1). Equal keys have equal bytes. Since 0.3.0.
 - **MlDsa.MlDsaPublicKey** · [`export last parameter_set: ParameterSet`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L81)
   The parameter set.
 - **MlDsa.MlDsaPublicKey** · [`export let init = func(set: ParameterSet, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L86)
@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
 - **MlDsa.MlDsaPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L116)
 - **MlDsa.MlDsaPublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L124)
 - **MlDsa** · [`export let MlDsaPrivateKey = class implements PrivateKey<MlDsaSigner>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L131)
-  An ML-DSA private key (FIPS 204 skEncode) in secret memory, with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
+  An ML-DSA private key (FIPS 204 skEncode) in secret memory, with its public key. `to_string` never prints it. Since 0.3.0.
 - **MlDsa.MlDsaPrivateKey** · [`export last parameter_set: ParameterSet`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L133)
   The parameter set.
 - **MlDsa.MlDsaPrivateKey** · [`export let init = func(set: ParameterSet, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L140)
@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
 - **MlDsa** · [`export let parse_private_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<MlDsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L225)
   A private key from outside the program, checked as the constructor does. A failure is `Custom` code `crypto.invalid_key`. Tagged `.NoDiscard`. Since 0.3.0.
 - **MlDsa** · [`export let MlDsaSigner = class implements Signer<MlDsaPrivateKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L239)
-  Signs with an ML-DSA private key. `sign` is hedged pure ML-DSA with an empty context. Tagged `.Final`. Since 0.3.0.
+  Signs with an ML-DSA private key. `sign` is hedged pure ML-DSA with an empty context. Since 0.3.0.
 - **MlDsa.MlDsaSigner** · [`export let init = func(private_key: MlDsaPrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L246)
   A signer over the key, with `rnd` from `Entropy.os_bytes` or from the given generator.
 - **MlDsa.MlDsaSigner** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L259)
@@ -77,7 +77,7 @@ The following public declarations are taken from the module source; each links t
   Hedged pure ML-DSA with an empty context. Traps with `unavailable: ...` when the entropy source fails; `try_sign` returns that failure instead.
 - **MlDsa.MlDsaSigner** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L358)
 - **MlDsa** · [`export let MlDsaVerifier = class implements Verifier<MlDsaPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L365)
-  Verifies ML-DSA signatures under a public key. `verify` is pure ML-DSA with an empty context. A signature of the wrong length, a malformed hint, a context longer than 255 bytes, or any failed check of FIPS 204, Algorithm 8, gives false. Tagged `.Final`. Since 0.3.0.
+  Verifies ML-DSA signatures under a public key. `verify` is pure ML-DSA with an empty context. A signature of the wrong length, a malformed hint, a context longer than 255 bytes, or any failed check of FIPS 204, Algorithm 8, gives false. Since 0.3.0.
 - **MlDsa.MlDsaVerifier** · [`export let init = func(public_key: MlDsaPublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L371)
   A verifier for the public key.
 - **MlDsa.MlDsaVerifier** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ml-dsa.nra#L379)

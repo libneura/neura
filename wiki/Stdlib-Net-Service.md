@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Service** · [`export let Service = interface<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L11)
   Answers a request of type `Req` with a response of type `Resp` or an error.
 - **Service** · [`export let FunctionService = class<Req, Resp> implements Service<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L18)
-  A service that calls a function value. Tagged `.Final`.
+  A service that calls a function value.
 - **Service.FunctionService** · [`export let init = func(body: func(Req) -> Result<Resp>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L23)
   Wraps `body`.
 - **Service.FunctionService** · [`export let call = func(request: Req) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/service.nra#L28)

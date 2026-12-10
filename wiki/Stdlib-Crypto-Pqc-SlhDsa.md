@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **SlhDsa** · [`export let signature_length = func(set: ParameterSet) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L88)
   The signature length in bytes: from 7856 (SLH-DSA-*-128s) to 49856 (SLH-DSA-*-256f). Tagged `.NoDiscard`. Since 0.3.0.
 - **SlhDsa** · [`export let SlhDsaPublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L96)
-  An SLH-DSA public key (PK.seed || PK.root). Equal keys have equal bytes. Tagged `.Final`. Since 0.3.0.
+  An SLH-DSA public key (PK.seed || PK.root). Equal keys have equal bytes. Since 0.3.0.
 - **SlhDsa.SlhDsaPublicKey** · [`export last parameter_set: ParameterSet`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L98)
   The parameter set.
 - **SlhDsa.SlhDsaPublicKey** · [`export let init = func(set: ParameterSet, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L103)
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **SlhDsa.SlhDsaPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L133)
 - **SlhDsa.SlhDsaPublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L141)
 - **SlhDsa** · [`export let SlhDsaPrivateKey = class implements PrivateKey<SlhDsaSigner>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L148)
-  An SLH-DSA private key (SK.seed || SK.prf || PK.seed || PK.root) in secret memory. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
+  An SLH-DSA private key (SK.seed || SK.prf || PK.seed || PK.root) in secret memory. `to_string` never prints it. Since 0.3.0.
 - **SlhDsa.SlhDsaPrivateKey** · [`export last parameter_set: ParameterSet`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L150)
   The parameter set.
 - **SlhDsa.SlhDsaPrivateKey** · [`export let init = func(set: ParameterSet, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L155)
@@ -57,7 +57,7 @@ The following public declarations are taken from the module source; each links t
 - **SlhDsa** · [`export let parse_private_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<SlhDsaPrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L237)
   A private key from outside the program. A wrong length is `Custom` code `crypto.invalid_key`. Tagged `.NoDiscard`. Since 0.3.0.
 - **SlhDsa** · [`export let SlhDsaSigner = class implements Signer<SlhDsaPrivateKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L246)
-  Signs with an SLH-DSA private key. `sign` is hedged pure SLH-DSA with an empty context. Tagged `.Final`. Since 0.3.0.
+  Signs with an SLH-DSA private key. `sign` is hedged pure SLH-DSA with an empty context. Since 0.3.0.
 - **SlhDsa.SlhDsaSigner** · [`export let init = func(private_key: SlhDsaPrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L253)
   A signer over the key, with `addrnd` from `Entropy.os_bytes` or from the given generator.
 - **SlhDsa.SlhDsaSigner** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L266)
@@ -80,7 +80,7 @@ The following public declarations are taken from the module source; each links t
   Hedged pure SLH-DSA with an empty context. Traps with `unavailable: ...` when the entropy source fails; `try_sign` returns that failure instead.
 - **SlhDsa.SlhDsaSigner** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L362)
 - **SlhDsa** · [`export let SlhDsaVerifier = class implements Verifier<SlhDsaPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L368)
-  Verifies SLH-DSA signatures under a public key. `verify` is pure SLH-DSA with an empty context. A signature of the wrong length, a context longer than 255 bytes, or a failed check gives false. Tagged `.Final`. Since 0.3.0.
+  Verifies SLH-DSA signatures under a public key. `verify` is pure SLH-DSA with an empty context. A signature of the wrong length, a context longer than 255 bytes, or a failed check gives false. Since 0.3.0.
 - **SlhDsa.SlhDsaVerifier** · [`export let init = func(public_key: SlhDsaPublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L373)
   A verifier for the public key.
 - **SlhDsa.SlhDsaVerifier** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/slh-dsa.nra#L380)

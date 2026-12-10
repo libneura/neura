@@ -10,7 +10,7 @@ Import `Std.Crypto.Pqc.Ed25519MlDsa65` to use this module. The [package specific
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Ed25519MlDsa65** · [`export let CompositePublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L33)
-  The composite public key, encoded as the ML-DSA-65 key followed by the Ed25519 key. Tagged `.Final`. Since 0.3.0.
+  The composite public key, encoded as the ML-DSA-65 key followed by the Ed25519 key. Since 0.3.0.
 - **Ed25519MlDsa65.CompositePublicKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L39)
   Copies the 1984 public key bytes. A different length traps. Since 0.3.0.
 - **Ed25519MlDsa65.CompositePublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L50)
@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **Ed25519MlDsa65.CompositePublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L82)
   The composite public key type's name. Since 0.3.0.
 - **Ed25519MlDsa65** · [`export let CompositePrivateKey = class implements PrivateKey<CompositePrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L88)
-  Two 32-byte private key seeds, ML-DSA-65 first, held with explicit wipe support. Tagged `.Final`. Since 0.3.0.
+  Two 32-byte private key seeds, ML-DSA-65 first, held with explicit wipe support. Since 0.3.0.
 - **Ed25519MlDsa65.CompositePrivateKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L95)
   Imports the 64-byte private key and derives each public key. Since 0.3.0.
 - **Ed25519MlDsa65.CompositePrivateKey** · [`export let expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L116)
@@ -40,7 +40,7 @@ The following public declarations are taken from the module source; each links t
 - **Ed25519MlDsa65.CompositePrivateKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L146)
   Fixed redaction of private material. Since 0.3.0.
 - **Ed25519MlDsa65** · [`export let CompositeSigner = class implements Signer<CompositePrivateKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L152)
-  A composite signer. The interface signs with an empty application context and hedged ML-DSA. Tagged `.Final`. Since 0.3.0.
+  A composite signer. The interface signs with an empty application context and hedged ML-DSA. Since 0.3.0.
 - **Ed25519MlDsa65.CompositeSigner** · [`export let init = func(private_key: CompositePrivateKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L159)
   Uses OS entropy or the caller's DRBG for ML-DSA randomness. Since 0.3.0.
 - **Ed25519MlDsa65.CompositeSigner** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L172)
@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
 - **Ed25519MlDsa65.CompositeSigner** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L237)
   Fixed redaction of the signing key. Since 0.3.0.
 - **Ed25519MlDsa65** · [`export let CompositeVerifier = class implements Verifier<CompositePublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L243)
-  A verifier which requires both component signatures to verify under the corresponding keys. Tagged `.Final`. Since 0.3.0.
+  A verifier which requires both component signatures to verify under the corresponding keys. Since 0.3.0.
 - **Ed25519MlDsa65.CompositeVerifier** · [`export let init = func(public: CompositePublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L249)
   Verifies under the supplied composite public key. Since 0.3.0.
 - **Ed25519MlDsa65.CompositeVerifier** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/ed25519-ml-dsa65.nra#L257)

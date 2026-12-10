@@ -33,8 +33,8 @@ class EditorFormattingTests(unittest.TestCase):
             'let Example = class',
             'let Example = interface',
             'let Example = module (\n    let.',
-            'let run = func(',
-            'let run = func {\n    let value = 1;',
+            'const run = func(',
+            'const run = func {\n    let value = 1;',
             'let value = 1',
             'let value = "unterminated',
         ]
@@ -54,7 +54,7 @@ class EditorFormattingTests(unittest.TestCase):
 
     def test_valid_shorthand_and_anonymous_class_still_format(self):
         path = self.root / 'valid.nra'
-        source = ('let run=func->int=>1;'
+        source = ('const run=func->int=>1;'
                   'let value:class(export let count:int=1;)=new;')
         self.client.open(path, source)
         edits = self.formatting(path, 'textDocument/formatting')

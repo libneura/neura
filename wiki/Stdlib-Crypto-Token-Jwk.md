@@ -16,7 +16,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwk** · [`export let RsaAlgorithm = enum (Rs256, Rs384, Rs512, Ps256, Ps384, Ps512)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L48)
   The RSA verification choices for JWS. PSS uses an MGF1 digest and a salt the size of the hash. Since 0.3.0.
 - **Jwk** · [`export let HmacKey = class implements VerifierKey<HmacKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L131)
-  An HMAC JWS verification key. The minimum key length is the length of the hash output. Tagged `.Final`. Since 0.3.0.
+  An HMAC JWS verification key. The minimum key length is the length of the hash output. Since 0.3.0.
 - **Jwk.HmacKey** · [`export let init = func(key: uint8[list], alg: HmacAlgorithm)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L138)
   Copies a key with a caller-selected HMAC algorithm. Since 0.3.0.
 - **Jwk.HmacKey** · [`export let jose_algorithm = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L147)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwk.HmacKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L169)
   Fixed redacted display. Since 0.3.0.
 - **Jwk** · [`export let HmacSigningKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L175)
-  An octet signing key restricted to one HMAC SHA-2 algorithm in JWS. Tagged `.Final`. Since 0.3.0.
+  An octet signing key restricted to one HMAC SHA-2 algorithm in JWS. Since 0.3.0.
 - **Jwk.HmacSigningKey** · [`export let init = func(key: uint8[list], alg: HmacAlgorithm)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L182)
   Copies key material for signing. It must be at least as long as the configured hash output. Since 0.3.0.
 - **Jwk.HmacSigningKey** · [`export let jose_algorithm = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L191)
@@ -38,7 +38,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwk.HmacSigningKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L211)
   A fixed redacted display. Since 0.3.0.
 - **Jwk** · [`export let RsaKey = class implements VerifierKey<RsaKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L217)
-  An RSA public key restricted to one JOSE signature algorithm. Tagged `.Final`. Since 0.3.0.
+  An RSA public key restricted to one JOSE signature algorithm. Since 0.3.0.
 - **Jwk.RsaKey** · [`export let init = func(key: rsa.RsaPublicKey, alg: RsaAlgorithm)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L224)
   Restricts a public RSA key to a particular JOSE algorithm. The modulus must have at least 2048 bits. Since 0.3.0.
 - **Jwk.RsaKey** · [`export let jose_algorithm = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L237)
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwk.RsaKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L268)
   Displays the JOSE algorithm and modulus size. Since 0.3.0.
 - **Jwk** · [`export let EcKey = class implements VerifierKey<EcKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L275)
-  An EC verification key bound to the JWS algorithm of its curve. Tagged `.Final`. Since 0.3.0.
+  An EC verification key bound to the JWS algorithm of its curve. Since 0.3.0.
 - **Jwk.EcKey** · [`export let init = func(key: ecdsa.EcPublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L281)
   Binds a checked EC public key to ES256, ES384, ES512, or ES256K. Since 0.3.0.
 - **Jwk.EcKey** · [`export let jose_algorithm = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L290)
@@ -66,7 +66,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwk.EcKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L312)
   Displays the JOSE algorithm name. Since 0.3.0.
 - **Jwk** · [`export let Ed25519Key = class implements VerifierKey<Ed25519Key>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L318)
-  An Ed25519 verification key for EdDSA in JWS (RFC 8037). Tagged `.Final`. Since 0.3.0.
+  An Ed25519 verification key for EdDSA in JWS (RFC 8037). Since 0.3.0.
 - **Jwk.Ed25519Key** · [`export let init = func(key: ed25519.Ed25519PublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L324)
   Binds a checked Ed25519 public key to the EdDSA header identifier. Since 0.3.0.
 - **Jwk.Ed25519Key** · [`export let jose_algorithm = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L332)
@@ -82,7 +82,7 @@ The following public declarations are taken from the module source; each links t
 - **Jwk.Ed25519Key** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L362)
   The key type's name. Since 0.3.0.
 - **Jwk** · [`export let Ed448Key = class implements VerifierKey<Ed448Key>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L368)
-  A JWS verification key for the fully specified Ed448 algorithm (RFC 9864). Tagged `.Final`. Since 0.3.0.
+  A JWS verification key for the fully specified Ed448 algorithm (RFC 9864). Since 0.3.0.
 - **Jwk.Ed448Key** · [`export let init = func(key: ed448.Ed448PublicKey)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L374)
   Binds a checked Ed448 public key to the Ed448 header identifier. Since 0.3.0.
 - **Jwk.Ed448Key** · [`export let jose_algorithm = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/token/jwk.nra#L382)

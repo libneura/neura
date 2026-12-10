@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **Name** · [`export const MaxNameLength: int = 255`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L20)
   The longest name in wire bytes, length bytes and root byte included (RFC 1035 section 2.3.4).
 - **Name** · [`export let DnsName = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L24)
-  An absolute domain name. Tagged `.Final`.
+  An absolute domain name.
 - **Name.DnsName** · [`export let init = func(labels: uint8[list][list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L31)
   A name of `labels` (leftmost first; empty for the root). An empty label, a label above 63 bytes or a name above 255 wire bytes traps with "invalid argument: dns name"; use `from_labels` to get an error instead.
 - **Name.DnsName** · [`export let label_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/name.nra#L44)

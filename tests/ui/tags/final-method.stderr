@@ -1,12 +1,12 @@
-error[E0913]: method 'sides' overrides a final method
-  --> $DIR/final-method.nra:10:25
-   |
- 3 |     .Final
-   |     ------ 'sides' is marked .Final here
+error[E0913]: method 'sides' overrides a method declared 'const'
+ --> $DIR/final-method.nra:9:25
+  |
+3 |     export const sides = func() -> int32 {
+  |            ----- 'sides' is declared 'const' here
 ...
-10 |     export override let sides = func() -> int32 {
-   |                         ^^^^^ overrides a final method
-   |
-   = help: give the method another name, or remove .Final from the base method
+9 |     export override let sides = func() -> int32 {
+  |                         ^^^^^ overrides a method declared 'const'
+  |
+  = help: give the method another name, or declare the base method with 'let'
 
 For more information about this error, try `neura explain E0913`.

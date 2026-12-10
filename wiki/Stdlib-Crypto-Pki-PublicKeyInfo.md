@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **PublicKeyInfo** · [`export let KeyAlgorithm = enum ( Rsa, RsaPss, Ec, Ed25519, Ed448, X25519, X448, MlDsa44, MlDsa65, MlDsa87, MlKem512, MlKem768, MlKem1024, SlhDsa, Unknown, MlDsa65Ed25519 )`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L26)
   The public-key algorithms this module identifies. Since 0.3.0.
 - **PublicKeyInfo** · [`export let SubjectPublicKeyInfo = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L33)
-  A subject public key with its algorithm. Compared by its DER encoding. Tagged `.Final`. Since 0.3.0.
+  A subject public key with its algorithm. Compared by its DER encoding. Since 0.3.0.
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export last algorithm: AlgorithmIdentifier`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L35)
   The AlgorithmIdentifier.
 - **PublicKeyInfo.SubjectPublicKeyInfo** · [`export last key: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/public-key-info.nra#L37)

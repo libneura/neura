@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Kmac** · [`export let Kmac128 = class implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/kmac.nra#L26)
-  KMAC128 with a tag of a length fixed at construction (32 bytes by default for KMAC128, 64 for KMAC256, or any length of at least 4). `finish_xof(length)` and `squeeze` give KMACXOF128 instead. Tagged `.Final`. Since 0.3.0.
+  KMAC128 with a tag of a length fixed at construction (32 bytes by default for KMAC128, 64 for KMAC256, or any length of at least 4). `finish_xof(length)` and `squeeze` give KMACXOF128 instead. Since 0.3.0.
 - **Kmac.Kmac128** · [`export let init = func(key: uint8[list], customization: uint8[list], output_length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/kmac.nra#L32)
   KMAC128 under the key with customization string S and a tag of `output_length` bytes.
 - **Kmac.Kmac128** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/kmac.nra#L46)
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **Kmac** · [`export let kmac128_xof = func(key: uint8[list], data: uint8[list], length: int, customization: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/kmac.nra#L98)
   The first `length` bytes of KMACXOF128(key, data, customization). Tagged `.NoDiscard`. Since 0.3.0.
 - **Kmac** · [`export let Kmac256 = class implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/kmac.nra#L108)
-  KMAC256 with a tag of a length fixed at construction (32 bytes by default for KMAC128, 64 for KMAC256, or any length of at least 4). `finish_xof(length)` and `squeeze` give KMACXOF256 instead. Tagged `.Final`. Since 0.3.0.
+  KMAC256 with a tag of a length fixed at construction (32 bytes by default for KMAC128, 64 for KMAC256, or any length of at least 4). `finish_xof(length)` and `squeeze` give KMACXOF256 instead. Since 0.3.0.
 - **Kmac.Kmac256** · [`export let init = func(key: uint8[list], customization: uint8[list], output_length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/kmac.nra#L114)
   KMAC256 under the key with customization string S and a tag of `output_length` bytes.
 - **Kmac.Kmac256** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/kmac.nra#L128)

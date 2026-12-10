@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire** · [`export const MaxSegments: int = 512`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L37)
   The most segments a framed message may have.
 - **CapnProtoWire** · [`export let CapnpBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L41)
-  Builds one single-segment message. Tagged `.Final`, `.NotThreadSafe`.
+  Builds one single-segment message. Tagged `.NotThreadSafe`.
 - **CapnProtoWire.CapnpBuilder** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L46)
   An empty message with its root pointer word.
 - **CapnProtoWire.CapnpBuilder** · [`export let init_root = func(data_words: int, pointer_count: int) -> CapnpStructBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L52)
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire.CapnpBuilder** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L82)
   `CapnpBuilder(N words)`.
 - **CapnProtoWire** · [`export let CapnpStructBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L88)
-  One struct of a message being built. Tagged `.Final`, `.NotThreadSafe`.
+  One struct of a message being built. Tagged `.NotThreadSafe`.
 - **CapnProtoWire.CapnpStructBuilder** · [`export last data_words: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L94)
   The data section's size in words.
 - **CapnProtoWire.CapnpStructBuilder** · [`export last pointer_count: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L96)
@@ -105,7 +105,7 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire.CapnpStructBuilder** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L315)
   `CapnpStructBuilder(W data words, P pointers)`.
 - **CapnProtoWire** · [`export let CapnpListBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L348)
-  A list of structs being built. Tagged `.Final`, `.NotThreadSafe`.
+  A list of structs being built. Tagged `.NotThreadSafe`.
 - **CapnProtoWire.CapnpListBuilder** · [`export last length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L354)
   The number of elements.
 - **CapnProtoWire.CapnpListBuilder** · [`export let init = func(owner: uint8[list], first: int, count: int, data_words: int, pointer_count: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L361)
@@ -119,7 +119,7 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire** · [`export let read_with_limit = func(bytes: uint8[list], traversal_words: int64) -> Result<CapnpStruct>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L387)
   The root struct of a framed message whose reader visits at most `traversal_words` words. Tagged `.NoDiscard`.
 - **CapnProtoWire** · [`export let CapnpMessage = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L424)
-  A framed message being read: its segments and what is left of its traversal limit. Tagged `.Final`, `.NotThreadSafe`.
+  A framed message being read: its segments and what is left of its traversal limit. Tagged `.NotThreadSafe`.
 - **CapnProtoWire.CapnpMessage** · [`export let init = func(message: uint8[list], first_bytes: int[list], words: int[list], limit: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L435)
   Use `read`; the segments come from a checked table.
 - **CapnProtoWire.CapnpMessage** · [`export let bits = func(at: int, width: int) -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L443)
@@ -137,7 +137,7 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire.CapnpMessage** · [`export let charge = func(words: int64, at: int) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L514)
   Takes `words` from the traversal limit.
 - **CapnProtoWire** · [`export let CapnpStruct = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L523)
-  One struct of a message being read. Tagged `.Final`, `.NotThreadSafe`.
+  One struct of a message being read. Tagged `.NotThreadSafe`.
 - **CapnProtoWire.CapnpStruct** · [`export last data_bytes: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L531)
   The data section's size in bytes.
 - **CapnProtoWire.CapnpStruct** · [`export last pointer_count: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L535)
@@ -177,7 +177,7 @@ The following public declarations are taken from the module source; each links t
 - **CapnProtoWire.CapnpStruct** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L643)
   `CapnpStruct(B data bytes, P pointers)`.
 - **CapnProtoWire** · [`export let CapnpList = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L657)
-  One list of a message being read. Tagged `.Final`, `.NotThreadSafe`.
+  One list of a message being read. Tagged `.NotThreadSafe`.
 - **CapnProtoWire.CapnpList** · [`export last length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L665)
   The number of elements.
 - **CapnProtoWire.CapnpList** · [`export last element_code: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/capn-proto-wire.nra#L667)

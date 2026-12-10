@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **TraceContext** · [`export const BaggageHeader = "baggage"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L29)
   The `baggage` header name.
 - **TraceContext** · [`export let TraceContext = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L33)
-  The propagated context of one request. Tagged `.Final`.
+  The propagated context of one request.
 - **TraceContext.TraceContext** · [`export last parent: parents.TraceParent?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L35)
   The parent span, absent when the request carried no valid `traceparent`.
 - **TraceContext.TraceContext** · [`export last state: states.TraceState`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-context.nra#L37)

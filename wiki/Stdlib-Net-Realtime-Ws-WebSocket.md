@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
 - **WebSocket** · [`export let ReadyState = enum (Open, Closing, Closed)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L61)
   The states of a connection (RFC 6455 section 4.1 and 7).
 - **WebSocket** · [`export let WebSocketOptions = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L65)
-  Size limits of a connection. Tagged `.Final`, `.Immutable`.
+  Size limits of a connection. Tagged `.Immutable`.
 - **WebSocket.WebSocketOptions** · [`export last max_frame_size: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L67)
   The largest frame payload accepted.
 - **WebSocket.WebSocketOptions** · [`export last max_message_size: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L69)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **WebSocket** · [`export let default_options = func -> WebSocketOptions`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L110)
   1 MiB frames, 16 MiB messages, 64 KiB fragments, no compression. Tagged `.NoDiscard`.
 - **WebSocket** · [`export let StreamTransport = class implements Transport<uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L115)
-  A byte transport over read, write and close functions, such as the bound methods of a `Std.Net.TcpStream`. `receive` reads at most `chunk` bytes; an empty read is the end of the stream. Tagged `.Final`, `.NotThreadSafe`.
+  A byte transport over read, write and close functions, such as the bound methods of a `Std.Net.TcpStream`. `receive` reads at most `chunk` bytes; an empty read is the end of the stream. Tagged `.NotThreadSafe`.
 - **WebSocket.StreamTransport** · [`export let init = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>, release: func() -> Result<Unit>, size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L126)
   Stores the functions. A chunk below 1 traps with "invalid argument: chunk".
 - **WebSocket.StreamTransport** · [`export let receive = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L138)
@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
 - **WebSocket** · [`export let over_tcp = func(stream: tcp.TcpStream) -> StreamTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L156)
   A byte transport over a TCP stream, reading 16 KiB at a time. Tagged `.NoDiscard`.
 - **WebSocket** · [`export let WebSocket = class implements FramedTransport<Message>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L161)
-  One WebSocket connection. Tagged `.Final`, `.NotThreadSafe`.
+  One WebSocket connection. Tagged `.NotThreadSafe`.
 - **WebSocket.WebSocket** · [`export last role: frames.Role`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L165)
   Which end this is.
 - **WebSocket.WebSocket** · [`export last protocol: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/web-socket.nra#L175)

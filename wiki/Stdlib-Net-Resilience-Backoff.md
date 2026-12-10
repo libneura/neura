@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Backoff** · [`export let Jitter = enum (None, Full, Equal)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L26)
   How the delay is spread below its ceiling.
 - **Backoff** · [`export let Backoff = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L30)
-  Exponential backoff with jitter. Tagged `.Final`, `.NotThreadSafe`.
+  Exponential backoff with jitter. Tagged `.NotThreadSafe`.
 - **Backoff.Backoff** · [`export let init = func(initial: durations.Duration, maximum: durations.Duration, spread: Jitter, source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L42)
   Backoff from `initial` doubling up to `maximum`. Traps with "invalid argument: <name>" unless `initial` is positive and `maximum` is at least `initial`.
 - **Backoff.Backoff** · [`export let ceiling = func(attempt: int) -> durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/backoff.nra#L58)

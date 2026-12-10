@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **Error.ErrorDetail** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L33)
   Formats the detail as its code and message.
 - **Error** · [`export let SimpleDetail = class:ErrorDetail`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L38)
-  Stores a custom error's code and message as strings. Tagged `.Final`. Since 0.1.0.
+  Stores a custom error's code and message as strings. Since 0.1.0.
 - **Error.SimpleDetail** · [`export let init = func(code_value: string, message_value: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L45)
   Initializes both parts of the error detail.
 - **Error.SimpleDetail** · [`export override let code = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L53)
@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
 - **Error.SimpleDetail** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L75)
   Returns the formatted custom error detail. Tagged `.Pure`.
 - **Error** · [`export let ErrorLink = class`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L81)
-  The link from a Context error to the error that caused it. An enum value is stored inline, so an Error cannot hold another Error directly; the class holds it by reference instead. Tagged `.Final`. Since 0.3.0.
+  The link from a Context error to the error that caused it. An enum value is stored inline, so an Error cannot hold another Error directly; the class holds it by reference instead. Since 0.3.0.
 - **Error.ErrorLink** · [`export last cause: Error`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L83)
   The error that the context describes.
 - **Error.ErrorLink** · [`export let init = func(value: Error)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L86)
@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
 - **Error.ErrorLink** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L91)
   Names the link and shows its cause's message.
 - **Error** · [`export let PortableErrorLink = class`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L97)
-  The link from a PortableError context to its cause. It is #Immutable, like PortableError, so that a portable error stays transferable. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+  The link from a PortableError context to its cause. It is #Immutable, like PortableError, so that a portable error stays transferable. Tagged `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **Error.PortableErrorLink** · [`export last cause: PortableError`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L99)
   The portable error that the context describes.
 - **Error.PortableErrorLink** · [`export let init = func(value: PortableError)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L102)

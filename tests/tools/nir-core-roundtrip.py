@@ -38,7 +38,7 @@ PROGRAM = """import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Arithmetic;
 
-let sum = func<T: Additive<T>>(items: T[]) -> T {{
+const sum = func<T: Additive<T>>(items: T[]) -> T {{
     let total = T.zero();
     for (let i = 0; i < items.length; i++) {{
         total = T.add(total, items[i]);

@@ -20,7 +20,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **AtomicInt64** · [`export let AtomicInt64 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L8)
-  A shared signed 64-bit integer. Tagged `.Final`, `.ThreadSafe`.
+  A shared signed 64-bit integer. Tagged `.ThreadSafe`.
 - **AtomicInt64.AtomicInt64** · [`export let init = func(initial: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L12)
   An atomic holding the initial value.
 - **AtomicInt64.AtomicInt64** · [`export let load = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/atomic-int64.nra#L17)

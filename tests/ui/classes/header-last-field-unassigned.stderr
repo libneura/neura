@@ -1,0 +1,11 @@
+error[E0446]: 'init' may end without assigning 'last' field 'y'
+ --> $DIR/header-last-field-unassigned.nra:3:19
+  |
+3 | let Point = class (export x: int) (
+  |                   ^ this constructor never assigns 'y'
+4 |     export last y: int;
+  |                 - declared here without a value
+  |
+  = help: assign 'y' exactly once on every path through 'init'
+
+For more information about this error, try `neura explain E0446`.

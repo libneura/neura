@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **AcceptedConnection** · [`export const KindCode: string = "net.handoff_kind"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L43)
   The code of the Custom error of an adoption as the wrong kind of stream: "net.handoff_kind".
 - **AcceptedConnection** · [`export let AcceptedConnection = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L48)
-  An accepted connection waiting for the task that will serve it. Made by `TcpListener.accept_handle` and `TlsAcceptor.accept_handle`; its constructor is internal. Tagged `.Final`, `.Immutable`.
+  An accepted connection waiting for the task that will serve it. Made by `TcpListener.accept_handle` and `TlsAcceptor.accept_handle`; its constructor is internal. Tagged `.Immutable`.
 - **AcceptedConnection.AcceptedConnection** · [`export last kind: ConnectionKind`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L50)
   The kind of stream it becomes.
 - **AcceptedConnection.AcceptedConnection** · [`export last label: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/accepted-connection.nra#L56)

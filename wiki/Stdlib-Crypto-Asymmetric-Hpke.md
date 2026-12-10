@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **Hpke** · [`export let private_key_length = func(kem: Kem) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L120)
   Nsk. Tagged `.NoDiscard`. Since 0.3.0.
 - **Hpke** · [`export let HpkePublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L196)
-  An HPKE public key: SerializePublicKey of RFC 9180, section 7.1.1 (an uncompressed SEC1 point, or the X25519 or X448 bytes). Equal keys have equal KEMs and bytes. Tagged `.Final`. Since 0.3.0.
+  An HPKE public key: SerializePublicKey of RFC 9180, section 7.1.1 (an uncompressed SEC1 point, or the X25519 or X448 bytes). Equal keys have equal KEMs and bytes. Since 0.3.0.
 - **Hpke.HpkePublicKey** · [`export last kem: Kem`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L198)
   The KEM.
 - **Hpke.HpkePublicKey** · [`export let init = func(key_kem: Kem, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L203)
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
 - **Hpke.HpkePublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L224)
 - **Hpke.HpkePublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L232)
 - **Hpke** · [`export let HpkePrivateKey = class implements PrivateKey<DhKem>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L254)
-  An HPKE private key (Nsk bytes in secret memory) with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
+  An HPKE private key (Nsk bytes in secret memory) with its public key. `to_string` never prints it. Since 0.3.0.
 - **Hpke.HpkePrivateKey** · [`export last kem: Kem`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L256)
   The KEM.
 - **Hpke.HpkePrivateKey** · [`export let init = func(key_kem: Kem, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L262)
@@ -62,7 +62,7 @@ The following public declarations are taken from the module source; each links t
 - **Hpke** · [`export let parse_private_key = func(kem: Kem, bytes: uint8[list]) -> Result<HpkePrivateKey>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L400)
   A private key from outside the program. A wrong length or a P-curve scalar outside 1 to n - 1 is `Custom` code `crypto.invalid_key`. Tagged `.NoDiscard`. Since 0.3.0.
 - **Hpke** · [`export let DhKem = class implements KeyEncapsulation<HpkePublicKey, HpkePrivateKey, SecretBytes, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L410)
-  A DHKEM of RFC 9180, section 4.1, as a `KeyEncapsulation`: the ciphertext is `enc`, the serialized ephemeral public key, and the shared secret has Nsecret bytes. Tagged `.Final`. Since 0.3.0.
+  A DHKEM of RFC 9180, section 4.1, as a `KeyEncapsulation`: the ciphertext is `enc`, the serialized ephemeral public key, and the shared secret has Nsecret bytes. Since 0.3.0.
 - **Hpke.DhKem** · [`export last kem: Kem`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L412)
   The KEM.
 - **Hpke.DhKem** · [`export let init = func(key_kem: Kem)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L417)
@@ -87,7 +87,7 @@ The following public declarations are taken from the module source; each links t
   AuthDecap(enc, skR, pkS). Tagged `.NoDiscard`.
 - **Hpke.DhKem** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L557)
 - **Hpke** · [`export let SenderContext = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L619)
-  The sender's context: `enc` for the recipient, `seal` in order, and `export_secret`. Tagged `.Final`. Since 0.3.0.
+  The sender's context: `enc` for the recipient, `seal` in order, and `export_secret`. Since 0.3.0.
 - **Hpke.SenderContext** · [`export last enc: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L621)
   The encapsulated key to send with the messages.
 - **Hpke.SenderContext** · [`export let sequence: int64 = 0 { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L624)
@@ -99,7 +99,7 @@ The following public declarations are taken from the module source; each links t
   `length` bytes of exported secret for the context string (at most 255 Nh bytes). Tagged `.NoDiscard`.
 - **Hpke.SenderContext** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L645)
 - **Hpke** · [`export let ReceiverContext = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L650)
-  The recipient's context: `open` in order, and `export_secret`. Tagged `.Final`. Since 0.3.0.
+  The recipient's context: `open` in order, and `export_secret`. Since 0.3.0.
 - **Hpke.ReceiverContext** · [`export let sequence: int64 = 0 { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L653)
   The number of messages opened so far.
 - **Hpke.ReceiverContext** · [`export let init = func(keys: Schedule)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L656)
@@ -109,7 +109,7 @@ The following public declarations are taken from the module source; each links t
   `length` bytes of exported secret for the context string (at most 255 Nh bytes). Tagged `.NoDiscard`.
 - **Hpke.ReceiverContext** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L680)
 - **Hpke** · [`export let SealedMessage = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L685)
-  The output of the single-shot `seal`: `enc` and the ciphertext. Tagged `.Final`. Since 0.3.0.
+  The output of the single-shot `seal`: `enc` and the ciphertext. Since 0.3.0.
 - **Hpke.SealedMessage** · [`export last enc: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L686)
 - **Hpke.SealedMessage** · [`export last ciphertext: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L687)
 - **Hpke.SealedMessage** · [`export let init = func(encapsulated: uint8[list], sealed_bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L689)
@@ -119,7 +119,7 @@ The following public declarations are taken from the module source; each links t
   A hash of both byte sequences, including their lengths. Tagged `.NoDiscard`. Since 0.3.0.
 - **Hpke.SealedMessage** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L718)
 - **Hpke** · [`export let Suite = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L724)
-  An HPKE ciphersuite (KEM, KDF, AEAD). Tagged `.Final`. Since 0.3.0.
+  An HPKE ciphersuite (KEM, KDF, AEAD). Since 0.3.0.
 - **Hpke.Suite** · [`export last kem: Kem`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L725)
 - **Hpke.Suite** · [`export last kdf: Kdf`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L726)
 - **Hpke.Suite** · [`export last aead: Aead`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/hpke.nra#L727)

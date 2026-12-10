@@ -70,9 +70,11 @@ std::set<const Statement*> check_definite_assignment(std::span<const Parameter> 
 
 // E0593 in a field initializer: it reads no field in `unready` (a later
 // field of its class, or one only a constructor assigns), and it neither
-// uses `instance` nor names a method, even inside a closure.
+// uses `instance` nor names a method, even inside a closure. `header` says
+// whether its class is written with a header, whose constructor stores the
+// components before the initializers run and has no body to move code into.
 void check_field_initializer(const Expr& initializer, std::string_view field,
                              std::span<const InstanceMember> members, const std::set<std::string, std::less<>>& unready,
-                             bool instance_is_receiver);
+                             bool instance_is_receiver, bool header);
 
 } // namespace neura

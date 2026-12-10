@@ -1,7 +1,7 @@
 error[E0228]: malformed extension declaration
  --> $DIR/extension-not-function.nra:2:1
   |
-2 | extension let twice = 2;
-  | ^^^^^^^^^ 'extension let' declares a function, as in 'extension let name = func(receiver: T)'
+2 | extension const twice = 2;
+  | ^^^^^^^^^ 'extension const' declares a function, as in 'extension const name = func(receiver: T)'
 
 For more information about this error, try `neura explain E0228`.

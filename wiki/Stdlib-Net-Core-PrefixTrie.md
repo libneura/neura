@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **PrefixTrie** · [`export let PrefixTrie = class<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L19)
-  A mutable map from `CidrBlock` keys to values of type `V`. Tagged `.Final`. Since 0.3.0.
+  A mutable map from `CidrBlock` keys to values of type `V`. Since 0.3.0.
 - **PrefixTrie.PrefixTrie** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L30)
   Creates an empty table: node 0 is the IPv4 root and node 1 the IPv6 root.
 - **PrefixTrie.PrefixTrie** · [`export let insert = func(block: cidr.CidrBlock, value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/prefix-trie.nra#L44)

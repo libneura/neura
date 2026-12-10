@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **CidrBlock** · [`export let CidrBlock = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L25)
-  A network address with its host bits cleared and a prefix length. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+  A network address with its host bits cleared and a prefix length. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **CidrBlock.CidrBlock** · [`export last network: ips.IpAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L27)
   The network address: the host bits are clear and an IPv6 network has no zone.
 - **CidrBlock.CidrBlock** · [`export last prefix_length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/cidr-block.nra#L29)

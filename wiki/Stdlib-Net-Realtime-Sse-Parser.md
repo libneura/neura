@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
 - **Parser** · [`export const LimitErrorCode: string = "sse.limit"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L34)
   The error code of a limit failure.
 - **Parser** · [`export let EventStreamParser = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L38)
-  An incremental event-stream parser holding the WHATWG data, event type and last event ID buffers. Tagged `.Final`, `.NotThreadSafe`.
+  An incremental event-stream parser holding the WHATWG data, event type and last event ID buffers. Tagged `.NotThreadSafe`.
 - **Parser.EventStreamParser** · [`export last max_line_bytes: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L40)
   The longest line accepted, in bytes.
 - **Parser.EventStreamParser** · [`export last max_event_bytes: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/parser.nra#L42)

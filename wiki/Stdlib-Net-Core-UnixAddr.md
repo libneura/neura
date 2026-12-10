@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **UnixAddr** · [`export let UnixAddr = class implements NetAddress`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L26)
-  A Unix-domain socket address. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+  A Unix-domain socket address. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **UnixAddr.UnixAddr** · [`export last path: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L28)
   The filesystem path, or the abstract name without its leading NUL.
 - **UnixAddr.UnixAddr** · [`export last is_abstract: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/unix-addr.nra#L30)

@@ -1,0 +1,8 @@
+// A class whose shorthand constructor was `.Internal` keeps it on the
+// explicit constructor the fix writes (E0296 offers no header for a tagged
+// constructor): a program still cannot construct it (E0911), and gets one
+// from the library. The library is acme/ (in internal-explicit-constructor.files).
+import Acme.Shapes as shapes;
+
+let made = shapes.make(1);
+let point = new shapes.Point(2);

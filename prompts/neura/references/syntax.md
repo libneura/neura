@@ -868,7 +868,7 @@ let Temperature = class (
 );
 ```
 
-The implemented tags are `#Deprecated`, `#Experimental`, `#Internal`, `#Hidden`, `#NoDiscard`, `#Final`, `#Inline`, `#NoInline`, `#Allow`, `#Deny`, and the checked `#Pure`, `#Immutable`, `#ThreadSafe`, and `#NotThreadSafe`. `sealed` and `synchronized` are modifier words before `let`, not tags. Informational tags such as `#Since`, `#Note`, and `#Unit` change nothing. Reserved tags (`#Memoize`, `#Test`, `#Total`, ...) are error `E0908`. Tags cannot precede statements or destructuring (`E0909`).
+The implemented tags are `#Deprecated`, `#Experimental`, `#Internal`, `#Hidden`, `#NoDiscard`, `#Inline`, `#NoInline`, `#Allow`, `#Deny`, and the checked `#Pure`, `#Immutable`, `#ThreadSafe`, and `#NotThreadSafe`. `sealed` and `synchronized` are modifier words before `let`, not tags. Informational tags such as `#Since`, `#Note`, and `#Unit` change nothing. Reserved tags (`#Memoize`, `#Test`, `#Total`, ...) are error `E0908`. Tags cannot precede statements or destructuring (`E0909`).
 
 ## Documentation comments
 

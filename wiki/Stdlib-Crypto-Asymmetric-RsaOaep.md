@@ -10,7 +10,7 @@ Import `Std.Crypto.Asymmetric.RsaOaep` to use this module. The [package specific
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **RsaOaep** · [`export let RsaOaep = class implements CryptographicPrimitive<RsaOaep>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L32)
-  RSA-OAEP with one hash. Tagged `.Final`. Since 0.3.0.
+  RSA-OAEP with one hash. Since 0.3.0.
 - **RsaOaep.RsaOaep** · [`export last hash: Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L34)
   The hash of the label and of MGF1.
 - **RsaOaep.RsaOaep** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-oaep.nra#L40)

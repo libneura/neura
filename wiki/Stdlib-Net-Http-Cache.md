@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **Cache** · [`export const HeuristicPercent: int64 = 10`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L34)
   The percentage of the time since Last-Modified used as a heuristic lifetime (section 4.2.2).
 - **Cache** · [`export let StoredResponse = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L39)
-  A response as a cache keeps it: status, header fields, content, and the times of the request and of the response's arrival (section 4.2.3). Tagged `.Final`, `.NotThreadSafe`.
+  A response as a cache keeps it: status, header fields, content, and the times of the request and of the response's arrival (section 4.2.3). Tagged `.NotThreadSafe`.
 - **Cache.StoredResponse** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L41)
   The status code.
 - **Cache.StoredResponse** · [`export last fields: header_map.Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L43)
@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
 - **Cache.StoredResponse** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L93)
   The status, the number of fields and content bytes, and the two times.
 - **Cache** · [`export let AgeTerms = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L101)
-  Every term of the age calculation of RFC 9111 section 4.2.3, in seconds. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+  Every term of the age calculation of RFC 9111 section 4.2.3, in seconds. Tagged `.Immutable`, `.ThreadSafe`.
 - **Cache.AgeTerms** · [`export last age_value: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L103)
   The Age field value, or 0 when absent or invalid.
 - **Cache.AgeTerms** · [`export last date_value: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L105)
@@ -89,7 +89,7 @@ The following public declarations are taken from the module source; each links t
 - **Cache** · [`export let refusal = func(method: string, request_fields: header_map.Headers, status: int, response_fields: header_map.Headers, shared: bool) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L260)
   Why a cache must not store the response, or "" when it may. The reasons, checked in this order: "method" (only GET and HEAD are understood), "status" (not final), "status not understood" (206 or 304, or any status that is not final under must-understand), "request no-store", "no-store" (ignored with must-understand, section 5.2.2.3), "private" (shared caches), "authorization" (shared caches, a request with Authorization and no must-revalidate, public or s-maxage, section 3.5), "vary *", and "no freshness information" (none of public, private in a private cache, Expires, max-age, s-maxage in a shared cache, or a heuristically cacheable status). Tagged `.NoDiscard`.
 - **Cache** · [`export let ResponseCache = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L363)
-  An in-memory HTTP cache keyed by request method and target URI text, holding responses to GET and HEAD only, at most `capacity` of them. Storing a new key into a full cache evicts the least recently used entry (by a counter that each store and each Fresh or Stale lookup advances, so eviction is deterministic); storing a key that is already present replaces its response in place and evicts nothing. A shared cache applies the shared-cache rules (s-maxage, private, proxy-revalidate, Authorization). Heuristic freshness is on by default. The cache does not validate, collapse requests or serve `only-if-cached` itself: a Miss for an only-if-cached request is the caller's 504 (section 5.2.1.7). Tagged `.Final`, `.NotThreadSafe`.
+  An in-memory HTTP cache keyed by request method and target URI text, holding responses to GET and HEAD only, at most `capacity` of them. Storing a new key into a full cache evicts the least recently used entry (by a counter that each store and each Fresh or Stale lookup advances, so eviction is deterministic); storing a key that is already present replaces its response in place and evicts nothing. A shared cache applies the shared-cache rules (s-maxage, private, proxy-revalidate, Authorization). Heuristic freshness is on by default. The cache does not validate, collapse requests or serve `only-if-cached` itself: a Miss for an only-if-cached request is the caller's 504 (section 5.2.1.7). Tagged `.NotThreadSafe`.
 - **Cache.ResponseCache** · [`export last shared: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L365)
   Whether the cache is shared (a proxy) rather than private (one user agent).
 - **Cache.ResponseCache** · [`export last capacity: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/cache.nra#L367)

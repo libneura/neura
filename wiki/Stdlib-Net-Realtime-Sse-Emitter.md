@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **Emitter** · [`export let retry_only = func(millis: int64) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L86)
   A block that only sets the client's reconnection time; it dispatches no event. A negative time fails. Tagged `.NoDiscard`.
 - **Emitter** · [`export let EventWriter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L93)
-  Writes events to a byte sink, such as the write method of a stream or a response body. Tagged `.Final`, `.NotThreadSafe`.
+  Writes events to a byte sink, such as the write method of a stream or a response body. Tagged `.NotThreadSafe`.
 - **Emitter.EventWriter** · [`export let init = func(target: func(uint8[list]) -> Result<Unit>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L98)
   Writes through the sink.
 - **Emitter.EventWriter** · [`export let send = func(event: SseEvent) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L104)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **Emitter.EventWriter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L124)
   `EventWriter`.
 - **Emitter** · [`export let TypedEventWriter = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L129)
-  Writes values of `T` as events through an encoder, for typed streams such as model tokens. Tagged `.Final`, `.NotThreadSafe`.
+  Writes values of `T` as events through an encoder, for typed streams such as model tokens. Tagged `.NotThreadSafe`.
 - **Emitter.TypedEventWriter** · [`export let init = func(target: EventWriter, encoder: func(T) -> Result<SseEvent>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L136)
   Writes through `target`, encoding each value with `encoder`.
 - **Emitter.TypedEventWriter** · [`export let send = func(value: T) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/emitter.nra#L143)

@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TracePropagationFilter** · [`export let TracePropagationFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L26)
-  Propagates the trace context of each request to the next service. Tagged `.Final`, `.NotThreadSafe`.
+  Propagates the trace context of each request to the next service. Tagged `.NotThreadSafe`.
 - **TracePropagationFilter.TracePropagationFilter** · [`export let init = func(reader: func(Req, string) -> string?, writer: func(Req, string, string) -> Req, source: RandomSource, sample: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L44)
   A filter over the two header functions and a random source.
 - **TracePropagationFilter.TracePropagationFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L53)

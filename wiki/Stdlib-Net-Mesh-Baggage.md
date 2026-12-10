@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Baggage** · [`export const MaxParsedMembers: int = 180`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L30)
   The most list-members `parse` accepts (`0*179` repetitions after the first).
 - **Baggage** · [`export let Property = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L34)
-  One property of a list-member: a key with an optional decoded value. Tagged `.Final`, `.Immutable`.
+  One property of a list-member: a key with an optional decoded value. Tagged `.Immutable`.
 - **Baggage.Property** · [`export last key: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L36)
   The property key, a token.
 - **Baggage.Property** · [`export last value: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L38)
@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
 - **Baggage.Property** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L68)
   The encoded form.
 - **Baggage** · [`export let Entry = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L73)
-  One list-member: key, decoded value, and properties in order. Tagged `.Final`.
+  One list-member: key, decoded value, and properties in order.
 - **Baggage.Entry** · [`export last key: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L75)
   The key, a token.
 - **Baggage.Entry** · [`export last value: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L77)
@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
 - **Baggage.Entry** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L125)
   The encoded member.
 - **Baggage** · [`export let Baggage = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L130)
-  The list-members of one baggage, in order; duplicate keys are kept as received. Tagged `.Final`.
+  The list-members of one baggage, in order; duplicate keys are kept as received.
 - **Baggage.Baggage** · [`export let init = func(entries: Entry[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L135)
   A baggage over `entries` (copied).
 - **Baggage.Baggage** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/baggage.nra#L144)

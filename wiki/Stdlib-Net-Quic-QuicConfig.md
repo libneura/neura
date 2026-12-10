@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **QuicConfig** · [`export let CongestionAlgorithm = enum (NewReno, Cubic, Ledbat, Bbr3)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L35)
   The congestion controllers.
 - **QuicConfig** · [`export let QuicConfig = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L39)
-  A validated QUIC configuration. Tagged `.Final`.
+  A validated QUIC configuration.
 - **QuicConfig.QuicConfig** · [`export last tls_config: tls.TlsConfig`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L41)
   The TLS 1.3 configuration, with ALPN.
 - **QuicConfig.QuicConfig** · [`export last max_bidirectional_streams: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L43)

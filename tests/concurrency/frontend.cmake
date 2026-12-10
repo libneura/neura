@@ -94,7 +94,7 @@ function(check_accepted name declarations body expected)
     endif()
 endfunction()
 
-set(work "let work = func(x: int) -> int => x + 1;\n")
+set(work "const work = func(x: int) -> int => x + 1;\n")
 
 # ---------------------------------------------------------------------------
 # Accepted forms.
@@ -106,7 +106,7 @@ check_accepted(scope_spawn_join "${work}" [=[
         }
 ]=] "42\n")
 
-check_accepted(spawn_statement "let say = func(text: string) { console.print_line(text); };\n" [=[
+check_accepted(spawn_statement "const say = func(text: string) { console.print_line(text); };\n" [=[
         scope {
             spawn say("child");
             console.print_line("parent");
@@ -115,7 +115,7 @@ check_accepted(spawn_statement "let say = func(text: string) { console.print_lin
 ]=] "parent\nchild\nafter\n")
 
 check_accepted(spawn_function_value "${work}" [=[
-        let handler = func(x: int) -> int => x * 2;
+        const handler = func(x: int) -> int => x * 2;
         scope {
             let task = spawn handler(21);
             console.print_line(task.join().to_string());
@@ -226,7 +226,7 @@ let update = func(cache: maps.HashMap<string, string>) { };
         }
 ]=] "9:26" "HashMap<string, string> is not transferable")
 
-check_rejection(argument_not_transferable_array "let total = func(items: int[]) -> int => items.length;\n" [=[
+check_rejection(argument_not_transferable_array "const total = func(items: int[]) -> int => items.length;\n" [=[
         let items: int[] = [1, 2, 3];
         scope {
             let task = spawn total(items);
@@ -270,8 +270,8 @@ let audit = func(entry: int) { bump(); };
 ]=] "9:13" "error\\[E0601\\]: the spawned call is not task-safe: it reaches 'bump', which uses the reassignable binding 'counter'")
 check_labels(call_writes_global
     "\"line\":9,\"column\":19,\"primary\":false,\"label\":\"calls 'audit'\""
-    "\"line\":5,\"column\":32,\"primary\":false,\"label\":\"calls 'bump'\""
-    "\"line\":4,\"column\":19,\"primary\":false,\"label\":\"uses the reassignable binding 'counter' here\"")
+    "\"line\":5,\"column\":34,\"primary\":false,\"label\":\"calls 'bump'\""
+    "\"line\":4,\"column\":21,\"primary\":false,\"label\":\"uses the reassignable binding 'counter' here\"")
 
 check_rejection(call_reads_mutable_global [=[
 let limit: int = 3;
@@ -320,8 +320,8 @@ let noisy = func(x: int) -> int { seen = seen + x; return x; };
 
 check_rejection(return_task [=[
 import Std.Concurrent.Task as tasks;
-let work = func(x: int) -> int => x + 1;
-let leak = func -> tasks.Task<int> {
+const work = func(x: int) -> int => x + 1;
+const leak = func -> tasks.Task<int> {
     scope {
         let task = spawn work(1);
         return task;
@@ -338,8 +338,8 @@ let Holder = class (
 
 check_rejection(task_enum_payload [=[
 import Std.Concurrent.Task as tasks;
-let Pending = enum (None, Some(tasks.Task<int>));
-]=] "" "4:32" "cannot leave its scope: it cannot be an enum payload")
+const Pending = enum (None, Some(tasks.Task<int>));
+]=] "" "4:34" "cannot leave its scope: it cannot be an enum payload")
 
 check_rejection(task_type_argument [=[
 import Std.Concurrent.Task as tasks;
@@ -392,7 +392,7 @@ let work = func(x: int) -> int => x + 1;
 
 check_rejection(task_stored_through_parameter [=[
 import Std.Concurrent.Task as tasks;
-let keep = func(pending: tasks.Task<int>[list], task: tasks.Task<int>) {
+const keep = func(pending: tasks.Task<int>[list], task: tasks.Task<int>) {
     pending.append(task);
 };
 ]=] "" "5:20" "can be stored only in a local declared inside that scope")
@@ -422,23 +422,23 @@ import Std.Concurrent.Channel as channels;
 ]=] "8:42" "a program that uses a scope, a channel, or another scheduler operation cannot use Std.DynamicForeign or import c")
 
 file(WRITE "${TEST_DIR}/report.nra" "${prelude}let counter: int = 0;
-let pure = func(x: int) -> int => x + 1;
-let counting = func(x: int) -> int { counter = counter + 1; return x; };
-let relay = func(x: int) -> int => counting(x);
-let noisy = func(x: int) -> int { console.print_line(\"x\"); return x; };
+const pure = func(x: int) -> int => x + 1;
+const counting = func(x: int) -> int { counter = counter + 1; return x; };
+const relay = func(x: int) -> int => counting(x);
+const noisy = func(x: int) -> int { console.print_line(\"x\"); return x; };
 ${entry_open}${entry_close}")
 execute_process(COMMAND "${NEURA}" check --task-safety report.nra WORKING_DIRECTORY "${TEST_DIR}"
     RESULT_VARIABLE status OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr)
 if(NOT status STREQUAL "0" OR
-   NOT stdout MATCHES "(^|\n)report.nra\n  Main.main: task-safe[^\n]*\n  counting: not task-safe: uses the reassignable binding 'counter' at report.nra:5:38\n  noisy: task-safe; not for a parallel map: issues a host request at [^\n]*\n  pure: task-safe\n  relay: not task-safe: uses the reassignable binding 'counter' at report.nra:5:38\n" OR
+   NOT stdout MATCHES "(^|\n)report.nra\n  Main.main: task-safe[^\n]*\n  counting: not task-safe: uses the reassignable binding 'counter' at report.nra:5:40\n  noisy: task-safe; not for a parallel map: issues a host request at [^\n]*\n  pure: task-safe\n  relay: not task-safe: uses the reassignable binding 'counter' at report.nra:5:40\n" OR
    NOT stdout MATCHES "\n[0-9]+ function\\(s\\): [0-9]+ task-safe, of which [0-9]+ can also be the worker of a parallel map\n$")
     message(FATAL_ERROR "check --task-safety: unexpected report (status ${status})\n${stdout}\n${stderr}")
 endif()
 
 # The array return is invalid only after the type parameter is specialized.
 file(WRITE "${TEST_DIR}/report-borrowed-array.nra" [=[
-let alias = func<T>(value: T) -> T => value;
-let use = func() -> int {
+const alias = func<T>(value: T) -> T => value;
+const use = func() -> int {
     last values = [1];
     last borrowed = alias<int[]>(values);
     return borrowed[0];
@@ -501,7 +501,7 @@ endif()
 # Phase 2 forms: `scope (name)` and `select` (sections 6 and 7).
 
 set(channels_import "import Std.Concurrent.Channel as channels;\n")
-set(cancellation_import "import Std.Concurrent.Cancellation as cancellation;\nlet observe = func -> bool => cancellation.requested();\n")
+set(cancellation_import "import Std.Concurrent.Cancellation as cancellation;\nconst observe = func -> bool => cancellation.requested();\n")
 set(box_class [=[
 let Box = class (
     export let value: int;
@@ -796,7 +796,7 @@ import Std.Time.Duration as durations;
 # over an object with the same type.
 check_accepted(channel_of_function_values "${channels_import}" [=[
         let (sender, receiver, closer) = channels.open<func() -> int>(1);
-        let answer = func -> int => 42;
+        const answer = func -> int => 42;
         sender.send(answer);
         match (receiver.receive()) {
             channels.Received.Value(function) => { console.print_line(function().to_string()); },
@@ -812,7 +812,7 @@ check_rejection(channel_of_function_values_with_a_capturing_closure "${box_class
 
 # A generic function is checked at each specialization, at the user's own call.
 check_rejection(channel_of_a_generic_argument "${box_class}${channels_import}\
-let relay = func<T>(value: T) {
+const relay = func<T>(value: T) {
     let (sender, receiver, closer) = channels.open<T>(1);
     sender.send(value);
 };
@@ -823,13 +823,13 @@ let relay = func<T>(value: T) {
 # open rejects such a channel, so a program reaches the check on a sent value only by building the end itself.
 # Only `open` makes a channel's ends, and it refuses Box, so a sending end of
 # Box comes in as a parameter.
-check_rejection(send_of_a_class "${box_class}${channels_import}let post = func(sender: channels.Sender<Box>) {
+check_rejection(send_of_a_class "${box_class}${channels_import}const post = func(sender: channels.Sender<Box>) {
     sender.send(new Box(1));
 };
 " [=[
 ]=] "9:5" "a value of type Box is not transferable, so it cannot be sent on a channel")
 
-check_rejection(select_send_of_a_class "${box_class}${channels_import}let post = func(sender: channels.Sender<Box>) {
+check_rejection(select_send_of_a_class "${box_class}${channels_import}const post = func(sender: channels.Sender<Box>) {
     select {
         sender.send(new Box(2)) => { },
     }
@@ -839,7 +839,7 @@ check_rejection(select_send_of_a_class "${box_class}${channels_import}let post =
 
 check_rejection(scope_handle_returned [=[
 import Std.Concurrent.Scope as scopes;
-let leak = func -> scopes.Scope {
+const leak = func -> scopes.Scope {
     scope (group) {
         return group;
     }
@@ -911,14 +911,14 @@ check_rejection(scope_with_no_name "" [=[
 set(groups_import "import Std.Concurrent.WorkerGroup as groups;\nimport Std.Concurrent.Tasks as tasks;\nimport Std.Core.Result as result;\n")
 
 check_rejection(group_of_class_jobs "${box_class}${groups_import}\
-let handle = func(job: Box) -> void { };
+const handle = func(job: Box) -> void { };
 " [=[
         groups.with_workers<Box>(1, 1, handle, func(group: groups.WorkerGroup<Box>) -> void { });
 ]=] "13:9" "a value of type Box is not transferable, so it cannot be a channel's element type")
 
 check_rejection(group_work_writes_a_global "${groups_import}\
 let total: int = 0;
-let add = func(job: int) -> void { total = total + job; };
+const add = func(job: int) -> void { total = total + job; };
 " [=[
         groups.with_workers<int>(1, 1, add, func(group: groups.WorkerGroup<int>) -> void { });
 ]=] "10:9"
@@ -926,7 +926,7 @@ let add = func(job: int) -> void { total = total + job; };
 check_labels(group_work_writes_a_global
     "worker-group.nra\",[^}]*,\"primary\":false,\"label\":\"calls 'run_worker<int32>'\""
     "\"line\":10,\"column\":40,\"primary\":false,\"label\":\"calls 'add'\""
-    "\"line\":7,\"column\":36,\"primary\":false,\"label\":\"uses the reassignable binding 'total' here\""
+    "\"line\":7,\"column\":38,\"primary\":false,\"label\":\"uses the reassignable binding 'total' here\""
     "worker-group.nra\",[^}]*,\"primary\":false,\"label\":\"the library starts the task here\"")
 
 # When the helper's function value captures an object, the message names the capture.
@@ -968,7 +968,7 @@ check_labels(command_work_captures_a_state
 
 check_rejection(tasks_all_call_writes_a_global "${groups_import}\
 let total: int = 0;
-let add = func -> int { total = total + 1; return total; };
+const add = func -> int { total = total + 1; return total; };
 " [=[
         let calls: (func() -> int)[list] = new([add]);
         tasks.all<int>(calls);
@@ -976,7 +976,7 @@ let add = func -> int { total = total + 1; return total; };
     "the spawned call is not task-safe: it reaches 'add', which uses the reassignable binding 'total'")
 check_labels(tasks_all_call_writes_a_global
     "\"line\":10,\"column\":49,\"primary\":false,\"label\":\"calls 'add'\""
-    "\"line\":7,\"column\":25,\"primary\":false,\"label\":\"uses the reassignable binding 'total' here\""
+    "\"line\":7,\"column\":27,\"primary\":false,\"label\":\"uses the reassignable binding 'total' here\""
     "tasks.nra\",[^}]*,\"primary\":false,\"label\":\"the library starts the task here\"")
 
 check_rejection(tasks_all_ok_call_captures_an_object "${box_class}${groups_import}" [=[
@@ -995,11 +995,11 @@ check_labels(tasks_all_ok_call_captures_an_object
 # through a Utf8Reader in a task; one that does ask for it cannot.
 set(reader_declarations "import Std.Io.Utf8Reader as readers;
 import Std.Core.Result as result;
-let nothing = func(max: int) -> result.Result<uint8[list]> {
+const nothing = func(max: int) -> result.Result<uint8[list]> {
     let empty: uint8[list] = new;
     return result.Result<uint8[list]>.Ok(empty);
 };
-let lines = func -> int => match (readers.create(nothing).read_line()) {
+const lines = func -> int => match (readers.create(nothing).read_line()) {
     result.Result.Ok(_) => 1,
     result.Result.Err(_) => 0,
 };
@@ -1033,7 +1033,7 @@ check_accepted(select_send_arm_alone "${channels_import}" [=[
 ]=] "send Sent\n")
 
 # `scope (name)` in a function with type parameters: each instance has its own scope identity.
-check_accepted(named_scope_in_a_generic_function "let run = func<T>(value: T) -> int {
+check_accepted(named_scope_in_a_generic_function "const run = func<T>(value: T) -> int {
     scope (group) {
         group.cancel();
         return 5;
@@ -1112,7 +1112,7 @@ let Forged = class (
         }
 ]=] "13:13" "error\\[E0606\\]: a wait arm waits on a Std.Concurrent.Timer or a Std.Concurrent.Pending")
 
-check_rejection(pending_not_transferable "${pending_import}let hold = func(request: pending.Pending<result.Result<Unit>>) { };\n" [=[
+check_rejection(pending_not_transferable "${pending_import}const hold = func(request: pending.Pending<result.Result<Unit>>) { };\n" [=[
         last sleeping = pending.start_sleep(durations.of_millis(1));
         scope {
             spawn hold(sleeping);
@@ -1124,7 +1124,7 @@ check_rejection(pending_not_transferable "${pending_import}let hold = func(reque
 # host binding outside the standard library is E0710 in any case).
 check_rejection(started_is_internal [=[
 import Std.Concurrent.Internal.Started as started;
-let start_mine = func(nanos: int64) -> started.Started<int64> host("neura.clock.sleep", 2);
+const start_mine = func(nanos: int64) -> started.Started<int64> host("neura.clock.sleep", 2);
 ]=] [=[
         last request = start_mine(1);
 ]=] "3:8" "error\\[E0702\\]: cannot import internal standard library module 'Std.Concurrent.Internal.Started'")

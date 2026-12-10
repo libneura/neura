@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TcpListener** · [`export let TcpListener = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L51)
-  Owns a listening socket and retains its port after close. Made by `bind` of this module; its constructor is internal. Tagged `.Final`, `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
+  Owns a listening socket and retains its port after close. Made by `bind` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
 - **TcpListener.TcpListener** · [`export last local_port: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L60)
   The port the listener is bound to; for a bind to port 0, the one the host chose. Still available after close. Read-only. Since 0.2.0.
 - **TcpListener.TcpListener** · [`export let max_unadopted: int = DefaultMaxUnadopted { get; set }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tcp-listener.nra#L66)

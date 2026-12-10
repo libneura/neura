@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **Timer** · [`export let TimerOutcome = enum (Fired, Cancelled)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/timer.nra#L12)
   What a wait reports.
 - **Timer** · [`export let Timer = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/timer.nra#L16)
-  A timer that fires once, at a reading of the monotonic clock. Tagged `.Final`, `.ThreadSafe`.
+  A timer that fires once, at a reading of the monotonic clock. Tagged `.ThreadSafe`.
 - **Timer.Timer** · [`export let init = func(at: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/timer.nra#L18)
   A timer that fires when the monotonic clock reads `at` nanoseconds. Use after or at.
 - **Timer.Timer** · [`export let wait = func -> TimerOutcome`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/timer.nra#L23)

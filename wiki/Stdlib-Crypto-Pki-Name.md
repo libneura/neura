@@ -10,7 +10,7 @@ Import `Std.Crypto.Pki.Name` to use this module. The [package specification](Std
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Name** · [`export let AttributeTypeAndValue = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L24)
-  One attribute type and value. Tagged `.Final`. Since 0.3.0.
+  One attribute type and value. Since 0.3.0.
 - **Name.AttributeTypeAndValue** · [`export last type: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L26)
   The attribute type, such as 2.5.4.3 (commonName).
 - **Name.AttributeTypeAndValue** · [`export last value_der: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L28)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **Name.AttributeTypeAndValue** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L67)
   `<type>=<value>` in RFC 4514 form.
 - **Name** · [`export let Name = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L76)
-  A distinguished name: RDNs from the most general (such as C) to the most specific (such as CN). Tagged `.Final`. Since 0.3.0.
+  A distinguished name: RDNs from the most general (such as C) to the most specific (such as CN). Since 0.3.0.
 - **Name.Name** · [`export last rdns: AttributeTypeAndValue[list][list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L78)
   The RDNs in encoding order; each holds one or more pairs.
 - **Name.Name** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/name.nra#L80)

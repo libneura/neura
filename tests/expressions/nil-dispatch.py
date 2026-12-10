@@ -45,11 +45,9 @@ let NilProvider = class implements Provider (
 
 let Base = class (
     export let make = func() -> Entry? => new Entry();
-    .Final
-    export let final_method = func() -> Entry? => nil;
+    export const final_method = func() -> Entry? => nil;
 );
-.Final
-let Derived = class:Base (
+const Derived = class:Base (
     export override let make = func() -> Entry? => nil;
 );
 

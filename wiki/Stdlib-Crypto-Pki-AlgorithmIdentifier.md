@@ -10,7 +10,7 @@ Import `Std.Crypto.Pki.AlgorithmIdentifier` to use this module. The [package spe
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **AlgorithmIdentifier** · [`export let AlgorithmIdentifier = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L16)
-  An algorithm OID with its optional parameters, kept as DER. Tagged `.Final`. Since 0.3.0.
+  An algorithm OID with its optional parameters, kept as DER. Since 0.3.0.
 - **AlgorithmIdentifier.AlgorithmIdentifier** · [`export last oid: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L18)
   The algorithm.
 - **AlgorithmIdentifier.AlgorithmIdentifier** · [`export last parameters: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L20)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **AlgorithmIdentifier.AlgorithmIdentifier** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L64)
   "AlgorithmIdentifier(<name>)".
 - **AlgorithmIdentifier** · [`export let RsaPssParameters = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L69)
-  RSASSA-PSS-params (RFC 4055, section 3.1), with the defaults filled in. Tagged `.Final`. Since 0.3.0.
+  RSASSA-PSS-params (RFC 4055, section 3.1), with the defaults filled in. Since 0.3.0.
 - **AlgorithmIdentifier.RsaPssParameters** · [`export last hash: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L71)
   The message digest (default SHA-1).
 - **AlgorithmIdentifier.RsaPssParameters** · [`export last mask_generation: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/algorithm-identifier.nra#L73)

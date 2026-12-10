@@ -18,7 +18,7 @@ The following public declarations are taken from the module source; each links t
 - **Ocsp** · [`export const DefaultMaxAgeSeconds: int64 = 604800`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L61)
   How long after its thisUpdate a response without nextUpdate is accepted, in seconds: 7 days. Without nextUpdate a response states no end of its validity, so a captured `good` answer could be replayed after the certificate is revoked. 7 days is the age past which Chromium refuses a stapled response, and it is inside the 10 days that the CA/Browser Forum Baseline Requirements (section 4.9.10) allow between thisUpdate and nextUpdate. Since 0.3.1.
 - **Ocsp** · [`export let CertId = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L65)
-  A CertID: hash algorithm, issuer name hash, issuer key hash and serial number. Compared by value. Tagged `.Final`. Since 0.3.0.
+  A CertID: hash algorithm, issuer name hash, issuer key hash and serial number. Compared by value. Since 0.3.0.
 - **Ocsp.CertId** · [`export last hash_algorithm: Oid`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L66)
 - **Ocsp.CertId** · [`export last issuer_name_hash: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L67)
 - **Ocsp.CertId** · [`export last issuer_key_hash: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L68)
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **Ocsp.CertId** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L118)
 - **Ocsp.CertId** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L121)
 - **Ocsp** · [`export let SingleResponse = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L127)
-  One SingleResponse. Tagged `.Final`. Since 0.3.0.
+  One SingleResponse. Since 0.3.0.
 - **Ocsp.SingleResponse** · [`export last cert_id: CertId`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L128)
 - **Ocsp.SingleResponse** · [`export last status: CertStatus`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L129)
 - **Ocsp.SingleResponse** · [`export last revocation_time: instant.Instant?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L131)
@@ -50,7 +50,7 @@ The following public declarations are taken from the module source; each links t
 - **Ocsp.SingleResponse** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L169)
 - **Ocsp.SingleResponse** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L171)
 - **Ocsp** · [`export let BasicResponse = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L179)
-  A BasicOCSPResponse. Tagged `.Final`. Since 0.3.0.
+  A BasicOCSPResponse. Since 0.3.0.
 - **Ocsp.BasicResponse** · [`export last tbs_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L181)
   The DER of ResponseData, which the signature covers.
 - **Ocsp.BasicResponse** · [`export last responder_name: Name?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L183)
@@ -73,7 +73,7 @@ The following public declarations are taken from the module source; each links t
 - **Ocsp.BasicResponse** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L231)
 - **Ocsp.BasicResponse** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L233)
 - **Ocsp** · [`export let OcspResponse = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L238)
-  An OCSPResponse: the status and, when successful, the basic response. Tagged `.Final`. Since 0.3.0.
+  An OCSPResponse: the status and, when successful, the basic response. Since 0.3.0.
 - **Ocsp.OcspResponse** · [`export last status: ResponseStatus`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L239)
 - **Ocsp.OcspResponse** · [`export last basic: BasicResponse?`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L240)
 - **Ocsp.OcspResponse** · [`export last der_bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L241)
@@ -82,7 +82,7 @@ The following public declarations are taken from the module source; each links t
 - **Ocsp.OcspResponse** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L252)
 - **Ocsp.OcspResponse** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L254)
 - **Ocsp** · [`export let OcspRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L259)
-  A parsed OCSPRequest (unsigned requests; a signature is kept but not checked). Tagged `.Final`. Since 0.3.0.
+  A parsed OCSPRequest (unsigned requests; a signature is kept but not checked). Since 0.3.0.
 - **Ocsp.OcspRequest** · [`export last cert_ids: CertId[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L260)
 - **Ocsp.OcspRequest** · [`export last nonce: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/ocsp.nra#L262)
   The nonce, or empty.

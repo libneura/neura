@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TlsAcceptor** · [`export let TlsAcceptor = class implements Listener<SocketAddr, TlsStream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-acceptor.nra#L40)
-  A listening socket that accepts TLS streams. Made by `bind` of this module; its constructor is internal. Tagged `.Final`, `.NoDiscard(reason: "an acceptor must be closed")`, `.NotThreadSafe`.
+  A listening socket that accepts TLS streams. Made by `bind` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "an acceptor must be closed")`, `.NotThreadSafe`.
 - **TlsAcceptor.TlsAcceptor** · [`export last config: TlsConfig`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-acceptor.nra#L46)
   The server configuration.
 - **TlsAcceptor.TlsAcceptor** · [`export let max_unadopted: int = DefaultMaxUnadopted { get; set }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-acceptor.nra#L54)

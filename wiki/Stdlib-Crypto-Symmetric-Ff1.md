@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Ff1** · [`export let Ff1 = class implements CryptographicPrimitive<Ff1>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/ff1.nra#L28)
-  FF1 under an AES key (16, 24 or 32 bytes) for one radix. Tagged `.Final`. Since 0.3.0.
+  FF1 under an AES key (16, 24 or 32 bytes) for one radix. Since 0.3.0.
 - **Ff1.Ff1** · [`export last radix: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/ff1.nra#L31)
   The radix, from 2 to 65536.
 - **Ff1.Ff1** · [`export last min_length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/ff1.nra#L33)

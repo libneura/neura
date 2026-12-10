@@ -16,11 +16,11 @@ An HTML factory returns a task-local `View` carrying its descriptor and evaluate
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Ui** · [`export let View = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L15)
-  One rendered fragment and its evaluated slot values. Tagged `.Final`, `.NotThreadSafe`.
+  One rendered fragment and its evaluated slot values. Tagged `.NotThreadSafe`.
 - **Ui.View** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L34)
   "View": the template's fragment number is internal to the library.
 - **Ui** · [`export let Url = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L39)
-  A URL checked for use in a template attribute. Tagged `.Final`, `.Immutable`.
+  A URL checked for use in a template attribute. Tagged `.Immutable`.
 - **Ui.Url** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L47)
   Equal when every component is equal.
 - **Ui.Url** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L55)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.Url** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L61)
   Formats the component values.
 - **Ui** · [`export let CssValue = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L69)
-  A numeric CSS custom property value and its unit. Tagged `.Final`, `.Immutable`.
+  A numeric CSS custom property value and its unit. Tagged `.Immutable`.
 - **Ui.CssValue** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L79)
   Equal when every component is equal.
 - **Ui.CssValue** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L88)
@@ -36,7 +36,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.CssValue** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L95)
   Formats the component values.
 - **Ui** · [`export let Stylesheet = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L108)
-  A stylesheet that the build wrote beside the image, named by the SHA-256 of its text. The text is not in the image. The bundle links the file from `index.html`; holding the value keeps nothing alive and registers nothing at run time. Tagged `.Final`, `.Immutable`. Since 0.3.0.
+  A stylesheet that the build wrote beside the image, named by the SHA-256 of its text. The text is not in the image. The bundle links the file from `index.html`; holding the value keeps nothing alive and registers nothing at run time. Tagged `.Immutable`. Since 0.3.0.
 - **Ui.Stylesheet** · [`export last digest: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L110)
   The lowercase hexadecimal SHA-256 of the written file.
 - **Ui.Stylesheet** · [`export let path = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L116)
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.Stylesheet** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L120)
 - **Ui.Stylesheet** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L127)
 - **Ui** · [`export let StyleModule = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L135)
-  A CSS module the build wrote beside the image, with its class and keyframes names scoped. Use the constant's `class_name("name")` and `keyframes_name("name")`, which the compiler replaces with the scoped names; their argument is a string literal naming a declared export. Tagged `.Final`, `.Immutable`. Since 0.3.0.
+  A CSS module the build wrote beside the image, with its class and keyframes names scoped. Use the constant's `class_name("name")` and `keyframes_name("name")`, which the compiler replaces with the scoped names; their argument is a string literal naming a declared export. Tagged `.Immutable`. Since 0.3.0.
 - **Ui.StyleModule** · [`export last digest: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L137)
   The lowercase hexadecimal SHA-256 of the written file.
 - **Ui.StyleModule** · [`export let path = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L143)
@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let DiagnosticKind = enum (  ViewReused,  DuplicateKey,  LimitExceeded )`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L159)
   Why a commit was refused before anything changed. Since 0.3.0.
 - **Ui** · [`export let Diagnostic = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L171)
-  A refused commit: what, which slot, and for a keyed item its position and key. Tagged `.Final`, `.Immutable`. Since 0.3.0.
+  A refused commit: what, which slot, and for a keyed item its position and key. Tagged `.Immutable`. Since 0.3.0.
 - **Ui.Diagnostic** · [`export last kind: DiagnosticKind`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L172)
 - **Ui.Diagnostic** · [`export last message: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L173)
 - **Ui.Diagnostic** · [`export last slot: uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L175)
@@ -86,7 +86,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let PointerKind = enum (Mouse, Pen, Touch, Other)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L265)
   The device that supplied a pointer event.
 - **Ui** · [`export let Modifiers = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L268)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.Modifiers** · [`export last alt: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L269)
 - **Ui.Modifiers** · [`export last ctrl: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L270)
 - **Ui.Modifiers** · [`export last meta: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L271)
@@ -98,7 +98,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.Modifiers** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L298)
   Formats the component values.
 - **Ui** · [`export let ClickEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L311)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.ClickEvent** · [`export last button: uint8`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L312)
 - **Ui.ClickEvent** · [`export last x: float64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L313)
 - **Ui.ClickEvent** · [`export last y: float64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L314)
@@ -111,7 +111,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.ClickEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L344)
   Formats the component values.
 - **Ui** · [`export let InputEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L359)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.InputEvent** · [`export last value: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L360)
 - **Ui.InputEvent** · [`export last checked: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L361)
 - **Ui.InputEvent** · [`export last composing: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L362)
@@ -122,7 +122,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.InputEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L386)
   Formats the component values.
 - **Ui** · [`export let ChangeEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L397)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.ChangeEvent** · [`export last value: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L398)
 - **Ui.ChangeEvent** · [`export last checked: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L399)
 - **Ui.ChangeEvent** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L405)
@@ -132,7 +132,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.ChangeEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L421)
   Formats the component values.
 - **Ui** · [`export let SubmitEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L430)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.SubmitEvent** · [`export last submitter: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L431)
 - **Ui.SubmitEvent** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L437)
   Equal when every component is equal.
@@ -141,7 +141,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.SubmitEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L451)
   Formats the component values.
 - **Ui** · [`export let KeyEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L458)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.KeyEvent** · [`export last key: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L459)
 - **Ui.KeyEvent** · [`export last code: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L460)
 - **Ui.KeyEvent** · [`export last modifiers: Modifiers`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L461)
@@ -153,7 +153,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.KeyEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L489)
   Formats the component values.
 - **Ui** · [`export let FocusEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L502)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.FocusEvent** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L504)
   Every focus event is equal: it carries no data.
 - **Ui.FocusEvent** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L507)
@@ -161,7 +161,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.FocusEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L510)
   Names the event.
 - **Ui** · [`export let PointerEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L514)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.PointerEvent** · [`export last x: float64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L515)
 - **Ui.PointerEvent** · [`export last y: float64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L516)
 - **Ui.PointerEvent** · [`export last button: uint8`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L517)
@@ -174,7 +174,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.PointerEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L547)
   Formats the component values.
 - **Ui** · [`export let ScrollEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L562)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.ScrollEvent** · [`export last top: float64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L563)
 - **Ui.ScrollEvent** · [`export last left: float64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L564)
 - **Ui.ScrollEvent** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L570)
@@ -184,7 +184,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.ScrollEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L586)
   Formats the component values.
 - **Ui** · [`export let ToggleEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L595)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.ToggleEvent** · [`export last open: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L596)
 - **Ui.ToggleEvent** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L602)
   Equal when every component is equal.
@@ -193,7 +193,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.ToggleEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L616)
   Formats the component values.
 - **Ui** · [`export let CloseEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L623)
-  Tagged `.Final`, `.Immutable`.
+  Tagged `.Immutable`.
 - **Ui.CloseEvent** · [`export last return_value: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L624)
 - **Ui.CloseEvent** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L630)
   Equal when every component is equal.
@@ -202,7 +202,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.CloseEvent** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L644)
   Formats the component values.
 - **Ui** · [`export let Subscription = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L654)
-  Stops one subscriber of a `State`. `close()` may be called any number of times. Tagged `.Final`, `.NotThreadSafe`.
+  Stops one subscriber of a `State`. `close()` may be called any number of times. Tagged `.NotThreadSafe`.
 - **Ui.Subscription** · [`export let close = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L658)
   Stops the notifications. Later calls do nothing.
 - **Ui.Subscription** · [`export let is_open = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L663)
@@ -210,7 +210,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.Subscription** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L666)
   `Subscription(open)` or `Subscription(closed)`.
 - **Ui** · [`export let State = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L694)
-  One value of a deeply immutable type, observed by subscribers in one task. `T` must be deeply immutable (E0580). Each accepted `set` or `update` replaces the value at once and notifies every open subscriber once, in subscription order, with the new value, even when it equals the old one, unless the state was built with an `equal` function that reports the two equal. A `set` made while the state is notifying replaces the value and queues its notification, which runs when the current round ends; more than 100 rounds in one notification traps with `state update loop`. Tagged `.Final`, `.NotThreadSafe`.
+  One value of a deeply immutable type, observed by subscribers in one task. `T` must be deeply immutable (E0580). Each accepted `set` or `update` replaces the value at once and notifies every open subscriber once, in subscription order, with the new value, even when it equals the old one, unless the state was built with an `equal` function that reports the two equal. A `set` made while the state is notifying replaces the value and queues its notification, which runs when the current round ends; more than 100 rounds in one notification traps with `state update loop`. Tagged `.NotThreadSafe`.
 - **Ui.State** · [`export let init = func(initial: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L703)
   A state holding `initial` that notifies on every accepted update.
 - **Ui.State** · [`export let get = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L709)
@@ -228,7 +228,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let with_equality = func<T>(initial: T, same: func(T, T) -> bool) -> State<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L793)
   A state holding `initial` whose updates notify only when `same(old, new)` is false. `same` is retained.
 - **Ui** · [`export let Component = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L803)
-  A state and the function that renders a view of its value, mounted at most once at a time. Build one with `component`. It renders when it is mounted and after each turn in which its state notified; unmounting closes its subscription and raises its generation. Tagged `.Final`, `.NotThreadSafe`.
+  A state and the function that renders a view of its value, mounted at most once at a time. Build one with `component`. It renders when it is mounted and after each turn in which its state notified; unmounting closes its subscription and raises its generation. Tagged `.NotThreadSafe`.
 - **Ui.Component** · [`export let generation = func -> uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L838)
   Raised by each unmount; a completion or event that carries an older generation is discarded.
 - **Ui.Component** · [`export let is_mounted = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L841)
@@ -248,13 +248,13 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let RootEvent = enum (InputOverflow(uint32))`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L930)
   A root-level event: events were dropped while the root was overloaded.
 - **Ui** · [`export let Rendered = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L934)
-  One component and the view it rendered in a turn. Tagged `.Final`, `.NotThreadSafe`.
+  One component and the view it rendered in a turn. Tagged `.NotThreadSafe`.
 - **Ui.Rendered** · [`export last component: Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L935)
 - **Ui.Rendered** · [`export last view: View`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L936)
 - **Ui.Rendered** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L942)
   `Rendered(` the component `)`.
 - **Ui** · [`export let Commit = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L948)
-  The renders of one turn, parents before children, sent to the host as one request. A host that reconciles builds the root's tree from `top`: the components that did not render keep their views. Tagged `.Final`, `.NotThreadSafe`.
+  The renders of one turn, parents before children, sent to the host as one request. A host that reconciles builds the root's tree from `top`: the components that did not render keep their views. Tagged `.NotThreadSafe`.
 - **Ui.Commit** · [`export last sequence: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L949)
 - **Ui.Commit** · [`export last rendered: Rendered[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L950)
 - **Ui.Commit** · [`export last top: Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L952)
@@ -264,7 +264,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui** · [`export let Host = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L964)
   The services a root needs from the document or window that shows it. The web, desktop and model hosts implement it; `mount` takes one.
 - **Ui** · [`export let HostStats = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L984)
-  What a host holds for one root (budget B-W9): its nodes (the container excluded), installed listeners, registered templates and queued events. A host that keeps no document reports zeros. Tagged `.Final`, `.Immutable`.
+  What a host holds for one root (budget B-W9): its nodes (the container excluded), installed listeners, registered templates and queued events. A host that keeps no document reports zeros. Tagged `.Immutable`.
 - **Ui.HostStats** · [`export last nodes: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L985)
 - **Ui.HostStats** · [`export last listeners: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L986)
 - **Ui.HostStats** · [`export last templates: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L987)
@@ -277,7 +277,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.HostStats** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1007)
   Combines the hashes of the counts.
 - **Ui** · [`export let RootStats = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1122)
-  Counts that show what a root holds and has done. Tagged `.Final`, `.Immutable`.
+  Counts that show what a root holds and has done. Tagged `.Immutable`.
 - **Ui.RootStats** · [`export last components: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1123)
 - **Ui.RootStats** · [`export last subscriptions: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1124)
 - **Ui.RootStats** · [`export last queued: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1125)
@@ -293,7 +293,7 @@ The following public declarations are taken from the module source; each links t
 - **Ui.RootStats** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1151)
   The hash of the counts' text.
 - **Ui** · [`export let Root = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1158)
-  A mounted component tree and its event loop. One turn takes the next event, calls its handler, renders each component whose state notified, once, parents before children, and commits the renders as one host request. Tagged `.Final`, `.NotThreadSafe`.
+  A mounted component tree and its event loop. One turn takes the next event, calls its handler, renders each component whose state notified, once, parents before children, and commits the renders as one host request. Tagged `.NotThreadSafe`.
 - **Ui.Root** · [`export let on_render_failure = func(handler: func(RenderFailure) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1207)
   Replaces the handler of failed commits. The default prints the failure and keeps the previous view.
 - **Ui.Root** · [`export let on_overflow = func(handler: func(RootEvent) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L1212)

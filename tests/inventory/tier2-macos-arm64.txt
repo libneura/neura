@@ -55,6 +55,7 @@ benchmarks
 c-import
 calls-format-corpus
 calls-private-members
+class-headers
 imports-legacy-classes
 concurrency-frontend
 concurrency-io

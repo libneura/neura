@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **MemoryLayout** · [`export let Shape = enum (Value, Struct, Union, Sequence, Padding)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L26)
   The kind of a layout.
 - **MemoryLayout** · [`export let MemoryLayout = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L30)
-  An immutable description of a region of native memory. Tagged `.Final`.
+  An immutable description of a region of native memory.
 - **MemoryLayout.MemoryLayout** · [`export let init = func(shape: Shape, carrier: Carrier, byte_size: int64, byte_alignment: int64, members: MemoryLayout[list], member_offsets: int64[list], elements: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L49)
   Use the module functions; this constructor stores precomputed fields.
 - **MemoryLayout.MemoryLayout** · [`export let shape = func -> Shape`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/memory-layout.nra#L66)

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TupleHash** · [`export let TupleHash128 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L20)
-  A running TupleHash128: `add` each item, then `finish(length)` for TupleHash128 or `finish_xof(length)` and `squeeze` for TupleHashXOF128. A second finish, or an `add` after one, traps. Tagged `.Final`. Since 0.3.0.
+  A running TupleHash128: `add` each item, then `finish(length)` for TupleHash128 or `finish_xof(length)` and `squeeze` for TupleHashXOF128. A second finish, or an `add` after one, traps. Since 0.3.0.
 - **TupleHash.TupleHash128** · [`export let init = func(customization: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L25)
   An empty tuple with the customization string S.
 - **TupleHash.TupleHash128** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L31)
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **TupleHash** · [`export let tuple_hash128_xof = func(items: uint8[list][list], length: int, customization: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L68)
   The first `length` bytes of TupleHashXOF128(items, customization). Tagged `.NoDiscard`. Since 0.3.0.
 - **TupleHash** · [`export let TupleHash256 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L80)
-  A running TupleHash256: `add` each item, then `finish(length)` for TupleHash256 or `finish_xof(length)` and `squeeze` for TupleHashXOF256. A second finish, or an `add` after one, traps. Tagged `.Final`. Since 0.3.0.
+  A running TupleHash256: `add` each item, then `finish(length)` for TupleHash256 or `finish_xof(length)` and `squeeze` for TupleHashXOF256. A second finish, or an `add` after one, traps. Since 0.3.0.
 - **TupleHash.TupleHash256** · [`export let init = func(customization: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L85)
   An empty tuple with the customization string S.
 - **TupleHash.TupleHash256** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/hash/tuple-hash.nra#L91)

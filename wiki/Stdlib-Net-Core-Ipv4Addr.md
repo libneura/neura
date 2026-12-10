@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Ipv4Addr** · [`export let Ipv4Addr = class implements NetAddress, Comparable<Ipv4Addr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L20)
-  An IPv4 address, ordered by its unsigned 32-bit value (the same as its octets in order). Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+  An IPv4 address, ordered by its unsigned 32-bit value (the same as its octets in order). Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **Ipv4Addr.Ipv4Addr** · [`export last bits: uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L22)
   The address as a number: the first octet is the most significant byte.
 - **Ipv4Addr.Ipv4Addr** · [`export let init = func(value: uint32)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/ipv4-addr.nra#L25)

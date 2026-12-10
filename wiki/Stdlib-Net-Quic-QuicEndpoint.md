@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **QuicEndpoint** · [`export let QuicEndpoint = class implements Listener<SocketAddr, QuicConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L38)
-  A listening QUIC endpoint. Made by `bind` of this module; its constructor is internal. Tagged `.Final`, `.Immutable`.
+  A listening QUIC endpoint. Made by `bind` of this module; its constructor is internal. Tagged `.Immutable`.
 - **QuicEndpoint.QuicEndpoint** · [`export let address = func -> SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L65)
   The bound address.
 - **QuicEndpoint.QuicEndpoint** · [`export let accept = func -> Result<QuicConnection>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-endpoint.nra#L70)

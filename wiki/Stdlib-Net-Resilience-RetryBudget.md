@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **RetryBudget** · [`export let RetryBudget = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L13)
-  A ratio budget of retries to requests. Tagged `.Final`, `.NotThreadSafe`.
+  A ratio budget of retries to requests. Tagged `.NotThreadSafe`.
 - **RetryBudget.RetryBudget** · [`export let init = func(ratio_percent: int, initial: int, maximum: int, open: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L25)
   A budget earning `percent` hundredths per request, starting with `initial` retries and holding at most `maximum`. Traps with "invalid argument: <name>" unless 0 <= percent, 0 <= initial <= maximum.
 - **RetryBudget.RetryBudget** · [`export let deposit = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L39)

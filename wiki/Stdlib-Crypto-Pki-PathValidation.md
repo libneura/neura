@@ -14,7 +14,7 @@ The following public declarations are taken from the module source; each links t
 - **PathValidation** · [`export const MaxPartialPaths: int = 1024`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L53)
   The most partial paths one validation extends; path building stops with pki.budget past it, so that pools of certificates that sign each other cannot make the search itself costly. Since 0.3.1.
 - **PathValidation** · [`export let ValidationOptions = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L57)
-  The inputs of section 6.1.1 and this library's extra checks. Set the fields after construction. Tagged `.Final`. Since 0.3.0.
+  The inputs of section 6.1.1 and this library's extra checks. Set the fields after construction. Since 0.3.0.
 - **PathValidation.ValidationOptions** · [`export let time: instant.Instant`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L59)
   The instant at which every certificate must be valid.
 - **PathValidation.ValidationOptions** · [`export let verifier: SignatureVerifier`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L61)
@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
   Options for validation at the instant using the library verifier or a supplied verifier. Since 0.3.0.
 - **PathValidation.ValidationOptions** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L100)
 - **PathValidation** · [`export let ValidatedPath = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L106)
-  A validated path: the certificates from the leaf to the trust anchor, and the outputs of section 6.1.6. Tagged `.Final`. Since 0.3.0.
+  A validated path: the certificates from the leaf to the trust anchor, and the outputs of section 6.1.6. Since 0.3.0.
 - **PathValidation.ValidatedPath** · [`export last chain: Certificate[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L108)
   Leaf first, trust anchor last.
 - **PathValidation.ValidatedPath** · [`export last policies: string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/path-validation.nra#L111)

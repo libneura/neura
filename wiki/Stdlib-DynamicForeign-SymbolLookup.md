@@ -16,7 +16,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **SymbolLookup** · [`export let SymbolLookup = class`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L18)
-  A loaded library, the process's default lookup, or the image's embedded library. Tagged `.Final`, `.NotThreadSafe`.
+  A loaded library, the process's default lookup, or the image's embedded library. Tagged `.NotThreadSafe`.
 - **SymbolLookup.SymbolLookup** · [`export let find = func(name: string) -> MemorySegment?`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L34)
   The address of `name` as a segment of size 0, or None when the library has no such symbol.
 - **SymbolLookup.SymbolLookup** · [`export let find_or_trap = func(name: string) -> MemorySegment`](https://github.com/libneura/neura/blob/main/stdlib/std/dynamic-foreign/symbol-lookup.nra#L47)

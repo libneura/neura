@@ -208,6 +208,79 @@ let entry = new LogEntry();
 entry.level = "INFO";
 ```
 
+### Class headers
+
+A class may have a header: a parenthesized list of components after `class` and its generics, the same grammar as a [record's](#records). Each component declares a field and a parameter of the class's one constructor, in order. The body follows the header and is optional, and `implements` stands between them.
+
+<!-- example: check -->
+```neura
+let Named = interface (
+    let name = func -> string;
+);
+
+export let Session = class (export id: int64, let user: string = "guest") implements Named (
+    export let name = func -> string => user;
+);
+
+let Point = class (export x: int, export y: int);
+
+let session = new Session(7);
+let origin = new Point(0, 0);
+```
+
+| Rule | Detail |
+| --- | --- |
+| A component is a field. | `[export] [let] name: type [= default]`, preceded by tags and a documentation comment as a member is. It is `last` unless written `let`, and unexported unless written `export`, as any member is. Any other word before the name, such as `const`, `static` or `last` (`last a: int` and `export last a: int` alike), is [E0202](../diagnostics/E0202.md). A component is not named `last`, a keyword, `init`, which is the constructor, or `instance`, which the constructor's parameter of that name would hide ([E0311](../diagnostics/E0311.md)). |
+| The header declares the one constructor. | It is exported: it can be called wherever the class can be named. It is `const` in a `const` class. A class that needs a narrower constructor writes an explicit `init` instead of a header. |
+| The components are stored before the body's field initializers run. | `new` evaluates its arguments, and the defaults of the components it does not give, left to right; the constructor stores the components in order; then the field initializers of the body run, in the order they are declared. |
+| A class with a header has no other `init`. | A second `init` is [E0302](../diagnostics/E0302.md). |
+| A class with a base has no header. | Its constructor is an explicit `init` that calls `super.init(...)` first ([E0202](../diagnostics/E0202.md)). |
+| A default is a literal constant. | As for a function's parameter, a default names no binding and no other component in this revision ([E0485](../diagnostics/E0485.md)). It is evaluated at the call. |
+
+After `class` and its generics, the first `(` group is a header exactly when it begins as a component does, with any tags, then `export` or `let` or neither, then a name, and has no `;` at its top level; otherwise it is the body. So `class ()` is an empty body, and `class (let x: int = 1)` is a header with one `let` component. A `;` inside a string, an island or a nested block is not at the top level. A body whose members all end with `;` is never read as a header. Neither is a group that begins with the `|` of a hook clause, the `static scope` of a startup block, or a word no component takes, such as `override`, `const` or the `let.` of an accessor, so an unfinished member such as `class (override let f = func => 1)` is reported as a body's missing `;`. Such words followed by a name and `:`, as in `class (const x: int)`, or a keyword followed by `:`, begin a header, whose component is reported as above.
+
+The constructor stores the components in written order, then runs the body's field initializers in written order. A field initializer of the body may read the components and the body's fields declared before it; reading a field declared after it, using `instance` or calling a method is [E0593](../diagnostics/E0593.md), as on any partly built instance ([Object lifecycle](ObjectLifecycle.md#definite-initialization)). The order differs from a class with an explicit `init`, whose field initializers run before the body of `init` ([Object lifecycle](ObjectLifecycle.md#construction)): a header class whose field initializers read its components has no twin with an explicit `init` and the same initializers. It is the class whose `init` stores the components and then gives each of those fields its value.
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Range = class (export low: int, export high: int) (
+    export let width: int = high - low;
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(new Range(3, 10).width.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+7
+```
+
+A header is the short form for the plain case: its constructor can be called wherever the class can be named, carries no tags and calls no base constructor. A class whose constructor needs a tag, such as `.Internal`, `.Deprecated` or `.Experimental`, or that has a base writes `init`. A tag before `class` is the class's and a tag on a component is its field's, so a header has no position for its constructor's tags; and a header has no place for the base constructor's arguments.
+
+<!-- example: check -->
+```neura
+let Base = class ();
+
+let Derived = class : Base (
+    export last x: int;
+
+    .Experimental
+    export let init = func(x: int) {
+        super.init();
+        instance.x = x;
+    };
+);
+```
+
+The constructor shorthand `init = func(x, y: int) => set;` is retired ([E0296](../diagnostics/E0296.md)). `neura check --fix` writes the header in its place, or the explicit `init` with one assignment per parameter where a header would change the class: a base, a tagged constructor, a constructor that is not exported, fields in another order or with an initializer, an accessor or tag of their own, or a comment the rewrite would move. The explicit `init` keeps the constructor's tags and, in a class with a base, calls `super.init()` first. A shorthand without parameters stores nothing: the fix removes it, and the class has the constructor of a class without `init`. The fix never widens or narrows who can construct the class.
+
 ### Class inheritance
 
 Class inheritance parallels module inheritance: put a colon and the base class after `class`.
@@ -761,9 +834,9 @@ component := tag* name ":" type
 
 `record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, and only when `implements`, or `(` followed by any tags and then a name and `:`, follows it; everywhere else `record` is a [reserved word](CoreLanguage.md#reserved-words) that names only a member, so `names.record()`, `names.record("B")` and `names.record < limit` keep their meaning, and a member named `record` called with a named argument is a call: `let x = names.record(count: limit);`.
 
-Each component becomes an `export last` field, in order, and the record has exactly one constructor, `export let init = func(id: int64, name: string) => set;`, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage.md#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](../diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
+Each component becomes an `export last` field, in order, and the record has exactly one constructor, the one its header declares, as for a [class header](#class-headers), which evaluates the arguments and stores the components in order, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage.md#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](../diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
 
-A record behaves as a class tagged [`#Final`](Tags.md) and [`#Immutable`](#immutable-classes): extending it is [E0912](../diagnostics/E0912.md), its instances are shared between tasks, and writing either tag changes nothing. It is a reference type: `nil` is a value of every record type, `==` compares identity, `is` and `as` work as for classes, and `destroy` of a record is [E0514](../diagnostics/E0514.md), since copies share their children. A record may implement interfaces whose requirements its fields, its generated members or interface defaults satisfy.
+A record behaves as a class declared [`const`](CoreLanguage.md#closed-and-open-declarations) and tagged [`#Immutable`](#immutable-classes): extending it is [E0912](../diagnostics/E0912.md), its instances are shared between tasks, and writing the tag changes nothing. It is a reference type: `nil` is a value of every record type, `==` compares identity, `is` and `as` work as for classes, and `destroy` of a record is [E0514](../diagnostics/E0514.md), since copies share their children. A record may implement interfaces whose requirements its fields, its generated members or interface defaults satisfy.
 
 A field's type must be one a record can hold ([E0571](../diagnostics/E0571.md)): `bool`, the integer and floating-point types, `string`, a record (including the record being declared), a tuple of eligible values, or an enum whose payloads are all eligible. This includes `Optional<Node>` when `Node` is a record.
 

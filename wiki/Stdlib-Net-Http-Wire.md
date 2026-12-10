@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Wire** · [`export let BodyFraming = enum (  None,  Length(int64),  Chunked,  UntilClose )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L31)
   How the length of a message body is found (RFC 9112 section 6.3).
 - **Wire** · [`export let Limits = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L48)
-  The limits a recipient applies to a message. Read-only once built. The defaults are those of the server host: a 16,384-byte head (Apps030 `S-5`), 100 header fields, a 1,048,576-byte body (`S-6`), a 4,096-byte chunk-size line with its extensions, a 16,384-byte trailer section, bare LF accepted in heads, and the nine standard methods as the known ones. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+  The limits a recipient applies to a message. Read-only once built. The defaults are those of the server host: a 16,384-byte head (Apps030 `S-5`), 100 header fields, a 1,048,576-byte body (`S-6`), a 4,096-byte chunk-size line with its extensions, a 16,384-byte trailer section, bare LF accepted in heads, and the nine standard methods as the known ones. Tagged `.Immutable`, `.ThreadSafe`.
 - **Wire.Limits** · [`export last max_head_bytes: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L50)
   The most bytes of a head, empty line and ignored leading empty lines included.
 - **Wire.Limits** · [`export last max_header_fields: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L52)
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
 - **Wire.Limits** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L140)
   The limits as text.
 - **Wire** · [`export let RequestHead = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L153)
-  A request's start-line and header fields (RFC 9112 section 3). Tagged `.Final`, `.NotThreadSafe`.
+  A request's start-line and header fields (RFC 9112 section 3). Tagged `.NotThreadSafe`.
 - **Wire.RequestHead** · [`export last method: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L155)
   The method token, exact case.
 - **Wire.RequestHead** · [`export last target: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L157)
@@ -65,7 +65,7 @@ The following public declarations are taken from the module source; each links t
 - **Wire.RequestHead** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L204)
   The request-line and the header map.
 - **Wire** · [`export let ResponseHead = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L210)
-  A response's status-line and header fields (RFC 9112 section 4). Tagged `.Final`, `.NotThreadSafe`.
+  A response's status-line and header fields (RFC 9112 section 4). Tagged `.NotThreadSafe`.
 - **Wire.ResponseHead** · [`export last version: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L212)
   The HTTP-version text.
 - **Wire.ResponseHead** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L214)
@@ -85,7 +85,7 @@ The following public declarations are taken from the module source; each links t
 - **Wire.ResponseHead** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L262)
   The status-line and the header map.
 - **Wire** · [`export let HeadReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L273)
-  Collects bytes until a complete head is buffered, enforcing the head limit as they arrive. The head ends at the first empty line after a non-empty line; empty lines before the start-line are part of the head and ignored by the parsers. Bytes after the head are kept as the remainder. A head with no end within `max_head_bytes` fails as soon as the buffer passes that size (431), so an endless head fails at the limit plus one byte. After a failure every `feed` returns the same error. Tagged `.Final`, `.NotThreadSafe`.
+  Collects bytes until a complete head is buffered, enforcing the head limit as they arrive. The head ends at the first empty line after a non-empty line; empty lines before the start-line are part of the head and ignored by the parsers. Bytes after the head are kept as the remainder. A head with no end within `max_head_bytes` fails as soon as the buffer passes that size (431), so an endless head fails at the limit plus one byte. After a failure every `feed` returns the same error. Tagged `.NotThreadSafe`.
 - **Wire.HeadReader** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L290)
   A reader with the default limits.
 - **Wire.HeadReader** · [`export let feed = func(chunk: uint8[list]) -> Result<bool>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/wire.nra#L301)

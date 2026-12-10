@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **UnixListener** · [`export let UnixListener = class implements Listener<UnixAddr, UnixStream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L24)
-  A listening Unix-domain stream socket. Tagged `.Final`, `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
+  A listening Unix-domain stream socket. Tagged `.NoDiscard(reason: "a listener must be closed")`, `.NotThreadSafe`.
 - **UnixListener.UnixListener** · [`export let address = func -> UnixAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L40)
   The bound address.
 - **UnixListener.UnixListener** · [`export let accept = func -> Result<UnixStream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-listener.nra#L45)

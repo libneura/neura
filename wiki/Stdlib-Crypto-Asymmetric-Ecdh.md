@@ -10,7 +10,7 @@ Import `Std.Crypto.Asymmetric.Ecdh` to use this module. The [package specificati
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Ecdh** · [`export let Ecdh = class implements CryptographicPrimitive<Ecdh>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdh.nra#L26)
-  The ECDH primitive of one curve, for the policy. Tagged `.Final`. Since 0.3.0.
+  The ECDH primitive of one curve, for the policy. Since 0.3.0.
 - **Ecdh.Ecdh** · [`export last curve: ecdsa.Curve`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdh.nra#L28)
   The curve.
 - **Ecdh.Ecdh** · [`export let init = func(key_curve: ecdsa.Curve)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdh.nra#L31)

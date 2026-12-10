@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ByteRing** · [`export let ByteRing = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L18)
-  A mutable ring buffer of bytes with a fixed capacity. Tagged `.Final`, `.NoDiscard`. Since 0.3.0.
+  A mutable ring buffer of bytes with a fixed capacity. Tagged `.NoDiscard`. Since 0.3.0.
 - **ByteRing.ByteRing** · [`export let init = func(capacity_bytes: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L27)
   Creates an empty ring of `capacity_bytes` bytes; traps below 1.
 - **ByteRing.ByteRing** · [`export let capacity = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/byte-ring.nra#L38)

@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **File** · [`export let SeekOrigin = enum (Start, Current, End)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L20)
   Selects the start, current position, or end as the reference point for seeking.
 - **File** · [`export let File = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L44)
-  An unbuffered host file with an explicit, idempotent close operation. Made by `open` of this module; its constructor is internal. Tagged `.Final`, `.NoDiscard(reason: "an open file must be closed")`, `.NotThreadSafe`.
+  An unbuffered host file with an explicit, idempotent close operation. Made by `open` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "an open file must be closed")`, `.NotThreadSafe`.
 - **File.File** · [`export let read = func(max: int) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L59)
   Up to `max` bytes from the current position; an empty list at the end of the file. A maximum below 1 traps. Tagged `.NoDiscard`.
 - **File.File** · [`export let write = func(data: uint8[list]) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L70)

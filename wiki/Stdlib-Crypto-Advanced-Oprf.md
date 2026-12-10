@@ -14,7 +14,7 @@ The following public declarations are taken from the module source; each links t
 - **Oprf** · [`export let Suite = groups.Suite`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L30)
   The RFC 9497 ciphersuites implemented by this module. The overloads without a suite use Ristretto255Sha512. Since 0.3.0.
 - **Oprf** · [`export let Evaluation = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L230)
-  The ordered evaluated elements and their encoded DLEQ proof. The proof is empty in base mode. Tagged `.Final`. Since 0.3.0.
+  The ordered evaluated elements and their encoded DLEQ proof. The proof is empty in base mode. Since 0.3.0.
 - **Oprf.Evaluation** · [`export let evaluated_element = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L243)
   The canonical evaluated element of a single-element response. A batch with multiple elements traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **Oprf.Evaluation** · [`export let evaluated_elements = func -> uint8[list][list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L253)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **Oprf.Evaluation** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L297)
   The response type without the wire data. Since 0.3.0.
 - **Oprf** · [`export let BlindState = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L303)
-  One client exchange. The state owns each input and blind until finalization or discard. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  One client exchange. The state owns each input and blind until finalization or discard. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **Oprf.BlindState** · [`export let blinded_element = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L331)
   The canonical single-element request. A batch with multiple elements traps. Tagged `.NoDiscard`. Since 0.3.0.
 - **Oprf.BlindState** · [`export let blinded_elements = func -> uint8[list][list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L341)
@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
 - **Oprf.BlindState** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L413)
   A fixed placeholder for the private exchange. Since 0.3.0.
 - **Oprf** · [`export let Client = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L429)
-  Configures the mode and an authenticated server public key for verifiable modes. Tagged `.Final`. Since 0.3.0.
+  Configures the mode and an authenticated server public key for verifiable modes. Since 0.3.0.
 - **Oprf.Client** · [`export let init = func(selected: Mode, server_key: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L438)
   In base mode, pass an empty public key. In other modes, pass the server's canonical non-identity key. An invalid configured key traps. Since 0.3.0.
 - **Oprf.Client** · [`export let blind_with = func(input, info, nonce: uint8[list]) -> Result<BlindState>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L452)
@@ -58,7 +58,7 @@ The following public declarations are taken from the module source; each links t
 - **Oprf.Client** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L527)
   The client type without a printed key or transcript. Since 0.3.0.
 - **Oprf** · [`export let Server = class implements PrivateKey<Server>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L551)
-  A private server key for one RFC 9497 mode. Tagged `.Final`. Since 0.3.0.
+  A private server key for one RFC 9497 mode. Since 0.3.0.
 - **Oprf.Server** · [`export let init = func(selected: Mode, scalar: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L560)
   Imports a canonical nonzero server scalar for the selected mode and ciphersuite. Since 0.3.0.
 - **Oprf.Server** · [`export let expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/advanced/oprf.nra#L581)

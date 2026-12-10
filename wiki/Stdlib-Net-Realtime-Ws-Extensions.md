@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Extensions** · [`export let ExtensionParam = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L20)
-  One extension parameter: a name and an optional value. Tagged `.Final`, `.Immutable`.
+  One extension parameter: a name and an optional value. Tagged `.Immutable`.
 - **Extensions.ExtensionParam** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L22)
   The parameter name.
 - **Extensions.ExtensionParam** · [`export last value: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L24)
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **Extensions.ExtensionParam** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L45)
   `name` or `name=value`.
 - **Extensions** · [`export let Extension = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L53)
-  One element of the list: an extension name and its parameters. Tagged `.Final`.
+  One element of the list: an extension name and its parameters.
 - **Extensions.Extension** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L55)
   The extension token, such as `permessage-deflate`.
 - **Extensions.Extension** · [`export last params: ExtensionParam[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/extensions.nra#L57)

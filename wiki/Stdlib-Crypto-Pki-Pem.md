@@ -10,7 +10,7 @@ Import `Std.Crypto.Pki.Pem` to use this module. The [package specification](Stdl
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Pem** · [`export let PemBlock = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L17)
-  One PEM block: a label and the DER bytes. Tagged `.Final`. Since 0.3.0.
+  One PEM block: a label and the DER bytes. Since 0.3.0.
 - **Pem.PemBlock** · [`export last label: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L19)
   The label, such as "CERTIFICATE" or "PRIVATE KEY".
 - **Pem.PemBlock** · [`export last der: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/pem.nra#L21)

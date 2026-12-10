@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **DotTransport** · [`export const DefaultLimitSeconds: int = 30`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L32)
   The limit of an exchange after the handshake unless one is given: 30 seconds, the TLS stream's own read default. Since 0.3.1.
 - **DotTransport** · [`export let DotTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L36)
-  A DoT transport: one TLS connection per exchange. Tagged `.Final`, `.NotThreadSafe`.
+  A DoT transport: one TLS connection per exchange. Tagged `.NotThreadSafe`.
 - **DotTransport.DotTransport** · [`export last server: SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L38)
   The server.
 - **DotTransport.DotTransport** · [`export last config: TlsConfig`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dot-transport.nra#L40)

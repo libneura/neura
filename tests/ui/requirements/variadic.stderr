@@ -5,6 +5,6 @@ error[E0576]: invalid static requirement
   |                            ^^^^^ a static requirement is not variadic
   |
   = note: a static requirement is a plain signature that each implementing class declares
-  = help: write it as 'static let join = func(parameters) -> T;'
+  = help: write it as 'static const join = func(parameters) -> T;'
 
 For more information about this error, try `neura explain E0576`.

@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **Metadata** · [`export let decode_binary = func(value: string) -> Result<uint8[list][list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L72)
   Decodes a binary header value: splits on `,`, then decodes each part as padded or unpadded base64 and joins the bytes of the parts in order. Padding is at most two `=` and only what completes the last group of four; more fails with the Parse error base64 gives. Tagged `.NoDiscard`.
 - **Metadata** · [`export let Metadata = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L92)
-  Ordered gRPC metadata entries as they travel: names lower-case, binary values base64. Tagged `.Final`, `.NotThreadSafe`.
+  Ordered gRPC metadata entries as they travel: names lower-case, binary values base64. Tagged `.NotThreadSafe`.
 - **Metadata.Metadata** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L99)
   Empty metadata.
 - **Metadata.Metadata** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/metadata.nra#L104)

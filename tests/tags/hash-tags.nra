@@ -1,7 +1,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Status = enum (
+const Status = enum (
     /// A reading is available.
     #Likely Ready,
     #[Unlikely, SerialName("waiting")] Waiting,
@@ -9,7 +9,7 @@ let Status = enum (
 
 /// A reading in milliseconds.
 #Stable
-let Reading = record (
+const Reading = record (
     #[Unit("ms"), SerialName("elapsed"),] elapsed: int,
 );
 

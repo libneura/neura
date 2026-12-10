@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **GeneralName** · [`export let GeneralNameKind = enum ( OtherName, Rfc822Name, DnsName, X400Address, DirectoryName, EdiPartyName, Uri, IpAddress, RegisteredId )`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L17)
   The alternatives, in the order of their context tags [0] to [8]. Since 0.3.0.
 - **GeneralName** · [`export let GeneralName = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L26)
-  One general name. `text` holds rfc822Name, dNSName and uniformResourceIdentifier (IA5String); `bytes` holds iPAddress (4 or 16 bytes, or 8 or 32 with a mask in name constraints) and the content of the other alternatives; `directory` holds directoryName; `oid` holds registeredID and otherName's type. Tagged `.Final`. Since 0.3.0.
+  One general name. `text` holds rfc822Name, dNSName and uniformResourceIdentifier (IA5String); `bytes` holds iPAddress (4 or 16 bytes, or 8 or 32 with a mask in name constraints) and the content of the other alternatives; `directory` holds directoryName; `oid` holds registeredID and otherName's type. Since 0.3.0.
 - **GeneralName.GeneralName** · [`export last kind: GeneralNameKind`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L27)
 - **GeneralName.GeneralName** · [`export last text: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L28)
 - **GeneralName.GeneralName** · [`export last bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/general-name.nra#L29)

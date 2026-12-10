@@ -10,7 +10,7 @@ Import `Std.Crypto.Pki.BitString` to use this module. The [package specification
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **BitString** · [`export let BitString = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/bit-string.nra#L8)
-  A bit string: whole bytes, of which the last `unused_bits` low-order bits are not part of the value and are zero. Bit 0 is the most significant bit of the first byte, as ASN.1 numbers named bits. Tagged `.Final`. Since 0.3.0.
+  A bit string: whole bytes, of which the last `unused_bits` low-order bits are not part of the value and are zero. Bit 0 is the most significant bit of the first byte, as ASN.1 numbers named bits. Since 0.3.0.
 - **BitString.BitString** · [`export last bytes: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/bit-string.nra#L10)
   The bytes. Do not change the list.
 - **BitString.BitString** · [`export last unused_bits: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/bit-string.nra#L12)

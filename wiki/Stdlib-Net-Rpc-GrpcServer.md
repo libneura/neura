@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **GrpcServer** · [`export const DefaultMaxConcurrent: int = 1024`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L54)
   The default of `ServeSettings.max_concurrent`. Since 0.3.1.
 - **GrpcServer** · [`export let ServeSettings = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L59)
-  How `serve_on` and `serve_tls_on` serve: each connection's HTTP/2 settings, and how many connections are served at once. Tagged `.Final`, `.Immutable`. Since 0.3.1.
+  How `serve_on` and `serve_tls_on` serve: each connection's HTTP/2 settings, and how many connections are served at once. Tagged `.Immutable`. Since 0.3.1.
 - **GrpcServer.ServeSettings** · [`export last connection: h2.H2Settings`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L61)
   The HTTP/2 settings of each connection.
 - **GrpcServer.ServeSettings** · [`export last max_concurrent: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L65)
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
 - **GrpcServer** · [`export let serve_tls_on = func(acceptor: acceptors.TlsAcceptor, make_server: func() -> grpc.GrpcServer, settings: ServeSettings, connections: int) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L142)
   As `serve_on`, over TLS on `acceptor`; a connection's handshake runs in its task and counts against `settings.max_concurrent`. Tagged `.NoDiscard`. Since 0.3.1.
 - **GrpcServer** · [`export let AcceptBackoff = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L185)
-  The pauses of an accept loop after accepts that failed. Retried, after a pause that starts at 10 ms for the listener's limit of unadopted connections (a connection's task has yet to adopt its connection) and at 100 ms for the transient errors ConnectionReset, ConnectionRefused, Interrupted, TimedOut and Other (which covers running out of descriptors), and doubles for each failure in a row up to one second. 100 Other errors in a row end serving. So does any other failure: a closed listener, a cancelled wait, a denied capability, invalid input, Unsupported. An accept that succeeds starts over. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.1.
+  The pauses of an accept loop after accepts that failed. Retried, after a pause that starts at 10 ms for the listener's limit of unadopted connections (a connection's task has yet to adopt its connection) and at 100 ms for the transient errors ConnectionReset, ConnectionRefused, Interrupted, TimedOut and Other (which covers running out of descriptors), and doubles for each failure in a row up to one second. 100 Other errors in a row end serving. So does any other failure: a closed listener, a cancelled wait, a denied capability, invalid input, Unsupported. An accept that succeeds starts over. Tagged `.NotThreadSafe`. Since 0.3.1.
 - **GrpcServer.AcceptBackoff** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L190)
   A backoff that has seen no failure.
 - **GrpcServer.AcceptBackoff** · [`export let next_pause = func(problem: errors.Error) -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/grpc-server.nra#L194)

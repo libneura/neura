@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **AltSvc** · [`export const DefaultMaxAge: int64 = 86400`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L26)
   The freshness of an advertisement without `ma`: 24 hours (section 3.1).
 - **AltSvc** · [`export let Alternative = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L30)
-  One alternative service: a protocol, an optional host, a port and the parameters. Tagged `.Final`, `.NotThreadSafe`.
+  One alternative service: a protocol, an optional host, a port and the parameters. Tagged `.NotThreadSafe`.
 - **AltSvc.Alternative** · [`export last protocol_id: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L32)
   The protocol-id as written (percent-encoded).
 - **AltSvc.Alternative** · [`export last protocol: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L34)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **AltSvc.Alternative** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L91)
   The hash of the written form.
 - **AltSvc** · [`export let AltSvc = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L96)
-  A parsed `Alt-Svc` field: `clear`, or the alternatives in preference order. Tagged `.Final`, `.NotThreadSafe`.
+  A parsed `Alt-Svc` field: `clear`, or the alternatives in preference order. Tagged `.NotThreadSafe`.
 - **AltSvc.AltSvc** · [`export last clear: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L98)
   Whether the field is `clear`.
 - **AltSvc.AltSvc** · [`export let init = func(is_clear: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/alt-svc.nra#L103)

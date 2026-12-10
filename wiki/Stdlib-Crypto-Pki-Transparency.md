@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **Transparency** · [`export let EntryType = enum (X509Entry, PrecertEntry)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L41)
   LogEntryType of RFC 6962, section 3.1. Since 0.3.0.
 - **Transparency** · [`export let SignedCertificateTimestamp = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L45)
-  One SignedCertificateTimestamp (version v1). Tagged `.Final`. Since 0.3.0.
+  One SignedCertificateTimestamp (version v1). Since 0.3.0.
 - **Transparency.SignedCertificateTimestamp** · [`export last version: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L46)
 - **Transparency.SignedCertificateTimestamp** · [`export last log_id: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L48)
   The log's ID: SHA-256 of its public key's SubjectPublicKeyInfo.
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **Transparency.SignedCertificateTimestamp** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L78)
 - **Transparency.SignedCertificateTimestamp** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L80)
 - **Transparency** · [`export let SignedTreeHead = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L86)
-  A signed tree head (the get-sth response of RFC 6962, section 4.3). Tagged `.Final`. Since 0.3.0.
+  A signed tree head (the get-sth response of RFC 6962, section 4.3). Since 0.3.0.
 - **Transparency.SignedTreeHead** · [`export last tree_size: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L87)
 - **Transparency.SignedTreeHead** · [`export last timestamp: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L88)
 - **Transparency.SignedTreeHead** · [`export last root_hash: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/transparency.nra#L89)

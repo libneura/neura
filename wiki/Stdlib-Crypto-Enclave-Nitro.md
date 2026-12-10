@@ -10,7 +10,7 @@ Import `Std.Crypto.Enclave.Nitro` to use this module. The [package specification
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Nitro** · [`export let Measurement = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L53)
-  A numbered SHA-384 PCR measurement. Tagged `.Final`. Since 0.3.0.
+  A numbered SHA-384 PCR measurement. Since 0.3.0.
 - **Nitro.Measurement** · [`export last index: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L57)
   The PCR number from 0 to 31. Since 0.3.0.
 - **Nitro.Measurement** · [`export let init = func(register: int, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L63)
@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
 - **Nitro.Measurement** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L94)
   The PCR index. Since 0.3.0.
 - **Nitro** · [`export let Document = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L100)
-  The decoded, signed claims. Use verify to authenticate and check the caller's policy. Tagged `.Final`. Since 0.3.0.
+  The decoded, signed claims. Use verify to authenticate and check the caller's policy. Since 0.3.0.
 - **Nitro.Document** · [`export last module_id: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L104)
   The issuing Nitro hypervisor module. Since 0.3.0.
 - **Nitro.Document** · [`export last timestamp_millis: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/nitro.nra#L108)

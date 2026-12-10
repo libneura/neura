@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Path** · [`export let Path = class implements Comparable<Path>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L21)
-  An immutable normalized path with lexical operations independent of the filesystem. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+  An immutable normalized path with lexical operations independent of the filesystem. Tagged `.Immutable`, `.ThreadSafe`.
 - **Path.Path** · [`export last is_absolute: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L28)
   Whether the path starts at a root: its text starts with `/` or with a drive root such as `C:/`. Read-only. Since 0.2.0.
 - **Path.Path** · [`export let init = func(raw: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L31)

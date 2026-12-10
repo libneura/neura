@@ -124,7 +124,8 @@ public:
         }
     }
 
-    void initializer(const Expr& expr, std::string_view field, const std::set<std::string, std::less<>>& unready) {
+    void initializer(const Expr& expr, std::string_view field, const std::set<std::string, std::less<>>& unready,
+                     bool header) {
         scan(expr, [&](const Expr& found) {
             std::string what;
             if (instance_name(found) || super_name(found)) {
@@ -134,11 +135,17 @@ public:
                 else if (unready.contains(member->name)) what = "reads field '" + member->name + "'";
             }
             if (what.empty()) return;
+            // A header's constructor stores the components, then runs the
+            // initializers; a written 'init' runs them before its body.
             throw Diagnostic(found.span, "the initializer of '" + std::string(field) + "' " + what)
                 .with_code("E0593")
-                .label("field initializers run in declaration order, before 'init', on a partly constructed "
-                       "'instance'")
-                .help("an initializer may read an earlier field that has a value; compute this one in 'init'");
+                .label(header ? "field initializers run in declaration order, after the header's components are "
+                                "stored, on a partly constructed 'instance'"
+                              : "field initializers run in declaration order, before the body of 'init', on a "
+                                "partly constructed 'instance'")
+                .help(header ? "an initializer may read the components and an earlier field that has a value"
+                             : "an initializer may read an earlier field that has a value; compute this one in "
+                               "'init'");
         });
     }
 
@@ -827,11 +834,11 @@ std::set<const Statement*> check_definite_assignment(std::span<const Parameter> 
 
 void check_field_initializer(const Expr& initializer, std::string_view field,
                              std::span<const InstanceMember> members, const std::set<std::string, std::less<>>& unready,
-                             bool instance_is_receiver) {
+                             bool instance_is_receiver, bool header) {
     DefiniteAssignmentOptions options;
     options.instance_is_receiver = instance_is_receiver;
     options.members = members;
-    Checker(std::span<const DeferredField>{}, options).initializer(initializer, field, unready);
+    Checker(std::span<const DeferredField>{}, options).initializer(initializer, field, unready, header);
 }
 
 } // namespace neura

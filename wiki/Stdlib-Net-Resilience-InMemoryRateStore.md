@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **InMemoryRateStore** · [`export const DefaultMaxKeys: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L28)
   The most keys a store keeps unless it is given another bound. Since 0.3.1.
 - **InMemoryRateStore** · [`export let InMemoryRateStore = class implements stores.RateStore`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L61)
-  A rate store over ordered maps. Tagged `.Final`, `.NotThreadSafe`.
+  A rate store over ordered maps. Tagged `.NotThreadSafe`.
 - **InMemoryRateStore.InMemoryRateStore** · [`export last max_keys: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L66)
   The most keys kept. Since 0.3.1.
 - **InMemoryRateStore.InMemoryRateStore** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/in-memory-rate-store.nra#L76)

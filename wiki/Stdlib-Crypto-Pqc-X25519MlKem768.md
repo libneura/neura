@@ -18,7 +18,7 @@ The following public declarations are taken from the module source; each links t
 - **X25519MlKem768** · [`export const SharedSecretLength = 64`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L45)
   The shared secret, in bytes. Since 0.3.0.
 - **X25519MlKem768** · [`export let X25519MlKem768PublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L50)
-  A 1216-byte X25519MLKEM768 public key containing the ML-KEM-768 encapsulation key followed by the X25519 share. Tagged `.Final`. Since 0.3.0.
+  A 1216-byte X25519MLKEM768 public key containing the ML-KEM-768 encapsulation key followed by the X25519 share. Since 0.3.0.
 - **X25519MlKem768.X25519MlKem768PublicKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L57)
   Validates and copies the public key. Invalid bytes trap. Use `parse_public_key` for untrusted input. Since 0.3.0.
 - **X25519MlKem768.X25519MlKem768PublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L71)
@@ -30,7 +30,7 @@ The following public declarations are taken from the module source; each links t
 - **X25519MlKem768.X25519MlKem768PublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L97)
   The type and size, without the key contents. Since 0.3.0.
 - **X25519MlKem768** · [`export let X25519MlKem768PrivateKey = class implements PrivateKey<X25519MlKem768>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L103)
-  A private key stored as a 96-byte Neura seed. TLS uses no serialized private-key format. Tagged `.Final`. Since 0.3.0.
+  A private key stored as a 96-byte Neura seed. TLS uses no serialized private-key format. Since 0.3.0.
 - **X25519MlKem768.X25519MlKem768PrivateKey** · [`export let init = func(seed: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L110)
   Derives the key from the 96-byte Neura seed `d || z || x`. A wrong length traps. Since 0.3.0.
 - **X25519MlKem768.X25519MlKem768PrivateKey** · [`export let expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L121)
@@ -48,7 +48,7 @@ The following public declarations are taken from the module source; each links t
 - **X25519MlKem768.X25519MlKem768PrivateKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L151)
   A fixed placeholder for the private key. Since 0.3.0.
 - **X25519MlKem768** · [`export let X25519MlKem768 = class implements KeyEncapsulation<X25519MlKem768PublicKey, X25519MlKem768PrivateKey, SecretBytes, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L157)
-  X25519MLKEM768 key generation, encapsulation and decapsulation. Tagged `.Final`. Since 0.3.0.
+  X25519MLKEM768 key generation, encapsulation and decapsulation. Since 0.3.0.
 - **X25519MlKem768.X25519MlKem768** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L165)
   Uses OS entropy or a caller's generator. Since 0.3.0.
 - **X25519MlKem768.X25519MlKem768** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pqc/x25519-ml-kem768.nra#L176)

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Sequence** · [`export let Sequence = class<T> implements Iterable<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L27)
-  A lazy traversal that can be handed to a downstream operation only once. Tagged `.Final`, `.NoDiscard`, `.NotThreadSafe`.
+  A lazy traversal that can be handed to a downstream operation only once. Tagged `.NoDiscard`, `.NotThreadSafe`.
 - **Sequence.Sequence** · [`export let init = func(more: func() -> bool, pull: func() -> T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L38)
   Constructs a lazy sequence from an availability check and an element pull.
 - **Sequence.Sequence** · [`export let iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sequence.nra#L48)

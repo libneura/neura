@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
 - **StreamId** · [`export let may_receive = func(id: int64, local_client: bool) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L88)
   True when the client (`local_client`) or the server may receive on stream `id`: on every bidirectional stream and on the peer's unidirectional streams. Tagged `.Pure`.
 - **StreamId** · [`export let StreamIdAllocator = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L93)
-  Allocates the IDs of the streams one endpoint opens, within the peer's stream limits. Tagged `.Final`, `.NotThreadSafe`.
+  Allocates the IDs of the streams one endpoint opens, within the peer's stream limits. Tagged `.NotThreadSafe`.
 - **StreamId.StreamIdAllocator** · [`export last client: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L95)
   True for the client side.
 - **StreamId.StreamIdAllocator** · [`export let init = func(is_client: bool, max_bidirectional: int64, max_unidirectional: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L108)
@@ -57,7 +57,7 @@ The following public declarations are taken from the module source; each links t
 - **StreamId.StreamIdAllocator** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L152)
   Text such as "StreamIdAllocator(client, 3/100 bidirectional, 0/3 unidirectional)".
 - **StreamId** · [`export let PeerStreams = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L159)
-  Tracks the streams a peer opens, applying the implicit opening of lower-numbered streams. Tagged `.Final`, `.NotThreadSafe`.
+  Tracks the streams a peer opens, applying the implicit opening of lower-numbered streams. Tagged `.NotThreadSafe`.
 - **StreamId.PeerStreams** · [`export last local_client: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L161)
   True when the local endpoint is the client (so the peer is the server).
 - **StreamId.PeerStreams** · [`export let init = func(is_client: bool, max_bidirectional: int64, max_unidirectional: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/stream-id.nra#L172)

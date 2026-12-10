@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **DoqTransport** · [`export const Alpn = "doq"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L50)
   The ALPN token (RFC 9250 section 4.1).
 - **DoqTransport** · [`export let DoqTransport = class implements transports.DnsTransport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L71)
-  A DoQ transport. Tagged `.Final`, `.NotThreadSafe`.
+  A DoQ transport. Tagged `.NotThreadSafe`.
 - **DoqTransport.DoqTransport** · [`export last server: SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L73)
   The server.
 - **DoqTransport.DoqTransport** · [`export last server_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/doq-transport.nra#L75)

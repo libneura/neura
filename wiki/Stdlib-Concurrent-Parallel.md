@@ -20,7 +20,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Parallel** · [`export let ItemLimits = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L14)
-  The limits each item of a map runs under, the same under any number of workers. An item that exceeds one traps as that item. The fields are read-only. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+  The limits each item of a map runs under, the same under any number of workers. An item that exceeds one traps as that item. The fields are read-only. Tagged `.Immutable`, `.ThreadSafe`.
 - **Parallel.ItemLimits** · [`export last max_steps: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L16)
   The most steps one item may execute.
 - **Parallel.ItemLimits** · [`export last max_heap_cells: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/parallel.nra#L19)

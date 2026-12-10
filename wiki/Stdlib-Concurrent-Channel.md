@@ -28,13 +28,13 @@ The following public declarations are taken from the module source; each links t
 - **Channel** · [`export let TryReceived = enum<T> (Value(T), Empty, Closed)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L16)
   What a receive that never waits reports.
 - **Channel** · [`export let State = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L25)
-  The identity the scheduler keeps a channel's buffer and waiters under. The three ends of one channel share one State; the scheduler releases the channel when the State is collected. Tagged `.Final`.
+  The identity the scheduler keeps a channel's buffer and waiters under. The three ends of one channel share one State; the scheduler releases the channel when the State is collected.
 - **Channel.State** · [`export let init = func(seal: Seal)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L27)
   Creates an identity that open has yet to register. Only open creates one.
 - **Channel.State** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L30)
   Names the channel identity.
 - **Channel** · [`export let Sender = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L35)
-  The sending end of a channel of T. Tagged `.Final`, `.ThreadSafe`.
+  The sending end of a channel of T. Tagged `.ThreadSafe`.
 - **Channel.Sender** · [`export let init = func(seal: Seal, shared: State)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L39)
   Wraps a channel's identity. Only open creates an end, with the channel's element type.
 - **Channel.Sender** · [`export let send = func(value: T) -> SendOutcome`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L44)
@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
 - **Channel.Sender** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L69)
   Names the sending end.
 - **Channel** · [`export let Receiver = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L74)
-  The receiving end of a channel of T. Tagged `.Final`, `.ThreadSafe`.
+  The receiving end of a channel of T. Tagged `.ThreadSafe`.
 - **Channel.Receiver** · [`export let init = func(seal: Seal, shared: State)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L78)
   Wraps a channel's identity. Only open creates an end, with the channel's element type.
 - **Channel.Receiver** · [`export let receive = func -> Received<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L84)
@@ -54,7 +54,7 @@ The following public declarations are taken from the module source; each links t
 - **Channel.Receiver** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L109)
   Names the receiving end.
 - **Channel** · [`export let Closer = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L114)
-  Closes a channel. A coordinator keeps the closer, so a task that only sends or receives cannot. Tagged `.Final`, `.ThreadSafe`.
+  Closes a channel. A coordinator keeps the closer, so a task that only sends or receives cannot. Tagged `.ThreadSafe`.
 - **Channel.Closer** · [`export let init = func(seal: Seal, shared: State)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L118)
   Wraps a channel's identity. Only open creates an end, with the channel's element type.
 - **Channel.Closer** · [`export let close = func`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/channel.nra#L125)

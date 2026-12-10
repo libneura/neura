@@ -18,7 +18,7 @@ The following public declarations are taken from the module source; each links t
 - **Ecdsa** · [`export let scalar_length = func(curve: Curve) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L59)
   The byte length of a scalar or a field element: 32, 48, 66 or 32. Tagged `.NoDiscard`. Since 0.3.0.
 - **Ecdsa** · [`export let EcPublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L84)
-  An elliptic-curve public key: a point of the curve, held as its uncompressed SEC1 encoding. Equal keys have equal curves and points. Tagged `.Final`. Since 0.3.0.
+  An elliptic-curve public key: a point of the curve, held as its uncompressed SEC1 encoding. Equal keys have equal curves and points. Since 0.3.0.
 - **Ecdsa.EcPublicKey** · [`export last curve: Curve`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L86)
   The curve.
 - **Ecdsa.EcPublicKey** · [`export let init = func(key_curve: Curve, sec1: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L91)
@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
 - **Ecdsa.EcPublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L122)
 - **Ecdsa.EcPublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L130)
 - **Ecdsa** · [`export let EcPrivateKey = class implements PrivateKey<EcdsaSigner>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L136)
-  An elliptic-curve private key: the scalar d (1 <= d < n) as big-endian bytes of the curve's scalar length in secret memory, with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
+  An elliptic-curve private key: the scalar d (1 <= d < n) as big-endian bytes of the curve's scalar length in secret memory, with its public key. `to_string` never prints it. Since 0.3.0.
 - **Ecdsa.EcPrivateKey** · [`export last curve: Curve`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L138)
   The curve.
 - **Ecdsa.EcPrivateKey** · [`export let init = func(key_curve: Curve, bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L144)
@@ -44,7 +44,7 @@ The following public declarations are taken from the module source; each links t
 - **Ecdsa.EcPrivateKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L174)
   A fixed placeholder, never the key.
 - **Ecdsa** · [`export let EcdsaSigner = class implements Signer<EcPrivateKey, uint8[list]>, Verifier<EcPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L179)
-  Signs with RFC 6979 deterministic ECDSA; it also verifies against the matching public key. Tagged `.Final`. Since 0.3.0.
+  Signs with RFC 6979 deterministic ECDSA; it also verifies against the matching public key. Since 0.3.0.
 - **Ecdsa.EcdsaSigner** · [`export last hash: Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L182)
   The hash of the message and of HMAC_DRBG.
 - **Ecdsa.EcdsaSigner** · [`export last low_s: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L184)
@@ -65,7 +65,7 @@ The following public declarations are taken from the module source; each links t
   Whether the DER signature is valid for the message under the matching public key.
 - **Ecdsa.EcdsaSigner** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L236)
 - **Ecdsa** · [`export let EcdsaVerifier = class implements Verifier<EcPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L241)
-  Verifies ECDSA signatures under a public key. Tagged `.Final`. Since 0.3.0.
+  Verifies ECDSA signatures under a public key. Since 0.3.0.
 - **Ecdsa.EcdsaVerifier** · [`export last hash: Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L244)
   The hash of the message.
 - **Ecdsa.EcdsaVerifier** · [`export last require_low_s: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/ecdsa.nra#L246)

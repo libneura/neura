@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Reflection** · [`export const NoDescriptors: string = "file descriptors are not available: Neura has no protobuf schema compiler"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L34)
   Why descriptor requests fail in this release. Since 0.3.1.
 - **Reflection** · [`export let MethodDescriptor = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L38)
-  One method of a service: its name, message types and streaming kind. Tagged `.Final`.
+  One method of a service: its name, message types and streaming kind.
 - **Reflection.MethodDescriptor** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L40)
   The method name, such as `Check`.
 - **Reflection.MethodDescriptor** · [`export last input_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L42)
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
 - **Reflection.MethodDescriptor** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L75)
   `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
 - **Reflection** · [`export let ReflectionRegistry = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L81)
-  Registered services and their methods. Tagged `.Final`, `.NotThreadSafe`.
+  Registered services and their methods. Tagged `.NotThreadSafe`.
 - **Reflection.ReflectionRegistry** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L88)
   An empty registry.
 - **Reflection.ReflectionRegistry** · [`export let add_service = func(name: string, service_methods: MethodDescriptor[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/reflection.nra#L92)

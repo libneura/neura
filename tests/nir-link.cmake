@@ -94,7 +94,7 @@ let Derived = class:shared.Counter (
     };
 );
 
-let print = func(value: int) {
+const print = func(value: int) {
     console.print_line(value.to_string());
 };
 
@@ -441,9 +441,9 @@ if(NOT output STREQUAL "set level 3\nset level 4\nknobs 4\n")
 endif()
 file(WRITE "${artifacts}/knobs-read-only.nra" [=[
 import "knobs.nir".Knobs as knobs;
-let rename = func() { knobs.settings.name = "x"; };
+const rename = func() { knobs.settings.name = "x"; };
 ]=])
-reject("knobs-read-only.nra:2:23: error\\[E0510\\]: 'name' is read-only outside its class"
+reject("knobs-read-only.nra:2:25: error\\[E0510\\]: 'name' is read-only outside its class"
     check "${artifacts}/knobs-read-only.nra")
 
 # A fields-only anonymous class is one class across a module and the program

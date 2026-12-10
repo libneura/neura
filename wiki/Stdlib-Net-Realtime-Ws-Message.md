@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
 - **Message** · [`export let fragment_payload = func(first_code: int, data: uint8[list], max_fragment: int, compressed: bool) -> frames.Frame[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/message.nra#L50)
   The frames of a message payload with opcode `first_code` (1 or 2), as `fragment` splits them, with RSV1 set on the first frame when `compressed` (RFC 7692 section 6). A maximum below 1 traps with "invalid argument: max_fragment". Tagged `.NoDiscard`.
 - **Message** · [`export let MessageAssembler = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/message.nra#L72)
-  Reassembles messages from data frames received in order. Tagged `.Final`, `.NotThreadSafe`.
+  Reassembles messages from data frames received in order. Tagged `.NotThreadSafe`.
 - **Message.MessageAssembler** · [`export let init = func(max_size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/message.nra#L86)
   An assembler that accepts messages of at most `max_size` bytes. A negative maximum traps with "invalid argument: max_message_size".
 - **Message.MessageAssembler** · [`export let use_deflate = func(agreed: permessage.DeflateCodec)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/message.nra#L95)

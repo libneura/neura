@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **GradientLimit** · [`export let GradientLimit = class implements limits.AdaptiveLimit`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L27)
-  A gradient adaptive limit. Tagged `.Final`, `.NotThreadSafe`.
+  A gradient adaptive limit. Tagged `.NotThreadSafe`.
 - **GradientLimit.GradientLimit** · [`export let init = func(initial: int, minimum: int, maximum: int, weight: float64, rtt_tolerance: float64, backoff: float64, floor: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L47)
   A limit starting at `initial`. Traps with "invalid argument: <name>" unless 1 <= min <= initial <= max, 0 < smoothing <= 1, tolerance >= 1, 0 < backoff <= 1, and queue_floor >= 1.
 - **GradientLimit.GradientLimit** · [`export let limit = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L77)

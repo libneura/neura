@@ -2557,7 +2557,7 @@ import Std.Program as program;
 import Std.Core.Shadow as shadow;
 import * from Std.Core.Arithmetic;
 
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let i = 0; i < items.length; i++) {
         total = T.add(total, items[i]);
@@ -2985,17 +2985,17 @@ import Std.Program as program;
 import Std.Core.Countdown as countdown;
 import * from Std.Core.Result;
 
-let local = iterator(count: int) -> int {
+const local = iterator(count: int) -> int {
     for (let i = 0; i < count; i++) {
         yield i;
     }
 };
 
-let show = func(text: string) -> void {
+const show = func(text: string) -> void {
     console.print_line(text);
 };
 
-let twice = func(value: int) -> Result<int> {
+const twice = func(value: int) -> Result<int> {
     defer show("deferred");
     using (const guard = new countdown.Guard()) {
         return Result<int>.Ok(value * 2 + guard.closes);
@@ -5248,7 +5248,7 @@ import Std.Program as program;
 import Std.Ui as ui;
 import LIB as lib;
 
-let first = func(listener: listeners.TcpListener) -> bool => match (listener.accept()) {
+const first = func(listener: listeners.TcpListener) -> bool => match (listener.accept()) {
     result.Result.Ok(_) => true,
     result.Result.Err(_) => false,
 };
@@ -5600,9 +5600,9 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
          "export let D = class:based.Open (\n        export let init = func(n: int) {\n            super.init(n);\n"
          "        };\n    );\n",
          "return new D(5).value();", to_base, "a program names the" + tagged + "'Based.Base.init'", {}},
-        {"an => set constructor",
-         "export let D = class:based.Pub0 (\n        let k: int;\n\n        export let init = func(k: int) => set;\n"
-         "    );\n",
+        {"the constructor written for an => set constructor",
+         "export let D = class:based.Pub0 (\n        let k: int;\n\n        export let init = func(k: int) {\n"
+         "            super.init();\n            instance.k = k;\n        };\n    );\n",
          "return new D(3).value();", to_hid0, "a program names the" + tagged + "'Based.Hid0.init'", {}},
         {"a base initialization that names no constructor",
          "export let D = class:based.Pub0 (\n        export let init = func {\n            super.init();\n"

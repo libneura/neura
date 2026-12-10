@@ -79,7 +79,7 @@ The following public declarations are taken from the module source; each links t
 - **H3** · [`export const ErrorVersionFallback: uint64 = 272`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L83)
   H3_VERSION_FALLBACK, 0x0110.
 - **H3** · [`export let Decoded = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L87)
-  A decoded value and the offset just after it. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+  A decoded value and the offset just after it. Tagged `.Immutable`, `.ThreadSafe`.
 - **H3.Decoded** · [`export last value: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L89)
   The value.
 - **H3.Decoded** · [`export last next: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L91)
@@ -93,7 +93,7 @@ The following public declarations are taken from the module source; each links t
 - **H3.Decoded** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L113)
   "value@next".
 - **H3** · [`export let FrameHeader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L118)
-  A frame header: the type and the payload length, and the offset of the payload. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+  A frame header: the type and the payload length, and the offset of the payload. Tagged `.Immutable`, `.ThreadSafe`.
 - **H3.FrameHeader** · [`export last frame_type: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L120)
   The frame type.
 - **H3.FrameHeader** · [`export last length: uint64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L122)
@@ -109,7 +109,7 @@ The following public declarations are taken from the module source; each links t
 - **H3.FrameHeader** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L145)
   The fields by name.
 - **H3** · [`export let Settings = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L152)
-  The identifiers and values of a SETTINGS frame, in order. Tagged `.Final`, `.NotThreadSafe`.
+  The identifiers and values of a SETTINGS frame, in order. Tagged `.NotThreadSafe`.
 - **H3.Settings** · [`export last ids: uint64[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L154)
   The identifiers.
 - **H3.Settings** · [`export last values: uint64[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L156)
@@ -145,7 +145,7 @@ The following public declarations are taken from the module source; each links t
 - **H3** · [`export let is_grease = func(value: uint64) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L314)
   Whether `value` has the form 0x1f * N + 0x21 used for reserved ("grease") types, settings and error codes (sections 6.2.3, 7.2.8, 7.2.4.1, 8.1). Tagged `.Pure`, `.ThreadSafe`.
 - **H3** · [`export let H3Connection = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L318)
-  An HTTP/3 connection descriptor whose transport operations currently return `Io(Unsupported)`. Tagged `.Final`, `.NotThreadSafe`.
+  An HTTP/3 connection descriptor whose transport operations currently return `Io(Unsupported)`. Tagged `.NotThreadSafe`.
 - **H3.H3Connection** · [`export last authority: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L320)
   The authority recorded by the descriptor.
 - **H3.H3Connection** · [`export let init = func(target: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/h3.nra#L323)

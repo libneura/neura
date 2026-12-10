@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **PermessageDeflate** · [`export const ExtensionName: string = "permessage-deflate"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L34)
   The registered extension name.
 - **PermessageDeflate** · [`export let DeflateParams = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L41)
-  The four agreed or offered parameters. A window-bits field is 0 when the parameter is absent and 8 to 15 when it has a value; `client_max_window_bits` is -1 for the valueless form, which only an offer may use. Tagged `.Final`, `.Immutable`.
+  The four agreed or offered parameters. A window-bits field is 0 when the parameter is absent and 8 to 15 when it has a value; `client_max_window_bits` is -1 for the valueless form, which only an offer may use. Tagged `.Immutable`.
 - **PermessageDeflate.DeflateParams** · [`export last server_no_context_takeover: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L43)
   The server does not reuse its LZ77 window between messages.
 - **PermessageDeflate.DeflateParams** · [`export last client_no_context_takeover: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L45)
@@ -41,7 +41,7 @@ The following public declarations are taken from the module source; each links t
 - **PermessageDeflate.DeflateParams** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L110)
   The header form.
 - **PermessageDeflate** · [`export let ServerConfig = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L115)
-  What a server is willing to agree to. Tagged `.Final`, `.Immutable`.
+  What a server is willing to agree to. Tagged `.Immutable`.
 - **PermessageDeflate.ServerConfig** · [`export last accept_server_window_limit: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L117)
   Accept offers that limit the server's window (`server_max_window_bits`).
 - **PermessageDeflate.ServerConfig** · [`export last server_no_context_takeover: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L119)
@@ -73,7 +73,7 @@ The following public declarations are taken from the module source; each links t
 - **PermessageDeflate** · [`export let append_tail = func(payload: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L260)
   The received payload with `00 00 ff ff` appended, as a receiver inflates it (RFC 7692 section 7.2.2). Tagged `.NoDiscard`.
 - **PermessageDeflate** · [`export let DeflateCodec = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L279)
-  The per-connection compressor and decompressor for agreed parameters and a role. This end compresses with its own window bits (`client_max_window_bits` for a client, `server_max_window_bits` for a server; 15 when absent) and always decompresses with a 15-bit window (see the module description). A direction whose `*_no_context_takeover` was agreed starts each message with an empty window. Tagged `.Final`, `.NotThreadSafe`.
+  The per-connection compressor and decompressor for agreed parameters and a role. This end compresses with its own window bits (`client_max_window_bits` for a client, `server_max_window_bits` for a server; 15 when absent) and always decompresses with a 15-bit window (see the module description). A direction whose `*_no_context_takeover` was agreed starts each message with an empty window. Tagged `.NotThreadSafe`.
 - **PermessageDeflate.DeflateCodec** · [`export last params: DeflateParams`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L281)
   The agreed parameters.
 - **PermessageDeflate.DeflateCodec** · [`export last role: Role`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/permessage-deflate.nra#L283)

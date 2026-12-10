@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Forms** · [`export let FieldState = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L15)
-  What a field shows: the draft, whether the person has left it or submitted the form (`touched`), and the parse error's message when the draft is not valid. Tagged `.Final`, `.Immutable`.
+  What a field shows: the draft, whether the person has left it or submitted the form (`touched`), and the parse error's message when the draft is not valid. Tagged `.Immutable`.
 - **Forms.FieldState** · [`export last draft: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L16)
 - **Forms.FieldState** · [`export last touched: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L17)
 - **Forms.FieldState** · [`export last valid: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L18)
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **Forms** · [`export let Validated = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L53)
   What a form needs from each of its fields, whatever its value type.
 - **Forms** · [`export let Field = class<T> implements Validated`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L66)
-  One input: an element `id`, a label, the draft in a `ui.State<FieldState>`, and `parse`, which turns the draft into a `T` or an error whose message the field shows. `parse` runs on every change of the draft and must not keep state. Tagged `.Final`, `.NotThreadSafe`.
+  One input: an element `id`, a label, the draft in a `ui.State<FieldState>`, and `parse`, which turns the draft into a `T` or an error whose message the field shows. `parse` runs on every change of the draft and must not keep state. Tagged `.NotThreadSafe`.
 - **Forms.Field** · [`export last state: ui.State<FieldState>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L72)
   The field's state, which its control renders.
 - **Forms.Field** · [`export let init = func(id: string, label: string, initial: string, parse: func(string) -> result.Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L76)
@@ -60,7 +60,7 @@ The following public declarations are taken from the module source; each links t
 - **Forms.Field** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L159)
   `Field(` the id and the state `)`.
 - **Forms** · [`export let FormState = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L165)
-  What a form has done: the submits attempted, those that were valid, and the `id` of the first invalid field of the last attempt (empty when it was valid or none was made). Tagged `.Final`, `.Immutable`.
+  What a form has done: the submits attempted, those that were valid, and the `id` of the first invalid field of the last attempt (empty when it was valid or none was made). Tagged `.Immutable`.
 - **Forms.FormState** · [`export last attempts: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L166)
 - **Forms.FormState** · [`export last submitted: int32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L167)
 - **Forms.FormState** · [`export last first_invalid: string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L168)
@@ -71,7 +71,7 @@ The following public declarations are taken from the module source; each links t
 - **Forms.FormState** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L187)
   Combines the hashes of the fields.
 - **Forms** · [`export let Form = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L195)
-  Fields that are submitted together. `submit` validates every field, so each shows its error, and either calls the submit action or asks the root of the form's component to focus the first invalid field after the turn's commit. Tagged `.Final`, `.NotThreadSafe`.
+  Fields that are submitted together. `submit` validates every field, so each shows its error, and either calls the submit action or asks the root of the form's component to focus the first invalid field after the turn's commit. Tagged `.NotThreadSafe`.
 - **Forms.Form** · [`export last state: ui.State<FormState> = new ui.State<FormState>(new FormState(0, 0, ""))`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L199)
   What the form has done.
 - **Forms.Form** · [`export let add = func(field: Validated)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L202)

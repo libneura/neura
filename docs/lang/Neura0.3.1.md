@@ -74,7 +74,7 @@ let Entry = class (
     export last message = "ready";
 );
 
-let message_or_empty = func(val: Entry?) -> string {
+const message_or_empty = func(val: Entry?) -> string {
     if (!val) {
         return "";
     }
@@ -168,6 +168,25 @@ sealed let Square = class implements Shape (
 
 A word written twice, or a pair that does not combine, is [E0274](../diagnostics/E0274.md). The earlier dot forms, such as `let.override` and `get.virtual`, are [E0273](../diagnostics/E0273.md), and the tags `.Sealed` and `.Synchronized` are [E0294](../diagnostics/E0294.md); `neura check --fix` rewrites both into the words, which changes nothing else in the program. A member that only implements an interface's requirement takes no `override` ([E0591](../diagnostics/E0591.md)).
 
+## Closed and open declarations
+
+On a definition, `const` is closed and `let` open ([Closed and open declarations](CoreLanguage.md#closed-and-open-declarations)). A class declared `const` cannot be extended ([E0912](../diagnostics/E0912.md)), and a method declared `const` cannot be overridden or implemented ([E0913](../diagnostics/E0913.md)); `override const` overrides a method and closes it. The tag `.Final` is retired, as [E0234](../diagnostics/E0234.md); `neura check --fix` removes it and writes `const` as the class's or method's introducer. A definition that nothing can extend or override is written `const`: a function at file level, a static or extension function, the function members of a `const` class or module and of a singleton, an enum, a record and a singleton; `let` there is [E0582](../diagnostics/E0582.md), whose fix writes `const`. An interface, and an interface's requirement without a body, is written `let` ([E0583](../diagnostics/E0583.md)). `last` never introduces a function, a method or a type (E0582, no fix); a local function value may still be `last`.
+
+<!-- example: check -->
+```neura
+let Shape = class (
+    export let area = func -> int => 0;
+);
+
+const Square = class : Shape (
+    export override const area = func -> int => 4;
+);
+```
+
+## Class headers
+
+A class may declare its fields and its one constructor in a header, the grammar of a record's: `class (export x: int, let label: string = "")` ([Class headers](Types.md#class-headers)). The body follows and is optional, and `implements` stands between them. A class with a base has no header. The constructor stores the components in order, and then the body's field initializers run, so they may read the components. The constructor shorthand `init = func(...) => set;` is retired, as [E0296](../diagnostics/E0296.md); `neura check --fix` writes the header, or the explicit `init` with one assignment per parameter where a header would change the class, and never changes who can construct it.
+
 ## Import statements
 
 An import is a statement at the top of a file or directly in a module body ([Imports](Modules.md#imports)). It binds the last segment of its path, or the name after `as`; `import * from` and `import { ... } from` promote a module's exports, all of them or the listed ones; and `import extensions from` enables a module's extension functions.
@@ -181,7 +200,7 @@ import { Duration, of_seconds as seconds } from Std.Time.Duration;
 
 let wait: Duration = seconds(2);
 let kind: errors.ParseErrorKind = ParseErrorKind.Empty;
-let greet = func {
+const greet = func {
     Console.print_line("hello");
 };
 ```
@@ -495,7 +514,7 @@ No `write()`, `handle()`, mutable indexing, or mutable-borrow method is availabl
 import Std.Core.Cell as cell;
 import * from Std.Core.Pointer;
 
-let sum = func(data: ConstPointer<int64>) -> int64 {
+const sum = func(data: ConstPointer<int64>) -> int64 {
     return data.read();
 };
 
@@ -555,7 +574,7 @@ Unlike an unchecked array pointer, it never permits access outside the valid col
 ```neura
 import * from Std.Core.Pointer;
 
-let new_view = func -> ListPointer<int64> {
+const new_view = func -> ListPointer<int64> {
     let data: int64[] = [10, 20, 30, 40, 50];
     return new(data, 0, data.length);
 };
@@ -1263,9 +1282,9 @@ let Config = class (
 
 // ---------- Functions ----------
 
-let double = func(value: int64) -> int64 => value * 2;
+const double = func(value: int64) -> int64 => value * 2;
 
-let sum = func(data: ConstPointer<int64>) -> int64 {
+const sum = func(data: ConstPointer<int64>) -> int64 {
     return data.read();
 };
 

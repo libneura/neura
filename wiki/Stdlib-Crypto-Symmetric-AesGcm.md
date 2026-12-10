@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **AesGcm** · [`export let AesGcm = class implements AeadCipher<SymmetricKey<AesGcm>, uint8[list], uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L35)
-  AES-128-GCM, AES-192-GCM or AES-256-GCM, chosen by the key length. Tagged `.Final`. Since 0.3.0.
+  AES-128-GCM, AES-192-GCM or AES-256-GCM, chosen by the key length. Since 0.3.0.
 - **AesGcm.AesGcm** · [`export let init = func(key: SymmetricKey<AesGcm>)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L41)
   Keys the cipher with a 16-, 24- or 32-byte key (typed, or raw bytes); another length traps.
 - **AesGcm.AesGcm** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/aes-gcm.nra#L53)

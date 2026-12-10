@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **HedgingFilter** · [`export const UnsupportedCode = "resilience.hedging_unsupported"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L43)
   The error code when the next service is not a `SpawnableService`.
 - **HedgingFilter** · [`export let HedgingFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L47)
-  Hedges slow requests with a backup request. Tagged `.Final`, `.NotThreadSafe`.
+  Hedges slow requests with a backup request. Tagged `.NotThreadSafe`.
 - **HedgingFilter.HedgingFilter** · [`export let init = func(recent: windows.LatencyWindow, p: int, minimum: int, limit: budgets.RetryBudget, source: Clock, backup: (func(Req) -> Result<Resp>)?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L67)
   A hedging filter. Traps with "invalid argument: <name>" unless 1 <= percentile <= 100 and min_samples >= 1.
 - **HedgingFilter.HedgingFilter** · [`export let hedge_delay = func -> durations.Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/hedging-filter.nra#L86)

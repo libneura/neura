@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **Filter** · [`export let SimpleFilter = interface<Req, Resp>:Filter<Req, Resp, Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L21)
   A filter that passes requests and responses of the same types through.
 - **Filter** · [`export let FilteredService = class<Req, Resp, In, Out> implements Service<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L25)
-  A filter bound to the service it calls: a service again. Tagged `.Final`.
+  A filter bound to the service it calls: a service again.
 - **Filter.FilteredService** · [`export let init = func(outer: Filter<Req, Resp, In, Out>, inner: Service<In, Out>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L32)
   Binds `outer` to `inner`.
 - **Filter.FilteredService** · [`export let call = func(request: Req) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L38)
@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
 - **Filter.FilteredService** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L41)
   The fixed text "FilteredService".
 - **Filter** · [`export let ComposedFilter = class<A, B, C, D, E, F> implements Filter<A, B, E, F>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L46)
-  Two filters run one inside the other: `outer` sees the request first and `inner` calls the service. Tagged `.Final`.
+  Two filters run one inside the other: `outer` sees the request first and `inner` calls the service.
 - **Filter.ComposedFilter** · [`export let init = func(first: Filter<A, B, C, D>, second: Filter<C, D, E, F>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L53)
   Composes `first` around `second`.
 - **Filter.ComposedFilter** · [`export let apply = func(request: A, next: Service<E, F>) -> Result<B>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L59)
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
 - **Filter.ComposedFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L63)
   The fixed text "ComposedFilter".
 - **Filter** · [`export let FilterChain = class<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L69)
-  Simple filters run in list order around a service: the first filter added sees each request first and each response last. Tagged `.Final`, `.NotThreadSafe`.
+  Simple filters run in list order around a service: the first filter added sees each request first and each response last. Tagged `.NotThreadSafe`.
 - **Filter.FilterChain** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L74)
   An empty chain.
 - **Filter.FilterChain** · [`export let add = func(filter: SimpleFilter<Req, Resp>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/filter.nra#L78)

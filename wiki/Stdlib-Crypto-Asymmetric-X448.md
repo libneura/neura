@@ -10,7 +10,7 @@ Import `Std.Crypto.Asymmetric.X448` to use this module. The [package specificati
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **X448** · [`export let X448 = class implements CryptographicPrimitive<X448>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L28)
-  The X448 key-agreement primitive, for the policy and for `PrivateKey<X448>`. Tagged `.Final`. Since 0.3.0.
+  The X448 key-agreement primitive, for the policy and for `PrivateKey<X448>`. Since 0.3.0.
 - **X448.X448** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L30)
   Checks the policy.
 - **X448.X448** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L35)
@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
   The shared secret of the private key and the peer's public key; see `X448PrivateKey.diffie_hellman`. Tagged `.NoDiscard`.
 - **X448.X448** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L43)
 - **X448** · [`export let X448PublicKey = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L48)
-  An X448 public key: 56 bytes, the u-coordinate little-endian. Equal keys have equal bytes. Tagged `.Final`. Since 0.3.0.
+  An X448 public key: 56 bytes, the u-coordinate little-endian. Equal keys have equal bytes. Since 0.3.0.
 - **X448.X448PublicKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L52)
   Copies the 56 bytes; another length traps (use `parse_public_key` for outside input).
 - **X448.X448PublicKey** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L62)
@@ -28,7 +28,7 @@ The following public declarations are taken from the module source; each links t
 - **X448.X448PublicKey** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L71)
 - **X448.X448PublicKey** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L79)
 - **X448** · [`export let X448PrivateKey = class implements PrivateKey<X448>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L85)
-  An X448 private key: 56 bytes in secret memory, with its public key. `to_string` never prints it. Tagged `.Final`. Since 0.3.0.
+  An X448 private key: 56 bytes in secret memory, with its public key. `to_string` never prints it. Since 0.3.0.
 - **X448.X448PrivateKey** · [`export let init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L90)
   Copies the 56 bytes and computes the public key; another length traps.
 - **X448.X448PrivateKey** · [`export let expose = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/x448.nra#L99)

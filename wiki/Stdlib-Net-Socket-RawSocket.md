@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **RawSocket** · [`export let RawSocket = class implements DatagramSocket<ips.IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L25)
-  One raw socket of an address family and IP protocol. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
+  One raw socket of an address family and IP protocol. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **RawSocket.RawSocket** · [`export last family: AddressFamily`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L29)
   Ipv4 or Ipv6.
 - **RawSocket.RawSocket** · [`export last protocol: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L31)

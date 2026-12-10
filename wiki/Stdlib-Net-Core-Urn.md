@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Urn** · [`export let Urn = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L25)
-  A parsed URN. Equality is URN-equivalence: the lowercased NID and the NSS with uppercase percent-encoding hex digits are compared, and the r-, q- and f-components are ignored. Tagged `.Final`, `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+  A parsed URN. Equality is URN-equivalence: the lowercased NID and the NSS with uppercase percent-encoding hex digits are compared, and the r-, q- and f-components are ignored. Tagged `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **Urn.Urn** · [`export last scheme: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L29)
   The scheme as written (`urn` in any case).
 - **Urn.Urn** · [`export last nid: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/core/urn.nra#L31)

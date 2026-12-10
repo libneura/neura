@@ -51,7 +51,7 @@ The following public declarations are taken from the module source; each links t
 - **Wire** · [`export let encode_varint = func(value: uint64) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L117)
   The shortest encoding of the value as a new list. Tagged `.NoDiscard`.
 - **Wire** · [`export let WireReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L125)
-  Reads values from a byte list with an offset. Tagged `.Final`, `.NotThreadSafe`.
+  Reads values from a byte list with an offset. Tagged `.NotThreadSafe`.
 - **Wire.WireReader** · [`export let offset: int = 0 { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L129)
   The offset of the next byte.
 - **Wire.WireReader** · [`export let init = func(data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L133)
@@ -77,7 +77,7 @@ The following public declarations are taken from the module source; each links t
 - **Wire** · [`export let encode_datagram = func(session: int64, payload: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L242)
   An HTTP/3 datagram for the session: the quarter stream ID (session / 4) and the payload. Tagged `.NoDiscard`.
 - **Wire** · [`export let Datagram = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L253)
-  A received HTTP/3 datagram: its session and payload. Tagged `.Final`.
+  A received HTTP/3 datagram: its session and payload.
 - **Wire.Datagram** · [`export last session: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L255)
   The session ID (4 times the quarter stream ID).
 - **Wire.Datagram** · [`export last payload: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L257)
@@ -89,7 +89,7 @@ The following public declarations are taken from the module source; each links t
 - **Wire** · [`export let decode_datagram = func(bytes: uint8[list]) -> Result<Datagram>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L272)
   Reads an HTTP/3 datagram. A quarter stream ID above 2^60 - 1 fails (RFC 9297 section 2.1). Tagged `.NoDiscard`.
 - **Wire** · [`export let SessionClose = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L281)
-  The reason a session ended, as a WT_CLOSE_SESSION capsule carries it. Tagged `.Final`, `.Immutable`.
+  The reason a session ended, as a WT_CLOSE_SESSION capsule carries it. Tagged `.Immutable`.
 - **Wire.SessionClose** · [`export last code: uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L283)
   The 32-bit application error code.
 - **Wire.SessionClose** · [`export last message: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/wire.nra#L285)

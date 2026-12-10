@@ -29,7 +29,7 @@ The following public declarations are taken from the module source; each links t
 - **Client** · [`export let ReadyState = enum (Connecting, Open, Closed)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L45)
   The EventSource ready states.
 - **Client** · [`export let SseRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L49)
-  One connection attempt: the URL and the cursor to resume from. Tagged `.Final`, `.Immutable`.
+  One connection attempt: the URL and the cursor to resume from. Tagged `.Immutable`.
 - **Client.SseRequest** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L51)
   The event-stream URL.
 - **Client.SseRequest** · [`export last last_event_id: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L53)
@@ -47,7 +47,7 @@ The following public declarations are taken from the module source; each links t
 - **Client.SseRequest** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L91)
   `SseRequest(url, Last-Event-ID "...", attempt n)`.
 - **Client** · [`export let SseResponse = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L98)
-  The response to an attempt: status, media type, and the body as a chunk source that returns `None` at the end of the body. Tagged `.Final`.
+  The response to an attempt: status, media type, and the body as a chunk source that returns `None` at the end of the body.
 - **Client.SseResponse** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L100)
   The HTTP status code.
 - **Client.SseResponse** · [`export last content_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L102)
@@ -59,7 +59,7 @@ The following public declarations are taken from the module source; each links t
 - **Client.SseResponse** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L114)
   `SseResponse(status, content type)`.
 - **Client** · [`export let EventSourceClient = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L120)
-  A reconnecting event-stream client. Not for use by several tasks at once. Tagged `.Final`, `.NotThreadSafe`.
+  A reconnecting event-stream client. Not for use by several tasks at once. Tagged `.NotThreadSafe`.
 - **Client.EventSourceClient** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L122)
   The event-stream URL.
 - **Client.EventSourceClient** · [`export let state: ReadyState = ReadyState.Connecting { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L124)
@@ -89,7 +89,7 @@ The following public declarations are taken from the module source; each links t
 - **Client.EventSourceClient** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L359)
   `EventSourceClient(url, state)`.
 - **Client** · [`export let TypedEventSource = class<T> implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L366)
-  Decodes each event of a client into a `T` with a decoding hook, such as a JSON decoder for streamed model tokens. Tagged `.Final`, `.NotThreadSafe`.
+  Decodes each event of a client into a `T` with a decoding hook, such as a JSON decoder for streamed model tokens. Tagged `.NotThreadSafe`.
 - **Client.TypedEventSource** · [`export last source: EventSourceClient`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L368)
   The client that supplies the events.
 - **Client.TypedEventSource** · [`export let init = func(client: EventSourceClient, decoder: func(SseEvent) -> Result<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/client.nra#L373)

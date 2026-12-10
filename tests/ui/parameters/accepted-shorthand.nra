@@ -21,12 +21,6 @@ let Derived = class : Base (
 
     export let init = func(tag: string) => set;
 );
-let Shadow = class (
-    export let instance: int = 0;
-
-    // A parameter named like the receiver cannot redirect the store.
-    export let init = func(instance: int) => set;
-);
 let Empty = class (
     export let init = func() => set;
 );

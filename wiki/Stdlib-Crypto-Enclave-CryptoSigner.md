@@ -10,7 +10,7 @@ Import `Std.Crypto.Enclave.CryptoSigner` to use this module. The [package specif
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **CryptoSigner** · [`export let CryptoSigner = class<Handle> implements Signer<Handle, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/crypto-signer.nra#L14)
-  Adapts a provider and a handle to the standard Signer contract. Tagged `.Final`. Since 0.3.0.
+  Adapts a provider and a handle to the standard Signer contract. Since 0.3.0.
 - **CryptoSigner.CryptoSigner** · [`export let init = func(provider: KeyStoreProvider<Handle>, handle: Handle, selected: Algorithm)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/crypto-signer.nra#L22)
   Binds a handle to the provider and algorithm that issued it. Since 0.3.0.
 - **CryptoSigner.CryptoSigner** · [`export let algorithm = func -> Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/crypto-signer.nra#L32)

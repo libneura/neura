@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Argon2** · [`export let Argon2Params = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L16)
-  The cost parameters of an Argon2id hash. Tagged `.Final`, `.Immutable`. Since 0.3.0.
+  The cost parameters of an Argon2id hash. Tagged `.Immutable`. Since 0.3.0.
 - **Argon2.Argon2Params** · [`export last memory_kib: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L19)
   Memory in KiB (m), at least 8 per lane and below 16 GiB (16,777,216 KiB), the most one list of words holds.
 - **Argon2.Argon2Params** · [`export last iterations: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/argon2.nra#L21)

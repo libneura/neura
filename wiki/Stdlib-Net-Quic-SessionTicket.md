@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **SessionTicket** · [`export const QuicEarlyDataSentinel: int64 = 4294967295`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L27)
   The `max_early_data_size` that announces QUIC 0-RTT (0xffffffff).
 - **SessionTicket** · [`export let SessionTicket = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L31)
-  A received session ticket. Tagged `.Final`.
+  A received session ticket.
 - **SessionTicket.SessionTicket** · [`export last server_name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L35)
   The server name the ticket was issued for.
 - **SessionTicket.SessionTicket** · [`export last alpn: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/session-ticket.nra#L37)

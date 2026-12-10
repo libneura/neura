@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **UdpSocket** · [`export let UdpSocket = class implements DatagramSocket<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L27)
-  One bound UDP socket. Tagged `.Final`, `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
+  One bound UDP socket. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **UdpSocket.UdpSocket** · [`export let local_address = func -> Result<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L46)
   The bound address; its port is the one the host chose for a bind to port 0. Tagged `.NoDiscard`.
 - **UdpSocket.UdpSocket** · [`export let send_to = func(data: uint8[list], target: SocketAddr) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/udp-socket.nra#L53)

@@ -19,7 +19,9 @@ let StaticHolder = class (
 
 let Shorthand = class (
     export let entry: Entry? = new;
-    export let init = func(entry: Entry? = nil) => set;
+    export let init = func(entry: Entry? = nil) {
+        instance.entry = entry;
+    };
 );
 
 let Allocated = class (

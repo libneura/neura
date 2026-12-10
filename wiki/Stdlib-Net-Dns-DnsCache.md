@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
 - **DnsCache** · [`export let CacheResult = enum ( Miss, Answer(messages.ResourceRecord[list]), NameError, NoData )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L44)
   What a lookup found.
 - **DnsCache** · [`export let DnsCache = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L91)
-  The cache. Tagged `.Final`, `.NotThreadSafe`.
+  The cache. Tagged `.NotThreadSafe`.
 - **DnsCache.DnsCache** · [`export last capacity: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L95)
   The most entries kept.
 - **DnsCache.DnsCache** · [`export last min_ttl: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-cache.nra#L97)

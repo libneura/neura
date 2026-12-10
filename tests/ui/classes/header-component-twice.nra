@@ -1,0 +1,2 @@
+// Two components of one name declare the field twice (E0302).
+let C = class (export x: int, export x: int);

@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TcpConnector** · [`export let TcpConnector = class implements Connector<SocketAddr, TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L20)
-  Dials `address()` for each `connect`. Tagged `.Final`.
+  Dials `address()` for each `connect`.
 - **TcpConnector.TcpConnector** · [`export last timeout: Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L24)
   The connect timeout; zero waits without limit.
 - **TcpConnector.TcpConnector** · [`export let init = func(address: SocketAddr, connect_timeout: Duration, options: SocketOptions)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-connector.nra#L30)

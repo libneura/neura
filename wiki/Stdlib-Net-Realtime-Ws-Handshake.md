@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Handshake** · [`export const ErrorCode: string = "ws.handshake"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L31)
   The error code of a handshake failure.
 - **Handshake** · [`export let Header = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L35)
-  One header field: a name and its value. Tagged `.Final`, `.Immutable`.
+  One header field: a name and its value. Tagged `.Immutable`.
 - **Handshake.Header** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L37)
   The field name as written.
 - **Handshake.Header** · [`export last value: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L39)
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
 - **Handshake.Header** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L60)
   `name: value`.
 - **Handshake** · [`export let ClientRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L65)
-  The opening request a client sends (RFC 6455 section 4.1). Tagged `.Final`.
+  The opening request a client sends (RFC 6455 section 4.1).
 - **Handshake.ClientRequest** · [`export last host: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L67)
   The Host header value, `host` or `host:port`.
 - **Handshake.ClientRequest** · [`export last path: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L69)
@@ -61,7 +61,7 @@ The following public declarations are taken from the module source; each links t
 - **Handshake.ClientRequest** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L134)
   The host, path and offered protocols; the key is shown because it is a public nonce.
 - **Handshake** · [`export let ClientOffer = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L140)
-  What a server learned from a valid client request (RFC 6455 section 4.2.1). Tagged `.Final`.
+  What a server learned from a valid client request (RFC 6455 section 4.2.1).
 - **Handshake.ClientOffer** · [`export last path: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L142)
   The request target.
 - **Handshake.ClientOffer** · [`export last host: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L144)
@@ -83,7 +83,7 @@ The following public declarations are taken from the module source; each links t
 - **Handshake.ClientOffer** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L202)
   The path, host and offered protocols.
 - **Handshake** · [`export let ServerAcceptance = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L208)
-  What a client learned from a valid server response (RFC 6455 section 4.1). Tagged `.Final`, `.Immutable`.
+  What a client learned from a valid server response (RFC 6455 section 4.1). Tagged `.Immutable`.
 - **Handshake.ServerAcceptance** · [`export last protocol: string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L210)
   The subprotocol the server chose, if any.
 - **Handshake.ServerAcceptance** · [`export last extensions: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L212)
@@ -97,7 +97,7 @@ The following public declarations are taken from the module source; each links t
 - **Handshake.ServerAcceptance** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L233)
   The chosen protocol and extensions.
 - **Handshake** · [`export let RequestHead = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L244)
-  An HTTP/1.1 request head: method, target and headers. Tagged `.Final`.
+  An HTTP/1.1 request head: method, target and headers.
 - **Handshake.RequestHead** · [`export last method: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L246)
   The method token.
 - **Handshake.RequestHead** · [`export last target: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L248)
@@ -111,7 +111,7 @@ The following public declarations are taken from the module source; each links t
 - **Handshake.RequestHead** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L263)
   The request line.
 - **Handshake** · [`export let ResponseHead = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L268)
-  An HTTP/1.1 response head: status, reason and headers. Tagged `.Final`.
+  An HTTP/1.1 response head: status, reason and headers.
 - **Handshake.ResponseHead** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L270)
   The three-digit status code.
 - **Handshake.ResponseHead** · [`export last reason: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/ws/handshake.nra#L272)

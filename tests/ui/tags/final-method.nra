@@ -1,7 +1,6 @@
-// Overriding a #Final method (E0913).
+// Overriding a method declared 'const' (E0913).
 let Shape = class (
-    .Final
-    export let sides = func() -> int32 {
+    export const sides = func() -> int32 {
         return 0;
     };
 );

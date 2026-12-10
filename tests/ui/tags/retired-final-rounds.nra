@@ -1,0 +1,18 @@
+// '.Final' with another retired form beside it (E0234): after '#' (E0272),
+// written twice, and in a group with a retired modifier tag (E0294). Each
+// round of 'check --fix' fixes one, and the next round the other.
+#Final
+let Hashed = class ();
+
+.Final
+.Final
+let Twice = class ();
+
+let Counter = class (
+    let n: int = 0;
+    .[Final, Synchronized]
+    export let bump = func -> int {
+        n += 1;
+        return n;
+    };
+);

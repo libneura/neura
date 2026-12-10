@@ -12,7 +12,7 @@ The following public declarations are taken from the module source; each links t
 - **Envelope** · [`export let EnvelopeCrypter = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L35)
   Encrypts and decrypts messages with associated data through a configured key store. Since 0.3.0.
 - **Envelope** · [`export let Envelope = class<Handle> implements EnvelopeCrypter`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L89)
-  An envelope engine bound to one key label and one task. Uses a single encryption DEK cache. Tagged `.Final`, `.NotThreadSafe`. Since 0.3.0.
+  An envelope engine bound to one key label and one task. Uses a single encryption DEK cache. Tagged `.NotThreadSafe`. Since 0.3.0.
 - **Envelope.Envelope** · [`export let init = func(provider: VersionedKeyStore<Handle>, key_label: string, version: uint32, uses_per_dek: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L101)
   Sets the initial KEK version and DEK use limit (1 to 4096). A zero key version, invalid label (outside 1 to 255 UTF-8 bytes) or invalid limit traps. Since 0.3.0.
 - **Envelope.Envelope** · [`export let rotate_kek = func(version: uint32) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/envelope.nra#L119)

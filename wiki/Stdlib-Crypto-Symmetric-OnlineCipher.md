@@ -20,7 +20,7 @@ The following public declarations are taken from the module source; each links t
 - **OnlineCipher** · [`export const HeaderLength: int = 33`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L66)
   The length of a keyed stream's header: a version byte (1) and a 32-byte salt. Since 0.3.1.
 - **OnlineCipher** · [`export let StreamEncryptor = class<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L70)
-  Seals a stream segment by segment. Tagged `.Final`. Since 0.3.0.
+  Seals a stream segment by segment. Since 0.3.0.
 - **OnlineCipher.StreamEncryptor** · [`export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L81)
   A stream under the AEAD with the nonce prefix (the AEAD's nonce length less 5 bytes) and the associated data that every segment authenticates: the explicit-prefix form, for a caller whose prefix never repeats under the AEAD's key (see the module). Its `header` is empty.
 - **OnlineCipher.StreamEncryptor** · [`export let header = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L102)
@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
   Whether the final segment was sealed.
 - **OnlineCipher.StreamEncryptor** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L123)
 - **OnlineCipher** · [`export let StreamDecryptor = class<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L128)
-  Opens a stream segment by segment, in order. Tagged `.Final`. Since 0.3.0.
+  Opens a stream segment by segment, in order. Since 0.3.0.
 - **OnlineCipher.StreamDecryptor** · [`export let init = func(aead: AeadCipher<K, uint8[list], uint8[list]>, nonce_prefix: uint8[list], associated_data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L137)
   The decryptor matching a StreamEncryptor with the same AEAD key, prefix and data.
 - **OnlineCipher.StreamDecryptor** · [`export let open_segment = func(sealed_bytes: uint8[list], last_segment: bool) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric/online-cipher.nra#L150)

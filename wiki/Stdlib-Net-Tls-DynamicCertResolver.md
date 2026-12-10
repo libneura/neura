@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **DynamicCertResolver** · [`export let CertificateBundle = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L77)
-  A certificate chain, its private key and a CA trust bundle, as PEM text. Tagged `.Final`, `.Immutable`.
+  A certificate chain, its private key and a CA trust bundle, as PEM text. Tagged `.Immutable`.
 - **DynamicCertResolver.CertificateBundle** · [`export last chain_pem: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L79)
   The leaf certificate first, then intermediates (PEM).
 - **DynamicCertResolver.CertificateBundle** · [`export last private_key_pem: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L81)
@@ -39,7 +39,7 @@ The following public declarations are taken from the module source; each links t
 - **DynamicCertResolver.CertificateBundle** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L113)
   Text such as "CertificateBundle(2 certificates, key redacted, 1 trust anchors)".
 - **DynamicCertResolver** · [`export let DynamicCertResolver = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L119)
-  Rotates a `CertificateBundle` when the injected change detector reports new material. Tagged `.Final`, `.NotThreadSafe`.
+  Rotates a `CertificateBundle` when the injected change detector reports new material. Tagged `.NotThreadSafe`.
 - **DynamicCertResolver.DynamicCertResolver** · [`export let init = func(first: CertificateBundle, load: func() -> Result<CertificateBundle>, detect: func() -> Result<bool>, source: Clock, check_interval: Duration, now: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L138)
   Use `create`, which loads the first bundle.
 - **DynamicCertResolver.DynamicCertResolver** · [`export let current = func -> CertificateBundle`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/dynamic-cert-resolver.nra#L150)

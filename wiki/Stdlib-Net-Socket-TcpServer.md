@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TcpServer** · [`export let TcpServer = class implements Listener<SocketAddr, TcpSocket>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L31)
-  A listening TCP socket that yields `TcpSocket`s. Made by `bind` and `bind_with` of this module; its constructor is internal. Tagged `.Final`, `.NoDiscard(reason: "a server must be closed")`, `.NotThreadSafe`.
+  A listening TCP socket that yields `TcpSocket`s. Made by `bind` and `bind_with` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "a server must be closed")`, `.NotThreadSafe`.
 - **TcpServer.TcpServer** · [`export last multipath: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L39)
   True when the listener uses Multipath TCP.
 - **TcpServer.TcpServer** · [`export let address = func -> SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/tcp-server.nra#L54)

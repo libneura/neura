@@ -28,7 +28,7 @@ Checked against the code of the milestone branch on 2026-11-17.
 
 <!-- example: check -->
 ```neura
-let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
+const schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
     return job;
 };
 
@@ -87,7 +87,7 @@ A positional call is unchanged by this table: its arguments are written in param
 
 <!-- example: check -->
 ```neura
-let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
+const transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
     let result: U[list] = new;
     for (let item: T in items) {
         result.append(convert(item));
@@ -155,7 +155,7 @@ let same = words.shout("ready", marks: 2);
 
 <!-- example: check -->
 ```neura
-let report = func(name: string, paid: float64, items: int) -> string {
+const report = func(name: string, paid: float64, items: int) -> string {
     return $"{name}: {items:>4} items, {paid:.2f} paid, {{braces}}";
 };
 ```

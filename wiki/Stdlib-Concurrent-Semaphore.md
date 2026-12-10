@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
 - **Semaphore** · [`export let AcquireOutcome = enum (Acquired, Cancelled)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L9)
   What an acquire reports.
 - **Semaphore** · [`export let Semaphore = class`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L14)
-  A fixed number of permits. A permit is a place in a channel: taking one is a receive, so tasks that wait are served first come, first served, and a wait can be cancelled. Tagged `.Final`, `.ThreadSafe`.
+  A fixed number of permits. A permit is a place in a channel: taking one is a receive, so tasks that wait are served first come, first served, and a wait can be cancelled. Tagged `.ThreadSafe`.
 - **Semaphore.Semaphore** · [`export let init = func(taking: channels.Receiver<bool>, giving: channels.Sender<bool>)`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L19)
   A semaphore that owns the two ends of its permit channel. Use create.
 - **Semaphore.Semaphore** · [`export let acquire = func -> AcquireOutcome`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/semaphore.nra#L26)

@@ -35,7 +35,7 @@ The following public declarations are taken from the module source; each links t
 - **Session** · [`export const FlowControlError: uint64 = 73221255`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L39)
   The HTTP/3 error WT_FLOW_CONTROL_ERROR (0x045d4487).
 - **Session** · [`export let Field = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L43)
-  One header field of an HTTP/3 request or response. Tagged `.Final`, `.Immutable`.
+  One header field of an HTTP/3 request or response. Tagged `.Immutable`.
 - **Session.Field** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L45)
   The lowercase field name.
 - **Session.Field** · [`export last value: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L47)
@@ -49,7 +49,7 @@ The following public declarations are taken from the module source; each links t
 - **Session.Field** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L67)
   `name: value`.
 - **Session** · [`export let SessionRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L72)
-  What a server learned from a valid session request. Tagged `.Final`, `.Immutable`.
+  What a server learned from a valid session request. Tagged `.Immutable`.
 - **Session.SessionRequest** · [`export last authority: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L74)
   The `:authority` value.
 - **Session.SessionRequest** · [`export last path: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L76)
@@ -71,7 +71,7 @@ The following public declarations are taken from the module source; each links t
 - **Session** · [`export let accepts = func(status: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L142)
   Whether a response status accepts the session (2xx). Tagged `.NoDiscard`.
 - **Session** · [`export let WebTransportSession = class implements MultiplexedTransport<int64, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L154)
-  One WebTransport session: streams identified by QUIC stream IDs carrying byte chunks, and datagrams through `send` and `receive`. The session logic is real and runs over the private QUIC host-call wrappers of this module, which trap until the runtime provides QUIC: `open_stream` writes the stream header (`Wire.uni_stream_header` or `Wire.bidi_stream_header`), `accept_stream` reads and checks it, `send` and `receive` frame datagrams with the quarter stream ID (datagrams of other sessions are skipped), and `close_with` sends the WT_CLOSE_SESSION capsule on the request stream and finishes it. Its constructor is internal, and no library function makes a session yet. Tagged `.Final`, `.NotThreadSafe`.
+  One WebTransport session: streams identified by QUIC stream IDs carrying byte chunks, and datagrams through `send` and `receive`. The session logic is real and runs over the private QUIC host-call wrappers of this module, which trap until the runtime provides QUIC: `open_stream` writes the stream header (`Wire.uni_stream_header` or `Wire.bidi_stream_header`), `accept_stream` reads and checks it, `send` and `receive` frame datagrams with the quarter stream ID (datagrams of other sessions are skipped), and `close_with` sends the WT_CLOSE_SESSION capsule on the request stream and finishes it. Its constructor is internal, and no library function makes a session yet. Tagged `.NotThreadSafe`.
 - **Session.WebTransportSession** · [`export last session_id: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L158)
   The session ID: the ID of the CONNECT request stream.
 - **Session.WebTransportSession** · [`export last is_client: bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/web-transport/session.nra#L160)

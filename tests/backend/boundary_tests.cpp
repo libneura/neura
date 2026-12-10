@@ -595,7 +595,7 @@ export let Boundary = module (
             on_secret = callback;
         };
     );
-    export let Choice = enum (
+    export const Choice = enum (
         Held(Secret),
         Empty,
     );
@@ -700,15 +700,15 @@ void check_plumbing(const std::vector<std::string>& found, std::vector<std::stri
 constexpr const char* fixture_plumbing = R"nra(import Std.Core.Optional as optional;
 
 export let Plumbing = module (
-    let IdOutcome = enum (Ok(int64), Error(uint32));
+    const IdOutcome = enum (Ok(int64), Error(uint32));
     export let listen = func(host: string, port: int) -> IdOutcome host("neura.net.listen", 1);
     .Hidden
     export let shown = func -> int => 1;
     .[Hidden, Internal]
     export let tagged = func(socket: int64) -> int64 => socket;
 
-    export let Event = enum (Accepted(int64), Closed);
-    export let Rec = record (handle: int64, label: string);
+    export const Event = enum (Accepted(int64), Closed);
+    export const Rec = record (handle: int64, label: string);
 
     export let plain = func(handle: int64) -> int => 0;
     export let defaulted = func(handle: int64 = 3) -> int => 0;
@@ -750,8 +750,8 @@ export let Plumbing = module (
             handles = new;
             out_number = opened;
         };
-        export static let make = func(sock: int64) -> Holder => new Holder(sock);
-        export static let make_sock = func(fd_number: int64) -> Holder => new Holder(fd_number);
+        export static const make = func(sock: int64) -> Holder => new Holder(sock);
+        export static const make_sock = func(fd_number: int64) -> Holder => new Holder(fd_number);
         export let socket_id = func -> uint64 => 0;
         export let ask = func(service: string) -> int => 0;
         let unexported = func(id: int64) -> int64 => id;
@@ -772,7 +772,7 @@ export let Plumbing = module (
         let text = func -> string => host_handle().to_string();
         export let out_label = func -> string => label;
     );
-    export let Tagged = record (.Internal secret: int, shown: int);
+    export const Tagged = record (.Internal secret: int, shown: int);
 );
 )nra";
 

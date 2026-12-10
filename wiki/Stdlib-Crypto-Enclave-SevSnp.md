@@ -10,7 +10,7 @@ Import `Std.Crypto.Enclave.SevSnp` to use this module. The [package specificatio
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **SevSnp** · [`export let Report = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L30)
-  A structurally valid SEV-SNP report with its signed bytes retained. Verify it before trusting any field. Tagged `.Final`. Since 0.3.0.
+  A structurally valid SEV-SNP report with its signed bytes retained. Verify it before trusting any field. Since 0.3.0.
 - **SevSnp.Report** · [`export let init = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L36)
   Copies a structurally valid report. For untrusted bytes, call parse. Since 0.3.0.
 - **SevSnp.Report** · [`export let to_bytes = func -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/enclave/sev-snp.nra#L47)

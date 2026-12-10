@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Http** · [`export let BodySource = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L56)
   Where a request body comes from: bytes in memory, the server host, or a test's source.
 - **Http** · [`export let MemoryBody = class implements BodySource`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L65)
-  A body held in memory. Tagged `.Final`, `.NotThreadSafe`.
+  A body held in memory. Tagged `.NotThreadSafe`.
 - **Http.MemoryBody** · [`export let init = func(content: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L72)
   A source over `content`, which it keeps (it does not copy).
 - **Http.MemoryBody** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L77)
@@ -35,7 +35,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.MemoryBody** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L90)
   The text "MemoryBody(N bytes)".
 - **Http** · [`export let HostBody = class implements BodySource`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L96)
-  The body of the request the server host assigned to this worker. Outside a server worker, reads return CapabilityDenied. Tagged `.Final`, `.NotThreadSafe`.
+  The body of the request the server host assigned to this worker. Outside a server worker, reads return CapabilityDenied. Tagged `.NotThreadSafe`.
 - **Http.HostBody** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L101)
   The body of the current host request.
 - **Http.HostBody** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L105)
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.HostBody** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L120)
   The text "HostBody".
 - **Http** · [`export let BodyReader = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L126)
-  Reads a request body in chunks within the request's limit; a closeable owner (close it when done; `using` is not in this branch). Tagged `.Final`, `.NotThreadSafe`.
+  Reads a request body in chunks within the request's limit; a closeable owner (close it when done; `using` is not in this branch). Tagged `.NotThreadSafe`.
 - **Http.BodyReader** · [`export let init = func(body: BodySource, max_bytes: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L137)
   A reader over `body` that fails once more than `max_bytes` arrive.
 - **Http.BodyReader** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L145)
@@ -59,7 +59,7 @@ The following public declarations are taken from the module source; each links t
 - **Http** · [`export let BodySink = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L175)
   Where a response body goes: memory, or the server host.
 - **Http** · [`export let MemorySink = class implements BodySink`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L184)
-  A sink that collects the body in memory (for tests and conversions). Tagged `.Final`, `.NotThreadSafe`.
+  A sink that collects the body in memory (for tests and conversions). Tagged `.NotThreadSafe`.
 - **Http.MemorySink** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L191)
   An empty sink.
 - **Http.MemorySink** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L195)
@@ -73,7 +73,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.MemorySink** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L218)
   The text "MemorySink(N bytes)".
 - **Http** · [`export let HostSink = class implements BodySink`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L224)
-  The response body of the current host request, after its response head has been sent. Writes and close return CapabilityDenied outside a server worker. Tagged `.Final`, `.NotThreadSafe`.
+  The response body of the current host request, after its response head has been sent. Writes and close return CapabilityDenied outside a server worker. Tagged `.NotThreadSafe`.
 - **Http.HostSink** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L226)
   The sink of the current host response.
 - **Http.HostSink** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L230)
@@ -83,7 +83,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.HostSink** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L236)
   The text "HostSink".
 - **Http** · [`export let Principal = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L243)
-  The authenticated identity of a request, produced by an `Authenticator`. Tagged `.Final`, `.NotThreadSafe`.
+  The authenticated identity of a request, produced by an `Authenticator`. Tagged `.NotThreadSafe`.
 - **Http.Principal** · [`export last subject: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L245)
   The identity: a user or service identifier.
 - **Http.Principal** · [`export last scheme: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L247)
@@ -101,7 +101,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.Principal** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L316)
   The text "Principal(scheme:subject)".
 - **Http** · [`export let Params = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L321)
-  An ordered list of names and values: the path parameters of a matched route, or query pairs. Tagged `.Final`, `.NotThreadSafe`.
+  An ordered list of names and values: the path parameters of a matched route, or query pairs. Tagged `.NotThreadSafe`.
 - **Http.Params** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L328)
   An empty list.
 - **Http.Params** · [`export let add = func(name: string, value: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L332)
@@ -125,7 +125,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.Params** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L407)
   The text "Params{a=1, b=2}".
 - **Http** · [`export let Request = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L424)
-  One HTTP request: immutable fields and a body read once (Backend030, "HTTP"). `path` is the request target's path, still percent-encoded; `query` the text after `?` without it ("" when absent). An absolute-form target (`http://host/path`) keeps its path and query. `body()` reads the whole body within the limit and keeps it, so later calls and `open_body()` see the same bytes; `open_body()` before `body()` streams the body and can be called once. `headers` returns a copy, so a handler cannot change the request. Tagged `.Final`, `.NotThreadSafe`.
+  One HTTP request: immutable fields and a body read once (Backend030, "HTTP"). `path` is the request target's path, still percent-encoded; `query` the text after `?` without it ("" when absent). An absolute-form target (`http://host/path`) keeps its path and query. `body()` reads the whole body within the limit and keeps it, so later calls and `open_body()` see the same bytes; `open_body()` before `body()` streams the body and can be called once. `headers` returns a copy, so a handler cannot change the request. Tagged `.NotThreadSafe`.
 - **Http.Request** · [`export last method: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L426)
   The method token, such as "GET".
 - **Http.Request** · [`export last target: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L428)
@@ -165,7 +165,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.Request** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L580)
   The text "Request(METHOD target)".
 - **Http** · [`export let Response = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L590)
-  An HTTP response: a status, headers, and a body of bytes or a stream (Backend030, "HTTP"). The header map is the response's own and mutable, so middleware can add fields on the way out. A streamed body is a producer that writes to a `BodySink` when the response is sent (`write_to`). Tagged `.Final`, `.NotThreadSafe`.
+  An HTTP response: a status, headers, and a body of bytes or a stream (Backend030, "HTTP"). The header map is the response's own and mutable, so middleware can add fields on the way out. A streamed body is a producer that writes to a `BodySink` when the response is sent (`write_to`). Tagged `.NotThreadSafe`.
 - **Http.Response** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L592)
   The status code, 100 through 599.
 - **Http.Response** · [`export last headers: Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L594)
@@ -213,7 +213,7 @@ The following public declarations are taken from the module source; each links t
 - **Http** · [`export let response_from_message = func(message: messages.HttpResponse<uint8[list]>) -> Response`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L769)
   A response with the message's status, fields and body. Tagged `.NoDiscard`.
 - **Http** · [`export let Next = class implements services.Service<Request, Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L777)
-  The rest of the chain a middleware calls: the next middleware or the handler. A `Std.Net.Service<Request, Response>`. Tagged `.Final`, `.NotThreadSafe`.
+  The rest of the chain a middleware calls: the next middleware or the handler. A `Std.Net.Service<Request, Response>`. Tagged `.NotThreadSafe`.
 - **Http.Next** · [`export let init = func(service: services.Service<Request, Response>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L782)
   Continues with `service`.
 - **Http.Next** · [`export let call = func(request: Request) -> Result<Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L787)
@@ -221,7 +221,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.Next** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L790)
   The text "Next".
 - **Http** · [`export let MiddlewareFilter = class implements filters.SimpleFilter<Request, Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L891)
-  A middleware as a `Std.Net.Filter.SimpleFilter<Request, Response>`. Tagged `.Final`, `.NotThreadSafe`.
+  A middleware as a `Std.Net.Filter.SimpleFilter<Request, Response>`. Tagged `.NotThreadSafe`.
 - **Http.MiddlewareFilter** · [`export let init = func(middleware: func(Request, Next) -> Result<Response>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L896)
   Wraps `middleware`.
 - **Http.MiddlewareFilter** · [`export let apply = func(request: Request, next: services.Service<Request, Response>) -> Result<Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L901)
@@ -237,7 +237,7 @@ The following public declarations are taken from the module source; each links t
 - **Http** · [`export let request_log = func -> func(Request, Next) -> Result<Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L941)
   `request_log_to` with a logger named "http" writing to standard error and the system clock. Tagged `.NoDiscard`.
 - **Http** · [`export let Route = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L948)
-  One route: method, path pattern, optional host pattern, handler and the route's own middleware. Tagged `.Final`, `.NotThreadSafe`.
+  One route: method, path pattern, optional host pattern, handler and the route's own middleware. Tagged `.NotThreadSafe`.
 - **Http.Route** · [`export last method: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L950)
   The method token.
 - **Http.Route** · [`export last pattern: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L952)
@@ -257,7 +257,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.Route** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L978)
   The text "Route(METHOD host/pattern)".
 - **Http** · [`export let Routes = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L988)
-  A group of routes for `Router.mount`, such as a generated contract adapter's. A group may be bound to a host pattern (an addition to Backend030): an exact host name such as "api.example.com", or "*.example.com" for any host with one or more labels before ".example.com"; case is ignored and the request's port is not compared. The group's `use` middlewares run before each route's own middlewares, after the router's. Tagged `.Final`, `.NotThreadSafe`.
+  A group of routes for `Router.mount`, such as a generated contract adapter's. A group may be bound to a host pattern (an addition to Backend030): an exact host name such as "api.example.com", or "*.example.com" for any host with one or more labels before ".example.com"; case is ignored and the request's port is not compared. The group's `use` middlewares run before each route's own middlewares, after the router's. Tagged `.NotThreadSafe`.
 - **Http.Routes** · [`export last host: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L990)
   The host pattern, or "".
 - **Http.Routes** · [`export last layers: Layer[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L994)
@@ -285,7 +285,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.Routes** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1044)
   The text "Routes(host, N routes)".
 - **Http** · [`export let Router = class implements services.Service<Request, Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1102)
-  The application's routes and middleware; dispatches one request to one response (Backend030, "HTTP"). A `Std.Net.Service<Request, Response>` whose `call` never fails. Patterns are "/" or "/" followed by segments separated by "/": a literal segment of path characters without braces, or `{name}` with an identifier name, which matches one non-empty segment. Registration never fails; an invalid pattern or a second route with the same host, method and shape (parameter names ignored) is recorded and reported by `check`, the startup check, and such a route is never matched. Dispatch: the request's host selects the trees to search: exact host groups, then wildcard groups, in the order mounted, then the routes for any host. The first tree with a route for the method and path wins (literal before parameter at every segment, backtracking). HEAD uses the GET route and drops the body. Without a match, a path that some route matches under other methods is 405 with `Allow` (GET, HEAD, POST, PUT, PATCH, DELETE in that order, then other methods as registered; HEAD is listed with GET), otherwise 404; both carry the framework envelope. The router's `use` middlewares wrap every request, including 404 and 405 answers (so `cors` can answer preflight requests and `request_log` sees misses); a route's group and own middlewares wrap only that route's handler. Tagged `.Final`, `.NotThreadSafe`.
+  The application's routes and middleware; dispatches one request to one response (Backend030, "HTTP"). A `Std.Net.Service<Request, Response>` whose `call` never fails. Patterns are "/" or "/" followed by segments separated by "/": a literal segment of path characters without braces, or `{name}` with an identifier name, which matches one non-empty segment. Registration never fails; an invalid pattern or a second route with the same host, method and shape (parameter names ignored) is recorded and reported by `check`, the startup check, and such a route is never matched. Dispatch: the request's host selects the trees to search: exact host groups, then wildcard groups, in the order mounted, then the routes for any host. The first tree with a route for the method and path wins (literal before parameter at every segment, backtracking). HEAD uses the GET route and drops the body. Without a match, a path that some route matches under other methods is 405 with `Allow` (GET, HEAD, POST, PUT, PATCH, DELETE in that order, then other methods as registered; HEAD is listed with GET), otherwise 404; both carry the framework envelope. The router's `use` middlewares wrap every request, including 404 and 405 answers (so `cors` can answer preflight requests and `request_log` sees misses); a route's group and own middlewares wrap only that route's handler. Tagged `.NotThreadSafe`.
 - **Http.Router** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1115)
   An empty router.
 - **Http.Router** · [`export let get = func(pattern: string, handler: func(Request, Params) -> Result<Response>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1120)
@@ -325,7 +325,7 @@ The following public declarations are taken from the module source; each links t
 - **Http** · [`export let Authenticator = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1348)
   Establishes who sent a request: Ok(Some) for an authenticated principal, Ok(None) for none, Err when the check itself failed (Backend030, "HTTP").
 - **Http** · [`export let BearerAuthenticator = class implements Authenticator`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1356)
-  Bearer tokens (RFC 6750 section 2.1) checked by a function the application supplies. The library defines no token format. Tagged `.Final`, `.NotThreadSafe`.
+  Bearer tokens (RFC 6750 section 2.1) checked by a function the application supplies. The library defines no token format. Tagged `.NotThreadSafe`.
 - **Http.BearerAuthenticator** · [`export let init = func(check: func(string) -> Result<Principal?>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1361)
   Checks tokens with `check`.
 - **Http.BearerAuthenticator** · [`export let authenticate = func(request: Request) -> Result<Principal?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1367)
@@ -341,7 +341,7 @@ The following public declarations are taken from the module source; each links t
 - **Http** · [`export let same_origin = func -> func(Request, Next) -> Result<Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1439)
   A middleware for cookie-authenticated routes: a request with an unsafe method (not GET, HEAD, OPTIONS, TRACE) passes only with `Sec-Fetch-Site: same-origin`, or, without that field, an `Origin` equal to the request's own origin (scheme and Host); otherwise 403 with the envelope. Safe methods pass. Tagged `.NoDiscard`.
 - **Http** · [`export let CorsPolicy = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1467)
-  Which cross-origin requests `cors` admits: an explicit list of origins (no wildcard), methods, request headers, exposed headers, credentials and the preflight cache time. Tagged `.Final`, `.NotThreadSafe`.
+  Which cross-origin requests `cors` admits: an explicit list of origins (no wildcard), methods, request headers, exposed headers, credentials and the preflight cache time. Tagged `.NotThreadSafe`.
 - **Http.CorsPolicy** · [`export let init = func(allowed_origins: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1483)
   A policy for `allowed_origins` (each "scheme://host[:port]"), admitting GET, HEAD and POST and no extra headers. "*", "null" or an empty origin traps with "invalid argument: origin".
 - **Http.CorsPolicy** · [`export let allow_methods = func(names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1496)
@@ -373,7 +373,7 @@ The following public declarations are taken from the module source; each links t
 - **Http** · [`export let credentials_code = func(mode: CredentialsMode) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1639)
   The `uint32` code of `mode` for `neura.http.fetch`. Tagged `.Pure`, `.ThreadSafe`.
 - **Http** · [`export let ClientRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1647)
-  An outgoing request: method, URL, header fields, body, deadline and credentials mode. Tagged `.Final`, `.NotThreadSafe`.
+  An outgoing request: method, URL, header fields, body, deadline and credentials mode. Tagged `.NotThreadSafe`.
 - **Http.ClientRequest** · [`export last method: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1649)
   The method token.
 - **Http.ClientRequest** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1651)
@@ -399,7 +399,7 @@ The following public declarations are taken from the module source; each links t
 - **Http** · [`export let Transport = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1708)
   What carries a client request: the host's `neura.http.fetch`, or a test double.
 - **Http** · [`export let HostTransport = class implements Transport`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1715)
-  The host transport through `neura.http.fetch` version 2. Requires the `http_client` capability. Tagged `.Final`, `.NotThreadSafe`.
+  The host transport through `neura.http.fetch` version 2. Requires the `http_client` capability. Tagged `.NotThreadSafe`.
 - **Http.HostTransport** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1717)
   The host transport.
 - **Http.HostTransport** · [`export let fetch = func(request: ClientRequest) -> Result<Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1721)
@@ -407,7 +407,7 @@ The following public declarations are taken from the module source; each links t
 - **Http.HostTransport** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1724)
   The text "HostTransport".
 - **Http** · [`export let Client = class implements services.Service<ClientRequest, Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1731)
-  An HTTP client over a transport (Components030, "HTTP clients"); a `Std.Net.Service<ClientRequest, Response>`. The URL must be absolute `http` or `https`; otherwise the send fails with InvalidInput before the transport is called. Tagged `.Final`, `.NotThreadSafe`.
+  An HTTP client over a transport (Components030, "HTTP clients"); a `Std.Net.Service<ClientRequest, Response>`. The URL must be absolute `http` or `https`; otherwise the send fails with InvalidInput before the transport is called. Tagged `.NotThreadSafe`.
 - **Http.Client** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1738)
   A client over the host's `neura.http.fetch`, or over `carrier`.
 - **Http.Client** · [`export let add_default_header = func(name: string, value: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http.nra#L1745)

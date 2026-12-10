@@ -1781,7 +1781,7 @@ import Std.Time.Duration as durations;
 import Std.Concurrent.Pending as pending;
 import Std.Core.Result as result;
 import * from Std.Core.Unit;
-let sleep_once = func(millis: int64) -> string {
+const sleep_once = func(millis: int64) -> string {
     last sleeping = pending.start_sleep(durations.of_millis(millis));
     let marker = millis + 1;
     select {

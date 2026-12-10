@@ -1,0 +1,7 @@
+// A '|' clause at the head of the body that follows a class header is a
+// removed class hook clause (E0295), as at the head of any class body: the
+// header itself is well formed.
+let Session = class (export user: string) (
+    | get: instance;
+    export let active: bool = true;
+);

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **CircuitBreakerFilter** · [`export const OpenCode = "resilience.circuit_open"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L18)
   The error code of a request rejected by an open breaker.
 - **CircuitBreakerFilter** · [`export let CircuitBreakerFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L22)
-  Guards the next service with a circuit breaker. Tagged `.Final`, `.NotThreadSafe`.
+  Guards the next service with a circuit breaker. Tagged `.NotThreadSafe`.
 - **CircuitBreakerFilter.CircuitBreakerFilter** · [`export let init = func(guard: breakers.CircuitBreaker, classify: func(Result<Resp>) -> bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L29)
   A filter over `guard` that counts the results `classify` returns true for as failures.
 - **CircuitBreakerFilter.CircuitBreakerFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/circuit-breaker-filter.nra#L36)

@@ -23,7 +23,7 @@ The following public declarations are taken from the module source; each links t
 - **TlsConfig** · [`export let TlsRole = enum (Client, Server)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L37)
   Whether a configuration is for the connecting or the accepting side.
 - **TlsConfig** · [`export let TlsConfig = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L41)
-  A validated TLS configuration. Tagged `.Final`.
+  A validated TLS configuration.
 - **TlsConfig.TlsConfig** · [`export last role: TlsRole`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L43)
   Client or server.
 - **TlsConfig.TlsConfig** · [`export last min_version: TlsVersion`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L45)
@@ -59,7 +59,7 @@ The following public declarations are taken from the module source; each links t
 - **TlsConfig.TlsConfig** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L132)
   Text such as "TlsConfig(Client, Tls12..Tls13, alpn h2,http/1.1, sni example.com)". File paths are named; their contents are never read here.
 - **TlsConfig** · [`export let TlsConfigBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L154)
-  Collects settings; `build_client` or `build_server` validates them. Setting a value again replaces it. Tagged `.Final`, `.NotThreadSafe`.
+  Collects settings; `build_client` or `build_server` validates them. Setting a value again replaces it. Tagged `.NotThreadSafe`.
 - **TlsConfig.TlsConfigBuilder** · [`export let set_versions = func(lowest_version: TlsVersion, highest_version: TlsVersion)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L176)
   The versions accepted, from `lowest` through `highest` (default TLS 1.2 through 1.3).
 - **TlsConfig.TlsConfigBuilder** · [`export let set_alpn = func(names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-config.nra#L182)

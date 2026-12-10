@@ -19,7 +19,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **DatagramSocket** · [`export let Datagram = class<Addr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L16)
-  One received datagram and the address of its sender, when it has one. Tagged `.Final`.
+  One received datagram and the address of its sender, when it has one.
 - **DatagramSocket.Datagram** · [`export last data: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L18)
   The payload, truncated to the maximum of the receive call.
 - **DatagramSocket.Datagram** · [`export last sender: Addr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/datagram-socket.nra#L20)

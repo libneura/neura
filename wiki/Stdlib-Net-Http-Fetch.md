@@ -25,7 +25,7 @@ The following public declarations are taken from the module source; each links t
 - **Fetch** · [`export const DefaultTimeoutSeconds: int64 = 30`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L55)
   The default timeout of a request, 30 seconds, as for generated clients.
 - **Fetch** · [`export let Response = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L60)
-  An HTTP response: the status, the header pairs the host exposes (in a browser, lowercase names, and for a cross-origin response only those CORS exposes), and the body bytes. Tagged `.Final`. Since 0.3.0.
+  An HTTP response: the status, the header pairs the host exposes (in a browser, lowercase names, and for a cross-origin response only those CORS exposes), and the body bytes. Since 0.3.0.
 - **Fetch.Response** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L62)
   The HTTP status code.
 - **Fetch.Response** · [`export last body: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L64)
@@ -43,7 +43,7 @@ The following public declarations are taken from the module source; each links t
 - **Fetch.Response** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L105)
   The status and the body's size. Tagged `.Pure`.
 - **Fetch** · [`export let Request = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L112)
-  A request to send: a method, a URL (absolute, or relative to the page in a browser), headers, a body, a timeout and a credentials mode. Each `with_` member returns a new request. Tagged `.Final`. Since 0.3.0.
+  A request to send: a method, a URL (absolute, or relative to the page in a browser), headers, a body, a timeout and a credentials mode. Each `with_` member returns a new request. Since 0.3.0.
 - **Fetch.Request** · [`export last method: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L114)
   The method, such as GET or POST.
 - **Fetch.Request** · [`export last url: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/fetch.nra#L116)

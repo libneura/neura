@@ -30,8 +30,7 @@ let Tagged = record (.Deprecated("use b") a: int, b: int);
 
 // Case 16: writing the implied tags changes nothing.
 .Immutable
-.Final
-let Plain = record (x: int);
+const Plain = record (x: int);
 
 // Case 21: a record may hold its own type.
 let Node = record (value: int, next: Node?);

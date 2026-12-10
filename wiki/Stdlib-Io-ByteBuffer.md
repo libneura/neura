@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ByteBuffer** · [`export let ByteBuffer = class`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L12)
-  A growable in-memory byte sink that can create independent readers. Tagged `.Final`, `.NotThreadSafe`.
+  A growable in-memory byte sink that can create independent readers. Tagged `.NotThreadSafe`.
 - **ByteBuffer.ByteBuffer** · [`export let size: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L18)
   The current number of bytes. Read-only. Since 0.2.0.
 - **ByteBuffer.ByteBuffer** · [`export let write = func(input: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/io/byte-buffer.nra#L22)

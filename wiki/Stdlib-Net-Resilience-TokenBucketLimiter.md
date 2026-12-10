@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **TokenBucketLimiter** · [`export const DefaultMaxKeys: int = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L27)
   The most buckets a limiter keeps unless it is given another bound. Since 0.3.1.
 - **TokenBucketLimiter** · [`export let TokenBucketLimiter = class implements limiters.RateLimiter`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L63)
-  One token bucket per key. Tagged `.Final`, `.NotThreadSafe`.
+  One token bucket per key. Tagged `.NotThreadSafe`.
 - **TokenBucketLimiter.TokenBucketLimiter** · [`export last max_keys: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L74)
   The most buckets kept. Since 0.3.1.
 - **TokenBucketLimiter.TokenBucketLimiter** · [`export let init = func(size: int, refill: int, refill_period: durations.Duration, source: Clock)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/token-bucket-limiter.nra#L85)

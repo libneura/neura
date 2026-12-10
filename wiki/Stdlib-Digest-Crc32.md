@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Crc32** · [`export let Crc32 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L17)
-  A running checksum. A new one, or one after reset, has the value 0, the checksum of no bytes. Tagged `.Final`.
+  A running checksum. A new one, or one after reset, has the value 0, the checksum of no bytes.
 - **Crc32.Crc32** · [`export let init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L22)
   Initializes the checksum of an empty byte stream.
 - **Crc32.Crc32** · [`export let update = func(bytes: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L26)

@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **ShadowFilter** · [`export const AllBasisPoints: int = 10000`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L47)
   The rate that mirrors every request, in basis points.
 - **ShadowFilter** · [`export let ShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L51)
-  Mirrors requests to a channel that a shadow worker drains; never waits. Tagged `.Final`, `.NotThreadSafe`.
+  Mirrors requests to a channel that a shadow worker drains; never waits. Tagged `.NotThreadSafe`.
 - **ShadowFilter.ShadowFilter** · [`export let init = func(queue: channels.Sender<Req>, basis_points: int, source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L65)
   A filter mirroring `basis_points` of 10000 requests to `queue`. A rate outside 0 to 10000 traps with "invalid argument: basis_points".
 - **ShadowFilter.ShadowFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L73)
@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
 - **ShadowFilter.ShadowFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L99)
   Text such as "ShadowFilter(500 bp, 3 mirrored, 1 dropped)".
 - **ShadowFilter** · [`export let ConcurrentShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L105)
-  Mirrors requests to a shadow task that runs beside the primary call; returns after both. Tagged `.Final`, `.NotThreadSafe`.
+  Mirrors requests to a shadow task that runs beside the primary call; returns after both. Tagged `.NotThreadSafe`.
 - **ShadowFilter.ConcurrentShadowFilter** · [`export let init = func(target: func(Req) -> Result<Resp>, basis_points: int, source: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L119)
   A filter mirroring `basis_points` of 10000 requests to `target`. A rate outside 0 to 10000 traps with "invalid argument: basis_points".
 - **ShadowFilter.ConcurrentShadowFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L128)
@@ -45,7 +45,7 @@ The following public declarations are taken from the module source; each links t
 - **ShadowFilter.ConcurrentShadowFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L157)
   Text such as "ConcurrentShadowFilter(500 bp, 3 mirrored, 0 failed)".
 - **ShadowFilter** · [`export let WorkerReport = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L163)
-  What a shadow worker did before its channel closed. Tagged `.Final`, `.Immutable`.
+  What a shadow worker did before its channel closed. Tagged `.Immutable`.
 - **ShadowFilter.WorkerReport** · [`export last handled: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L165)
   Requests passed to the shadow function.
 - **ShadowFilter.WorkerReport** · [`export last failed: int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/shadow-filter.nra#L167)

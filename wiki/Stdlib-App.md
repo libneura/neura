@@ -18,7 +18,7 @@ The following public declarations are taken from the module source; each links t
 - **App** · [`export let LogLevel = enum (Trace, Debug, Info, Warn, Error)`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L42)
   The levels of `Context.log`, in increasing severity.
 - **App** · [`export let Request = class`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L48)
-  One HTTP request as the host received it. For `Context.serve` the body is complete: the context reads it, within the host's body limit (S-6), before it calls the handler. For `Context.serve_streamed` it is empty and the handler reads the body from a `BodyReader`. Tagged `.Final`.
+  One HTTP request as the host received it. For `Context.serve` the body is complete: the context reads it, within the host's body limit (S-6), before it calls the handler. For `Context.serve_streamed` it is empty and the handler reads the body from a `BodyReader`.
 - **App.Request** · [`export last method: string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L50)
   The method token, such as GET or POST.
 - **App.Request** · [`export last target: string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L52)
@@ -46,7 +46,7 @@ The following public declarations are taken from the module source; each links t
 - **App.Request** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L106)
   The method and target, such as "GET /parts?page=2".
 - **App** · [`export let BodyReader = class`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L111)
-  Reads the body of a request handled by `Context.serve_streamed` as the client sends it. Tagged `.Final`, `.NotThreadSafe`.
+  Reads the body of a request handled by `Context.serve_streamed` as the client sends it. Tagged `.NotThreadSafe`.
 - **App.BodyReader** · [`export let init = func()`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L116)
   Readers come from `Context.serve_streamed`.
 - **App.BodyReader** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L123)
@@ -56,7 +56,7 @@ The following public declarations are taken from the module source; each links t
 - **App.BodyReader** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L164)
   A fixed description.
 - **App** · [`export let BodyWriter = class`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L169)
-  Writes the body of a streamed response (`stream`) to the client as it is produced. Tagged `.Final`, `.NotThreadSafe`.
+  Writes the body of a streamed response (`stream`) to the client as it is produced. Tagged `.NotThreadSafe`.
 - **App.BodyWriter** · [`export let init = func()`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L171)
   Writers come from `Context.serve` for a streamed response.
 - **App.BodyWriter** · [`export let write = func(content: uint8[list]) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L177)
@@ -66,7 +66,7 @@ The following public declarations are taken from the module source; each links t
 - **App.BodyWriter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L192)
   A fixed description.
 - **App** · [`export let Response = class`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L199)
-  An HTTP response: a status from 100 through 599, header fields, and the body bytes, or for a response made by `stream` a function that writes the body. The host writes Content-Length, Transfer-Encoding and Connection itself and ignores those fields here. Tagged `.Final`.
+  An HTTP response: a status from 100 through 599, header fields, and the body bytes, or for a response made by `stream` a function that writes the body. The host writes Content-Length, Transfer-Encoding and Connection itself and ignores those fields here.
 - **App.Response** · [`export last status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L201)
   The status code.
 - **App.Response** · [`export last headers: (string, string)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L203)
@@ -90,7 +90,7 @@ The following public declarations are taken from the module source; each links t
 - **App** · [`export let StreamingHandler = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L272)
   What `Context.serve_streamed` calls with the request, whose `body` is empty, and the reader of its body.
 - **App** · [`export let FunctionStreamingHandler = class implements StreamingHandler`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L279)
-  A streaming handler that calls a function. Tagged `.Final`.
+  A streaming handler that calls a function.
 - **App.FunctionStreamingHandler** · [`export let init = func(function: func(Request, BodyReader) -> Result<Response>)`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L284)
   Wraps `function`.
 - **App.FunctionStreamingHandler** · [`export let handle = func(request: Request, body: BodyReader) -> Result<Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L289)
@@ -102,7 +102,7 @@ The following public declarations are taken from the module source; each links t
 - **App** · [`export let Handler = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L302)
   What `Context.serve` calls with the request. `Std.Net.Http.Router` implements it; `handler_of` adapts a function.
 - **App** · [`export let FunctionHandler = class implements Handler`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L309)
-  A handler that calls a function. Tagged `.Final`.
+  A handler that calls a function.
 - **App.FunctionHandler** · [`export let init = func(function: func(Request) -> Result<Response>)`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L314)
   Wraps `function`.
 - **App.FunctionHandler** · [`export let handle = func(request: Request) -> Result<Response>`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L319)
@@ -120,7 +120,7 @@ The following public declarations are taken from the module source; each links t
 - **App** · [`export let empty = func(status: int) -> Response`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L346)
   A response with no body, such as 204 or a redirect with a Location field added. Tagged `.NoDiscard`.
 - **App** · [`export let Context = class`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L361)
-  The execution's view of its host: the assigned request, configuration and the log. Tagged `.Final`, `.NotThreadSafe`.
+  The execution's view of its host: the assigned request, configuration and the log. Tagged `.NotThreadSafe`.
 - **App.Context** · [`export let init = func()`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L366)
   Contexts come from `run`.
 - **App.Context** · [`export let config = func(key: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/app.nra#L372)

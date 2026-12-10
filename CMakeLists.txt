@@ -2374,6 +2374,12 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME diagnostics-fix-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/fix_scale.py" "$<TARGET_FILE:neura>")
     set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 900)
+    # The header-or-body decision of a class (docs/lang/Types.md, Class
+    # headers): groups written to confuse it, a header cut off after every
+    # token, and the growth of the decision and of E0296 with the input.
+    add_test(NAME class-headers COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/class_headers.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(class-headers PROPERTIES TIMEOUT 300)
     # Whether value members support an enum is decided once per enum. On
     # these 42 enums held by value in layers, following each path took
     # minutes in `neura build`.

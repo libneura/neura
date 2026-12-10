@@ -27,7 +27,7 @@ The following public declarations are taken from the module source; each links t
 - **Masque** · [`export const UdpPayloadContext: uint64 = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L38)
   The Context ID of UDP payloads (RFC 9298 section 4).
 - **Masque** · [`export let ConnectRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L42)
-  An extended CONNECT request: the pseudo-header fields and the regular fields. Tagged `.Final`, `.NotThreadSafe`.
+  An extended CONNECT request: the pseudo-header fields and the regular fields. Tagged `.NotThreadSafe`.
 - **Masque.ConnectRequest** · [`export last method: string = "CONNECT"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L44)
   `:method`, always CONNECT.
 - **Masque.ConnectRequest** · [`export last protocol: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L46)
@@ -53,7 +53,7 @@ The following public declarations are taken from the module source; each links t
 - **Masque.ConnectRequest** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L104)
   The HEADERS lines as in the RFC figures, "name = value" joined by "; ".
 - **Masque** · [`export let Tunnel = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L120)
-  A proxied UDP or IP flow descriptor whose transport operations return `Io(Unsupported)`. Tagged `.Final`, `.NotThreadSafe`.
+  A proxied UDP or IP flow descriptor whose transport operations return `Io(Unsupported)`. Tagged `.NotThreadSafe`.
 - **Masque.Tunnel** · [`export last request: ConnectRequest`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L122)
   The request associated with the descriptor.
 - **Masque.Tunnel** · [`export let init = func(opening: ConnectRequest)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/masque.nra#L125)

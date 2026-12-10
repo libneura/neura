@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **SseEvent** · [`export const DefaultType: string = "message"`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L15)
   The type an event has when its stream names none.
 - **SseEvent** · [`export let SseEvent = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L19)
-  An immutable event: type, data, last event ID and an optional reconnection time. Tagged `.Final`, `.Immutable`.
+  An immutable event: type, data, last event ID and an optional reconnection time. Tagged `.Immutable`.
 - **SseEvent.SseEvent** · [`export last event_type: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L21)
   The event type; `message` by default.
 - **SseEvent.SseEvent** · [`export last data: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/realtime/sse/sse-event.nra#L23)

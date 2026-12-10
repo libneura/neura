@@ -153,7 +153,7 @@ def main():
         for width, words in ((16, 64), (17, 68)):
             source = scratch / 'width.nra'
             source.write_text('import Std.Program as program;' +
-                              ' let take = func(x: (' + ', '.join(['any'] * width) + ')) {};'
+                              ' const take = func(x: (' + ', '.join(['any'] * width) + ')) {};'
                               ' let App = module:program.Entry (export override let main = func(args: string[])'
                               ' -> program.ExitCode => program.ExitCode.Ok;);')
             result = run('build', str(source), '-o', str(scratch / 'width.nvr'))

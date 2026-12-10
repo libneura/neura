@@ -10,7 +10,7 @@ Import `Std.Crypto.Asymmetric.RsaPss` to use this module. The [package specifica
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **RsaPss** · [`export let RsaPssSigner = class implements Signer<rsa.RsaPrivateKey, uint8[list]>, Verifier<rsa.RsaPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L34)
-  Signs with RSASSA-PSS; it also verifies against the matching public key. Tagged `.Final`. Since 0.3.0.
+  Signs with RSASSA-PSS; it also verifies against the matching public key. Since 0.3.0.
 - **RsaPss.RsaPssSigner** · [`export last hash: Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L38)
   The hash of the message and of MGF1.
 - **RsaPss.RsaPssSigner** · [`export last salt_length: int`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L40)
@@ -31,7 +31,7 @@ The following public declarations are taken from the module source; each links t
   Whether the signature is valid for the message under the matching public key.
 - **RsaPss.RsaPssSigner** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L131)
 - **RsaPss** · [`export let RsaPssVerifier = class implements Verifier<rsa.RsaPublicKey, uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L136)
-  Verifies RSASSA-PSS signatures under a public key. Tagged `.Final`. Since 0.3.0.
+  Verifies RSASSA-PSS signatures under a public key. Since 0.3.0.
 - **RsaPss.RsaPssVerifier** · [`export last hash: Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L139)
   The hash of the message.
 - **RsaPss.RsaPssVerifier** · [`export last mask_hash: Algorithm`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/asymmetric/rsa-pss.nra#L143)

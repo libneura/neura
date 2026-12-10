@@ -21,7 +21,7 @@ The following public declarations are taken from the module source; each links t
 - **Multipart** · [`export let MultipartEvent = enum (  PartStart(http_headers.Headers),  Data(uint8[list]),  PartEnd,  Done )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L25)
   What the parser found, in order: each part is PartStart, zero or more Data, PartEnd; Done follows the close delimiter.
 - **Multipart** · [`export let MultipartLimits = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L39)
-  The limits of a multipart parser. The defaults are 1,000 parts, 16,384 bytes of each part's header section (padding after its delimiter included) and 100 fields per part. Tagged `.Final`, `.Immutable`, `.ThreadSafe`.
+  The limits of a multipart parser. The defaults are 1,000 parts, 16,384 bytes of each part's header section (padding after its delimiter included) and 100 fields per part. Tagged `.Immutable`, `.ThreadSafe`.
 - **Multipart.MultipartLimits** · [`export last max_parts: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L41)
   The most parts.
 - **Multipart.MultipartLimits** · [`export last max_header_bytes: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L43)
@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **Multipart.MultipartLimits** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L88)
   The limits as text. Built by concatenation, not `$"…"`: interpolation goes through Console.vformat, whose object arm makes the task-safety check of this #ThreadSafe class reach every `to_string` in the program (E0608 once the reflect model is linked).
 - **Multipart** · [`export let Part = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L95)
-  One complete part: its header fields and body bytes. Tagged `.Final`, `.NotThreadSafe`.
+  One complete part: its header fields and body bytes. Tagged `.NotThreadSafe`.
 - **Multipart.Part** · [`export last headers: http_headers.Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L97)
   The part's header fields.
 - **Multipart.Part** · [`export last body: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L99)
@@ -59,7 +59,7 @@ The following public declarations are taken from the module source; each links t
 - **Multipart.Part** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L165)
   The header map and the body length.
 - **Multipart** · [`export let MultipartParser = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L175)
-  A streaming parser of one multipart body. Feed the body in pieces split anywhere; each `feed` returns the events its bytes completed. After the close delimiter, further bytes are the epilogue and are ignored. Call `finish` at the end of the body. After an error every call returns the same error. Tagged `.Final`, `.NotThreadSafe`.
+  A streaming parser of one multipart body. Feed the body in pieces split anywhere; each `feed` returns the events its bytes completed. After the close delimiter, further bytes are the epilogue and are ignored. Call `finish` at the end of the body. After an error every call returns the same error. Tagged `.NotThreadSafe`.
 - **Multipart.MultipartParser** · [`export let init = func(boundary: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L197)
   A parser for `boundary` with the default limits. Traps with "invalid argument: boundary" unless `is_boundary(boundary)`.
 - **Multipart.MultipartParser** · [`export let feed = func(chunk: uint8[list]) -> Result<MultipartEvent[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L211)

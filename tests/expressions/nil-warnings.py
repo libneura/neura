@@ -121,11 +121,11 @@ def check_summaries(neura, directory):
         raise AssertionError("NeuraIR round-trip changed the nullability summaries")
     consumer = directory / "consumer.nra"
     consumer.write_text("""import "library.nir".Library as library;
-let known = func() -> bool => library.present().ready;
-let maybe = func() -> bool => library.absent().ready;
+const known = func() -> bool => library.present().ready;
+const maybe = func() -> bool => library.absent().ready;
 """, encoding="utf-8")
     values = warnings(neura, consumer)
-    if len(values) != 1 or key(values[0]) != ("W0006", 3, 31, 16, "inferred-return"):
+    if len(values) != 1 or key(values[0]) != ("W0006", 3, 33, 16, "inferred-return"):
         raise AssertionError(f"imported return summary vanished or had the wrong span: {[key(v) for v in values]}")
     if values[0]["message"] != "result of 'absent' may be nil":
         raise AssertionError("a warning on an imported call must name its result")
@@ -157,7 +157,7 @@ def main():
         denied.write_text("""let Entity = class ( export let ready = true; );
 
 .Deny("nil-access")
-let read = func(item: Entity = nil) -> bool => item.ready;
+const read = func(item: Entity = nil) -> bool => item.ready;
 """, encoding="utf-8")
         values = warnings(neura, denied, "-Wno-nil-access", status=1)
         if len(values) != 1 or values[0]["severity"] != "error":

@@ -16,7 +16,7 @@ The following public declarations are taken from the module source; each links t
 - **Oid** · [`export const MaxArcs: int = 128`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L24)
   The most arcs of one OID (the first subidentifier counts as two). Since 0.3.1.
 - **Oid** · [`export let Oid = class`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L28)
-  An object identifier: an immutable value compared by its DER content octets. Tagged `.Final`. Since 0.3.0.
+  An object identifier: an immutable value compared by its DER content octets. Since 0.3.0.
 - **Oid.Oid** · [`export last content: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L30)
   The DER content octets (no tag or length). Do not change the list.
 - **Oid.Oid** · [`export last dotted: string`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/pki/oid.nra#L32)

@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **Duration** · [`export let Duration = class implements Comparable<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L19)
-  An immutable signed duration represented as an exact count of nanoseconds. Tagged `.Final`, `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
+  An immutable signed duration represented as an exact count of nanoseconds. Tagged `.NoDiscard`, `.Immutable`, `.ThreadSafe`.
 - **Duration.Duration** · [`export let init = func(nanos: int64)`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L24)
   Stores the signed nanosecond count.
 - **Duration.Duration** · [`export let plus = func(other: Duration) -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/time/duration.nra#L30)
@@ -217,7 +217,7 @@ The value types are `#Immutable` classes with `compare_to`, `equals`, `hash_code
 - `LocalDateTime`: a `LocalDate` and a `LocalTime`, the read-only fields `date` and `time`. `plus(Duration)` carries into the date. `at_offset(offset) → Instant`. Text form: the date, `T`, the time.
 - `ZoneOffset`: total seconds from -64,800 through 64,800, the read-only field `total_seconds`. The constant `Utc`, `of_hours_minutes`, text form `Z` or `±HH:MM`.
 
-A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `#Final`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
+A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `const`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
 
 There is no time zone database, no named zones, and no daylight-saving rules. Conversions between instants and local times take an explicit `ZoneOffset`. The ISO forms above are the only text forms.
 

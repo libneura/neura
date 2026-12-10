@@ -2006,7 +2006,7 @@ export let transform = func<T>(s: string, operation: func(string) -> T) -> T
 ```text
 .Since("0.1.0") export let StringBuilder = module (
 .[Since("0.1.0"), NotThreadSafe] export const StringBuilder = class (
-  export const init = func(seal: Seal, owner: Cell<StringBuilder?>)
+  export const init = func(seal: Seal) {}
   export const append = func(s: string) -> StringBuilder
   export const append_scalar = func(scalar: uint32) -> StringBuilder
   export const append_line = func(s: string) -> StringBuilder

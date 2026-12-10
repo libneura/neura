@@ -45,6 +45,12 @@ on the arm's class cast (`invalid class cast`) at every tier, as the cast is
 checked at run time; a cast forged to another class is refused by the
 assembler, whose image check types each cast's result.
 
+A forged arm index is accepted artifact behaviour: the general program's
+module has each `1` rewritten to `9`, and where the stored index of the arm
+that matched becomes 9 the last arm runs and traps on reading its binding,
+which no test stored (`read of an uninitialized frame slot`, at that read),
+with the same text in every mode, optimized and not.
+
 Usage: forged.py <neura>
 """
 from __future__ import annotations
@@ -315,6 +321,64 @@ def forge_classes(neura: str, directory: Path) -> tuple[int, list[str]]:
     return traps, problems
 
 
+# A forged arm index (accepted artifact behaviour, lead ruling 12-10): the
+# general match stores the selected arm's index, and an index that names no
+# arm and is not the "no arm" sentinel selects the last arm. GENERAL_PROGRAM
+# given an argument picks `E.A(3)`, the second arm (index 1); forged to 9,
+# the last arm reads its binding `b`, which no test stored, and the run
+# traps on the uninitialized slot at that read, the same in every mode.
+ARM_INDEX_TRAP = "read of an uninitialized frame slot"
+ARM_INDEX_AT = "general.nra:10:21"
+
+
+def forge_arm_index(neura: str, directory: Path) -> tuple[int, list[str]]:
+    """Forges each `1` of GENERAL_PROGRAM's module to `9`. A forged image
+    that traps on an uninitialized slot must trap at the last arm's read of
+    `b`, with the same text in every mode, optimized and not. Returns
+    (traps, problems)."""
+    source = directory / "general.nra"
+    module = directory / "arm-index.nir"
+    source.write_text(GENERAL_PROGRAM, encoding="utf-8")
+    if (result := run(neura, "emit-ir", str(source), "-o", str(module))).returncode != 0:
+        return 0, [f"arm-index: emit-ir: {result.stderr}"]
+    data = module.read_bytes()
+    literal = (1).to_bytes(4, "little") + b"1"
+
+    def forge(offset: int) -> tuple[int, list[str]]:
+        forged = directory / f"arm-index-{offset}.nir"
+        forged.write_bytes(data[:offset] + (1).to_bytes(4, "little") + b"9" + data[offset + len(literal):])
+        traps = 0
+        problems: list[str] = []
+        for flags in ([], ["--no-optimize"]):
+            image = directory / f"arm-index-{offset}{''.join(flags)}.nvr"
+            if run(neura, "build", *flags, str(forged), "-o", str(image)).returncode != 0:
+                return 0, []
+            first = run(neura, "run", str(image), "--", "x")
+            if ARM_INDEX_TRAP not in first.stderr:
+                return 0, []
+            reason = first.stderr.strip().rsplit(": ", 3)[-3:]
+            if ARM_INDEX_AT not in first.stderr or first.stdout or first.returncode == 0:
+                problems.append(f"arm-index offset {offset} {flags}: exited {first.returncode}, "
+                                f"printed {first.stdout!r}: {first.stderr[-300:]}")
+            for mode in MODES:
+                result = run(neura, "run", *mode, str(image), "--", "x")
+                if result.returncode != first.returncode or result.stdout or \
+                        result.stderr.strip().rsplit(": ", 3)[-3:] != reason:
+                    problems.append(f"arm-index offset {offset} {flags} {mode}: exited {result.returncode}, "
+                                    f"printed {result.stdout!r}: {result.stderr[-300:]}")
+            traps += 1
+        return traps, problems
+
+    offsets = [match.start() for match in re.finditer(re.escape(literal), data)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(forge, offsets))
+    traps = sum(item[0] for item in results)
+    problems = [problem for item in results for problem in item[1]]
+    if not traps:
+        problems.append("arm-index: no forged arm index reached the last arm")
+    return traps, problems
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -359,10 +423,13 @@ def main() -> int:
             refused += stopped
         traps, found_problems = forge_classes(neura, directory)
         problems.extend(found_problems)
+        arm_traps, found_problems = forge_arm_index(neura, directory)
+        problems.extend(found_problems)
     for problem in problems:
         print(f"FAIL: {problem}")
     print(f"{trapped} forged images trapped, {refused} forged modules refused, "
-          f"{traps} forged class tests trapped, {respelled} respelled constants kept their value")
+          f"{traps} forged class tests trapped, {arm_traps} forged arm indexes trapped alike in every mode, "
+          f"{respelled} respelled constants kept their value")
     return 1 if problems else 0
 
 

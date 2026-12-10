@@ -1,0 +1,7 @@
+true false false true
+true true false
+Node(value: 1, children: [Node(value: 2, children: []), Node(value: 3, children: [])]) 2
+Pair(Two(l: Leaf(1), r: Leaf(2)))
+Some(W(o: (F(f: 1.5), 2)))
+true false
+true

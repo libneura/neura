@@ -50,7 +50,7 @@ Minor version 14 adds started host requests: the scheduler operations 26 through
 
 ### Version 1.15
 
-Minor version 15 adds trap reasons 7 and 8, the unwrap of an absent optional (`e as T` on `T?`, [Casts and optionals](Types#casts-and-optionals)). Reason 7 traps as a nil reference does, `nil class reference` with the status of that class; the compiler gives it to the unwrap of a one-word optional of a class or interface reference. Reason 8, `absent optional value`, ends the run with status 134 and is the unwrap of any other optional.
+Minor version 15 adds trap reasons 7 and 8, the unwrap of an absent optional (`e as T` on `T?`, [Casts and optionals](Types#casts-and-optionals)). Reason 7 traps as a nil reference does, `nil class reference` with the status of that class; the compiler gives it to the unwrap of a one-word optional of a class or interface reference, the root `class` included. `any?` is not one word, since an `any` is a value with its type, and its unwrap is reason 8. Reason 8, `absent optional value`, ends the run with status 134 and is the unwrap of any other optional.
 
 ### Version 1.16
 

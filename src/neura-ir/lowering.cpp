@@ -5721,7 +5721,7 @@ void Lowering::check_field_initializers(SymbolId cls, const Declaration& declara
     for (const auto& member : declaration.members) {
         if (member.kind != DeclKind::Binding || member.static_member || member.name.empty()) continue;
         const bool deferred = member.last && !member.initializer;
-        if (member.initializer && !member.initializer->lambda) {
+        if (member.initializer) {
             if (!prepared) {
                 members = instance_members(cls);
                 instance_is_receiver = find("instance", context(cls), declaration.span) == no_symbol;

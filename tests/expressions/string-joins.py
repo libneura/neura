@@ -217,8 +217,9 @@ class StringJoinTests(unittest.TestCase):
                     self.assertEqual(fits.returncode, 0, fits.stderr)
                     self.assertEqual(fits.stdout, 'start\neval c\n401\n')
                     # Too little room for the result: every operand has run
-                    # before the allocation traps.
-                    short = run('run', *tier, '--max-heap-cells', '500', str(image))
+                    # before the allocation traps. The image's constants are
+                    # on the heap too, the unmatched-arm trap text among them.
+                    short = run('run', *tier, '--max-heap-cells', '531', str(image))
                     self.assertNotEqual(short.returncode, 0)
                     self.assertEqual(short.stdout, 'start\neval c\n')
                     self.assertIn('heap limit exceeded', short.stderr)

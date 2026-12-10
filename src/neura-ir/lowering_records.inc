@@ -764,8 +764,13 @@ IrType Lowering::written_record_type(const Expr& expr, Context& context, IrType 
         return record;
     }
     // A reference to the generic record itself carries its own parameters as
-    // arguments; an instance, as through an alias, carries others.
-    const auto own_parameters = record.arguments.size() == generics.size() &&
+    // arguments; an instance, as through an alias, carries others. Inside
+    // the record's own declaration its parameters are in scope, so there
+    // `Box(item)` is `Box<T>(item)`.
+    bool inside = false;
+    for (auto owner = lexical_owner(context); owner != no_symbol && !inside; owner = symbol(owner).owner)
+        inside = owner == record.symbol;
+    const auto own_parameters = !inside && record.arguments.size() == generics.size() &&
         std::ranges::equal(record.arguments, generics,
                            [](const IrType& argument, SymbolId generic) {
                                return argument.kind == TypeKind::TypeParameter && argument.symbol == generic;

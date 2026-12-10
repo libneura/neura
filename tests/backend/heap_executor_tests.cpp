@@ -467,7 +467,7 @@ NEURA_TEST(heap, compiled_paths_declare_element_widths) {
     // Kernel results (a digest's uint8[list]), parallel results and the
     // values a parallel item returns (int32[] and string[] of imported
     // text), collection literals, and the launch arguments.
-    const auto path = fs::temp_directory_path() / "neura-heap-tests" / "widths.nra";
+    const auto path = scratch_path("neura-heap-tests") / "widths.nra";
     fs::create_directories(path.parent_path());
     std::ofstream(path) << R"(import Std.Io.Console as console;
 import Std.Digest.Sha256 as sha256s;

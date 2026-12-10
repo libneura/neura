@@ -693,7 +693,7 @@ NEURA_TEST(vm, list_versions_count_structural_changes) {
     check(event.kind == nvm::Event::Kind::Trapped && event.trap.kind == nvm::TrapKind::Program &&
               event.trap.reason == 5,
           "the version fixture traps with reason 5");
-    const auto path = fs::temp_directory_path() / "neura-vm-tests" / "versions.nra";
+    const auto path = scratch_path("neura-vm-tests") / "versions.nra";
     fs::create_directories(path.parent_path());
     std::ofstream(path) << R"(import Std.Io.Console as console;
 import Std.Program as program;
@@ -734,7 +734,7 @@ namespace neura::testing {
 // Built optimized and unoptimized. The counts are the heap's
 // test-only counters (RunResult::text_allocations), not the heap peak.
 NEURA_TEST(vm, string_chains_allocate_once) {
-    const auto directory = fs::temp_directory_path() / "neura-vm-tests";
+    const auto directory = scratch_path("neura-vm-tests");
     fs::create_directories(directory);
     const auto program = [&](std::string_view name, std::string_view op) {
         const auto chain = [&](std::initializer_list<std::string_view> operands) {
@@ -785,7 +785,7 @@ NEURA_TEST(vm, string_chains_allocate_once) {
 // Edge case 41: a chain whose one allocation exceeds the heap budget traps
 // with resource exhaustion after every operand ran, and stores nothing.
 NEURA_TEST(vm, string_chain_heap_budget_traps_after_operands) {
-    const auto path = fs::temp_directory_path() / "neura-vm-tests" / "text-chain-budget.nra";
+    const auto path = scratch_path("neura-vm-tests") / "text-chain-budget.nra";
     fs::create_directories(path.parent_path());
     std::ofstream(path) << R"(import Std.Io.Console as console;
 import Std.Program as program;
@@ -1372,7 +1372,7 @@ namespace {
 struct ParallelProgram {
     // `body` is the worker's body; `limit_expression` the ItemLimits it runs under.
     static fs::path write(const std::string& name, const std::string& worker, const std::string& main_body) {
-        const auto path = fs::temp_directory_path() / "neura-vm-tests" / (name + ".nra");
+        const auto path = scratch_path("neura-vm-tests") / (name + ".nra");
         fs::create_directories(path.parent_path());
         std::ofstream(path) << "import Std.Program as program;\nimport Std.Concurrent.Parallel as parallel;\n\n"
                             << worker << "\nlet Main = module : program.Entry (\n"

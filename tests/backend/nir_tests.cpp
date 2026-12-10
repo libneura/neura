@@ -2138,7 +2138,7 @@ NEURA_TEST(nir, class_hooks_are_written_with_their_minor_version) {
 // makes another function implement the requirement or the function implement
 // it for another primitive.
 NEURA_TEST(nir, an_artifact_may_add_only_conformance_facts_the_library_could_state) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-derived-conformance";
+    const auto directory = scratch_path("neura-nir-derived-conformance");
     fs::create_directories(directory);
     const auto source = directory / "sum.nra";
     std::ofstream(source) << R"(import Std.Io.Console as console;
@@ -2467,7 +2467,7 @@ std::string built_image(IrProgram program, std::vector<std::uint8_t>& image, boo
 // numbered the same way); the descriptor's content is still compared, and a
 // member the library file does not have, or one with other content, is E0707.
 NEURA_TEST(nir, a_ui_descriptor_is_paired_by_its_template_and_not_by_its_number) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-ui-descriptor";
+    const auto directory = scratch_path("neura-nir-ui-descriptor");
     fs::create_directories(directory);
     const auto source = directory / "page.nra";
     std::ofstream(source) << R"(import Std.Program as program;
@@ -2648,7 +2648,7 @@ export let Main = module:program.Entry (
 // declaration, not by number, and everything under the generator's class, each
 // body and each symbol, is compared.
 NEURA_TEST(nir, a_generator_in_a_library_file_is_paired_by_its_declaration_and_not_by_its_number) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-library-generator";
+    const auto directory = scratch_path("neura-nir-library-generator");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = directory / "library";
@@ -3381,7 +3381,7 @@ NEURA_TEST(nir, a_library_copy_without_metadata_the_installed_library_lacks_is_r
 // compares with the installed file's.
 NEURA_TEST(nir, payload_names_are_written_when_the_version_can_carry_them) {
     const auto library = fs::canonical(environment.source_dir / "stdlib");
-    const auto directory = fs::temp_directory_path() / "neura-nir-hidden-names";
+    const auto directory = scratch_path("neura-nir-hidden-names");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto with_law = directory / "hidden.nra";
@@ -3475,7 +3475,7 @@ struct VisibilityFixture {
     SymbolId main = no_symbol;
 
     explicit VisibilityFixture(const Environment& environment) {
-        directory = fs::temp_directory_path() / "neura-nir-library-visibility";
+        directory = scratch_path("neura-nir-library-visibility");
         fs::remove_all(directory);
         fs::create_directories(directory);
         source = directory / "honest.nra";
@@ -4491,7 +4491,7 @@ void write_bytes(const fs::path& path, const std::vector<std::uint8_t>& bytes) {
 } // namespace
 
 NEURA_TEST(nir, an_imported_artifact_body_reaches_the_library_only_as_source_can) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-library-visibility-artifact";
+    const auto directory = scratch_path("neura-nir-library-visibility-artifact");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
@@ -4576,7 +4576,7 @@ NEURA_TEST(nir, an_allocation_without_a_constructor_needs_a_chain_without_argume
 // Each forge is refused in a .nir built directly and in an artifact a
 // program imports.
 NEURA_TEST(nir, a_member_is_reached_only_through_a_receiver_of_its_owner) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-member-receiver";
+    const auto directory = scratch_path("neura-nir-member-receiver");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
@@ -4673,7 +4673,7 @@ NEURA_TEST(nir, a_member_is_reached_only_through_a_receiver_of_its_owner) {
 // the library object unconstructed. Refused by a .nir built directly and by
 // an imported artifact.
 NEURA_TEST(nir, a_derived_constructor_runs_its_base_constructor_first) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-base-first";
+    const auto directory = scratch_path("neura-nir-base-first");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
@@ -4817,7 +4817,7 @@ export let Main = module : program.Entry (
 // is not task-safe. Refused by a .nir built directly and by an imported
 // artifact.
 NEURA_TEST(nir, a_closure_environment_has_one_invoke) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-one-invoke";
+    const auto directory = scratch_path("neura-nir-one-invoke");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
@@ -4921,7 +4921,7 @@ export let Main = module : program.Entry (
 // through an imported artifact. The generated `Std.Ui.Internal.Build` calls
 // of an HTML factory are accepted.
 NEURA_TEST(nir, a_program_uses_no_member_tagged_internal) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-internal-tag";
+    const auto directory = scratch_path("neura-nir-internal-tag");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
@@ -5432,7 +5432,7 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
 // own body, and a loop wholly inside an argument (a range, or a helper with
 // an early return that the optimizer inlines) stays inside the statement.
 NEURA_TEST(nir, nothing_in_a_derived_constructors_first_statement_leaves_it) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-base-first-exit";
+    const auto directory = scratch_path("neura-nir-base-first-exit");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
@@ -5756,7 +5756,7 @@ export let Main = module : program.Entry (
 // .nir given to a command and for an imported artifact alike, including one
 // that names no library file, and with no installed library.
 NEURA_TEST(nir, the_root_class_and_reference_layouts_of_a_nir_are_the_compilers_own) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-root-and-references";
+    const auto directory = scratch_path("neura-nir-root-and-references");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
@@ -5879,7 +5879,7 @@ export let Main = module : program.Entry (
 // installed library class has that shape, so the test adds one to a copy of
 // the library.
 NEURA_TEST(nir, only_a_closure_construction_makes_a_closure_environment) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-closure-environment";
+    const auto directory = scratch_path("neura-nir-closure-environment");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto copied = directory / "library";
@@ -6009,7 +6009,7 @@ export let Main = module : program.Entry (
 // whose constructors take arguments is not allocated without one, before or
 // after specialization.
 NEURA_TEST(nir, closure_receivers_and_generic_allocations_state_what_the_class_records) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-closure-generic";
+    const auto directory = scratch_path("neura-nir-closure-generic");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = fs::canonical(environment.source_dir / "stdlib");
@@ -6135,7 +6135,7 @@ NEURA_TEST(nir, writes_visibility_forges_for_the_cli) {
 // an exported class implementing a non-exported interface, and an exported
 // function returning a value of a non-exported enum.
 NEURA_TEST(nir, reflection_describes_values_of_library_internal_types_by_what_is_visible) {
-    const auto directory = fs::temp_directory_path() / "neura-reflect-library-internal";
+    const auto directory = scratch_path("neura-reflect-library-internal");
     fs::remove_all(directory);
     fs::create_directories(directory);
     const auto library = directory / "library";

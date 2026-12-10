@@ -3,6 +3,11 @@
 #include "cli/source_loader.hpp"
 
 #include <algorithm>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace neura::testing {
 namespace {
@@ -150,6 +155,28 @@ std::vector<TestCase>& registry() {
 
 Registration::Registration(const char* suite, const char* name, TestFunction run) {
     registry().push_back({suite, name, run});
+}
+
+fs::path scratch_path(std::string_view name) {
+#ifdef _WIN32
+    const auto process = _getpid();
+#else
+    const auto process = ::getpid();
+#endif
+    // Removed when the process ends, so that the runs do not add up.
+    struct Made {
+        std::vector<fs::path> paths;
+        ~Made() {
+            for (const auto& path : paths) {
+                std::error_code ignored;
+                fs::remove_all(path, ignored);
+            }
+        }
+    };
+    static Made made;
+    auto path = fs::temp_directory_path() / (std::string(name) + "-" + std::to_string(process));
+    if (std::ranges::find(made.paths, path) == made.paths.end()) made.paths.push_back(path);
+    return path;
 }
 
 void fail(std::string_view message, std::source_location where) {

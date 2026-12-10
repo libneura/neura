@@ -1728,7 +1728,7 @@ NEURA_TEST(format, structural_types_are_equal) {
 // docs/runtime/NVR.md, Text concatenation (1.9): the writer selects 1.9 only
 // for concat-text, and the loader checks its arguments and result.
 NEURA_TEST(format, concat_text_needs_version_1_9) {
-    const auto path = fs::temp_directory_path() / "neura-format-tests" / "concat.nra";
+    const auto path = scratch_path("neura-format-tests") / "concat.nra";
     fs::create_directories(path.parent_path());
     std::ofstream(path) << R"(import Std.Program as program;
 
@@ -1789,7 +1789,7 @@ export let Main = module : program.Entry (
 }
 
 NEURA_TEST(format, append_run_needs_version_1_10_and_keeps_loop_accounting) {
-    const auto path = fs::temp_directory_path() / "neura-format-tests" / "append-run.nra";
+    const auto path = scratch_path("neura-format-tests") / "append-run.nra";
     fs::create_directories(path.parent_path());
     std::ofstream(path) << R"(import Std.Io.ByteBuffer as buffers;
 import Std.Core.StringBuilder as builders;

@@ -26,7 +26,7 @@ std::size_t count_named(const IrProgram& program, std::string_view name) {
 }
 
 IrProgram lower_source(std::string_view name, const std::string& source) {
-    const auto path = fs::temp_directory_path() / "neura-generics-tests" / (std::string(name) + ".nra");
+    const auto path = scratch_path("neura-generics-tests") / (std::string(name) + ".nra");
     fs::create_directories(path.parent_path());
     std::ofstream(path) << source;
     return lower_files({path});

@@ -1409,10 +1409,13 @@ private:
             }
             return found;
         };
-        // The record's own member runs; the eraser calls it directly.
-        if (!functions(record).empty()) return no_symbol;
         if (const auto found = record_defaults_.find({record, called}); found != record_defaults_.end())
             return found->second;
+        // The record's own member runs; the eraser calls it directly.
+        if (!functions(record).empty()) {
+            record_defaults_.emplace(std::pair{record, called}, no_symbol);
+            return no_symbol;
+        }
         // The candidates: each interface of the record that has a default of
         // that name; the one that derives from every other is chosen.
         std::vector<SymbolId> candidates;

@@ -1,4 +1,5 @@
 #include "specialize.hpp"
+#include "optional_layout.hpp"
 
 #include "frozen.hpp"
 #include "ownership.hpp"
@@ -800,6 +801,7 @@ private:
         inner.instance = instance_of_.contains(owner) ? owner : no_symbol;
         const auto function = clone_function(generic, owner, substitution, display_name, inner);
         record_instantiation(function, generic, context);
+        program_.function_instances.push_back({function, generic, arguments});
         instances_.emplace(name, function);
         return function;
     }
@@ -1629,11 +1631,17 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     const bool reflects = prepare_reflection(program);
     Specializer(program, limits).run();
     take_unit_as_void(program);
-    guard_managed_pointers_in_native_packing(program);
     // typeof (docs/design/Expressions030.md) needs the concrete types and
-    // the program's classes, which exist only now.
+    // the program's classes, which exist only now. It and reflection run
+    // before C? becomes one word, so that the names and descriptors they
+    // build see the optional as written; the code they generate is then
+    // erased with the rest.
     expand_type_of(program);
     if (reflects) expand_reflection(program);
+    // C? is one word from here on (optional_layout.hpp), before anything
+    // below reads a type's layout.
+    if (limits.one_word_optionals) erase_reference_optionals(program);
+    guard_managed_pointers_in_native_packing(program);
     // Polls are a property of the whole program, and the isolation rules of
     // Concurrency.md section 5 need the concrete types that exist only now:
     // a generic function is checked at each specialization.

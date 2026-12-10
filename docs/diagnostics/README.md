@@ -161,7 +161,7 @@ Errors about types, values, calls, and statements.
 | [E0422](E0422.md) | expected a value |
 | [E0423](E0423.md) | expression is not callable |
 | [E0424](E0424.md) | literal out of range |
-| [E0425](E0425.md) | type cannot be inferred |
+| [E0425](E0425.md) | nil requires a class reference type |
 | [E0426](E0426.md) | tuple arity mismatch |
 | [E0427](E0427.md) | invalid enum variant use |
 | [E0428](E0428.md) | invalid primitive reference |
@@ -285,6 +285,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0577](E0577.md) | ambiguous static requirement |
 | [E0578](E0578.md) | conformance declared by a module |
 | [E0579](E0579.md) | unknown or misplaced derivation |
+| [E0586](E0586.md) | an empty collection literal needs an expected type |
 | [E0590](E0590.md) | unsupported JSON codec shape |
 | [E0591](E0591.md) | override on a member that replaces nothing |
 | [E0580](E0580.md) | type is not deeply immutable |

@@ -459,6 +459,7 @@ tooling-test_protocol
 tools-compiler-stack-reserve
 tools-components
 tools-install
+tools-nil-migrate
 tools-parity
 typed-numeric-literals
 ui-accessors

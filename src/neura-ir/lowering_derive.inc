@@ -241,6 +241,32 @@ void Lowering::expand_derivation(SymbolId id) {
     std::vector<CodecShape> shapes;
     codec_shape(root, syntax.arguments.front().span, describe(root), active, shapes);
     codec_mappings(shapes, syntax, ctx);
+    if (written_types_recorded()) {
+        // Each place the codec decodes a record from a value that may be
+        // `null`: the generated decoder returns nil for it.
+        const auto record = [&](const CodecSlot& slot) { return shapes[slot.shape].type.kind == TypeKind::Object; };
+        // The derivation itself: its generated members are declared at this
+        // place and have no text of their own.
+        program_.json_nulls.push_back({at, -1, false, "codec", at});
+        for (const auto& shape : shapes) {
+            if (shape.type.kind == TypeKind::Object) {
+                for (const auto& slot : shape.slots)
+                    if (record(slot) && slot.symbol != no_symbol)
+                        program_.json_nulls.push_back({symbol(slot.symbol).span, -1, slot.optional, "field", at});
+            } else if (shape.type.kind == TypeKind::Enum) {
+                for (const auto& variant : shape.variants)
+                    for (std::size_t i = 0; i < variant.slots.size(); ++i)
+                        if (record(variant.slots[i]))
+                            program_.json_nulls.push_back({symbol(variant.symbol).span, static_cast<long>(i), false,
+                                                           "payload", at});
+            } else if (shape.type.kind == TypeKind::Tuple) {
+                for (std::size_t i = 0; i < shape.slots.size(); ++i)
+                    if (record(shape.slots[i]))
+                        program_.json_nulls.push_back({at, static_cast<long>(i), false,
+                                                       "element of " + describe(shape.type), at});
+            }
+        }
+    }
 
     // Each alias is private to this generated module and binds by symbol,
     // including across a .nir import. Source cannot spell its '$' prefix.

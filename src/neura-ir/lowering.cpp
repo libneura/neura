@@ -24,6 +24,7 @@
 #include "pointer_safety.hpp"
 #include "frozen.hpp"
 #include "nil_narrowing.hpp"
+#include "nil_table.hpp"
 #include "nominal.hpp"
 #include "purity.hpp"
 #include "reference_initialization.hpp"
@@ -204,6 +205,10 @@ std::string describe(const IrType& type) {
         return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     if (type.arguments.empty()) return type.name;
+    // The library optional is written `T?`. A message has no program to tell it
+    // from another enum named Optional, so it goes by name and shape.
+    if (type.kind == TypeKind::Enum && type.name == "Optional" && type.arguments.size() == 1)
+        return describe(type.arguments.front()) + "?";
     std::string name = type.name + "<";
     for (const auto& arg : type.arguments) {
         if (name.back() != '<') name += ", ";
@@ -530,6 +535,7 @@ private:
     SymbolId qualified(const std::string& name, const Span& span, const Context& context, bool nominal_type = false);
     bool inside(SymbolId scope, SymbolId owner) const;
     IrType type(const TypeSyntax& syntax, const Context& context);
+    IrType written_type(const TypeSyntax& syntax, const Context& context);
     IrType primitive_reference(const IrType& referent, const Span& span);
     SymbolId reference_field(const IrType& type) const;
     IrNode read_reference(IrNode handle);
@@ -678,6 +684,7 @@ private:
     SymbolId library_variant(SymbolId enumeration, std::string_view name, const Span& span) const;
     bool library_enum_type(const IrType& type, std::string_view path, std::string_view module) const;
     IrType generic_enum(SymbolId enumeration, const IrType& argument) const;
+    IrType optional_type(IrType payload, const Span& span, const Context& context);
     IrNode variant_value(SymbolId variant, const IrType& type, std::optional<IrNode> payload, const Span& span);
     IrNode tag_is(const IrNode& value, SymbolId variant, const Span& span);
     SymbolId hidden_local(const std::string& name, const IrType& type, const Span& span, const Context& context);
@@ -1749,6 +1756,9 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
             throw Diagnostic(args[i].span, "a value of type " + describe(actual) +
                                            " cannot leave its scope: it cannot be a type argument").with_code("E0605");
         written_type_arguments_.push_back({params[i], actual, args[i].span});
+        if (!program_.written_types.empty() && program_.written_types.back().span.offset == args[i].span.offset &&
+            program_.written_types.back().span.file == args[i].span.file)
+            program_.written_types.back().parameter = neura::canonical_type(program_, symbol(params[i]).type);
         result.emplace(params[i], std::move(actual));
     }
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -1773,6 +1783,14 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
 }
 
 IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
+    auto result = written_type(syntax, context);
+    // The nullability migrator's table of written types (ir.hpp).
+    if (neura::written_types_recorded() && !syntax.span.file.empty() && syntax.span.length != 0)
+        program_.written_types.push_back({syntax.span, neura::canonical_type(program_, result)});
+    return result;
+}
+
+IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) {
     const Nest nest(*this, syntax.span);
     if (syntax.name == "[html View]") return html_view_type(syntax.span, context);
     IrType result;
@@ -1813,11 +1831,20 @@ IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
         auto replacements = type_arguments(params, syntax.arguments, syntax.span, context);
         result = apply_arguments(symbol(id).type, replacements);
     }
-    for (auto suffix : syntax.collections) {
+    // Each optional layer is one level of the type (E0810), as a written
+    // `Optional<...>` is.
+    std::deque<Nest> layers;
+    for (std::size_t i = 0; i < syntax.suffixes.size(); ++i) {
+        const auto suffix = syntax.suffixes[i];
+        if (suffix == TypeSuffix::Optional) {
+            const auto& at = i < syntax.suffix_spans.size() ? syntax.suffix_spans[i] : syntax.span;
+            layers.emplace_back(*this, at);
+            result = optional_type(std::move(result), at, context);
+            continue;
+        }
         if (result.kind == TypeKind::Void)
             throw Diagnostic(syntax.span, "void is not a collection element type").with_code("E0416");
-        result = collection_type(suffix == CollectionKind::Array ? TypeKind::Array : TypeKind::List,
-                                 result);
+        result = collection_type(suffix == TypeSuffix::Array ? TypeKind::Array : TypeKind::List, result);
     }
     return syntax.reference ? primitive_reference(result, syntax.span) : result;
 }
@@ -2471,11 +2498,11 @@ void Lowering::resolve(SymbolId id) {
             if (symbol(base).kind == SymbolKind::Module && symbol(base).constant)
                 throw Diagnostic(decl.base->span, "cannot inherit a constant module").with_code("E0503");
             if (!symbol(base).generics.empty() || !decl.base->arguments.empty() ||
-                !decl.base->collections.empty())
+                !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "generic inheritance is not supported").with_code("E0503");
             symbol(id).base = base;
         } else if (class_or_interface(symbol(id).kind)) {
-            if (decl.base && !decl.base->collections.empty())
+            if (decl.base && !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "a base must be a class type").with_code("E0421");
             symbol(id).base = root_class();
         } else if (decl.base) {
@@ -5005,7 +5032,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
             result.type = *expected;
         } else {
             if (expr.operands.empty())
-                throw Diagnostic(expr.span, "empty collection literal needs an expected type").with_code("E0425");
+                throw Diagnostic(expr.span, "empty collection literal needs an expected type").with_code("E0586");
             auto first = value(expr.operands.front(), context);
             result.type = collection_type(TypeKind::Array, first.type);
             result.operands.push_back(std::move(first));
@@ -7240,7 +7267,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 // ObjectLifecycle.md, Target-typed new).
 
 bool plain_anonymous(const TypeSyntax& syntax) {
-    return syntax.anonymous && syntax.collections.empty() && !syntax.reference;
+    return syntax.anonymous && syntax.suffixes.empty() && !syntax.reference;
 }
 
 // A body whose members are all plain `let` instance fields denotes a

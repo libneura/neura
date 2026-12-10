@@ -78,16 +78,16 @@ let TreeMapTests = module (
         test.assert_equal_string("[]", map.range(11, 20).to_string());
         test.assert_equal_string("[]", map.range(30, 10).to_string());
         test.assert_equal_string("[(30, h), (20, t), (10, e), (5, f)]", map.descending().to_string());
-        test.assert_equal_string("Some(10)", key_text(map.floor(10)));
-        test.assert_equal_string("Some(10)", key_text(map.floor(19)));
-        test.assert_equal_string("None", key_text(map.floor(4)));
-        test.assert_equal_string("Some(10)", key_text(map.ceiling(10)));
-        test.assert_equal_string("Some(20)", key_text(map.ceiling(11)));
-        test.assert_equal_string("None", key_text(map.ceiling(31)));
-        test.assert_equal_string("Some(5)", key_text(map.lower(10)));
-        test.assert_equal_string("None", key_text(map.lower(5)));
-        test.assert_equal_string("Some(20)", key_text(map.higher(10)));
-        test.assert_equal_string("None", key_text(map.higher(30)));
+        test.assert_equal_string("10", key_text(map.floor(10)));
+        test.assert_equal_string("10", key_text(map.floor(19)));
+        test.assert_equal_string("nil", key_text(map.floor(4)));
+        test.assert_equal_string("10", key_text(map.ceiling(10)));
+        test.assert_equal_string("20", key_text(map.ceiling(11)));
+        test.assert_equal_string("nil", key_text(map.ceiling(31)));
+        test.assert_equal_string("5", key_text(map.lower(10)));
+        test.assert_equal_string("nil", key_text(map.lower(5)));
+        test.assert_equal_string("20", key_text(map.higher(10)));
+        test.assert_equal_string("nil", key_text(map.higher(30)));
         test.assert_equal_string("(10, e)", entry_text(map.floor_entry(12)));
         test.assert_equal_string("(20, t)", entry_text(map.ceiling_entry(12)));
         test.assert_equal_string("(5, f)", entry_text(map.lower_entry(10)));
@@ -247,7 +247,7 @@ let TreeMapTests = module (
     export let test_interfaces = func() -> void {
         let sorted: sorted_map.SortedMap<int, string> = sample();
         test.assert_equal_string("(5, f)", sorted.first().to_string());
-        test.assert_equal_string("Some(20)", key_text(sorted.higher(10)));
+        test.assert_equal_string("20", key_text(sorted.higher(10)));
         let mutable: mutable_map.MutableMap<int, string> = sample();
         mutable.set(1, "a");
         test.assert_equal_int32(5, mutable.size());

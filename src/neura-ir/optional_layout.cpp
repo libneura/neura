@@ -1,0 +1,185 @@
+#include "optional_layout.hpp"
+
+#include "aggregate.hpp"
+#include "attributes.hpp"
+#include "host_binding.hpp"
+#include "reference_storage.hpp"
+
+#include <map>
+#include <string>
+#include <utility>
+
+namespace neura {
+namespace {
+
+constexpr std::string_view optional_path = "std/core/optional.nra";
+
+// A node of the given operation, type and place, its other members empty.
+IrNode make_node(IrOp op, IrType type, const Span& span) {
+    IrNode node{};
+    node.op = op;
+    node.type = std::move(type);
+    node.span = span;
+    return node;
+}
+
+// An erased instance: the reference type that represents it and the
+// ordinals of its variants, for a tag read from a nil test.
+struct Erased {
+    IrType payload;
+    std::size_t none_ordinal = 0;
+    std::size_t some_ordinal = 0;
+};
+
+bool is_library_optional(const IrProgram& program, SymbolId generic) {
+    if (generic >= program.symbols.size()) return false;
+    const auto& item = program.symbols[generic];
+    if (item.kind != SymbolKind::Enum || item.name != "Optional") return false;
+    const auto file = source_file(program, generic);
+    return file != no_symbol && program.symbols[file].library_path == optional_path;
+}
+
+// A class, an interface or `class`: a reference whose absent value is nil.
+// A function value's layout, a primitive reference's cell and other
+// compiler-made classes ('$' names) are not.
+bool one_word_payload(const IrProgram& program, const IrType& type) {
+    if (type.kind != TypeKind::Object || type.symbol >= program.symbols.size()) return false;
+    const auto& item = program.symbols[type.symbol];
+    if (item.kind != SymbolKind::Class && item.kind != SymbolKind::Interface) return false;
+    if (!item.name.empty() && item.name.front() == '$') return false;
+    return !is_primitive_reference(type);
+}
+
+class Eraser {
+public:
+    explicit Eraser(IrProgram& program) : program_(program) {}
+
+    void run() {
+        // Decided on the instances' written arguments, before any type is
+        // rewritten: Optional<Optional<C>> has an enum payload and stays.
+        for (const auto& instance : program_.instances) {
+            if (!is_library_optional(program_, instance.generic) || instance.arguments.size() != 1) continue;
+            if (!one_word_payload(program_, instance.arguments.front())) continue;
+            Erased erased{instance.arguments.front()};
+            for (SymbolId id = instance.instance + 1; id < program_.symbols.size(); ++id) {
+                const auto& item = program_.symbols[id];
+                if (item.owner != instance.instance || item.kind != SymbolKind::Variant) continue;
+                if (item.name == "None") erased.none_ordinal = enum_ordinal(program_, id);
+                if (item.name == "Some") erased.some_ordinal = enum_ordinal(program_, id);
+            }
+            erased_.emplace(instance.instance, std::move(erased));
+        }
+        if (erased_.empty()) return;
+        for (auto& [_, erased] : erased_) erase(erased.payload);
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+            auto& item = program_.symbols[id];
+            // The erased instance and its variants keep their enum type: no
+            // value of it remains, and they stay well formed.
+            const bool own = erased_.contains(id) ||
+                             (item.kind == SymbolKind::Variant && erased_.contains(item.owner));
+            if (!own) erase(item.type);
+            if (item.bound) erase(*item.bound);
+            for (auto& type : item.payload_types) erase(type);
+            for (auto& type : item.interfaces) erase(type);
+            for (auto& type : item.additional_bounds) erase(type);
+            for_each_attribute_type(item.attributes, [&](IrType& type) { erase(type); });
+            if (item.host_binding) erase(item.host_binding->success);
+        }
+        for (auto& [_, type] : program_.pointer_pointees) erase(type);
+        for (auto& body : program_.bodies) nodes(body.instructions);
+        for (auto& constant : program_.static_constants) node(constant.value);
+    }
+
+private:
+    const Erased* erased(const IrType& type) const {
+        if (type.kind != TypeKind::Enum) return nullptr;
+        const auto found = erased_.find(type.symbol);
+        return found == erased_.end() ? nullptr : &found->second;
+    }
+
+    void erase(IrType& type) const {
+        for (auto& argument : type.arguments) erase(argument);
+        if (const auto* found = erased(type)) type = found->payload;
+    }
+
+    void nodes(std::vector<IrNode>& items) {
+        for (auto& item : items) node(item);
+    }
+
+    void node(IrNode& item) {
+        // Decided on the operand's type before it is rewritten.
+        const Erased* operand_optional = item.operands.empty() ? nullptr : erased(item.operands.front().type);
+        const Erased* own_optional = erased(item.type);
+        nodes(item.operands);
+        nodes(item.body);
+        nodes(item.alternative);
+        for (auto& type : item.type_arguments) erase(type);
+        erase(item.type);
+        switch (item.op) {
+        case IrOp::EnumConstruct:
+            if (!own_optional) break;
+            if (item.operands.empty()) {
+                // None: the absent reference.
+                IrNode nil = make_node(IrOp::Nil, item.type, item.span);
+                nil.inline_site = item.inline_site;
+                item = std::move(nil);
+            } else {
+                // Some(x): the reference itself.
+                auto payload = std::move(item.operands.front());
+                item = std::move(payload);
+            }
+            break;
+        case IrOp::EnumProject:
+            if (!operand_optional) break;
+            {
+                auto payload = std::move(item.operands.front());
+                item = std::move(payload);
+            }
+            break;
+        case IrOp::EnumTag:
+            if (!operand_optional) break;
+            {
+                // The tag of a one-word optional: None's ordinal for nil.
+                const auto tag_type = item.type;
+                IrNode absent = make_node(IrOp::Binary, IrType{TypeKind::Bool, "bool", no_symbol, {}}, item.span);
+                absent.text = "==";
+                const auto reference = item.operands.front().type;
+                absent.operands.push_back(std::move(item.operands.front()));
+                absent.operands.push_back(make_node(IrOp::Nil, reference, item.span));
+                IrNode none = make_node(IrOp::Integer, tag_type, item.span);
+                none.text = std::to_string(operand_optional->none_ordinal);
+                IrNode some = make_node(IrOp::Integer, tag_type, item.span);
+                some.text = std::to_string(operand_optional->some_ordinal);
+                IrNode select = make_node(IrOp::SelectValue, tag_type, item.span);
+                select.inline_site = item.inline_site;
+                select.operands.push_back(std::move(absent));
+                select.body.push_back(std::move(none));
+                select.alternative.push_back(std::move(some));
+                item = std::move(select);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    IrProgram& program_;
+    std::map<SymbolId, Erased> erased_;
+};
+
+} // namespace
+
+void erase_reference_optionals(IrProgram& program) {
+    Eraser(program).run();
+}
+
+std::optional<IrType> library_optional_payload(const IrProgram& program, SymbolId symbol) {
+    for (const auto& instance : program.instances) {
+        if (instance.instance != symbol) continue;
+        if (!is_library_optional(program, instance.generic) || instance.arguments.size() != 1) return std::nullopt;
+        return instance.arguments.front();
+    }
+    return std::nullopt;
+}
+
+} // namespace neura

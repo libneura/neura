@@ -575,7 +575,13 @@ private:
         return result;
     }
 
-    TypeSyntax type() {
+    // `operand` is set for the type of `as`, `is` and `!is`, where a '?'
+    // after the type may also begin the retired conditional operator
+    // (E0278) or a coalescing `??`: there a '?' or '??' is the type's
+    // optional suffix only when the token after it cannot begin an
+    // expression, or is `[]`. Everywhere else a type is followed by no
+    // expression, so the suffix is always read (`-> C? { ... }`).
+    TypeSyntax type(bool operand = false) {
         const nesting::Level level(current().span);
         const auto start = cursor_;
         const bool reference = match("&");
@@ -627,19 +633,61 @@ private:
                 result.arguments = type_arguments();
             }
         }
-        while (match("[")) {
-            const bool list = current().kind == TokenKind::Identifier && current().text == "list";
-            if (list) {
+        while (true) {
+            if (at("[")) {
+                const auto open = current().span;
                 advance();
+                const bool list = current().kind == TokenKind::Identifier && current().text == "list";
+                if (list) {
+                    advance();
+                }
+                expect("]");
+                result.suffixes.push_back(list ? TypeSuffix::List : TypeSuffix::Array);
+                result.suffix_spans.push_back(through_previous(open));
+            } else if ((at("?") || at("??")) && optional_suffix(operand)) {
+                // Each layer is a node of the type: `T????...` nests as
+                // deeply as it is written (E0809).
+                const auto& mark = advance();
+                const auto layers = mark.text.size();
+                for (std::size_t layer = 0; layer < layers; ++layer) {
+                    nesting::wrap(mark.span);
+                    result.suffixes.push_back(TypeSuffix::Optional);
+                    result.suffix_spans.push_back(mark.span);
+                }
+            } else {
+                break;
             }
-            result.collections.push_back(list ? CollectionKind::List : CollectionKind::Array);
-            expect("]");
         }
         result.span = span_from(start);
         if (reference && result.reference)
             throw Diagnostic(result.span, "a type can have only one reference prefix").with_code("E0206");
         result.reference |= reference;
         return result;
+    }
+
+    // Whether the '?' or '??' at the cursor is the optional suffix of the
+    // type before it (see type()). After a cast or a type test it is unless
+    // the next token can begin an expression; `[]` and `[list]` are suffixes.
+    // A '{' counts as not beginning an expression here, so that a block or
+    // an arm that follows a test, `x is C? { ... }`, stays a suffix position
+    // whatever a brace may begin in an expression: a later brace literal
+    // must not change what this text means.
+    bool optional_suffix(bool operand) const {
+        if (!operand) return true;
+        const auto& next = tokens_[cursor_ + 1];
+        if (next.kind != TokenKind::Symbol) return !begins_expression(next);
+        if (next.text == "[") return next_is(2, "]") || (next_is_word(2, "list") && next_is(3, "]"));
+        if (next.text == "{") return true;
+        return !begins_expression(next);
+    }
+
+    // The span from the token that `open` begins through the token before
+    // the cursor.
+    Span through_previous(const Span& open) const {
+        auto span = open;
+        const auto& last = tokens_[cursor_ - 1].span;
+        span.length = last.offset + last.length - open.offset;
+        return span;
     }
 
     // Anonymous classes (Types.md, Anonymous classes). In a type
@@ -921,7 +969,7 @@ private:
         }
         result.expression_body = true;
         Statement statement{};
-        statement.kind = result.type->name == "void" && result.type->collections.empty()
+        statement.kind = result.type->name == "void" && result.type->suffixes.empty()
             ? Statement::Kind::Expression : Statement::Kind::Return;
         statement.expressions.push_back(marked_expression(1, true, branch_keyword));
         statement.span = statement.expressions.front().span;
@@ -2867,7 +2915,7 @@ private:
     void destructure_tail(Statement& result) {
         if (match(":")) {
             result.binding_type = type();
-            if (result.binding_type->name != "[tuple]" || !result.binding_type->collections.empty() ||
+            if (result.binding_type->name != "[tuple]" || !result.binding_type->suffixes.empty() ||
                 result.binding_type->reference) {
                 const auto names = result.bindings.size();
                 throw Diagnostic(result.binding_type->span, "a destructuring annotation must be a tuple type")
@@ -3378,6 +3426,32 @@ private:
         return true;
     }
 
+    // `x as int? - 1`: after a cast or a type test, a '?' that a token
+    // beginning an expression follows is read as the conditional operator's
+    // (see optional_suffix()), so a cast to an optional type that an
+    // operator, a call or an index continues needs parentheses. When the
+    // cast is the whole left operand the help shows them; the edit is not
+    // applied by `check --fix`, since an optional is not an operand of
+    // arithmetic, a call or an index either.
+    bool optional_cast_operand(Diagnostic& error, const Expr& left, const Span& question) const {
+        const Expr* cast = &left;
+        if (cast->kind == Expr::Kind::Unary && cast->is_not && !cast->operands.empty()) cast = &cast->operands.front();
+        if (cast->kind != Expr::Kind::Cast && cast->kind != Expr::Kind::TypeTest) return false;
+        if (left.span.offset + left.span.length != question.offset) return false;
+        const auto operand = source_text(left.span);
+        const std::string word = cast->kind == Expr::Kind::Cast ? "as" : "is";
+        error.help("for an optional type after '" + word + "', put the operand in parentheses: '(" +
+                   operand.value_or("x " + word + " T") + "?)'");
+        if (!operand) return true;
+        if (left.grouped) return true;
+        const auto end = question.offset + question.length;
+        const auto open = source_span(question.file, left.span.offset, 0);
+        const auto close = source_span(question.file, end, 0);
+        if (open && close)
+            error.suggest("put the cast in parentheses", {{*open, "("}, {*close, ")"}}, Applicability::MaybeIncorrect);
+        return true;
+    }
+
     // The retired conditional operator `c ? a : b` (E0278). The fix writes
     // `if (` before the condition (`if ` when the condition is already in
     // parentheses), `)` for the '?' and `else` for the ':', and puts an arm
@@ -3853,10 +3927,12 @@ private:
                          (after.text == "-" || after.text == "(" || after.text == "[" || after.text == "{" ||
                           after.text == "++" || after.text == "--" || after.text == "!" || after.text == "~")) ||
                         (after.kind == TokenKind::Keyword && after.text == "not")) {
-                        const auto operand = source_text(left.span);
-                        const auto rest = source_text(when_true.span);
-                        error.help("to return an error here, write '(" + operand.value_or("r") + "?) " +
-                                   rest.value_or("") + "'");
+                        if (!optional_cast_operand(error, left, question)) {
+                            const auto operand = source_text(left.span);
+                            const auto rest = source_text(when_true.span);
+                            error.help("to return an error here, write '(" + operand.value_or("r") + "?) " +
+                                       rest.value_or("") + "'");
+                        }
                     }
                     throw;
                 }
@@ -4088,7 +4164,7 @@ private:
             }
             const auto name = advance();
             advance();
-            auto target = type();
+            auto target = type(true);
             // E0291 is reported once the type is read, so that a missing
             // type keeps its own error and the fix never leaves one.
             if (is_word) retired_is_not(*is_word, *negation);
@@ -4118,7 +4194,7 @@ private:
                     is_word = word.span;
                 }
             }
-            auto target = type();
+            auto target = type(true);
             if (is_word) retired_is_not(*is_word, *negation);
             auto conversion = make_expression(test ? Expr::Kind::TypeTest : Expr::Kind::Cast, span_from(start));
             conversion.type = std::move(target);

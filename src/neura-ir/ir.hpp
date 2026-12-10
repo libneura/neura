@@ -399,6 +399,26 @@ struct IrInstance {
     std::vector<IrType> arguments;
 };
 
+struct IrWrittenType {
+    Span span;
+    std::string type;
+    std::string parameter{};
+};
+
+// A place a derived JSON codec decodes a record from a value that may be
+// `null`, which decodes to nil today: a record field (`slot` is -1), the
+// payload `slot` of an enum variant, or element `slot` of a tuple (`place`
+// is the derivation); one row of kind "codec" marks the derivation's place. `optional` marks an `Optional<R>` field, whose
+// present `null` decodes to `Some(nil)`. Editor information for the
+// nullability migrator; not part of a .nir file.
+struct IrJsonNull {
+    Span place;
+    long slot = -1;
+    bool optional = false;
+    std::string kind;
+    Span derive;
+};
+
 struct IrProgram {
     std::vector<IrSymbol> symbols;
     std::vector<IrBody> bodies;
@@ -447,6 +467,17 @@ struct IrProgram {
     // a library-internal argument out of its universe. Not part of a .nir
     // file.
     std::vector<IrInstance> instances{};
+    // Each specialized instance of a generic function, with the generic
+    // function and its type arguments. Set by specialization for the
+    // nil graph (nil_table.hpp); not part of a .nir file.
+    std::vector<IrInstance> function_instances{};
+    // Each type written in source that lowering resolved: its span, its
+    // canonical spelling (canonical_type in nil_table.hpp), and, for a type
+    // argument, the canonical spelling of the type parameter it binds.
+    // Editor information for the nullability migrator; not part of a .nir
+    // file.
+    std::vector<IrWrittenType> written_types{};
+    std::vector<IrJsonNull> json_nulls{};
 };
 
 // The source loader can supply this trusted library file and retry lowering.

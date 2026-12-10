@@ -527,6 +527,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/scoped_resources.cpp
     src/neura-ir/event_guard.cpp
     src/neura-ir/specialize.cpp
+    src/neura-ir/optional_layout.cpp
     src/neura-ir/type_of.cpp
     src/neura-ir/reflect.cpp
     src/neura-ir/containment.cpp
@@ -2067,6 +2068,12 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-summary-kinds.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-table COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-table.py" "$<TARGET_FILE:neura>")
+    add_test(NAME tools-nil-migrate COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nil-migrate.py" "$<TARGET_FILE:neura>")
+    # The one-word optional: the same image from source and through .nir.
+    add_test(NAME expressions-optional-layout COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-layout.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-optional-layout PROPERTIES TIMEOUT 300)
     add_test(NAME expressions-nil-override-defaults COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-override-defaults.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-loop-scaling COMMAND "${Python3_EXECUTABLE}"

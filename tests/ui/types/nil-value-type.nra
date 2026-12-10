@@ -1,0 +1,2 @@
+// nil fits only a class or interface reference.
+let count: int = nil;

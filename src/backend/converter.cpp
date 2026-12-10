@@ -22,6 +22,7 @@
 #include "neura-ir/integer.hpp"
 #include "neura-ir/kernel_signature.hpp"
 #include "neura-ir/lifetime.hpp"
+#include "neura-ir/optional_layout.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/scheduler_ops.hpp"
 #include "neura-ir/specialize.hpp"
@@ -5144,6 +5145,73 @@ void FunctionCompiler::compile_value_member(IrOp op) {
         };
         const auto bytes = c_.type_index({nvr::TypeKind::List, 0, byte});
         const auto accumulated = walks && hashing ? new_slot(hash_type) : absent;
+        const auto optional_payload = library_optional_payload(c_.program(), type.symbol);
+        // The payload of a present optional. Its own text, unless the payload
+        // is an optional that is absent at its innermost layer (absent, or
+        // present with such a payload): then the payload's text in Some(...),
+        // so that C??, int??? and deeper keep every value apart (Some(nil),
+        // Some(Some(nil)), ...).
+        const auto print_optional_payload = [&](const IrType& field, const IrType& written,
+                                                const std::vector<std::size_t>& positions, bool boxed) {
+            const auto words = boxed ? unbox_payload(field, slots_at(left, positions).front(),
+                                                     every_word(c_.value_layout(field, span).size()), span)
+                                     : slots_at(left, positions);
+            const auto wrap = new_block();
+            const auto plain = new_block();
+            const auto printed = new_block();
+            IrType layer = field;
+            IrType layer_written = written;
+            Values layer_words = words;
+            while (true) {
+                const auto inner = layer_written.kind == TypeKind::Enum
+                    ? library_optional_payload(c_.program(), layer_written.symbol) : std::nullopt;
+                if (!inner) {
+                    jump(plain);
+                    break;
+                }
+                const auto& word = layer_words.front();
+                if (layer.kind != TypeKind::Enum) {
+                    // A one-word optional: absent is nil, and its payload is
+                    // not an optional.
+                    auto absent_layer = described(
+                        bits(boolean, {Circuit::logical_not(current().synth.circuit().any(lanes(word)))}),
+                        binary_form("==", boolean, word, immediate(word.type, 0)));
+                    branch(absent_layer, wrap, plain);
+                    break;
+                }
+                const auto inner_layout = c_.value_layout(layer, span);
+                std::size_t none = 0, some = 0;
+                for (std::size_t v = 0; v < inner_layout.variants.size(); ++v) {
+                    if (c_.symbol(inner_layout.variants[v]).name == "None") none = v;
+                    if (c_.symbol(inner_layout.variants[v]).name == "Some") some = v;
+                }
+                auto absent_layer = described(
+                    bits(boolean, {equal(current().synth.circuit(), lanes(word), lanes(immediate(word.type, none)))}),
+                    binary_form("==", boolean, word, immediate(word.type, none)));
+                const auto deeper = new_block();
+                branch(absent_layer, wrap, deeper);
+                begin(deeper, span);
+                const auto& payload_type = c_.symbol(inner_layout.variants[some]).payload_types.front();
+                const auto& payload_positions = inner_layout.payloads[some].front();
+                Values next;
+                for (const auto position : payload_positions) next.push_back(layer_words.at(position));
+                if (c_.boxed(inner_layout.variants[some], 0))
+                    next = unbox_payload(payload_type, next.front(),
+                                         every_word(c_.value_layout(payload_type, span).size()), span);
+                layer_words = std::move(next);
+                layer = payload_type;
+                layer_written = *inner;
+            }
+            begin(wrap, span);
+            for (const char ch : std::string_view("Some(")) append(ch);
+            process(field, words);
+            append(')');
+            jump(printed);
+            begin(plain, span);
+            process(field, words);
+            jump(printed);
+            begin(printed, span);
+        };
         Operand closers;
         auto head_of_walk = absent;
         if (walks) {
@@ -5172,6 +5240,21 @@ void FunctionCompiler::compile_value_member(IrOp op) {
             const auto& variant = c_.symbol(layout.variants[i]);
             const bool named = !variant.payload_names.empty();
             if (hashing) assign(hash, immediate(hash_type, i + 1));
+            if (printing && optional_payload) {
+                // An optional prints the shortest text that denotes it: nil
+                // when absent, its payload's text when present, and Some(nil)
+                // when present with an absent payload, so C?? keeps its three
+                // values apart.
+                if (variant.payload_types.empty()) {
+                    for (const char ch : std::string_view("nil")) append(ch);
+                } else {
+                    print_optional_payload(variant.payload_types.front(), *optional_payload,
+                                           layout.payloads[i].front(), c_.boxed(layout.variants[i], 0));
+                }
+                jump(done);
+                if (!last) begin(next, span);
+                continue;
+            }
             if (printing) {
                 for (const char ch : variant.name) append(ch);
                 if (!variant.payload_types.empty()) append(named ? '{' : '(');

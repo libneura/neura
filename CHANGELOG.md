@@ -112,6 +112,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 
 ### Changed
 
+- A constructor may call a private method, one its class does not export, when the method's body is init-safe: no subclass replaces it, so it is not E0594. The help of E0594 names making the method private or `.Final`, making the class `.Final`, or passing `instance` after construction.
 - A `match` on an optional reference, its `nil` arm first or last, and `if (o != nil)` with a narrowed read, take the steps of the same dispatch on an enum of two variants: a `nil` arm without a guard is the None arm, and the tag of a one-word optional is a choice in the block's graph instead of two blocks.
 - The reflection intrinsics take and give `any?`, which a `Variant` holds, absent for nil: nil reads as absent, reaches an optional field, parameter or result as its absence, and is refused where the type is a class or interface, including by `Variant.get<T>()`. [Reflection design](docs/design/Reflect030.md)
 - `is` and `match.is` accept an `any?` subject: `nil` matches its absence and the other patterns are those of an `any`; an optional type pattern on it is E0490. [Types](docs/lang/Types.md#matchis)

@@ -1,0 +1,89 @@
+// `match` with the forms of steps 7 and 8 (docs/lang/Types.md, Match,
+// Conversions and Characters; docs/lang/CoreLanguage.md, Multiple
+// declarations): a subject converted with `as` to a `Convertible` target, an
+// arm's value converted the same way, character literal patterns on a `char`
+// and a `char?`, which compare code points whatever their spelling, multiple
+// declarations and assignments inside arms, and arm bindings named like
+// retired forms (`Character`, `is_not`, `ternary`), which are ordinary names.
+import Std.Io.Console as console;
+import Std.Program as program;
+import { Convertible } from Std.Core.Convertible;
+
+let Reading = class implements Convertible<int64>, Convertible<string> (
+    let value: int16 = 0;
+
+    export let init = func(initial: int16) {
+        instance.value = initial;
+    };
+
+    export let convert = func -> int64 => value as int64
+        or func -> string => "reading " + value.to_string();
+);
+
+const level = func(r: Reading) -> string => match (r as int64) {
+    0 => "zero",
+    7 => "seven",
+    n: int64 if n < 0 => "negative",
+    _ => "other",
+};
+
+const label = func(r: Reading?) -> string => match (r) {
+    nil => "none",
+    present: Reading => present as string,
+};
+
+const kind = func(c: char) -> string => match (c) {
+    'a' => "a",
+    '\u{62}' => "b",
+    '\x63' => "c",
+    '\n' => "newline",
+    '\u{1F600}' => "smile",
+    _ => "other",
+};
+
+const maybe = func(c: char?) -> string => match (c) {
+    nil => "none",
+    'x' => "x",
+    other: char => "char " + kind(other),
+};
+
+const pair = func(c: char, n: int) -> string => match (c, n) {
+    ('a', 0) => "a zero",
+    ('a', _) => "a any",
+    (_, 0) => "any zero",
+    _ => "neither",
+};
+
+const spread = func(n: int?) -> int {
+    match (n) {
+        nil => {
+            return -1;
+        },
+        k: int => {
+            let low, high = k - 1, k + 1;
+            const sum, product = low + high, low * high;
+            low, high = high, low;
+            return sum * 100 + product + low - high;
+        },
+    }
+};
+
+const retired = func(v: any) -> string => match (v) {
+    Character: char => "char " + kind(Character),
+    is_not: int => "int " + is_not.to_string(),
+    ternary: string => "string " + ternary,
+    _ => "other",
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.println("{} {} {}", level(new Reading(0)), level(new Reading(7)), level(new Reading(-2)));
+        console.println("{} {}", label(nil), label(new Reading(3)));
+        console.println("{} {} {} {} {} {}", kind('a'), kind('b'), kind('c'), kind('\n'), kind('\u{1F600}'), kind('z'));
+        console.println("{} {} {}", maybe(nil), maybe('x'), maybe('a'));
+        console.println("{} {} {} {}", pair('a', 0), pair('a', 5), pair('b', 0), pair('b', 1));
+        console.println("{} {}", spread(nil), spread(4));
+        console.println("{} {} {} {}", retired('a' as any), retired(5 as any), retired("s" as any), retired(true as any));
+        return program.ExitCode.Ok;
+    };
+);

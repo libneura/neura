@@ -25,13 +25,13 @@ let TypeInfoTests = module (
         test.assert_equal_string("App.Circle", info.qualified_name);
     };
 
-    export let test_value_equality_and_identity = func() -> void {
+    export let test_value_equality = func() -> void {
         let first = typeof(new Circle());
         let second = typeof(new Circle());
-        test.assert(first === second);
-        test.assert(!(first == second));
+        test.assert(first == second);
+        test.assert(first.equals(second));
         test.assert(first.hash_code() == second.hash_code());
-        test.assert(typeof(new Circle()) !== typeof(new Shape()));
+        test.assert(typeof(new Circle()) != typeof(new Shape()));
         test.assert_equal_string(first.to_string(), second.to_string());
     };
 

@@ -1,0 +1,13 @@
+Record Point Point words 2 [x: int32 last] [y: string let] init/2 sum+ label+ bump- implements Named
+Record Box<string> Box<string> words 2 [value: string last] [count: int32 last] init/2
+Record Outer Outer words 4 [inner: Point last] [note: int32? last] init/2
+Point(x: 1, y: a) Point(x: 1, y: z) true
+1 a
+42
+a1
+Point(x: 7, y: c) Point
+Box<string>(value: s, count: 2)
+b 3
+4
+Point? Point(x: 5, y: q)
+true Point

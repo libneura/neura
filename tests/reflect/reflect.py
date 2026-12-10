@@ -61,12 +61,12 @@ import Std.Reflect.Dynamic.Variant as variants;
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
         let account = new accounts.Account();
-        account.owner = new accounts.Owner("Ada", 36);
+        account.owner = accounts.Owner("Ada", 36);
         account.balance = 12;
         let text = bridge.encode(variants.of(account));
         console.print_line(text);
         let back: accounts.Account = bridge.decode_as<accounts.Account>(text);
-        console.print_line((back.owner as accounts.Owner).to_string() + " " + back.balance.to_string());
+        console.print_line((back.owner?.to_string() ?? "nil") + " " + back.balance.to_string());
         let described = types.of<accounts.Account>();
         const pin = described.field("pin");
         if (pin != nil) {{

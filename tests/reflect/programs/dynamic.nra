@@ -17,7 +17,7 @@ let Square = class : Shape (
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-    let p = new Point(3, 4);
+    let p = Point(3, 4);
     let d = types.of_value(p);
     console.print_line(d.name + " " + d.qualified_name + " fields=" + d.fields.length.to_string());
     for (let f in d.fields) {

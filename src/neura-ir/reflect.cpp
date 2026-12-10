@@ -13,6 +13,7 @@
 #include "host_binding.hpp"
 #include "reference_storage.hpp"
 #include "value_layout.hpp"
+#include "value_record.hpp"
 #include "tags.hpp"
 #include "visibility.hpp"
 
@@ -365,7 +366,7 @@ private:
     // it cannot decide is left out of the universe.
     bool tagged_type(const IrType& type, int depth = 0) const {
         if (depth > 64) return true;
-        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum) {
+        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record) {
             if (library_internal(type.symbol)) return true;
             if (const auto found = instance_of_.find(type.symbol); found != instance_of_.end() &&
                 std::ranges::any_of(found->second->arguments,
@@ -391,6 +392,8 @@ private:
         case TypeKind::String: case TypeKind::Array: case TypeKind::List: case TypeKind::Tuple:
             return std::ranges::all_of(type.arguments, [&](const IrType& part) { return reflectable(part); });
         case TypeKind::Enum: return valid(type.symbol) && symbol(type.symbol).generics.empty();
+        // A value record: an instance of a generic record is its own symbol.
+        case TypeKind::Record: return valid(type.symbol) && symbol(type.symbol).generics.empty();
         case TypeKind::Object:
             return valid(type.symbol) && !is_primitive_reference(type) && symbol(type.symbol).generics.empty() &&
                    !symbol(type.symbol).name.starts_with('&');
@@ -489,6 +492,20 @@ private:
     }
 
     bool record(SymbolId cls) const { return has_attribute(symbol(cls), AttributeId::ClassRecord); }
+
+    // A value record type (docs/lang/Types.md, Records). Before records are
+    // erased, reflection reaches one as a class is reached: its components
+    // are its fields, its generated constructor builds it and its methods
+    // take it as their receiver. Its values are copies held in a compiler
+    // box, so nothing reflection does can change the program's record.
+    bool value_record(const IrType& type) const { return type.kind == TypeKind::Record && valid(type.symbol); }
+
+    // A class or a value record: a type with fields, constructors and methods.
+    bool composite(const IrType& type) const {
+        if (value_record(type)) return true;
+        return type.kind == TypeKind::Object && valid(type.symbol) && symbol(type.symbol).kind == SymbolKind::Class &&
+               type.symbol != root_ && !symbol(type.symbol).name.starts_with("$signature");
+    }
 
     std::vector<SymbolId> constructors(SymbolId cls) const {
         std::vector<SymbolId> result;
@@ -704,7 +721,7 @@ private:
 
     std::map<SymbolId, Policy> policies_;
     Policy policy_of(const IrType& type) {
-        if (type.kind != TypeKind::Object || !valid(type.symbol)) return Policy::Full;
+        if ((type.kind != TypeKind::Object && !value_record(type)) || !valid(type.symbol)) return Policy::Full;
         const auto found = policies_.find(type.symbol);
         if (found != policies_.end()) return found->second;
         return policies_[type.symbol] = policy(type.symbol);
@@ -713,6 +730,9 @@ private:
     bool invocable(SymbolId method) {
         const auto& item = symbol(method);
         if (!item.generics.empty() || item.variadic != VariadicKind::None) return false;
+        // A `mut` method borrows its receiver's place, and a reflected record
+        // is a copy with no place of the program's.
+        if (has_attribute(item, AttributeId::FunctionMut)) return false;
         for (const auto parameter : item.parameters)
             if (!usable(symbol(parameter).type)) return false;
         return item.type.kind == TypeKind::Void || usable(item.type);
@@ -728,7 +748,7 @@ private:
                 for (const auto variant : variants(type.symbol))
                     for (const auto& payload : symbol(variant).payload_types) ordinal(payload);
             }
-            if (type.kind == TypeKind::Object && valid(type.symbol)) {
+            if ((type.kind == TypeKind::Object || value_record(type)) && valid(type.symbol)) {
                 const auto id = type.symbol;
                 if (symbol(id).name.starts_with("$signature")) continue;
                 // Up to the first base in the universe, past library-internal
@@ -890,6 +910,9 @@ private:
             if (item.kind == SymbolKind::Interface) return {Kind::Interface, item.name, qualified(type.symbol)};
             return {record(type.symbol) ? Kind::Record : Kind::Class, item.name, qualified(type.symbol)};
         }
+        case TypeKind::Record:
+            if (!valid(type.symbol)) return {Kind::Record, type.name, type.name};
+            return {Kind::Record, symbol(type.symbol).name, qualified(type.symbol)};
         default: return {Kind::Other, type.name, type.name};
         }
     }
@@ -897,7 +920,8 @@ private:
     std::string identity(const IrType& type) const {
         const auto parts = describe(type);
         std::string result = std::to_string(static_cast<int>(parts.kind)) + ":" + parts.qualified;
-        SymbolId declared = type.kind == TypeKind::Object || type.kind == TypeKind::Enum ? type.symbol : no_symbol;
+        SymbolId declared = type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record
+                                ? type.symbol : no_symbol;
         if (valid(declared)) {
             const auto file = source_file(program_, declared);
             if (file != no_symbol) {
@@ -1071,7 +1095,7 @@ private:
                              (pol == Policy::Strip ? "strip" : pol == Policy::Layout ? "layout" : "full");
         int base = 0;
         std::string origin;
-        if (type.kind == TypeKind::Object && valid(type.symbol)) {
+        if ((type.kind == TypeKind::Object || value_record(type)) && valid(type.symbol)) {
             const auto& item = symbol(type.symbol);
             // The nearest base in the universe: a library-internal base is
             // skipped, as if the class derived from the next one up.
@@ -1090,7 +1114,7 @@ private:
         const bool optional =
             type.kind == TypeKind::Enum && valid(type.symbol) && library_optional_payload(program_, type.symbol);
         result += "\t" + std::to_string(base) + "\t" + escape(origin) + "\t" + (optional ? "o" : "-") + "\n";
-        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum) {
+        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum || value_record(type)) {
             // A type's own tags are kept under every policy: the codec reads #Sensitive
             // and #SerialName from them.
             if (valid(type.symbol)) result += tags(symbol(type.symbol));
@@ -1131,7 +1155,7 @@ private:
                 }
             }
         }
-        if (type.kind == TypeKind::Object && valid(type.symbol)) {
+        if ((type.kind == TypeKind::Object || value_record(type)) && valid(type.symbol)) {
             const auto id = type.symbol;
             for (const auto& face : symbol(id).interfaces)
                 if (const auto at = ord_or_any(face); at >= 0) result += "I\t" + std::to_string(at) + "\n";
@@ -1387,6 +1411,15 @@ private:
                 unboxed = {branch(class_is(load(object), payload),
                                   take(enum_value(type, present_variant(type), {class_cast(load(object), payload)})),
                                   std::move(unboxed))};
+            // A boxed payload, such as a record, arrives in its own box and
+            // is lifted from it.
+            if (p >= 0 && boxed(payload) && boxes_.contains(p)) {
+                const auto inner = boxes_.at(p);
+                unboxed = {branch(class_is(load(object), symbol(inner).type),
+                                  take(enum_value(type, present_variant(type),
+                                                  {field(class_cast(load(object), symbol(inner).type), box_field_.at(p))})),
+                                  std::move(unboxed))};
+            }
             std::vector<IrNode> reference;
             reference.push_back(initialize(object, with(make(IrOp::AnyUnpack, span_, symbol(root_).type), {load(source)})));
             reference.push_back(branch(class_is(load(object), symbol(box).type),
@@ -1596,12 +1629,12 @@ private:
         const auto set_value = local(set.id, "$value", any_type);
         for (const int k : ordinals()) {
             const auto& type = types_[k];
-            if (type.kind != TypeKind::Object || !valid(type.symbol) || symbol(type.symbol).kind != SymbolKind::Class ||
-                type.symbol == root_ || symbol(type.symbol).name.starts_with("$signature"))
-                continue;
+            if (!composite(type)) continue;
             const auto members = fields(type.symbol);
             const auto pol = policy_of(type);
-            const std::vector<IrNode> nil_target{trap("reflection: the target is nil or not a " + describe(type).name)};
+            const bool copy = value_record(type);
+            const std::vector<IrNode> nil_target{trap(std::string("reflection: the target is ") +
+                                                      (copy ? "not a " : "nil or not a ") + describe(type).name)};
             if (pol == Policy::Strip) {
                 const std::vector<IrNode> stripped{trap("reflection: " + describe(type).name +
                                                         " keeps no members (ReflectPolicy.Strip)")};
@@ -1632,7 +1665,9 @@ private:
                 for (std::size_t i = 0; i < members.size(); ++i) {
                     const auto& member = members[i];
                     const auto selected = binary("==", load(set.parameters[2]), integer(static_cast<std::int64_t>(i)));
-                    const bool writable = pol == Policy::Full || pol == Policy::Layout;
+                    // A record is held as a copy: writing a component of it
+                    // would change nothing the program can see.
+                    const bool writable = !copy && (pol == Policy::Full || pol == Policy::Layout);
                     if (!member.exported) {
                         statements.push_back(branch(selected, {trap("reflection: field " + member.name + " of " +
                                                                     describe(type).name + " is not exported")}));
@@ -1806,8 +1841,7 @@ private:
             const auto type = types_[k];
             const auto name = describe(type).name;
             std::vector<IrNode> statements;
-            if (type.kind == TypeKind::Object && valid(type.symbol) && symbol(type.symbol).kind == SymbolKind::Class &&
-                type.symbol != root_ && !symbol(type.symbol).name.starts_with("$signature")) {
+            if (composite(type)) {
                 if (policy_of(type) == Policy::Strip || abstract(type.symbol)) continue;
                 const auto inits = constructors(type.symbol);
                 if (inits.empty() && !constructorless(type.symbol)) {
@@ -2010,13 +2044,14 @@ private:
         std::vector<std::pair<int, std::vector<IrNode>>> arms;
         for (const int k : ordinals()) {
             const auto type = types_[k];
-            if (type.kind != TypeKind::Object || !valid(type.symbol) || type.symbol == root_ ||
+            if ((type.kind != TypeKind::Object && !value_record(type)) || !valid(type.symbol) || type.symbol == root_ ||
                 symbol(type.symbol).name.starts_with("$signature") || policy_of(type) != Policy::Full)
                 continue;
             const auto all = methods(type.symbol);
             if (all.empty()) continue;
             const auto name = describe(type).name;
-            const std::vector<IrNode> nil_target{trap("reflection: the receiver is nil or not a " + name)};
+            const std::vector<IrNode> nil_target{trap(std::string("reflection: the receiver is ") +
+                                                      (value_record(type) ? "not a " : "nil or not a ") + name)};
             arms.emplace_back(k, unpack_then(source, k, build.id, [&](IrNode object) {
                 const auto held = local(build.id, "$self", type);
                 std::vector<IrNode> statements;

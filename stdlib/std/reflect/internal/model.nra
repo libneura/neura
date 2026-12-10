@@ -130,10 +130,11 @@ export let Model = module (
         export let type_name = func -> string => name_of(type_ordinal);
 
         /// @brief Whether `set` can write the field: exported, not `const` or `last`, not read-only through a
-        /// getter, and its class keeps its layout.
+        /// getter, and its class keeps its layout. A record's component is never written: a Variant holds a
+        /// copy of the record.
         export let writable = func -> bool =>
             exported && dynamic && !is_const && !is_last && (!has_getter || has_setter) &&
-            descriptor(owner).policy != policies.Level.Strip;
+            descriptor(owner).policy != policies.Level.Strip && descriptor(owner).kind != kinds.TypeKind.Record;
 
         /// @brief Whether the field is a property: read and written through accessors rather than storage.
         export let is_property = func -> bool => has_getter || has_setter;

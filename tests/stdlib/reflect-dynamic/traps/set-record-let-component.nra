@@ -1,0 +1,19 @@
+// status: 134
+// stderr: reflection: field y of Point is not writable
+// A Variant holds a copy of a record, so even a `let` component cannot be set through it: the write would
+// change nothing the program can see.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+const Point = record (x: int32, let y: int32);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = Point(1, 2);
+        console.print_line("before");
+        variants.of(p).set_field_named("y", variants.of(5 as int32));
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);

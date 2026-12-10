@@ -54,8 +54,9 @@ public:
             const auto& item = program_.symbols[id];
             if (item.kind != SymbolKind::Class) continue;
             if (item.name == "$class") root_ = id;
+            // A record is a value, never the class of a reference.
             if (item.generics.empty() && !item.name.starts_with('$') && !item.name.starts_with('&') &&
-                allocated_.contains(id))
+                !has_attribute(item, AttributeId::ClassRecord) && allocated_.contains(id))
                 classes_.push_back(id);
         }
         // Deeper classes first, so that the first test that holds names the

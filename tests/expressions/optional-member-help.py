@@ -15,12 +15,13 @@ The offered set must equal the list, and no help may begin with "or", since
 it may be the first. Each fix, applied alone, must give a file that `neura
 check` accepts. Each help that is text, other than `chain` (which changes
 the type and says so), has its hand-applied form in `<case>.<way>.nra`,
-which `neura check` must accept.
+which `neura check` must accept and which holds the code the help quotes.
 
 Usage: optional-member-help.py <neura> <directory>
 """
 import json
 import os
+import re
 import pathlib
 import subprocess
 import sys
@@ -67,6 +68,7 @@ def main():
             continue
         error = found[0]
         offered = set()
+        quoted = {}
         for text in error['help']:
             if text.startswith('or '):
                 failures.append(f'{name}: a help begins with "or": {text}')
@@ -74,6 +76,11 @@ def main():
             if len(ways) != 1:
                 failures.append(f'{name}: unknown help: {text}')
             offered.update(ways)
+            # The code a help quotes: the test's condition, or the binding.
+            code = re.search(r"'if \((.*)\) \{ \.\.\. \}'", text) or re.search(r"\('(.*)'\)$", text)
+            for way in ways:
+                if code:
+                    quoted[way] = code.group(1)
         source = case.read_bytes()
         for suggestion in error['suggestions']:
             way = FIXES.get(suggestion['message'])
@@ -98,6 +105,8 @@ def main():
             after = check(variant)
             if after.returncode != 0:
                 failures.append(f'{name}: {variant.name} does not check:\n{after.stderr}')
+            if way not in quoted or quoted[way] not in variant.read_text():
+                failures.append(f'{name}: {variant.name} does not hold the code its help quotes: {quoted.get(way)}')
     for failure in failures:
         print('FAIL:', failure)
     print(f'{len(cases)} cases, {len(failures)} failures')

@@ -3,6 +3,6 @@ let Owner = class (
 );
 let Pet = class (
     export let owner: Owner? = nil;
-    last value: Owner? = owner;
+    last value = owner;
     export let label: string = if (value != nil) value.name else "";
 );

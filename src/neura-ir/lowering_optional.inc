@@ -166,8 +166,8 @@ std::string Lowering::unnarrowed_reason(const Expr& operand, const IrNode& recei
                 return "a test does not narrow " + text + ", since it is read through " + *path +
                        ", which a test does not narrow";
     }
-    if (operand.kind == ExprKind::Member && receiver.op == IrOp::Call)
-        return "a test does not narrow a property read through an accessor, which runs again at each read";
+    if (operand.kind == ExprKind::Member && (receiver.op == IrOp::VirtualCall || receiver.op == IrOp::Call))
+        return "a test does not narrow a property with a getter, which runs again at each read";
     if (receiver.op == IrOp::Load && receiver.symbol != no_symbol && symbol(receiver.symbol).kind == SymbolKind::Global &&
         !symbol(receiver.symbol).constant)
         return "a test does not narrow a 'let' global, which any call can change";
@@ -233,8 +233,8 @@ Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& o
         if (context.initializer != no_symbol && !context.closure && symbol(context.initializer).kind == SymbolKind::Field)
             // A field initializer has no locals; an earlier `last` field is
             // narrowed there as a local is in a body.
-            error.help("give it to a 'last' field before this one and test that: " + reason + " ('last value: " +
-                       named + "? = " + written.value_or("x") + ";')");
+            error.help("give it to a 'last' field before this one and test that: " + reason + " ('last value = " +
+                       written.value_or("x") + ";')");
         else
             error.help("bind it to a local and test that: " + reason + " ('const value = " + written.value_or("x") +
                        ";')");

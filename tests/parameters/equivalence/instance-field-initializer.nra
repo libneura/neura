@@ -9,7 +9,7 @@ let Base = class (
     export let start: int = 5;
 );
 
-let Box = class : Base (
+let Box = class:Base (
     export let unless: int = 2;
     export let twice: int = instance.unless * 2;
     export let shifted: int = instance.start + instance.twice;
@@ -25,7 +25,7 @@ let Box = class : Base (
     };
 );
 
-export let Main = module : program.Entry (
+export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let box = new Box(10);
         console.print_line(box.unless.to_string() + " " + box.twice.to_string() + " " + box.shifted.to_string());

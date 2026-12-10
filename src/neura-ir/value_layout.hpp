@@ -1,6 +1,5 @@
 #pragma once
 
-#include "class_hooks.hpp"
 #include "containment.hpp"
 
 #include <cstddef>
@@ -30,14 +29,11 @@ struct ValueLayout {
         // type. Each variant uses the first words of each type in payload
         // order; a word that a variant does not use holds zero or nil.
         Enum,
-        // A class handle and the policy of an admitted nil.
-        Reference,
-        // Tag, scalar encoding, text, and root reference (with its nil policy).
+        // Tag, scalar encoding, text, and root reference.
         Any,
     };
 
     Form form = Form::Word;
-    bool carries_policy = false;
     // The type of each word: never a tuple or another several-word value.
     // A pooled word has the type of its first use.
     std::vector<IrType> words;
@@ -103,7 +99,6 @@ private:
     ValueLayout build(const IrType& type, const Span& where);
 
     const IrProgram& program_;
-    HookIndex hooks_;
     IrType any_reference_{TypeKind::Object, "class", no_symbol, {}};
     std::map<SymbolId, std::vector<SymbolId>> variants_;
     std::set<SymbolId> payload_enums_;

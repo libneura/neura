@@ -2,14 +2,12 @@
 #include "util/language_limits.hpp"
 #include "any.hpp"
 #include "attributes.hpp"
-#include "class_hooks.hpp"
 #include "dispatch.hpp"
 #include "conformance.hpp"
 #include "control_flow.hpp"
 #include "definite_assignment.hpp"
 #include "derive_json.hpp"
 #include "float.hpp"
-#include "hook_arguments.hpp"
 #include "host_binding.hpp"
 #include "initialization_order.hpp"
 #include "kernel_signature.hpp"
@@ -976,13 +974,6 @@ private:
     // Startup blocks (Modules.md, Startup blocks); lowering_startup.inc.
     IrNode startup_block(const Statement& stmt, const Context& context);
     static Diagnostic return_in_startup_block(const Statement& stmt);
-    // Class hooks (docs/design/Hooks030.md); lowering_hooks.inc.
-    std::map<SymbolId, const HookClause*> hook_clauses_;
-    void declare_hooks(const Declaration& decl, SymbolId cls);
-    SymbolId synchronized_method(SymbolId cls) const;
-    void lower_hooks(SymbolId cls);
-    static std::string describe_found(const std::string& message);
-    void check_hooked_storage(SymbolId first);
 
     // Records (docs/design/Records030.md). The implementation is in
     // lowering_records.inc.
@@ -1436,7 +1427,6 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         if (symbol(owner).kind == SymbolKind::Interface) declare_requirement_accessors(decl, id);
         else declare_accessors(decl, id);
     }
-    if (!decl.hooks.empty() && kind == SymbolKind::Class) declare_hooks(decl, id);
     attach_tags(program_, id, tag_target(program_, id), decl.record ? record_tags(decl) : decl.tags,
                 decl.name_span.value_or(decl.span), entries_[id].overloads);
     if (kind == SymbolKind::Law) {
@@ -4431,8 +4421,7 @@ IrNode Lowering::conditional(const Expr& expr, Context& context, const IrType* e
 
 // A subject that may be read more than once: a local, a parameter or a
 // constant, or a chain of plain field reads from one (an accessor is a call,
-// and `?.` is not a field read). A class or interface reference is not one:
-// reading it may run a class hook.
+// and `?.` is not a field read).
 bool rereadable_place(const IrProgram& program, const IrNode& node) {
     if (node.op == IrOp::Receiver) return true;
     if (node.op == IrOp::Load && node.symbol < program.symbols.size()) {
@@ -7444,7 +7433,7 @@ void Lowering::lower_declaration(SymbolId id) {
         std::vector<IrNode> initializers;
         std::vector<IrNode> static_initializers;
         // The optional fields that start absent are stored first, so no
-        // initializer, hook or constructor ever reads one unwritten.
+        // initializer or constructor ever reads one unwritten.
         std::vector<IrNode> absent_initializers;
         for (const auto& member : declaration.members) {
             if (member.kind == DeclKind::LawProof || member.cast_target ||
@@ -7473,7 +7462,6 @@ void Lowering::lower_declaration(SymbolId id) {
         }
         initializers.insert(initializers.begin(), std::make_move_iterator(absent_initializers.begin()),
                             std::make_move_iterator(absent_initializers.end()));
-        if (symbol(id).kind == SymbolKind::Class) lower_hooks(id);
         for (const auto& block : declaration.startup_blocks) {
             auto ctx = context(id);
             initializers.push_back(startup_block(block, ctx));
@@ -7748,7 +7736,6 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     for (const auto& entry : entries_) {
         if (entry.singleton_instance != no_symbol) singletons.insert(entry.singleton_instance);
     }
-    check_hooked_storage(linked_symbols);
     lower_static_initializers(program_, singletons, linked_symbols, linked_bodies);
     // The checked tags (Tags.md): #Synchronized, #Immutable, and monitors on
     // what this compilation declared, then #Pure over the whole program. A
@@ -7824,7 +7811,6 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 #include "lowering_optional.inc"
 #include "lowering_any.inc"
 #include "lowering_startup.inc"
-#include "lowering_hooks.inc"
 #include "lowering_lifetime.inc"
 #include "lowering_laws.inc"
 #include "lowering_reserved.inc"

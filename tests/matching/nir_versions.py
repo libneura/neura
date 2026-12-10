@@ -20,9 +20,11 @@ EXPRESSIONS_MINOR = 15
 ANY_MINOR = 12
 NARROWING_MINOR = 16
 # A class, interface or any type is never absent from NeuraIR 1.21 on, so a
-# file that names one is 1.21, and an older one naming it is read with those
-# types as optionals, or refused by name where that cannot be done.
+# file that names one is written as 1.22 (the version without class hooks),
+# and an older one naming it is read with those types as optionals, or
+# refused by name where that cannot be done.
 NON_NULL_MINOR = 21
+WRITTEN_NON_NULL_MINOR = 22
 NON_NULL_REFUSAL = 'NeuraIR before 1.21'
 
 SCOPED = '''import Std.Program as program;
@@ -87,7 +89,7 @@ def main():
             # The standard library links string chains, a NeuraIR 1.15 feature.
             if 'concat_text' in listing.stdout:
                 minimum = maximum = EXPRESSIONS_MINOR
-            if minor == NON_NULL_MINOR:
+            if minor == WRITTEN_NON_NULL_MINOR:
                 downgraded = bytearray(data)
                 downgraded[6:8] = (NON_NULL_MINOR - 1).to_bytes(2, 'little')
                 older = scratch / (name + '.older.nir')
@@ -139,7 +141,7 @@ def main():
                     continue
                 data = image.read_bytes()
                 if int.from_bytes(data[6:8], 'little') != 7:
-                    failures.append(f'any fixture {flags}: hook-free image uses a different minor from NVR 1.7')
+                    failures.append(f'any fixture {flags}: the image uses a different minor from NVR 1.7')
                 images.append(data)
                 for mode in ([], ['--tier=0']):
                     executed = run('run', *mode, str(image))
@@ -147,12 +149,10 @@ def main():
                         failures.append(f'any fixture {flags} {mode}: {executed.stdout} {executed.stderr}')
             if len(images) != 2 or images[0] != images[1]:
                 failures.append(f'any fixture {flags}: source and NIR images differ')
-        # The optional nil policy belongs to the root reference word. The
-        # same inline limit therefore allows 16 or 12 carriers, respectively.
-        for hooked, width, words in ((False, 16, 64), (False, 17, 68), (True, 12, 60), (True, 13, 65)):
+        # An `any` is four words, so the inline limit of 64 words allows 16.
+        for width, words in ((16, 64), (17, 68)):
             source = scratch / 'width.nra'
-            clause = 'let Item = class (| set: value;);' if hooked else ''
-            source.write_text('import Std.Program as program; ' + clause +
+            source.write_text('import Std.Program as program;' +
                               ' let take = func(x: (' + ', '.join(['any'] * width) + ')) {};'
                               ' let App = module:program.Entry (export override let main = func(args: string[])'
                               ' -> program.ExitCode => program.ExitCode.Ok;);')

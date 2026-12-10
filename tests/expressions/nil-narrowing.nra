@@ -8,12 +8,6 @@ let Holder = class (
     export let item: Entry? = nil;
 );
 
-let Hooked = class (
-    | get: instance;
-
-    export last ready = true;
-);
-
 let mutable_global: Entry? = nil;
 last stable_global: Entry? = new;
 
@@ -168,7 +162,7 @@ let shadows = func(entry: Entry?) -> bool {
     return false;
 };
 
-let external_reads = func(holder: Holder, hooks: Hooked?) -> bool {
+let external_reads = func(holder: Holder) -> bool {
     if (holder.item) {
         return (holder.item as Entry).ready;  // maybe-nil item
     }
@@ -177,9 +171,6 @@ let external_reads = func(holder: Holder, hooks: Hooked?) -> bool {
     }
     if (stable_global) {
         return stable_global.ready;  // non-nil stable_global
-    }
-    if (hooks) {
-        return (hooks as Hooked).ready;  // maybe-nil hooks
     }
     return false;
 };

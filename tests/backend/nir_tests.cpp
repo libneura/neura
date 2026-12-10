@@ -450,12 +450,12 @@ NEURA_TEST(nir, minor_version_follows_the_features_used) {
     range[6] = 3;
     expect_nir_error(range, "invalid operation tag 59");
     // A class type is never absent from NeuraIR 1.21 on, so a file that names
-    // one is written as 1.21. An older file that names one is read as it was
-    // written, and whoever links it reads the type as its optional
-    // (Revision 1.21). Lazy statics need a class, so the file that shows
+    // one is written as 1.21, which the writer raises to 1.22. An older file
+    // that names one is read as it was written, and whoever links it reads
+    // the type as its optional (Revision 1.21). Lazy statics need a class, so the file that shows
     // they need 1.5 is the one an older compiler wrote, at 1.5.
     auto statics = write_nir(lower_files({versions / "statics.nra"}));
-    check_equal(static_cast<int>(statics[6]), static_cast<int>(nir_non_null_minor), "a class type requires NeuraIR 1.21");
+    check_equal(static_cast<int>(statics[6]), static_cast<int>(nir_no_hooks_minor), "a class type is written as NeuraIR 1.22");
     statics[6] = nir_non_null_minor - 1;
     read_nir(statics, "statics.nir");
     auto old_statics = read_bytes(versions / "before-tasks" / "statics.nir");
@@ -485,7 +485,7 @@ NEURA_TEST(nir, programs_without_tasks_keep_the_bytes_of_the_previous_writer) {
         {"operators", versions / "operators.nra", 2},
         {"range", versions / "range.nra", 4},
     };
-    // statics.nir names a class, so the current writer writes 1.21 for it;
+    // statics.nir names a class, so the current writer writes 1.22 for it;
     // the reader still reads the old file at its own version.
     {
         const auto old = read_bytes(versions / "before-tasks" / "statics.nir");
@@ -539,10 +539,10 @@ int expected_minor(const IrProgram& program, int feature_minor) {
     for_each_node(program, [&](const IrNode& item) {
         if (item.op == IrOp::ConcatText || item.op == IrOp::TypeOf)
             minor = std::max(minor, static_cast<int>(nir_expressions_minor));
-        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_non_null_minor));
+        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
     });
     for (const auto& item : program.symbols)
-        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_non_null_minor));
+        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
     if (!program.nil_bindings.empty() || !program.nil_results.empty() || !program.non_nil_uses.empty())
         minor = std::max(minor, static_cast<int>(nir_narrowing_minor));
     return minor;
@@ -618,11 +618,12 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
     });
     check(requests > 0 && request_arms > 0, "request operations and request arms were lowered");
     const auto bytes = write_nir(program);
-    // The program names class types, which NeuraIR 1.21 makes never absent.
-    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_non_null_minor), "started requests are written as 1.21");
+    // The program names class types, which NeuraIR 1.21 makes never absent;
+    // such a file is written as 1.22.
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_no_hooks_minor), "started requests are written as 1.22");
     std::uint16_t minor = 0;
     const auto read = read_nir(bytes, "started.nir", &minor);
-    check_equal(static_cast<int>(minor), static_cast<int>(nir_non_null_minor), "minor version read");
+    check_equal(static_cast<int>(minor), static_cast<int>(nir_no_hooks_minor), "minor version read");
     check(same_program(program, read), "a 1.20 program round-trips: " + mismatch);
     check(write_nir(read) == bytes, "a 1.20 program is rewritten byte for byte");
 
@@ -633,9 +634,9 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
 
     // Without the starting binding and the request nodes, the file is older.
     const auto plain = lower_files({environment.fixtures() / "concurrency" / "discard.nra"});
-    // (A class type in it makes it 1.21, which is not about started requests.)
+    // (A class type in it makes it 1.22, which is not about started requests.)
     const auto plain_minor = write_nir(plain)[6];
-    check(plain_minor < nir_started_minor || plain_minor == nir_non_null_minor,
+    check(plain_minor < nir_started_minor || plain_minor == nir_no_hooks_minor,
           "a program without started requests stays below 1.20");
 
     // A select whose send arm sends the constant 4 is not a request arm.
@@ -1121,6 +1122,59 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
     }
 }
 
+// Tags 64 and 65 were the class hook events, which no file holds: the
+// reader refuses them in a file of the current version, as it does in older
+// ones, while tag 66 (AnyPack) beside them reads.
+NEURA_TEST(nir, the_retired_hook_event_tags_are_refused) {
+    IrProgram program;
+    program.symbols.push_back(IrSymbol{SymbolKind::Function, "f", {}, no_symbol, no_symbol, no_symbol, {}, {}, {}, {},
+                                       false, false, false, true});
+    IrNode packed{};
+    packed.op = IrOp::AnyPack;
+    program.bodies.push_back({0, {packed}});
+    auto bytes = write_nir(program);
+    IrProgram other = program;
+    other.bodies.front().instructions.front().op = IrOp::AnyTag;
+    const auto tagged = write_nir(other);
+    const auto at = std::mismatch(bytes.begin(), bytes.end(), tagged.begin()).first - bytes.begin();
+    check(bytes[static_cast<std::size_t>(at)] == 66, "the raw tag of AnyPack");
+    bytes[6] = static_cast<std::uint8_t>(nir_minor_version);
+    read_nir(bytes, "current.nir");
+    for (const auto retired : {64, 65}) {
+        auto invalid = bytes;
+        invalid[static_cast<std::size_t>(at)] = static_cast<std::uint8_t>(retired);
+        expect_nir_error(invalid, "invalid operation tag " + std::to_string(retired));
+    }
+}
+
+NEURA_TEST(nir, operation_tags_keep_their_numbers_without_the_hook_events) {
+    // The tags as the 0.3.1 pre-release compiler (commit 81ed2a2a3) numbered
+    // them. 64 and 65 were the class hook events and stay unused; every
+    // other operation keeps its tag, so released files read unchanged.
+    const std::vector<std::pair<IrOp, int>> tags{
+        {IrOp::Initialize, 0}, {IrOp::Store, 1}, {IrOp::Load, 2}, {IrOp::Reference, 3}, {IrOp::Receiver, 4},
+        {IrOp::Field, 5}, {IrOp::Index, 6}, {IrOp::Collection, 7}, {IrOp::Integer, 8}, {IrOp::Float, 9},
+        {IrOp::String, 10}, {IrOp::Boolean, 11}, {IrOp::Unary, 12}, {IrOp::Binary, 13}, {IrOp::ShortCircuit, 14},
+        {IrOp::Call, 15}, {IrOp::VirtualCall, 16}, {IrOp::ExternalCall, 17}, {IrOp::BaseInitialize, 18},
+        {IrOp::Allocate, 19}, {IrOp::Length, 20}, {IrOp::Append, 21}, {IrOp::RemoveAt, 22}, {IrOp::Return, 23},
+        {IrOp::Block, 24}, {IrOp::Branch, 25}, {IrOp::Loop, 26}, {IrOp::Break, 27}, {IrOp::Continue, 28},
+        {IrOp::Destroy, 29}, {IrOp::Discard, 30}, {IrOp::Convert, 31}, {IrOp::CollectionVersion, 32},
+        {IrOp::Fail, 33}, {IrOp::Tuple, 34}, {IrOp::Project, 35}, {IrOp::EnumConstruct, 36}, {IrOp::EnumTag, 37},
+        {IrOp::EnumProject, 38}, {IrOp::ComparisonChain, 39}, {IrOp::ScopedValue, 40}, {IrOp::SelectValue, 41},
+        {IrOp::MakeClosure, 42}, {IrOp::CallClosure, 43}, {IrOp::TextLength, 44}, {IrOp::TextByteAt, 45},
+        {IrOp::TextSlice, 46}, {IrOp::TextFromUtf8, 47}, {IrOp::TextEqual, 48}, {IrOp::ReinterpretFloat, 49},
+        {IrOp::TrapMessage, 50}, {IrOp::Nil, 51}, {IrOp::ClassHash, 52}, {IrOp::ClassText, 53}, {IrOp::ClassIs, 54},
+        {IrOp::ClassCast, 55}, {IrOp::ValueEquals, 56}, {IrOp::ValueHash, 57}, {IrOp::ValueText, 58},
+        {IrOp::RepeatCollection, 59}, {IrOp::ReferencePlace, 60}, {IrOp::TaskScope, 61}, {IrOp::Spawn, 62},
+        {IrOp::SchedulerCall, 63}, {IrOp::AnyPack, 66}, {IrOp::AnyTag, 67}, {IrOp::AnyUnpack, 68},
+        {IrOp::ConformanceCall, 69}, {IrOp::Cleanup, 70}, {IrOp::Pending, 71}, {IrOp::Yield, 72},
+        {IrOp::ConcatText, 73}, {IrOp::TypeOf, 74}, {IrOp::Reflect, 75}, {IrOp::RetainCellStorage, 76},
+        {IrOp::RetainObjectStorage, 77}, {IrOp::RegisterSoftCell, 78}};
+    for (const auto& [op, tag] : tags)
+        check_equal(static_cast<int>(op), tag, "the tag of operation " + std::to_string(tag));
+    check_equal(tags.size(), static_cast<std::size_t>(IrOp::RegisterSoftCell) - 1, "every operation is listed");
+}
+
 NEURA_TEST(nir, linking_coalesces_shared_definitions_and_preserves_metadata) {
     const auto shared = R"(
         export let Shared = module (
@@ -1483,49 +1537,6 @@ IrProgram attributed_function(std::vector<IrAttribute> attributes) {
 }
 
 } // namespace
-
-// Before hooked admissions were executable, omitted nil defaults already
-// carried the call span and the formal's recorded default in the artifact.
-NEURA_TEST(nir, calls_with_older_nil_defaults_keep_hook_order) {
-    const auto directory = environment.source_dir / "tests" / "parameters" / "equivalence";
-    for (const auto name : {"hook-order", "hook-spawn"}) {
-        const auto source = directory / (std::string(name) + ".nra");
-        auto program = lower_files({source});
-        std::size_t omitted = 0;
-        // An omitted nil default is the marked nil of a class parameter, or
-        // the None of a `C?` parameter, which has the call's own span (a
-        // spawned call's task closure captures it) until the one-word
-        // erasure makes it nil. Older IR has neither mark.
-        const std::function<void(IrNode&, const IrNode*)> legacy = [&](IrNode& node, const IrNode* call) {
-            const auto call_span = [&] {
-                return call->op == IrOp::MakeClosure ||
-                       (node.span.file == call->span.file && node.span.offset == call->span.offset &&
-                        node.span.length == call->span.length);
-            };
-            if (node.op == IrOp::Nil && node.text == "$default_nil") {
-                node.text.clear();
-                ++omitted;
-            } else if (call && node.op == IrOp::EnumConstruct && node.operands.empty() &&
-                       node.symbol < program.symbols.size() && program.symbols[node.symbol].name == "None" &&
-                       call_span()) {
-                ++omitted;
-            }
-            const bool calls = node.op == IrOp::Call || node.op == IrOp::VirtualCall || node.op == IrOp::Allocate ||
-                               (node.op == IrOp::MakeClosure && node.text == "$task_closure");
-            for (auto& operand : node.operands) legacy(operand, calls ? &node : nullptr);
-            for (auto* region : {&node.body, &node.alternative})
-                for (auto& child : *region) legacy(child, nullptr);
-        };
-        for (auto& body : program.bodies) for (auto& instruction : body.instructions) legacy(instruction, nullptr);
-        check(omitted > 0, "the program omits nil defaults");
-        const auto restored = read_nir(write_nir(program), source.string());
-        const auto image = nvr::load(nvr::encode(backend::build(restored).image));
-        const auto run = run_captured(image);
-        check(run.result.completed, describe_trap(run.result, image));
-        const auto expected = read_bytes(directory / (std::string(name) + ".expected"));
-        check_equal(run.output, std::string(expected.begin(), expected.end()), name);
-    }
-}
 
 NEURA_TEST(nir, attribute_registry_matches_its_documentation) {
     struct Row {
@@ -2141,46 +2152,14 @@ NEURA_TEST(nir, a_reference_unpacks_from_any_as_the_root_class) {
     expect_issue(program, "expected the root class");
 }
 
-// ---- Class hooks (docs/design/Hooks030.md) --------------------------------
-//
-// A module that declares a class hook clause is written with the hooks minor
-// version and reads back equal; a reader of an older minor version refuses
-// it, and a hook-free program keeps its version.
-NEURA_TEST(nir, class_hooks_are_written_with_their_minor_version) {
-    auto program = lower_files({backend_dir(environment) / "nir-versions" / "hooks.nra"});
-    const auto bytes = write_nir(program);
-    check_equal(static_cast<int>(bytes[6]), expected_minor(program, nir_hooks_minor),
-                "the class hook program uses the version required by its features");
-    const auto read = read_nir(bytes, "hooks.nir");
-    check(write_nir(read) == bytes, "a module with class hooks round-trips");
-    std::size_t hooks = 0;
-    for (const auto& item : read.symbols) {
-        if (has_attribute(item, AttributeId::HookOf)) ++hooks;
-    }
-    check_equal(hooks, std::size_t{3}, "hook functions that read back");
-    // The hook's inferred result summary can raise the version of the source fixture.
-    program.nil_bindings.clear();
-    program.nil_results.clear();
-    program.non_nil_uses.clear();
-    // A class hook needs a class, whose type makes the file 1.21.
-    auto older = write_nir(program);
-    check_equal(static_cast<int>(older[6]), expected_minor(program, nir_hooks_minor),
-                "class hooks alone need their own minor version");
-    older[6] = static_cast<std::uint8_t>(nir_hooks_minor - 1);
-    expect_nir_error(older, "class hooks require NeuraIR format 1." + std::to_string(nir_hooks_minor));
-    auto newer = bytes;
-    newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
-    expect_nir_error(newer, "is not supported");
-    const auto unhooked = lower_files({backend_dir(environment) / "nir-versions" / "attributes.nra"});
-    const auto plain = write_nir(unhooked);
-    check_equal(static_cast<int>(plain[6]), expected_minor(unhooked, 10), "a program without hooks keeps its version");
-}
-
-// A hook needs a class, so a written program with hooks is 1.21; a file
-// that carries a hook attribute and names no class type (a function of the
-// range program marked as a hook of its module) still reaches the hooks
-// refusal of an older version.
-NEURA_TEST(nir, a_hook_attribute_needs_the_hooks_minor_version_without_class_types) {
+// Class hooks were removed in 0.3.1. The writer never writes a hook
+// attribute. A file of 1.22, or before 1.11, that holds one is malformed; a
+// file of 1.11 to 1.21 that holds one, such as hooks-prerelease.nir, which
+// the 0.3.1 pre-release compiler wrote from a module with a class hook as
+// NeuraIR 1.16, is refused as removed, before a linker would read its class
+// types as optionals. A copy declaring 1.15, the highest version 0.3.0
+// wrote, stands for a 0.3.0 artifact.
+NEURA_TEST(nir, class_hook_attributes_are_refused) {
     auto hooked = lower_files({backend_dir(environment) / "nir-versions" / "range.nra"});
     const auto function = std::ranges::find_if(hooked.symbols, [](const IrSymbol& item) {
         return item.kind == SymbolKind::Function && item.owner != no_symbol;
@@ -2189,12 +2168,35 @@ NEURA_TEST(nir, a_hook_attribute_needs_the_hooks_minor_version_without_class_typ
     if (function == hooked.symbols.end()) return;
     set_attribute(*function, AttributeId::HookOf,
                   attribute_list({attribute_symbol(function->owner), attribute_unsigned(0)}));
-    auto bytes_without_classes = write_nir(hooked);
-    check_equal(static_cast<int>(bytes_without_classes[6]), expected_minor(hooked, nir_hooks_minor),
-                "a hook attribute without a class type is written with the hooks minor version");
-    bytes_without_classes[6] = static_cast<std::uint8_t>(nir_hooks_minor - 1);
-    expect_nir_error(bytes_without_classes,
-                     "class hooks require NeuraIR format 1." + std::to_string(nir_hooks_minor));
+    try {
+        write_nir(hooked);
+        check(false, "a hook attribute is written");
+    } catch (const NirError& error) {
+        check(std::string(error.what()).find("class hooks were removed in 0.3.1 and are not written") !=
+                  std::string::npos,
+              error.what());
+    }
+
+    const auto released = read_bytes(backend_dir(environment) / "nir-versions" / "hooks-prerelease.nir");
+    check_equal(static_cast<int>(released[6]), 16, "the pre-release artifact is NeuraIR 1.16");
+    const std::string removed = "class hooks were removed in 0.3.1; rebuild the source without them";
+    expect_nir_error(released, removed);
+    auto as_030 = released;
+    as_030[6] = 15;
+    expect_nir_error(as_030, removed);
+    auto first = released;
+    first[6] = static_cast<std::uint8_t>(nir_retired_hooks_minor);
+    expect_nir_error(first, removed);
+    auto before = released;
+    before[6] = static_cast<std::uint8_t>(nir_retired_hooks_minor - 1);
+    expect_nir_error(before, "hook attributes do not exist in NeuraIR format 1." +
+                                 std::to_string(nir_retired_hooks_minor - 1));
+    auto non_null = released;
+    non_null[6] = static_cast<std::uint8_t>(nir_non_null_minor);
+    expect_nir_error(non_null, removed);
+    auto current = released;
+    current[6] = static_cast<std::uint8_t>(nir_no_hooks_minor);
+    expect_nir_error(current, "hook attributes do not exist in NeuraIR format 1." + std::to_string(nir_no_hooks_minor));
 }
 
 // Every type in `program` that NeuraIR 1.21 makes never absent, replaced
@@ -2250,7 +2252,7 @@ void erase_class_types(IrProgram& program) {
 NEURA_TEST(nir, a_scoped_return_needs_the_any_minor_version_without_class_types) {
     auto program = lower_files({backend_dir(environment) / "nir-versions" / "scoped-return.nra"});
     auto bytes = write_nir(program);
-    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_non_null_minor), "the linked library makes the file 1.21");
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_no_hooks_minor), "the linked library makes the file 1.22");
     erase_class_types(program);
     std::erase_if(program.bodies, [&](const IrBody& body) {
         return body.owner >= program.symbols.size() || program.symbols[body.owner].owner != 0;
@@ -3591,9 +3593,9 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
         ++cases;
         const auto minor = written_minor(all);
         if (whole) std::cout << "nir strip: " << name << ": written at 1." << minor << " without its metadata\n";
-        // A file that names a class type is 1.21, where it is never absent.
+        // A file that names a class type is 1.22, where it is never absent.
         if (!whole && below_1_6.contains(name))
-            check(minor < 6 || minor == nir_non_null_minor,
+            check(minor < 6 || minor == nir_no_hooks_minor,
                   name + " without any metadata is written at 1." + std::to_string(minor));
         judge(name + " without any metadata (format 1." + std::to_string(minor) + ")", message, removed);
     }

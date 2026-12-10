@@ -534,8 +534,6 @@ add_library(neura_compiler STATIC
     src/neura-ir/reflect.cpp
     src/neura-ir/containment.cpp
     src/neura-ir/inline_limit.cpp
-    src/neura-ir/hook_arguments.cpp
-    src/neura-ir/class_hooks.cpp
     src/neura-ir/value_layout.cpp
     src/neura-ir/storage.cpp
     src/neura-ir/static_initialization.cpp
@@ -1904,7 +1902,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME stdlib-random-prediction COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/random/prediction/prediction.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-random-prediction PROPERTIES TIMEOUT 300)
-    foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_hooks lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
+    foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_startup lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py")
             add_test(NAME tooling-${suite} COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py" "$<TARGET_FILE:neura>")
@@ -2193,9 +2191,22 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME hook-operations COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/hooks/operations.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_test(NAME hook-references COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/hooks/references.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(hook-operations hook-references PROPERTIES TIMEOUT 300)
+    set_tests_properties(hook-operations PROPERTIES TIMEOUT 300)
+
+    # The reference state forms of class hooks in images before NVR 1.16: the
+    # loader's refusals, and the run-time policy cast and fallback reads in
+    # every execution mode.
+    add_test(NAME hook-forms COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/hooks/forms.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(hook-forms PROPERTIES TIMEOUT 300)
+
+    # A class hook image in the 0.3.0 format (NVR 1.9) still runs in every
+    # execution mode and reads in the tools (docs/runtime/NVR.md, Class hooks).
+    add_test(NAME released-hooks030 COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/released/hooks030.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(released-hooks030 PROPERTIES TIMEOUT 300)
 
     add_executable(neura_island_lexer_tests tests/lexer/html_island_tests.cpp)
     target_link_libraries(neura_island_lexer_tests PRIVATE neura_compiler)
@@ -2388,7 +2399,6 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/ir-optimization/summaries_tests.cpp
         tests/ir-optimization/evaluator.cpp
         tests/ir-optimization/float_reference.cpp
-        tests/ir-optimization/hooks_tests.cpp
         tests/ir-optimization/main.cpp
         tests/ir-optimization/pass_tests.cpp
         tests/ir-optimization/structure_tests.cpp
@@ -2401,7 +2411,7 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     # Each suite is a separate test, so a failure names the kind of evidence
     # that broke.
-    foreach(suite IN ITEMS structure verifier behavior concurrency hooks)
+    foreach(suite IN ITEMS structure verifier behavior concurrency)
         add_test(NAME ir-optimization-${suite}
             COMMAND neura_ir_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
     endforeach()

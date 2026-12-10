@@ -232,7 +232,7 @@ def qualify(neura, native, work):
     adversarial = FIXTURES / "adversarial.nra"
     cases = [trap(adversarial, f"// trap: {name}", name, stdout) for name, stdout in (
         ("reassignment", "17\n"), ("loop", "17\n"), ("closure", "17\n"), ("alias", ""),
-        ("mutable-field", ""), ("global", ""), ("getter", ""), ("generic", ""),
+        ("mutable-field", ""), ("global", ""), ("generic", ""),
         ("task-argument", ""), ("task-result", ""),
     )]
     cases.append(trap(adversarial, "// trap: explicit-guard", "explicit-guard", status=134,

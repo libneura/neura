@@ -360,8 +360,8 @@ private:
         case IrOp::TextSlice: case IrOp::TextFromUtf8: case IrOp::TextEqual: case IrOp::ReinterpretFloat:
         case IrOp::TrapMessage: case IrOp::Nil: case IrOp::ClassHash: case IrOp::ClassText:
         case IrOp::ValueEquals: case IrOp::ValueHash: case IrOp::ValueText: case IrOp::ReferencePlace:
-        case IrOp::TaskScope: case IrOp::Spawn: case IrOp::SchedulerCall: case IrOp::HookRead:
-        case IrOp::HookAdmit: case IrOp::AnyPack: case IrOp::AnyTag: case IrOp::Cleanup: case IrOp::Yield:
+        case IrOp::TaskScope: case IrOp::Spawn: case IrOp::SchedulerCall:
+        case IrOp::AnyPack: case IrOp::AnyTag: case IrOp::Cleanup: case IrOp::Yield:
         case IrOp::ConcatText: case IrOp::TypeOf: case IrOp::Reflect: case IrOp::RetainCellStorage:
         case IrOp::RetainObjectStorage: case IrOp::RegisterSoftCell:
             return Yield::Nothing;

@@ -1,4 +1,0 @@
-// 'override' before the hook clause's word and again after a dot (E0274).
-let Session = class (
-    | override get.override: instance;
-);

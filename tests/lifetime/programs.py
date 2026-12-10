@@ -83,11 +83,13 @@ LIFETIME_MINOR = 14
 EXPRESSIONS_MINOR = 15
 NIL_METADATA_MINOR = 16
 # NeuraIR 1.21 (nir_non_null_minor): a file that names a class, interface or
-# `any` type is written as 1.21, since a reader of an older file reads such a
-# type as its optional (docs/NirFormat.md, Revision 1.21). Every fixture links
+# `any` type is written as 1.22, the version without class hooks, since a
+# reader of a file before 1.21 reads such a type as its optional
+# (docs/NirFormat.md, Revision 1.21). Every fixture links
 # a library class, so its minor no longer tells which operations it uses; the
 # listing does, and a copy marked 1.20 must not read as the same program.
 NON_NULL_MINOR = 21
+WRITTEN_NON_NULL_MINOR = 22
 NON_NULL_ERROR = 'NeuraIR before 1.21'
 EXPRESSIONS = re.compile(r'^[ \t]+(?:concat_text|type_of)\b', re.MULTILINE)
 LIFETIME = re.compile(r'^[ \t]+(?:cleanup|pending|yield)\b| @generator\.resume\(', re.MULTILINE)
@@ -143,7 +145,7 @@ def check_minor(module, plain, failures):
         failures.append(f'{module.stem}: expected {expected} in the emitted NeuraIR')
 
     older = module.with_suffix('.older.nir')
-    if minor == NON_NULL_MINOR:
+    if minor == WRITTEN_NON_NULL_MINOR:
         data[6:8] = (NON_NULL_MINOR - 1).to_bytes(2, 'little')
         older.write_bytes(data)
         downgraded = run(['emit-ir', '--no-optimize', str(older)])

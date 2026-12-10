@@ -52,12 +52,15 @@ inline constexpr std::uint16_t nir_non_null_minor = 21;
 // The highest minor version this code reads and writes. The writer emits the
 // lowest minor version that can represent the program, so a program that
 // uses no newer feature is written as 1.0.
-inline constexpr std::uint16_t nir_minor_version = nir_non_null_minor;
-
-// The minor version that adds class hooks (docs/design/Hooks030.md): the
-// attributes hook.get, hook.set and hook.of. A module that declares a clause
-// is written with it, so that an older reader refuses the module.
-inline constexpr std::uint16_t nir_hooks_minor = 11;
+inline constexpr std::uint16_t nir_minor_version = 22;
+// The minor version that added the class hook attributes hook.get, hook.set
+// and hook.of; a file before it cannot carry them.
+inline constexpr std::uint16_t nir_retired_hooks_minor = 11;
+// The minor version in which class hooks are gone (0.3.1). The hook
+// attributes, which 1.11 to 1.21 carried, are malformed in it and before
+// 1.11; in a file of 1.11 to 1.21 they are refused as removed. A file that
+// needs 1.21 is written as this version, so a 0.3.0 reader refuses it.
+inline constexpr std::uint16_t nir_no_hooks_minor = nir_minor_version;
 
 std::vector<std::uint8_t> write_nir(const IrProgram& program);
 

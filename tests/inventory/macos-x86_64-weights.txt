@@ -25,7 +25,6 @@ reflect-boundary 594
 app-ui-reconcile 535
 lifetime-programs-events-owned 519
 lifetime-programs-region-scope 476
-lifetime-programs-hook-yield 467
 lifetime-programs-region-return-cleanup 463
 lifetime-programs-iterator-owned 459
 lifetime-programs-region-cleanup 457
@@ -106,7 +105,6 @@ backend-encoding-deflate-internal 63
 stdlib-integers 62
 server-host 61
 stdlib-strings 60
-hook-references 59
 stdlib-instant 59
 nir-corpus-subset 59
 stdlib-json 58
@@ -191,7 +189,6 @@ project-new 17
 stdlib-local-time 17
 stdlib-ui-values 16
 lifetime-programs-generator-regions 16
-lifetime-programs-hook-using 16
 stdlib-logger 16
 stdlib-net-http-cache 16
 nir-link 16
@@ -239,7 +236,6 @@ lifetime-programs-propagation-cleanup 9
 stdlib-fs 9
 backend-each 9
 lifetime-programs-defer-lifecycle 9
-lifetime-programs-hook-defer 9
 backend-circuits 9
 expressions-nil-intentional 9
 stdlib-sha256 9
@@ -292,6 +288,8 @@ stdlib-environment 4
 ui-records 4
 diagnostics-fix-retired 4
 hook-operations 4
+hook-forms 5
+released-hooks030 3
 matching-nir 3
 expressions-nil-table 3
 stdlib-lists 3
@@ -303,13 +301,13 @@ tools-components 3
 stdlib-dynamic-foreign-values 3
 ui-names 3
 stdlib-net-socket-ebpf 3
-ui-hooks 3
 stdlib-net-socket-raw 3
 ui-components 3
 concurrency-parallel-globals 2
 stdlib-install 2
 stdlib-hex 2
 tooling-lsp_parameters 2
+tooling-lsp_startup 1
 ui-parameters 2
 app-ui-trace 2
 ui-lists 2
@@ -350,7 +348,6 @@ app-frozen-storage 1
 lifetime-nir-checks 1
 lifetime-nir-minimum 1
 parallel-heap-clamp 1
-tooling-lsp_hooks 1
 stdlib-comparators 1
 reflect-json-bridge-check 1
 ui-classes 1
@@ -401,7 +398,6 @@ neura-libclang-load 1
 project-resolve 1
 image-fuzz-corpus 1
 kernel-fuzz 1
-ir-optimization-hooks 1
 service-unit-environment 1
 specialization-growing-arguments 1
 kernels-math 1

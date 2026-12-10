@@ -103,7 +103,7 @@ FEATURES = [
     "int-widths", "loops", "recursion", "mutual-recursion", "classes", "absent-optional", "destroy",
     "interfaces", "closures", "arrays", "lists", "index-fault", "text", "slice", "kernel", "floats", "nan",
     "tasks", "channels", "fault-path", "nan-payloads", "nan-stores", "nan-to-bits", "nan-negate-abs",
-    "sqrt-special", "tuples", "enums", "class-hooks", "any", "expressions",
+    "sqrt-special", "tuples", "enums", "any", "expressions",
 ]
 
 
@@ -1107,77 +1107,6 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     p.calls.append(k)
 
 
-def section_class_hooks(p, k):
-    """Carry live and nil policies through calls, inline values and collection elements."""
-    p.feature("class-hooks", "classes", "lists", "arrays", "tuples")
-    codes = p.random.sample(range(1, 24), 5)
-    p.declarations.append(fill("""let S${k}Item = class (
-    | get: {
-        if (instance != nil) {
-            instance.gets = mix(instance.gets, $b);
-        }
-        return instance;
-    };
-    | set: {
-        if (instance != nil) {
-            instance.sets = mix(instance.sets, $d);
-        } else if (value != nil) {
-            value.sets = mix(value.sets, $c);
-        }
-        return value;
-    };
-
-    export let gets: int64 = 0;
-    export let sets: int64 = 0;
-    export let alternate_sets: int64 = 0;
-    export let code = func() -> int64 => $b;
-);
-
-let S${k}Alternate = class:S${k}Item (
-    | override set: {
-        if (value != nil) {
-            value.alternate_sets = mix(value.alternate_sets, $e);
-        } else if (instance != nil) {
-            instance.alternate_sets = mix(instance.alternate_sets, $a);
-        }
-        return value;
-    };
-);
-
-let s${k}_pass = func(value: S${k}Item?) -> S${k}Item? => value;
-
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let previous: S${k}Item? = nil;
-    last saved: S${k}Item?[list] = new;
-    last owned: S${k}Item[list] = new;
-    for (let i = 0; i < size; i++) {
-        last value: S${k}Item = if (i % 3 == 0) new S${k}Item() else new S${k}Alternate();
-        owned.append(value);
-        last row: S${k}Item?[] = [value, previous];
-        previous = s${k}_pass(row[i % 2]);
-        last pair: (S${k}Item?, int32) = (previous, i);
-        saved.append(pair[0]);
-        saved[i] = if (i % 2 == 0) nil else row[0];
-    }
-    let total: int64 = 0;
-    for (let value in saved) {
-        if (value != nil) {
-            total = mix(total, value.code());
-        }
-    }
-    let trace: int64 = 0;
-    for (let value in owned) {
-        trace = mix(trace, value.gets);
-        trace = mix(trace, value.sets);
-        trace = mix(trace, value.alternate_sets);
-    }
-    console.println("s$k class hooks {} {}", trace, total);
-    return mix(trace, total);
-};
-""", k=k, a=codes[0], b=codes[1], c=codes[2], d=codes[3], e=codes[4]))
-    p.calls.append(k)
-
-
 SECTIONS = [
     (section_integers, 100),
     (section_loops, 80),
@@ -1283,7 +1212,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     p.calls.append(k)
 
 
-def build_program(seed, *, class_hooks=False, any_values=True):
+def build_program(seed, *, any_values=True):
     """The program for a seed: its source text and the argument list to run it with."""
     p = Program(seed)
     p.use("console", "program", "int32s", "result")
@@ -1331,16 +1260,6 @@ def build_program(seed, *, class_hooks=False, any_values=True):
         k = p.next_id
         p.next_id += 1
         section_enums(p, k)
-        p.calls.remove(k)
-        p.calls.insert(0, k)
-    # The old oracle can compare the common corpus by omitting this section. It is off by default: its hook
-    # clauses test their never-absent instance and value for nil, which only hook code may see absent, and class
-    # hooks are being removed in 0.3.1 (Status.md, Optional types).
-    p.random = random.Random(f"class hooks {seed}")
-    if class_hooks and p.chance(50):
-        k = p.next_id
-        p.next_id += 1
-        section_class_hooks(p, k)
         p.calls.remove(k)
         p.calls.insert(0, k)
     # Its own random stream leaves the earlier corpus unchanged when omitted.

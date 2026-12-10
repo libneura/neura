@@ -50,7 +50,7 @@ The rest insert, erase or truncate.
 | `results` | Overwrites the result type and result-word fields of the first function record in the `FUNC` section, which the writer never encodes out of range |
 | `append-run` | Swaps an operand of an existing `append-run` exit for another value of its type, or changes its kind; otherwise plants one with typed operands. Since the loader checks that a run is its loop's (NVR.md, "Managed list runs"), most of these are rejected there, so this focus now mostly tests that check; `clamps` covers the runtime's batches |
 | `kernels` | Swaps an operand of an existing kernel exit, or plants a kernel exit and a `KERN` entry naming a real kernel with random types |
-| `hooks` | Plants `hook-enter` and `hook-leave` exits with typed operands |
+| `hooks` | Plants the class hook forms of images before NVR 1.16 with typed operands: `hook-enter` and `hook-leave`, field and global reads with a fallback, writes of a whole field, global or element, and casts that check a nil's policy word |
 
 ## Running it
 
@@ -58,6 +58,7 @@ Seeds are `.nvr` files. `make-seeds.py` builds them:
 
 - the trap cases of `tests/backend/runtime-checks`, assembled;
 - a few programs, including `seeds/append-runs.nra`, whose standard-library helpers the converter turns into `append-run` exits;
+- `tests/backend/released/hooks030.nvr`, and one image per class hook form cut from it, which keeps the first exit of that form and turns the other hook exits into continues;
 - a copy of `corpus/`.
 
 A sanitized build (`-fsanitize=address,undefined`, as in Tier 2's sanitizer shards) in `build-asan/` makes each memory error a crash that the campaign records:

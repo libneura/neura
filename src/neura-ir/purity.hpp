@@ -59,7 +59,6 @@ namespace neura {
 // with its concrete type.
 bool immutable_type(const IrProgram& program, const IrType& type);
 
-class HookIndex;
 
 class PurityAnalysis {
 public:
@@ -143,7 +142,7 @@ public:
     // (a number, or nothing). `Borrowed` names the slot (0 is the receiver,
     // k is parameter k-1) whose object graph the result lies in.
     enum class Ownership : std::uint8_t { Fresh, Borrowed, Static, Unknown };
-    enum class Fact : std::uint8_t { Allocation, Traps, Host, Scheduler, ClassInit, Hooks };
+    enum class Fact : std::uint8_t { Allocation, Traps, Host, Scheduler, ClassInit };
     // The four flags that the optimizer's EffectAnalysis has always assumed
     // for a call: virtual calls resolved only for a module whose target is
     // fixed, no constructor effects at an allocation, and every function
@@ -166,9 +165,6 @@ public:
         std::optional<Cause> host;
         std::optional<Cause> scheduler;
         std::optional<Cause> class_init;
-        // A class hook clause that is not identity may run: the event, or
-        // the call that reaches one (docs/design/Hooks030.md, Summaries).
-        std::optional<Cause> hooks;
         OptimizerFlags optimizer;
         // What the call stores where no slot names it (a global, a place of
         // unknown identity) and what it hands to code the analysis cannot
@@ -236,15 +232,10 @@ private:
     void finish(SymbolId function, Summary& summary) const;
     std::optional<Impure> chain(SymbolId function, bool rendering, const std::set<std::size_t>& ignored) const;
 
-    // The clause functions a HookRead or HookAdmit may run (class_hooks.hpp).
-    std::vector<SymbolId> hook_targets(const IrNode& node) const;
-
     const IrProgram& program_;
     std::function<bool(SymbolId)> opaque_;
     DispatchTargets dispatch_;
     ModuleDispatch modules_;
-    // Built only for a program whose class hook events are elaborated.
-    std::shared_ptr<const HookIndex> hooks_;
     std::map<SymbolId, std::vector<const IrBody*>> bodies_;
     std::map<SymbolId, Summary> summaries_;
     mutable std::map<std::string, bool> immutable_;

@@ -1,0 +1,15 @@
+// The extension set of admission-extension.nra (docs/design/Calls030.md).
+import Std.Io.Console as console;
+
+let Joins = module (
+    export let Pair = class (
+        export last label: string;
+        export let init = func(label: string) => set;
+    );
+    export extension let join = func(pair: Pair, left: string, right: string) -> string {
+        console.print_line("call join");
+        return left + pair.label + right;
+    };
+    export extension let wrap = func(text: string, open: string, close: string = ")") -> string =>
+        open + text + close;
+);

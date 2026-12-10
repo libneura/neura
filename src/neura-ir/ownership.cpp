@@ -282,8 +282,6 @@ private:
         if (through.empty() || first.offset != borrow.literal->span.offset) {
             changed(first, through.empty()             ? std::string("changed here")
                            : through.front() == "$invoke" ? std::string("changed by the callback this call runs")
-                           : through.front() == "$class_set" ? std::string("changed by the set clause this store runs")
-                           : through.front() == "$class_get" ? std::string("changed by the get clause this read runs")
                                                           : "changed by the call of '" + through.front() + "' here",
                     borrow, target, through.empty() ? std::optional<Span>{} : std::optional<Span>{reason.span});
         }

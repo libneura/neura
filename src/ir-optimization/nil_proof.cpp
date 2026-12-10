@@ -306,7 +306,7 @@ private:
             flow.non_nil.clear();
             return false;
         default:
-            // This includes hook results, globals by indirection, field
+            // This includes globals by indirection, field
             // mutation, destruction, scheduler operations and unknown calls.
             flow.non_nil.clear();
             return false;

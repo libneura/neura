@@ -1020,6 +1020,132 @@ NEURA_TEST(format, aggregate_elements_are_validated) {
     // (Kernel signatures are checked against a table, in kernel_tests.cpp.)
 }
 
+// Class hooks were removed in 0.3.1, and NVR 1.16 holds none of their
+// operations or reference state forms. tests/backend/released/hooks030.nvr,
+// an NVR 1.9 image built from source with class hooks, holds every form.
+// Each forged image keeps one exit of one form and turns every other hook
+// exit into a plain continue; declared 1.9 it loads, declared 1.16 the
+// loader refuses that exit. The writer refuses to write such an image as
+// 1.16 and keeps a 1.15 one at 1.15.
+NEURA_TEST(format, class_hook_forms_are_refused_from_version_1_16) {
+    std::ifstream stream(environment.source_dir / "tests" / "backend" / "released" / "hooks030.nvr", std::ios::binary);
+    const Bytes released{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    const auto image = nvr::load(released);
+    check_equal(image.minor_version, std::uint16_t{9}, "the released image declares 1.9");
+    check(nvr::uses_class_hooks(image), "the released image uses class hooks");
+    using nvr::StateOp;
+    const auto form = [](const nvr::Exit& exit) -> std::string {
+        if (exit.kind != nvr::ExitKind::State) return {};
+        if (exit.operation == StateOp::HookEnter) return "hook-enter";
+        if (exit.operation == StateOp::HookLeave) return "hook-leave";
+        if (!nvr::extended_reference_state(exit)) return {};
+        switch (exit.operation) {
+        case StateOp::ReadField: return "read-field";
+        case StateOp::ReadGlobal: return "read-global";
+        case StateOp::ClassCast: return "class-cast";
+        case StateOp::WriteField: return "write-field";
+        case StateOp::WriteGlobal: return "write-global";
+        default: return "write-component";
+        }
+    };
+    const std::vector<std::pair<std::string, std::string>> forms{
+        {"hook-enter", "hook-enter"},
+        {"hook-leave", "hook-leave"},
+        {"read-field", "a read with a typed fallback"},
+        {"read-global", "a read with a typed fallback"},
+        {"class-cast", "a cast that checks a nil's policy"},
+        {"write-field", "a write of a whole destination"},
+        {"write-global", "a write of a whole destination"},
+        {"write-component", "a write of a whole destination"},
+    };
+    const auto keeping = [&](const std::string& kept) {
+        auto copy = image;
+        bool found = false;
+        for (auto& function : copy.functions)
+            for (auto& block : function.blocks)
+                for (auto& exit : block.exits) {
+                    const auto name = form(exit);
+                    if (name.empty()) continue;
+                    if (name == kept && !found) {
+                        found = true;
+                        continue;
+                    }
+                    nvr::Exit plain;
+                    plain.kind = nvr::ExitKind::Continue;
+                    plain.assignments = exit.assignments;
+                    plain.resume = exit.resume;
+                    exit = plain;
+                }
+        check(kept.empty() || found, "the released image has a " + kept);
+        return copy;
+    };
+    const auto without = keeping("");
+    check(!nvr::uses_class_hooks(without), "every hook exit is a continue");
+    auto plain_bytes = nvr::encode(without);
+    plain_bytes[6] = static_cast<std::uint8_t>(nvr::no_hooks_minor_version);
+    check_equal(nvr::load(plain_bytes).minor_version, nvr::no_hooks_minor_version,
+                "the image without hook exits loads as 1.16");
+    for (const auto& [name, message] : forms) {
+        const auto forged = keeping(name);
+        auto bytes = nvr::encode(forged);
+        check_equal(static_cast<int>(bytes[6]), 9, name + ": written as declared");
+        check_equal(nvr::load(bytes).minor_version, std::uint16_t{9}, name + ": loads as 1.9");
+        bytes[6] = static_cast<std::uint8_t>(nvr::no_hooks_minor_version);
+        expect_rejected(bytes, Kind::Invalid, "class hooks were removed in NVR 1.16: " + message);
+        auto latest = forged;
+        latest.minor_version = nvr::optional_minor_version;
+        check_equal(static_cast<int>(nvr::encode(latest)[6]), static_cast<int>(nvr::optional_minor_version),
+                    name + ": a 1.15 image with it keeps 1.15");
+        auto newer = forged;
+        newer.minor_version = nvr::no_hooks_minor_version;
+        try {
+            nvr::encode(newer);
+            check(false, name + ": written as 1.16");
+        } catch (const std::invalid_argument& error) {
+            check(std::string(error.what()).find("exist only in images before NVR 1.16") != std::string::npos,
+                  error.what());
+        }
+    }
+}
+
+// The assembly text is lossless: an image keeps the version it declares,
+// raised only to the lowest one its features need. A hook-free 1.15 image, a
+// 1.9 image with class hooks and a 1.16 image each round-trip through
+// disassemble and assemble byte for byte; only the compiler declares 1.16
+// for an image that needs 1.15.
+NEURA_TEST(format, assembly_keeps_the_declared_version) {
+    const auto round_trip = [](const Bytes& bytes) {
+        return nvr::encode(decompiler::assemble(decompiler::disassemble(nvr::load(bytes))));
+    };
+    auto image = logic_model();
+    image.functions[0].blocks[1].exits[0].reason = 7;
+    const auto fifteen = nvr::encode(image);
+    check_equal(static_cast<int>(fifteen[6]), 15, "a hook-free image that needs 1.15 is written as 1.15");
+    check(round_trip(fifteen) == fifteen, "a hook-free 1.15 image round-trips byte for byte");
+    image.minor_version = nvr::no_hooks_minor_version;
+    const auto sixteen = nvr::encode(image);
+    check_equal(static_cast<int>(sixteen[6]), 16, "a declared 1.16 image is written as 1.16");
+    check(round_trip(sixteen) == sixteen, "a 1.16 image round-trips byte for byte");
+    auto lower = image;
+    lower.minor_version = 14;
+    check_equal(static_cast<int>(nvr::encode(lower)[6]), 15, "a declared 1.14 is raised to what reason 7 needs");
+    std::ifstream stream(environment.source_dir / "tests" / "backend" / "released" / "hooks030.nvr", std::ios::binary);
+    const Bytes released{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    check(round_trip(released) == released, "the 1.9 hook image round-trips byte for byte");
+    auto hooked = decompiler::disassemble(nvr::load(released));
+    const auto header = hooked.find("nvr 1.9 ");
+    check(header != std::string::npos, "the listing declares 1.9");
+    if (header == std::string::npos) return;
+    hooked.replace(header, 8, "nvr 1.16 ");
+    try {
+        nvr::encode(decompiler::assemble(hooked));
+        check(false, "a listing that declares 1.16 with class hooks is written");
+    } catch (const std::exception& error) {
+        check(std::string(error.what()).find("exist only in images before NVR 1.16") != std::string::npos,
+              error.what());
+    }
+}
+
 NEURA_TEST(format, storage_regions_need_version_1_7) {
     // tests/backend/tier/region-storage.nvra: enter-region (27), release-region (28), region-object
     // (29), region-collection (30), region-repeat (31) and move-to-region (32).
@@ -1627,7 +1753,8 @@ NEURA_TEST(format, exit_validation) {
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].assignments.push_back({1, {ValueKind::Constant, 1, 0}}); },
                  "a trap exit has no assignments");
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].reason = 0; }, "trap reason 0 is not defined");
-    // Reasons 7 and 8 (NVR 1.15) raise the minor version the writer emits,
+    // Reasons 7 and 8 (NVR 1.15) raise the minor version the writer emits
+    // to 1.15 (the compiler declares 1.16, the version without class hooks),
     // so the first reason past them is undefined in every version, and 7 is
     // undefined in an image that declares 1.14.
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].reason = 9; }, "trap reason 9 is not defined");
@@ -1837,7 +1964,7 @@ export let Main = module:program.Entry (
                     optional_traps = true;
                 }
     check_equal(image.minor_version,
-                optional_traps ? nvr::optional_minor_version : nvr::append_run_minor_version,
+                optional_traps ? nvr::no_hooks_minor_version : nvr::append_run_minor_version,
                 "the built image declares what its traps and list runs need");
     image.minor_version = 0;
     check_equal(nvr::required_minor_version(image), std::uint16_t{10}, "a list run declares 1.10");

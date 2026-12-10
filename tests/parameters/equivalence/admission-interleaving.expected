@@ -1,0 +1,21 @@
+evaluate third
+convert third
+evaluate first
+evaluate second
+convert second
+call 1 6 5
+evaluate written
+convert written
+call defaults 1 7 d
+evaluate written
+evaluate first
+convert first
+call defaults 5 3 e
+evaluate 2
+convert 2
+evaluate 1
+convert 1
+joined 11
+evaluate 22
+convert 22
+joined 52

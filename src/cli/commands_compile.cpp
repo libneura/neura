@@ -10,7 +10,6 @@
 #include "ir-optimization/optimizer.hpp"
 #include "launcher/container.hpp"
 #include "lift/hints.hpp"
-#include "neura-ir/class_hooks.hpp"
 #include "neura-ir/event_guard.hpp"
 #include "neura-ir/lifetime.hpp"
 #include "neura-ir/scoped_resources.hpp"
@@ -291,7 +290,6 @@ int emit_ir(const Options& options) {
         neura::check_using_results(program);
         neura::check_storage(program, neura::StorageStage::Specialized);
         neura::materialize_reference_storage(program);
-        neura::elaborate_class_hooks(program);
         neura::optimize(program);
     }
     if (options.nil_table && !options.optimize) neura::print_nil_table(nil_table, program);
@@ -508,7 +506,6 @@ int task_safety_report(neura::IrProgram program) {
     neura::check_using_results(program);
     neura::check_storage(program, neura::StorageStage::Specialized);
     neura::materialize_reference_storage(program);
-    neura::elaborate_class_hooks(program);
     const neura::TaskAnalysis analysis(program);
     const auto file_of = [&](neura::SymbolId id) {
         for (std::size_t hops = 0; id < program.symbols.size() && hops < program.symbols.size(); ++hops) {
@@ -577,7 +574,6 @@ int check_program(neura::IrProgram program) {
     neura::check_using_results(program);
     neura::check_storage(program, neura::StorageStage::Specialized);
     neura::materialize_reference_storage(program);
-    neura::elaborate_class_hooks(program);
     return 0;
 }
 

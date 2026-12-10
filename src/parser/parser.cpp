@@ -702,8 +702,8 @@ private:
     // A class member declaration starts at `offset`: the same words that
     // begin a declaration anywhere, including a contextual `last` binding,
     // or the sigil of its tags, which no expression starts with.
-    // A '|' there begins a class hook clause, which an anonymous class cannot
-    // have (E0216), and no expression begins with '|' either.
+    // A '|' there begins a removed class hook clause (E0295), and no
+    // expression begins with '|' either.
     bool at_class_member(std::size_t offset) const {
         return at_declaration(offset) || at_tag_sigil(offset) || next_is(offset, "|");
     }
@@ -756,7 +756,7 @@ private:
             unsigned saved;
             ~Restore() { depth = saved; }
         } restore{block_depth_, depth};
-        hook_clauses(*body, "an anonymous class");
+        removed_hook_clauses("an anonymous class");
         while (!at_end() && !at(")")) {
             if (startup_member(*body)) continue;
             auto member = tagged_declaration(Declaration::Kind::Class);
@@ -2046,7 +2046,7 @@ private:
                 result.kind = Declaration::Kind::Enum;
                 result.generics = generic_parameters();
                 expect("(");
-                hook_clauses(result, "an enum");
+                removed_hook_clauses("an enum");
                 while (!at(")")) {
                     if (startup_member(result)) continue;
                     const auto tags_start = cursor_;
@@ -2122,8 +2122,9 @@ private:
                     } while (match(","));
                 }
                 expect("(");
-                hook_clauses(result, result.kind == Declaration::Kind::Class ? nullptr
-                                     : result.kind == Declaration::Kind::Interface ? "an interface" : "a module");
+                removed_hook_clauses(result.kind == Declaration::Kind::Class       ? "a class"
+                                     : result.kind == Declaration::Kind::Interface ? "an interface"
+                                                                                   : "a module");
                 // Set when a member's error reached the end of the file.
                 bool member_failed_at_end = false;
                 while (!at_end() && !at(")")) {
@@ -2376,11 +2377,10 @@ private:
         return true;
     }
 
-    // Class hook clauses (docs/design/Hooks030.md, Class hook clauses):
-    //   hook-clause = "|" ["override"] ("get" | "set") [ "." "override" ] ":" (expression | block) ";"
-    // written after the '(' of a declared class and before its first member.
-    // A clause there in an interface, a module, an enum or an anonymous class
-    // is E0216 and is dropped. Tags or `export` before a clause are E0215.
+    // A '|' clause at the head of a body: the class hook clause that was
+    // removed in 0.3.1, `| get: ...;` or `| set: ...;`, possibly after tags
+    // or `export`. Each is E0295 with no fix and is skipped through its ';'.
+    // `kind` names what the body belongs to, such as "a class".
     bool at_hook_clause() const {
         if (at("|")) return true;
         if (at("export")) return next_is(1, "|");
@@ -2410,115 +2410,22 @@ private:
         return i < tokens_.size() && tokens_[i].kind == TokenKind::Symbol && tokens_[i].text == "|";
     }
 
-    static Diagnostic malformed_hook(const Span& at, std::string message) {
-        return Diagnostic(at, std::move(message)).with_code("E0215")
-            .help("a class hook clause is '| get: <expression>;' or '| set: { ... };'");
-    }
-
-    // `outside` names what the clauses are written in when it cannot have
-    // hooks, such as "an interface"; null for a declared class.
-    void hook_clauses(Declaration& owner, const char* outside) {
+    void removed_hook_clauses(const char* kind) {
         while (at_hook_clause()) {
-            try {
-                auto clause = hook_clause();
-                if (!outside) {
-                    owner.hooks.push_back(std::move(clause));
-                    continue;
-                }
-                std::string kind = outside;
-                const Span bar{clause.span.file, clause.span.line, clause.span.column, clause.span.offset, 1};
-                record(Diagnostic(bar, kind + " cannot declare class hooks").with_code("E0216")
-                           .label("class hook clause in " + kind)
-                           .help("declare the hooks on a named class"));
-            } catch (const Diagnostic& error) {
-                if (stopped_) throw;
-                record(error);
-                skip_hook_clause();
-            }
-        }
-    }
-
-    HookClause hook_clause() {
-        if (at_tag_sigil()) {
-            const auto first = cursor_;
-            tag_list();
-            record(malformed_hook(span_from(first), "a class hook clause takes no tags")
-                       .label("tags before a class hook clause")
-                       .note("a tag of the class is written before 'let'"));
-        } else if (at("export")) {
-            const auto word = advance().span;
-            record(malformed_hook(word, "a class hook clause takes no tags")
-                       .label("'export' does not apply to a class hook clause")
-                       .suggest("remove 'export'", Span{word.file, word.line, word.column, word.offset,
-                                                        current().span.offset - word.offset},
-                                "", Applicability::MachineApplicable));
-        }
-        const auto start = cursor_;
-        advance();
-        std::optional<Span> override_word;
-        if (at("override")) override_word = advance().span;
-        const auto& keyword = current();
-        if (keyword.kind != TokenKind::Identifier || (keyword.text != "get" && keyword.text != "set"))
-            throw malformed_hook(keyword.span, "expected 'get' or 'set' after '|'")
-                .label(keyword.kind == TokenKind::End ? "expected 'get' or 'set' before the end of the file"
-                                                      : "expected 'get' or 'set', " + found_text(keyword));
-        advance();
-        HookClause clause;
-        clause.setter = keyword.text == "set";
-        clause.keyword = keyword.span;
-        clause.override_word = override_word;
-        if (at(".")) {
-            const auto& dot = advance();
-            if (!at("override"))
-                throw malformed_hook(current().span, "only '.override' may follow 'get' or 'set'")
-                    .label("expected 'override', " + found_text(current()));
-            const auto word = advance().span;
-            if (override_word) {
-                record(Diagnostic(word, "the modifier 'override' is written twice").with_code("E0274")
-                           .label("written again here").label(*override_word, "first written here"));
-            } else {
-                clause.override_word = word;
-                // `set.override` is retired for `override set` (E0273).
-                record(retired_dot_form(keyword.span, {dot.span, word}, keyword.text + ".override",
-                                        "override " + keyword.text, "override", keyword.span,
-                                        "'override' stands before 'get' or 'set'"));
-            }
-        }
-        if (!at(":"))
-            throw malformed_hook(current().kind == TokenKind::End ? after_previous() : current().span,
-                                 "expected ':'")
-                .label(current().kind == TokenKind::End ? "expected ':' before the end of the file"
-                                                        : "expected ':', " + found_text(current()));
-        advance();
-        if (at("{")) {
-            clause.block = true;
-            clause.body = block();
-            clause.close = tokens_[cursor_ - 1].span;
-        } else {
-            if (at(")") || at(";") || at_end() || at_declaration())
-                throw malformed_hook(current().kind == TokenKind::End ? after_previous() : current().span,
-                                     "a class hook clause needs an expression or a block after ':'")
-                    .label(current().kind == TokenKind::End ? "expected an expression before the end of the file"
-                                                            : "expected an expression, " + found_text(current()));
-            clause.expression = expression();
-        }
-        if (!at(";")) {
-            const auto after = after_previous();
-            record(malformed_hook(current().kind == TokenKind::End ? after : current().span,
-                                  "a class hook clause ends with ';'")
-                       .label(current().kind == TokenKind::End ? "expected ';' before the end of the file"
-                                                               : "expected ';', " + found_text(current()))
-                       .suggest("add the missing ';'", after, ";", semicolon_applicability(after)));
-        } else {
+            const auto start = cursor_;
             advance();
+            skip_bar_clause();
+            record(Diagnostic(span_from(start), "class hook clauses were removed").with_code("E0295")
+                       .label(std::string("a class hook clause at the head of ") + kind)
+                       .note("a class has no hook clauses; accessor clauses after a member are unchanged")
+                       .help("for a hook that rejected nil, declare the reference with a non-optional type; "
+                             "call a transforming hook's code where the value is read or stored"));
         }
-        clause.span = span_from(start);
-        return clause;
     }
 
     // After an error in a clause: skips to its ';', or to the ')' or '}'
     // that closes the enclosing body, which is left for the caller.
-    void skip_hook_clause() {
+    void skip_bar_clause() {
         std::size_t depth = 0;
         while (!at_end()) {
             const auto& token = current();

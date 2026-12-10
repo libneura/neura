@@ -951,7 +951,6 @@ private:
             case ValueLayout::Form::Word: form = "word"; break;
             case ValueLayout::Form::Tuple: form = "tuple"; break;
             case ValueLayout::Form::Enum: form = "enum"; break;
-            case ValueLayout::Form::Reference: form = "reference"; break;
             case ValueLayout::Form::Any: form = "any"; break;
             }
             for (const auto& word : layout.words)

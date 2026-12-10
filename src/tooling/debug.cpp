@@ -9,7 +9,6 @@
 #include "lexer/lexer.hpp"
 #include "neura-ir/any.hpp"
 #include "neura-ir/attributes.hpp"
-#include "neura-ir/class_hooks.hpp"
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/specialize.hpp"
@@ -776,7 +775,6 @@ void Adapter::launch(const Json& arguments) {
             check_storage(program, StorageStage::Specialized);
             materialize_reference_storage(program);
             check_inline_limit(program);
-            elaborate_class_hooks(program);
             require_valid_ir(program, "before debug conversion");
             backend::ConversionOptions conversion;
             conversion.entries = {symbol};

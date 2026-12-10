@@ -80,8 +80,7 @@ let condition = func(item: Item, dynamic: any, text: string) -> bool {
             marked, primary,
         )
 
-    # The ordinary read after the test may see a new value. A class getter
-    # can change the observed value even when its binding is a last.
+    # The ordinary read after the test may see a new value.
     program = """import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -101,19 +100,6 @@ let State = module (
     export let clear = func() {
         item = nil;
     };
-);
-
-let Hooked = class (
-    | get: {
-        reads += 1;
-        if (reads == 1) {
-            return instance;
-        }
-        return nil;
-    };
-
-    static let reads: int = 0;
-    export let value: int = 7;
 );
 
 let Entry = module:program.Entry (
@@ -137,10 +123,6 @@ BODY
         ("module", """        if (State.item) {
             State.clear();
             console.print_line(State.item.value.to_string());
-        }"""),
-        ("getter", """        last item: Hooked = new Hooked();
-        if (item) {
-            console.print_line(item.value.to_string());
         }"""),
     ):
         source.write_text(program.replace("BODY", body), encoding="utf-8")

@@ -113,7 +113,8 @@ expressions-interpolation-text
 frontend
 fs-prefix-race
 hook-operations
-hook-references
+hook-forms
+released-hooks030
 host-mdns-admission
 host-socket-transfers
 host-zerocopy-readiness
@@ -124,7 +125,6 @@ image-fuzz-corpus
 ir-optimization-behavior
 ir-optimization-cli
 ir-optimization-concurrency
-ir-optimization-hooks
 ir-optimization-structure
 ir-optimization-verifier
 kernels-abi
@@ -180,9 +180,6 @@ lifetime-programs-generator-reentry
 lifetime-programs-generator-regions
 lifetime-programs-generator-resume-deopt
 lifetime-programs-generator-twice
-lifetime-programs-hook-defer
-lifetime-programs-hook-using
-lifetime-programs-hook-yield
 lifetime-programs-iterator-owned
 lifetime-programs-propagation-cleanup
 lifetime-programs-region-cleanup
@@ -454,8 +451,8 @@ tooling-image_inspection
 tooling-laws
 tooling-lsp_editor_regressions
 tooling-lsp_format_regressions
-tooling-lsp_hooks
 tooling-lsp_parameters
+tooling-lsp_startup
 tooling-lsp_protocol
 tooling-lsp_scaling
 tooling-refactor_protocol
@@ -478,7 +475,6 @@ ui-concurrency
 ui-copies
 ui-expressions
 ui-frozen
-ui-hooks
 ui-kernels
 ui-laws
 ui-lexer

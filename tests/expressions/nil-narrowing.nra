@@ -206,7 +206,6 @@ const exhaustive = func(entry: Entry?) -> bool => match (entry) {
 
 const rejects_nil_pattern = func(entry: Entry) -> bool => match (entry) {
     Entry => entry.ready,  // non-nil entry
-    _ => false,
 };
 
 let App = module:program.Entry (

@@ -286,6 +286,10 @@ A payload enum may hold itself, directly or through tuples and other enums, with
 - **Still rejected.** An array in a boxed payload, a global one included ([E0451](../diagnostics/E0451.md)), more than 64 value words with a box counting as one ([E0449](../diagnostics/E0449.md)), type arguments that grow at each instantiation ([E0808](../diagnostics/E0808.md), now with a size bound that stops them at once), and `derive json` of a recursive enum ([E0590](../diagnostics/E0590.md)). [E0448](../diagnostics/E0448.md) is no longer reported.
 - **Formats.** No NeuraIR, NVR or trace format changes: boxes are ordinary object layouts and the existing allocation and field operations.
 
+## Match
+
+One `match` takes every pattern: integer, string and Boolean literals, variants, tuples, records by name and by position, type patterns `name: Type`, `Type` and `_: Type`, `nil`, guards and nesting, and checks coverage and reachability over all of them ([Match](Types.md#match)). `match.is` is retired ([E0299](../diagnostics/E0299.md)); `neura check --fix` writes `match`, and every arm keeps its meaning. A name in a sub-pattern that names a type is [E0499](../diagnostics/E0499.md), and a `_` arm after arms that cover every value is [E0491](../diagnostics/E0491.md), which `--fix` removes when the arm is a plain fallback. Floating-point literal, range and or-patterns are not part of 0.3.1 ([E0231](../diagnostics/E0231.md)). No NeuraIR or NVR format changes.
+
 ## Nesting limits
 
 A deeply nested or long-chained program is refused with a diagnostic; before, the compiler could crash with a host stack overflow at about 500 nested lambdas or a 1,000-term `1 + 1 + ...` chain, and how deep it got depended on the platform's default stack. Acceptance now depends only on the program's text ([Limits](CoreLanguage.md#limits)):

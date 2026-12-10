@@ -1099,6 +1099,14 @@ Lowering::CoverPattern Lowering::any_pattern(const PatternSyntax& pattern, const
         return CoverPattern::of_literal("nil");
     }
     auto tested = type(*pattern.type, context);
+    // `a: any` matches every value an `any` holds: it tests nothing.
+    if (tested.kind == TypeKind::Any) {
+        if (pattern.kind == Kind::Binding) {
+            const auto bound_local = pattern_binding(pattern, tested, declarations, context, owner);
+            steps.push_back({std::nullopt, store_local(bound_local, tested, value, pattern.span)});
+        }
+        return {};
+    }
     const auto tag = any_tag(tested);
     if (!tag)
         throw Diagnostic(pattern.span, "a value of type any is never " + article(shown(tested))).with_code("E0490")

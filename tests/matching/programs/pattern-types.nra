@@ -1,7 +1,7 @@
 // Type patterns, nil and destructuring of the unified match (docs/lang/
 // Types.md, Match): `name: Type`, `Type`, `_: Type`, `nil` on optionals and
 // on `any?`, patterns inside tuples, records destructured by name and by
-// position, and the arms a `match` had, with their meaning.
+// position, and the arms of the retired type match, with their meaning.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -30,6 +30,12 @@ const any_value = func(v: any?) -> string => match (v) {
     s: string => "string " + s,
     _: Shape => "a shape",
     _ => "other",
+};
+
+const whole = func(v: any?) -> string => match (v) {
+    nil => "nil",
+    n: int => "int " + n.to_string(),
+    a: any => match (a) { s: string => "string " + s, _ => "other", },
 };
 
 const both = func(a: Shape, b: int?) -> int => match (a, b) {
@@ -68,6 +74,7 @@ export let Main = module : program.Entry (
         console.println("{}; {}; {}", line(nil), line(new Line(new Point(0, 0), new Point(7, 1))),
                         line(new Line(new Point(1, 0), new Point(8, 1))));
         console.println("{} {}", generic(5), generic("s"));
+        console.println("{}, {}, {}, {}", whole(nil), whole(3 as any), whole("x" as any), whole(true as any));
         return program.ExitCode.Ok;
     };
 );

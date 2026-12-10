@@ -434,15 +434,15 @@ private:
     }
 
     // Whether an arm matches every absent value of the subject: `nil` or
-    // `None` as the whole pattern, without a guard. The arms after it run
-    // only for a present subject.
+    // `Optional.None` as the whole pattern, without a guard. The arms after
+    // it run only for a present subject. Another enum's `None`, such as
+    // `Choice.None` on a `Choice?`, matches a present value.
     static bool absent_arm(const MatchArm& arm) {
         if (!arm.pattern || arm.guard) return false;
         using Kind = PatternSyntax::Kind;
         const auto& pattern = *arm.pattern;
         return pattern.kind == Kind::Nil ||
-               (pattern.kind == Kind::Variant && !pattern.payload &&
-                (pattern.name == "None" || pattern.name.ends_with(".None")));
+               (pattern.kind == Kind::Variant && !pattern.payload && pattern.name == "Optional.None");
     }
 
     // The facts in an arm whose pattern proves an optional subject present

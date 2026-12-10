@@ -4,8 +4,8 @@ Match), table-driven.
 
 Each row is a subject type, the arms of a `match` on a parameter of that
 type, and what `neura check` must say: nothing, E0410 naming the value that
-no arm covers, or E0491 at the unreachable arm with the earlier arm that
-covers it. The declarations below are shared by every row. Guards never
+no arm covers, E0491 at the unreachable arm with the earlier arm that
+covers it, or another error with a part of its message. The declarations below are shared by every row. Guards never
 count toward exhaustiveness, so each row with a guard is also checked with
 the guard's arm alone in its place.
 
@@ -44,6 +44,14 @@ ROWS = [
     ('int', '0 => 1, n: int => n,', OK),
     ('int', '-1 => 1, 0 => 2, 1 => 3,', ('E0410', "'2' is not covered")),
     ('uint8', '0 => 1,', ('E0410', "'1' is not covered")),
+    # A literal's key is its value, however it is spelled.
+    ('int', "16 => 1, 1'6 => 2, _ => 3,", ('E0491', 2)),
+    ('int', '0 => 1, -0 => 2, _ => 3,', ('E0491', 2)),
+    ('int64', '16 => 1, 16s64 => 2, _ => 3,', ('E0491', 2)),
+    ('uint8', ''.join(f'{i} => 1, ' for i in range(255)), ('E0410', "'255' is not covered")),
+    # A literal takes the type of the value it matches.
+    ('uint8', '300 => 1, _ => 2,', ('E0424', 'outside the range of uint8')),
+    ('uint8', '-1 => 1, _ => 2,', ('E0424', 'outside the range of uint8')),
     # An 8-bit integer can list every value; a 16-bit one never is listed.
     ('uint8', ''.join(f'{i} => 1, ' for i in range(256)), OK),
     ('uint8', ''.join(f'{i} => 1, ' for i in range(256)) + '_ => 2,', ('E0491', 257)),
@@ -93,6 +101,10 @@ ROWS = [
     ('class', 'c: Closed => 1, x: class => 2,', OK),
     ('Named', 'c: Circle => 1,', ('E0410', 'non-exhaustive match on a value of type Named')),
     ('Named', 'n: Named => 1,', OK),
+    ('Named?', 'n: Named => 1,', ('E0410', "'nil' is not covered")),
+    ('any', 'a: any => 1,', OK),
+    ('any', 'a: any => 1, _ => 2,', ('E0491', 2)),
+    ('class', 'c: class => 1, _ => 2,', ('E0491', 2)),
     ('any', 'n: int => 1, s: string => 2,', ('E0410', 'non-exhaustive match on a value of type any')),
     ('any', 'n: int => 1, m: int => 2, _ => 3,', ('E0491', 2)),
     ('any', 'n: int64 => 1, m: int32 => 2, _ => 3,', OK),
@@ -178,7 +190,7 @@ class CoverageTests(unittest.TestCase):
                 errors = [line for line in result.stderr.splitlines() if line.startswith('error[')]
                 self.assertEqual(len(errors), 1, source + result.stderr)
                 self.assertTrue(errors[0].startswith(f'error[{code}]'), source + result.stderr)
-                if code == 'E0410':
+                if code != 'E0491':
                     self.assertIn(detail, errors[0], source + result.stderr)
                 else:
                     # The unreachable arm is reported at its line, and the

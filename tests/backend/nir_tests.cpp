@@ -1888,7 +1888,14 @@ NEURA_TEST(nir, linking_remaps_attribute_references) {
     check(find_attribute(merged.symbols[mapping[fixture.set_x]], AttributeId::AccessorOf)->value.items[0].symbol ==
               mapping[fixture.x],
           "accessor.of follows the field");
-    // The same module again coalesces, since its attributes are equal.
+    // The same module again coalesces, since its attributes are equal. Its
+    // library files carry the import lowering generates for a module it
+    // reaches by path (`$concurrent`), which is not paired but must not be
+    // added a second time.
+    check(std::ranges::any_of(fixture.program.symbols, [](const IrSymbol& symbol) {
+              return symbol.kind == SymbolKind::Import && symbol.name == "$concurrent";
+          }),
+          "the fixture has a generated dependency");
     const auto before = write_nir(merged);
     const auto again = link_ir(merged, read_nir(write_nir(fixture.program), "attributes.nir"), site);
     check(again == mapping && write_nir(merged) == before, "linking the module twice adds nothing");

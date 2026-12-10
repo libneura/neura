@@ -666,6 +666,27 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
                      "<class>", import_site, mapping);
 
     const auto existing = destination.symbols.size();
+    // A generated dependency is not paired, but one equal to it, under the
+    // same file and naming the same module, may already be there: linking
+    // the same artifact again then adds nothing.
+    std::set<SymbolId> reused;
+    for (SymbolId id = 0; id < incoming.symbols.size(); ++id) {
+        const auto& symbol = incoming.symbols[id];
+        if (mapping[id] != no_symbol || !generated_dependency(symbol) || symbol.owner >= incoming.symbols.size() ||
+            symbol.type.symbol >= incoming.symbols.size())
+            continue;
+        const auto owner = mapping[symbol.owner];
+        const auto module = mapping[symbol.type.symbol];
+        if (owner >= existing || module >= existing) continue;
+        for (const auto child : indexed.children[owner]) {
+            const auto& candidate = destination.symbols[child];
+            if (generated_dependency(candidate) && candidate.name == symbol.name &&
+                candidate.type.symbol == module && same_span(candidate.span, symbol.span) && reused.insert(child).second) {
+                mapping[id] = child;
+                break;
+            }
+        }
+    }
     const auto in_library_file = [&](SymbolId id) {
         const auto file = source_file(destination, id);
         return file != no_symbol && !destination.symbols[file].library_path.empty();

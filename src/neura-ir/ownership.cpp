@@ -416,9 +416,7 @@ private:
         for (const auto& body : program_.bodies) scan(body.instructions);
     }
 
-    bool owner_type(const IrType& type) const {
-        return type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique;
-    }
+    bool owner_type(const IrType& type) const { return unique_owner_type(program_, type); }
 
     // E0466: an owner is not an element of an array or a list, a part of a
     // tuple, or an enum payload, where it could be copied with its container.
@@ -878,6 +876,19 @@ private:
 };
 
 } // namespace
+
+bool unique_owner_type(const IrProgram& program, const IrType& type) {
+    return type.kind == TypeKind::Object && pointer_class(program, type.symbol) == PointerKind::Unique;
+}
+
+bool holds_unique_owner(const IrProgram& program, const IrType& type) {
+    if (unique_owner_type(program, type)) return true;
+    if (type.kind == TypeKind::Callable) return false;
+    if (type.kind == TypeKind::Enum && type.arguments.empty())
+        if (const auto payload = library_optional_payload(program, type.symbol); payload && holds_unique_owner(program, *payload))
+            return true;
+    return std::ranges::any_of(type.arguments, [&](const IrType& part) { return holds_unique_owner(program, part); });
+}
 
 void check_ownership(const IrProgram& program, const InstantiationOrigins* origins) { Checker(program, origins).check(); }
 

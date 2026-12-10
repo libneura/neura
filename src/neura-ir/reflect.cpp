@@ -1,4 +1,5 @@
 #include "reflect.hpp"
+#include "ownership.hpp"
 
 #include "frozen.hpp"
 #include "pointer_safety.hpp"
@@ -449,10 +450,8 @@ private:
     // A UniquePointer has one owner; a field or method that reflection could
     // read, set, pass or return it through would copy it where the ownership
     // check cannot see (docs/lang/Neura0.3.1.md, UniquePointer).
-    bool holds_owner(const IrType& type) const {
-        if (type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique) return true;
-        return std::ranges::any_of(type.arguments, [&](const IrType& part) { return holds_owner(part); });
-    }
+    // An optional of one is hidden as the owner itself is, at any depth.
+    bool holds_owner(const IrType& type) const { return holds_unique_owner(program_, type); }
 
     std::vector<Member> fields(SymbolId cls) const {
         // Pointer backing references and view coordinates are implementation

@@ -1,0 +1,32 @@
+// Reflection hides what holds a UniquePointer<Point>? as it hides a UniquePointer<Point>: the field
+// `owner` and the methods that take or give one. The JSON bridge, which walks the descriptor, writes
+// only `count`.
+import * from Std.Core.Pointer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let Keeper = class (
+    export let count: int64 = 3;
+    export let owner: UniquePointer<Point>? = nil;
+    export let take = func(given: UniquePointer<Point>?) -> void {};
+    export let give = func -> UniquePointer<Point>? => nil;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last view = variants.of(new Keeper());
+        console.print_line(view.field_named("count").get<int64>().to_string());
+        last described = types.of<Keeper>();
+        console.print_line(described.fields.length.to_string() + " " + described.methods.length.to_string());
+        console.print_line((described.field("owner") == nil).to_string());
+        console.print_line(bridge.encode(view));
+        return program.ExitCode.Ok;
+    };
+);

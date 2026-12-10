@@ -365,17 +365,7 @@ private:
     // its type parameter stands for, so a UniquePointer is never a type
     // argument, nor part of one: not of Optional, Cell, a collection, a task
     // or a generic function. Checked on each instantiation.
-    bool holds_owner(const IrType& type) const {
-        if (type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique) return true;
-        // A function type that takes or returns an owner holds none.
-        if (type.kind == TypeKind::Callable) return false;
-        // An instance of Optional already made, as UniquePointer<T>? is in
-        // UniquePointer<T>??, names its payload only in its instance record.
-        if (type.kind == TypeKind::Enum && type.arguments.empty())
-            if (const auto payload = library_optional_payload(program_, type.symbol); payload && holds_owner(*payload))
-                return true;
-        return std::ranges::any_of(type.arguments, [&](const IrType& part) { return holds_owner(part); });
-    }
+    bool holds_owner(const IrType& type) const { return holds_unique_owner(program_, type); }
 
     void check_owner_arguments(const std::string& name, const std::vector<IrType>& arguments, const Span& where,
                                const Origin& origin, SymbolId generic = no_symbol) {

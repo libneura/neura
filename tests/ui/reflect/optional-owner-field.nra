@@ -1,0 +1,22 @@
+// Reflection hides a field whose type is the optional of a UniquePointer, as it hides one of the
+// UniquePointer itself (owner-field.nra): reading it would copy the owner out of the field (E0461).
+import Std.Core.Pointer as pointers;
+import * from Std.Core.Pointer;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let Keeper = class (
+    export let count: int64 = 3;
+    export let owner: UniquePointer<Point>? = nil;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let view = variants.of(new Keeper());
+        return if (view.field_named("count").get<int64>() == 3) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

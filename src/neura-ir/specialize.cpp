@@ -1583,6 +1583,43 @@ private:
     std::vector<const IrNode*> loops_;
 };
 
+// The purity and isolation analyses defer a value's text, equality or hash
+// through a type parameter, as they defer a conformance call: before
+// specialization they see no member to run, and each specialization runs
+// its type's own member. Their verdicts after specialization, which the
+// .Pure and parallel worker checks and the optimizer use, rest on no such
+// node remaining outside a generic declaration.
+void require_concrete_value_members(const IrProgram& program) {
+    const auto valid = [&](SymbolId id) { return id < program.symbols.size(); };
+    const auto in_template = [&](SymbolId id) {
+        std::set<SymbolId> seen;
+        for (auto scope = id; valid(scope) && seen.insert(scope).second; scope = program.symbols[scope].owner) {
+            if (!program.symbols[scope].generics.empty()) return true;
+        }
+        return false;
+    };
+    const DispatchTargets dispatch(program);
+    const auto visit = [&](const auto& self, const std::vector<IrNode>& nodes) -> void {
+        for (const auto& node : nodes) {
+            if ((node.op == IrOp::ValueText || node.op == IrOp::ValueEquals || node.op == IrOp::ValueHash) &&
+                !node.operands.empty()) {
+                bool deferred = false;
+                (void)dispatch.value_members(node.operands.front().type, node.op, deferred);
+                if (deferred) {
+                    throw Diagnostic(node.span, "a value member of a type parameter remains after specialization")
+                        .with_code("E0899");
+                }
+            }
+            self(self, node.operands);
+            self(self, node.body);
+            self(self, node.alternative);
+        }
+    };
+    for (const auto& body : program.bodies) {
+        if (!in_template(body.owner)) visit(visit, body.instructions);
+    }
+}
+
 } // namespace
 
 void specialize(IrProgram& program, const SpecializationLimits& limits) {
@@ -1601,6 +1638,7 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // Concurrency.md section 5 need the concrete types that exist only now:
     // a generic function is checked at each specialization.
     insert_polls(program);
+    require_concrete_value_members(program);
     // #Pure on a generic function holds when each specialization is pure:
     // a call through a type parameter has its targets only now. The whole
     // program is checked, so a function whose callee is a specialization, or

@@ -6,7 +6,7 @@
 # default quantum gives the recorded <name>.expected. Then: schedule
 # exploration, record and replay, a monitor exported by a prebuilt .nir
 # module, the compile-time rejections, and a program without tasks, where
-# the tag costs nothing.
+# the tag costs nothing. A run that does not end fails at its timeout.
 if(NOT DEFINED NEURA OR NOT DEFINED SOURCE_DIR OR NOT DEFINED TEST_DIR)
     message(FATAL_ERROR "Provide NEURA, SOURCE_DIR, and TEST_DIR")
 endif()
@@ -56,9 +56,11 @@ endfunction()
 
 # name, expected status, and a pattern the standard error of a run must
 # match (empty: standard error must be empty).
-set(fixtures counter cancel deadlock trap)
+set(fixtures counter cancel deadlock trap pure-reads)
 set(status_counter 0)
 set(status_cancel 0)
+# A pure function that reads a monitor another task changes reads each change.
+set(status_pure-reads 0)
 # Two monitors that call each other: the deadlock report shows both guards.
 set(status_deadlock 134)
 set(stderr_deadlock "trap: deadlock: all tasks are parked\nwait chain: task 0 \\(parked: join of task 1\\) -> task 1 \\(parked: guard 2 \\(held by task 2\\)\\) -> task 2 \\(parked: guard 1 \\(held by task 1\\)\\)\n")
